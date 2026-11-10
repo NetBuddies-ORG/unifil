@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "unifil-web",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": ["ui:dev"],
+      "port": 5173
+    },
+    {
+      "name": "maquette",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["-m", "http.server", "4173", "--directory", "maquette"],
+      "port": 4173
+    }
+  ]
+}

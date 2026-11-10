@@ -1,0 +1,18 @@
+[package]
+name = "core-wasm"
+description = "Enveloppe web d'Unifil : expose le cœur au navigateur en WebAssembly."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+# Rust émet des opérations mémoire groupées : il faut le dire à l'optimiseur, sinon il refuse le module.
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = ["-Oz", "--enable-bulk-memory", "--enable-nontrapping-float-to-int"]
+
+[dependencies]
+core-model = { path = "../core-model" }
+serde_json.workspace = true
+wasm-bindgen = "0.2"

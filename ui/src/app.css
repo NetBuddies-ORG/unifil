@@ -1,0 +1,16 @@
+/* Style sobre repris de la maquette : blanc, texte noir, un seul bleu. */
+:root {
+  --paper: #f5f6f8; --panel: #ffffff; --line: #e1e4ea; --text: #111827; --muted: #5f6672;
+  --accent: #1f55d6; --accent-bg: #e7eefc; --err: #b3261e; --err-bg: #fdecea; --ok: #1d6f42; --ok-bg: #e4f4ea;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { font: 15px/1.4 system-ui, "Segoe UI", sans-serif; color: var(--text); background: var(--paper); }
+button, select, input { font: inherit; color: inherit; }
+button { min-height: 40px; padding: 0 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); cursor: pointer; }
+button:hover { border-color: var(--accent); }
+button:disabled { opacity: .45; cursor: default; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+button.quiet { border-color: transparent; color: var(--muted); }
+select, input { min-height: 40px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 1px; }

@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Unifil — maquette</title>
+<link rel="stylesheet" href="style.css?v=26">
+</head>
+<body>
+<header>
+  <div class="brand">
+    <svg class="logo" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M14 4 V9 M14 24 V19 L8 9"/><circle cx="8" cy="9" r="2"/><path d="M18 14 H23"/></svg>
+    <b>Unifil</b><span>maquette</span>
+  </div>
+  <nav id="steps"></nav>
+  <div class="hactions">
+    <button id="undo" data-act="undo" title="Annuler la dernière action">↶ Annuler</button>
+    <button data-act="reset" class="ghost" title="Revenir au projet d'exemple">Recommencer l'exemple</button>
+  </div>
+</header>
+<main id="main"></main>
+<div id="pop" hidden></div>
+<div id="toast" hidden></div>
+<script src="symbols.js?v=26"></script>
+<script src="app.js?v=26"></script>
+</body>
+</html>

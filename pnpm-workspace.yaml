@@ -1,0 +1,6 @@
+packages:
+  - ui
+
+# Seul ce paquet a le droit d'exécuter un script d'installation (il télécharge le binaire wasm-pack).
+allowBuilds:
+  wasm-pack: true

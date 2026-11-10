@@ -1,0 +1,133 @@
+# Architecture
+
+Décision de stack détaillée dans `docs/adr/0001-stack-desktop.md`.
+
+## Vue d'ensemble
+
+```
+┌──────────────────────────── Fenêtre Tauri 2 ────────────────────────────┐
+│  Frontend (webview système)            Svelte 5 + TypeScript            │
+│  ┌──────────────┐ ┌──────────────┐ ┌──────────────┐ ┌────────────────┐  │
+│  │ Vue          │ │ Vue plan de  │ │ Panneaux     │ │ Aperçu avant   │  │
+│  │ unifilaire   │ │ position     │ │ (propriétés, │ │ export         │  │
+│  │ (SVG)        │ │ (SVG)        │ │  conformité) │ │                │  │
+│  └──────┬───────┘ └──────┬───────┘ └──────┬───────┘ └───────┬────────┘  │
+│         └────── commandes ─────── IPC ─────── patchs d'état ┘           │
+├─────────────────────────────────────────────────────────────────────────┤
+│  Coquille Tauri (Rust) : fenêtres, fichiers, impression, mises à jour   │
+├─────────────────────────────────────────────────────────────────────────┤
+│  Cœur (crates Rust sans dépendance à Tauri)                             │
+│  model · commands (annuler/rétablir) · layout · rules · symbols         │
+│  export-pdf · storage                                                   │
+└─────────────────────────────────────────────────────────────────────────┘
+```
+
+Principe : le **cœur Rust est la source de vérité**. Le frontend affiche un état et envoie des commandes ; il ne garde que l'état d'interaction transitoire (survol, élément en cours de glissement). Un glissement n'envoie qu'une commande, au relâchement.
+
+## Dépôt
+
+```
+crates/
+  core-model/     types du document, invariants
+  core-commands/  mutations, pile annuler/rétablir
+  core-layout/    mise en page automatique de l'unifilaire, pagination
+  core-rules/     moteur de règles RGIE, règles versionnées
+  core-symbols/   bibliothèque de symboles (SVG source unique)
+  core-export/    PDF vectoriel, cartouche, légende
+  core-storage/   format de fichier, migrations, enregistrement automatique
+src-tauri/        coquille, commandes IPC
+ui/               Svelte 5, i18n
+assets/symbols/   un fichier SVG par symbole + manifeste
+docs/
+```
+
+Le cœur se teste sans interface et pourra être compilé en WebAssembly plus tard (version web, visionneuse) sans réécriture.
+
+## Modèle de données
+
+```
+Project
+├─ meta            numéro de document, version, dates, langue
+├─ parties         client, installateur, organisme (cases du cartouche)
+├─ supply          type de raccordement, tension, liaison à la terre, câble d'arrivée
+├─ boards[]        tableaux
+│   └─ nodes       arbre : protections (différentiel, disjoncteur, fusible…)
+│       └─ circuits[]   lettre, désignation, câble (type, section, conducteurs)
+│           └─ points[] numéro, type (prise, luminaire, interrupteur, appareil…), propriétés
+├─ controls[]      liens de commande (interrupteur → points)
+├─ floors[]        niveaux
+│   ├─ background  image ou PDF importé, échelle
+│   ├─ rooms/walls géométrie simple
+│   └─ placements[]  { point_id, x, y, rotation, position du repère }
+└─ annotations[]   textes libres, par vue
+```
+
+Règles du modèle :
+
+- Un `Point` existe une seule fois. L'unifilaire le montre dans son circuit ; le plan le montre via ses `Placement`. Un point a une **quantité** (un point lumineux « x5 » = cinq luminaires au même repère, voir figures 3.1 et 3.2 du RGIE) et donc jusqu'à autant de placements ; tant qu'il en manque, il est « à placer ».
+- Un circuit qui n'alimente qu'un appareil n'a pas de numéro de point : son repère est la lettre seule.
+- Identifiants stables (UUID) ; les repères affichés (`B3`) sont **calculés**, jamais stockés comme identité. Le repère d'un interrupteur est dérivé du lien de commande (`controls`) : lettre de son circuit et numéro de ce qu'il commande (RGIE 3.1.2.1 a).
+- Chaque règle et chaque jeu de symboles porte la version du Livre 1 dont il provient (actuellement version 07 du 15.09.2026).
+- La mise en page de l'unifilaire est calculée par `core-layout` ; seuls les ajustements manuels sont stockés.
+- Toute mutation est une `Command` avec son inverse. Annuler/rétablir, enregistrement automatique et tests reposent tous là-dessus.
+
+## Format de fichier
+
+- Un seul fichier par projet (extension à choisir), archive ZIP contenant `project.json` (schéma versionné) et les fonds de plan dans `assets/`.
+- Champ `schema_version` ; migrations ascendantes testées dans `core-storage`. Un fichier plus récent que l'application s'ouvre en lecture seule avec un message clair.
+- Enregistrement automatique : écriture atomique (fichier temporaire puis renommage) et journal des commandes pour la récupération après plantage.
+- Format documenté et ouvert : argument commercial face aux formats fermés.
+
+## Rendu
+
+- Les deux vues sont en **SVG** dans la webview : quelques centaines d'éléments au maximum pour une maison, zoom net, accessibilité, et même géométrie que le PDF.
+- Un seul jeu de symboles (`assets/symbols/*.svg`), utilisé à l'écran et dans le PDF.
+- Si les mesures montrent un plafond (plans très chargés, WebKitGTK sous Linux), bascule de la vue plan vers Canvas 2D derrière la même interface. À décider sur mesures, pas avant.
+
+## Export PDF
+
+- Généré dans `core-export`, en vectoriel, à partir du modèle et de la mise en page : ce n'est pas une impression de la webview. Le résultat est identique sur les trois systèmes.
+- Polices embarquées. Texte sélectionnable.
+- L'aperçu à l'écran affiche le PDF produit, pas une approximation.
+- Bibliothèques candidates : `krilla` ou `printpdf` pour l'écriture, `usvg` / `svg2pdf` pour les symboles. Choix à faire par un prototype (phase 0).
+
+## Moteur de règles
+
+- Chaque règle : identifiant, référence RGIE, gravité, date d'effet, fonction pure `(Project) -> Vec<Finding>`, message traduit, correction automatique facultative.
+- Évaluation incrémentale après chaque commande, hors du fil d'interface.
+- Jeu de règles versionné et livrable séparément de l'application.
+
+## Budgets de performance
+
+Machine de référence : portable de 2015, processeur double cœur, 4 Go de RAM, disque dur ou SSD d'entrée de gamme, Windows 10. Projet de référence : 3 tableaux, 40 circuits, 400 points, 4 niveaux avec fonds de plan.
+
+| Mesure | Budget |
+|---|---|
+| Taille de l'installeur | ≤ 15 Mo |
+| Démarrage à froid jusqu'à interface utilisable | ≤ 2 s |
+| Mémoire au repos, projet de référence ouvert | ≤ 200 Mo, webview comprise |
+| Réponse à une action (clic → affichage) | ≤ 50 ms |
+| Glisser, zoom, déplacement | 60 images/s, jamais sous 30 |
+| Ouverture du projet de référence | ≤ 1 s |
+| Export PDF du projet de référence | ≤ 3 s |
+| Processeur au repos | ≈ 0 % (aucune animation ni minuterie permanente) |
+
+Mesurés automatiquement en intégration continue sur les trois systèmes. Ces chiffres sont des objectifs initiaux à recaler après le prototype.
+
+## Sécurité et confidentialité
+
+- Liste blanche stricte des commandes IPC et des permissions Tauri ; pas d'accès réseau depuis la webview.
+- Fonds de plan et fichiers ouverts traités comme données non fiables (taille, format, décompression bornée).
+- Mises à jour signées. Données personnelles (clients) stockées uniquement en local.
+
+## Distribution
+
+| Système | Format | Point d'attention |
+|---|---|---|
+| Windows 10/11 | MSI ou NSIS signé | WebView2 présent sur Windows 11 ; installé au besoin sur Windows 10 |
+| macOS | DMG universel, signé et notarisé | Compte développeur Apple requis |
+| Linux | AppImage, .deb, éventuellement Flatpak | WebKitGTK : rendu et performances à tester tôt |
+
+## Deux cibles : desktop et web (ADR 0002)
+
+Le cœur Rust se compile en natif pour l'application desktop (Tauri) et en WebAssembly pour la version web (offres gratuite et étudiante). L'interface Svelte est la même ; elle appelle le cœur à travers une passerelle `CoreBridge` qui a deux implémentations. Les crates `core-*` ne font donc ni accès fichier, ni réseau, ni threads, ni lecture de l'horloge : ces services viennent de l'enveloppe. Les paliers d'offre sont des droits (`Entitlements`) passés au cœur, qui applique limites et mentions sur le PDF. Détails, budgets web et limites : `docs/adr/0002-cible-web.md`.

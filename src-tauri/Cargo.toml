@@ -1,0 +1,13 @@
+[package]
+name = "unifil-desktop"
+description = "Enveloppe desktop d'Unifil (Tauri) : fenêtre, fichiers, impression. Aucune règle métier ici."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+core-model = { path = "../crates/core-model" }
+tauri = { version = "2", features = [] }

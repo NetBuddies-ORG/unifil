@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Unifil — planche des symboles</title>
+<style>
+  body { font: 15px/1.4 system-ui, "Segoe UI", sans-serif; color: #1b2330; background: #f4f5f7; margin: 0; padding: 16px; }
+  h1 { font-size: 20px; margin: 0 0 4px; } p { color: #5d6878; margin: 0 0 16px; }
+  h2 { font-size: 15px; margin: 22px 0 8px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; }
+  .card { background: #fff; border: 1px solid #d5d9e0; border-radius: 8px; padding: 8px 4px; text-align: center; font-size: 12px; }
+  .card svg { width: 64px; height: 64px; display: block; margin: 0 auto 4px; }
+  .card b { display: block; font-size: 11px; color: #0b63ce; }
+  .card b.hors { color: #8a5a00; }
+  .sy { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+  .sy .fill { fill: currentColor; } .sy text { fill: currentColor; stroke: none; font-family: system-ui, sans-serif; }
+</style>
+</head>
+<body>
+<h1>Planche des symboles de la maquette</h1>
+<p>À comparer aux pages officielles dans <code>docs/reference/rgie-livre1-v07/</code>. Le repère bleu est celui du relevé (<code>docs/06-symboles-rgie.md</code>) ; « légende » signale un symbole absent du tableau 2.23.</p>
+<div id="out"></div>
+<script src="symbols.js"></script>
+<script>
+  const card = (k, n, id) => `<div class="card">${symIcon(k)}${n}<b class="${id ? '' : 'hors'}">${id || 'légende'}</b></div>`;
+  document.getElementById('out').innerHTML = CATS.filter(([k]) => k !== 'prets').map(([k, n]) =>
+    `<h2>${n}</h2><div class="grid">${CATALOG.filter((s) => s.cat === k).map((s) => card(s.k, s.n, s.id)).join('')}</div>`).join('')
+    + `<h2>Pose des câbles</h2><div class="grid">${Object.keys(POSE).map((k) => `<div class="card">${poseIcon(k)}${POSE[k].n}<b>${POSE[k].id}</b></div>`).join('')}</div>`
+    + `<h2>Structure</h2><div class="grid">${Object.keys(STRUCT).map((k) => card(k, k, '—')).join('')}</div>`;
+</script>
+</body>
+</html>
