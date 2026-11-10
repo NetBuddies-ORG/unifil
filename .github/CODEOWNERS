@@ -1,0 +1,9 @@
+# Fichiers qui font respecter la sécurité et la qualité, pour les personnes comme pour les agents.
+# Appliqué une fois que la protection de branche exige la revue d'un propriétaire ; d'ici là, ce fichier documente qui en répond.
+/.claude/settings.json            @buenoC6
+/.claude/hooks/                   @buenoC6
+/.claude/agents/securite.md       @buenoC6
+/AGENTS.md                        @buenoC6
+/CLAUDE.md                        @buenoC6
+/.github/                         @buenoC6
+/src-tauri/capabilities/          @buenoC6

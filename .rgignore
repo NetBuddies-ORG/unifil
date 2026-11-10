@@ -1,0 +1,8 @@
+# Fichiers secrets : ripgrep et l'outil Grep de Claude Code les ignorent (voir CLAUDE.md, « Fichiers sensibles »).
+**/.env*
+**/*.env
+**/*.pfx
+**/*.p12
+**/*.pem
+**/*.key
+!**/*.example

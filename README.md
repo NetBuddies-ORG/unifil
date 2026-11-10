@@ -47,6 +47,28 @@ pnpm dev:desktop
 
 ## État du prototype
 
-Ce que le squelette prouve : le même cœur et la même interface tournent sur les deux cibles, avec commandes annulables, repérage calculé, quatre règles RGIE référencées et une limite d'offre appliquée par le cœur.
+État au 11 novembre 2026.
 
-Ce qu'il ne fait pas encore : le dessin de l'unifilaire et du plan, la bibliothèque de symboles, le format de fichier `.unifil`, l'export PDF. Tout cela existe dans la maquette et reste à porter.
+Ce que le prototype fait, sur les deux cibles avec le même cœur et la même interface :
+
+- étapes Projet (mentions du cartouche), Installation et Dossier ;
+- schéma unifilaire dessiné à partir de la mise en page calculée par le cœur, avec zoom et déplacement ;
+- bibliothèque de symboles, ajout par les boutons « + » ou par glisser-déposer ;
+- compteur (réseau), parafoudre, différentiels, circuits, points, interrupteurs, appareils de tableau, type de câble et mode de pose ;
+- repérage automatique, annulation et rétablissement ;
+- règles RGIE référencées, affichées dans le panneau de vérification ;
+- dossier paginé (A4 ou A3) : feuilles du schéma, légende, liste des circuits, cartouche ;
+- limite d'offre appliquée par le cœur (version web : 5 circuits et filigrane, valeurs provisoires).
+
+Vérifié : version web manipulée dans le navigateur ; version desktop compilée et lancée sous Windows, sans manipulation complète de la fenêtre. Non vérifié : macOS, Linux, impression réelle en PDF.
+
+Ce qui reste à porter depuis la maquette :
+
+- PDF vectoriel produit par le cœur (aujourd'hui l'export passe par l'impression du navigateur) ;
+- plan de position (murs, fond de plan, niveaux) ;
+- fichier `.unifil` (aujourd'hui rien n'est enregistré côté desktop ; `localStorage` côté web) ;
+- circuits tout faits et réglages rapides ;
+- options de prise (sécurité enfant, étanche, interrupteur, terre masquée), texte libre ;
+- signatures, version automatique, saut de page manuel ;
+- bibliothèque élargie (alarme, parlophonie, domotique), plusieurs tableaux ;
+- traductions NL et DE.
