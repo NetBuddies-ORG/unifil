@@ -405,9 +405,9 @@ mod tests {
         // The socket and the board.
         assert_eq!(to_place(&d), Some((Severity::Warning, 2, "3.1.2.3 a")));
         let (floor, point) = (d.floors[0].id, d.circuits[0].points[0].id);
-        apply(&mut d, &Command::Place { floor, what: Placed::Point { point }, x: 100, y: 100 }).unwrap();
+        apply(&mut d, &Command::Place { floor, what: Placed::Point { point }, x: 100, y: 100, angle: 0 }).unwrap();
         let board = d.main_board();
-        apply(&mut d, &Command::Place { floor, what: Placed::Board { board }, x: 300, y: 100 }).unwrap();
+        apply(&mut d, &Command::Place { floor, what: Placed::Board { board }, x: 300, y: 100, angle: 0 }).unwrap();
         assert_eq!(to_place(&d), None);
     }
 

@@ -379,7 +379,7 @@ mod tests {
         e.handle(Request::Apply { command: Command::AddPoint { circuit: c, kind: "socket".into() } }).unwrap();
         let (floor, point) = (e.document().floors[0].id, e.document().circuits[0].points[0].id);
         assert_eq!(e.view().plans[0].remaining, 2, "the socket and the board");
-        e.handle(Request::Apply { command: Command::Place { floor, what: Placed::Point { point }, x: 120, y: 80 } }).unwrap();
+        e.handle(Request::Apply { command: Command::Place { floor, what: Placed::Point { point }, x: 120, y: 80, angle: 0 } }).unwrap();
         let plan = &e.view().plans[0];
         assert_eq!((plan.items.len(), plan.items[0].label.as_str(), plan.items[0].drawing.as_str(), plan.remaining), (1, "A", "socket", 1));
         // The plan request travels as JSON like any other command.

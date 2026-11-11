@@ -5,14 +5,21 @@
   import { untrack } from 'svelte';
   import { t } from './i18n';
   import { drawings } from './symbols.svelte';
-  import type { Command, Placed, ToPlace, View } from './types';
+  import type { Command, Mount, OpeningKind, Placed, PlanOpening, Stroke, ToPlace, View } from './types';
 
   let { view, run, message }: { view: View; run: (command: Command) => Promise<boolean>; message: string } = $props();
 
   /** Limites du cœur (`PLAN_MAX_CM`, `MIN_WALL_CM`) et pas de l'aimantation, en centimètres. */
   const MAX = 10_000, MIN_WALL = 10, GRID = 10;
   type P = { x: number; y: number };
-  type Tool = 'select' | 'wall' | 'room';
+  type Tool = 'select' | 'wall' | OpeningKind | 'stair' | 'room';
+  /** Où un symbole se pose : son centre et son angle (degrés, sens horaire). */
+  type Spot = P & { angle: number };
+  /** Un emplacement d'ouverture sur un mur, pour l'aperçu : le cœur le recalcule à la commande. */
+  type Slot = { wall: number; at: number; x1: number; y1: number; x2: number; y2: number };
+  /** Largeur d'une nouvelle ouverture, pour l'aperçu seulement (`plan::default_width` décide). */
+  const WIDTHS: Record<OpeningKind, number> = { door: 80, window: 120, garage: 240 };
+  const isOpening = (name: Tool): name is OpeningKind => name in WIDTHS;
 
   // Un niveau pour l'instant : le premier.
   const plan = $derived(view.plans?.[0]);
@@ -30,14 +37,19 @@
   let wallFrom = $state<P | null>(null);
   /** Le pointeur sur le plan, aimanté. */
   let hover = $state<P | null>(null);
-  let sel = $state<{ t: 'item' | 'wall' | 'room'; id: number } | null>(null);
+  /** Où le symbole armé se poserait : collé au mur proche, sinon sur la grille. */
+  let ghost = $state<Spot | null>(null);
+  /** Où l'ouverture de l'outil en cours se poserait. */
+  let aim = $state<Slot | null>(null);
+  let sel = $state<{ t: 'item' | 'wall' | 'room' | 'opening' | 'stair'; id: number } | null>(null);
   let naming = $state<{ x: number; y: number; name: string } | null>(null);
   let space = $state(false);
   type Drag =
     | { t: 'pan'; x0: number; y0: number; cx: number; cy: number }
-    | { t: 'item' | 'room'; id: number; dx: number; dy: number; x: number; y: number; moved: boolean }
+    | { t: 'item' | 'room' | 'stair'; id: number; dx: number; dy: number; x: number; y: number; angle: number; moved: boolean }
+    | { t: 'opening'; id: number; width: number; slot: Slot | null; moved: boolean }
     | { t: 'corner'; fx: number; fy: number; x: number; y: number; moved: boolean }
-    | { t: 'list'; what: Placed; drawing: string; x0: number; y0: number; sx: number; sy: number; active: boolean };
+    | { t: 'list'; what: Placed; drawing: string; mount: Mount | null; x0: number; y0: number; sx: number; sy: number; active: boolean };
   let drag = $state<Drag | null>(null);
   /** Le geste est relâché, la commande part : plus rien ne bouge jusqu'à la réponse. */
   let released = false;
@@ -46,12 +58,16 @@
   const selItem = $derived(sel?.t === 'item' ? plan?.items.find((i) => i.id === sel!.id) : undefined);
   const selWall = $derived(sel?.t === 'wall' ? plan?.walls.find((i) => i.id === sel!.id) : undefined);
   const selRoom = $derived(sel?.t === 'room' ? plan?.rooms.find((i) => i.id === sel!.id) : undefined);
+  const selOpening = $derived(sel?.t === 'opening' ? plan?.openings.find((i) => i.id === sel!.id) : undefined);
+  const selStair = $derived(sel?.t === 'stair' ? plan?.stairs.find((i) => i.id === sel!.id) : undefined);
   const armedEntry = $derived(plan?.to_place.find((e) => same(e.what, armed)));
   /** Taille d'un symbole : celle du cœur, sans jamais descendre sous 22 px à l'écran. */
   const size = $derived(plan && cam ? Math.max(plan.symbol_cm, 22 / cam.k) : 60);
   const px = (n: number) => n / (cam?.k ?? 1);
-  const hint = $derived(armedEntry ? t('plan.hint.place', { name: [armedEntry.label, t(armedEntry.name)].filter(Boolean).join(' ') })
-    : tool === 'wall' ? t(wallFrom ? 'plan.hint.wallNext' : 'plan.hint.wall') : tool === 'room' ? t('plan.hint.room') : t('plan.hint.select'));
+  const hint = $derived(armedEntry ? t('plan.hint.place', { name: [armedEntry.label, t(armedEntry.name)].filter(Boolean).join(' ') }) + (armedEntry.mount ? ' ' + t('plan.hint.stick') : '')
+    : tool === 'wall' ? t(wallFrom ? 'plan.hint.wallNext' : 'plan.hint.wall') : tool === 'room' ? t('plan.hint.room')
+    : isOpening(tool) ? t('plan.hint.opening', { name: t('plan.opening.' + tool) }) : tool === 'stair' ? t('plan.hint.stair') : t('plan.hint.select'));
+  const path = (lines: Stroke[]) => lines.map((l) => 'M' + l.map((p) => p.join(' ')).join('L')).join('');
 
   function fit() {
     if (!plan || !w || !h) return;
@@ -98,6 +114,43 @@
     return { p: { x, y }, corner: false };
   }
 
+  /** Le mur le plus proche du point : où le point s'y projette (`along`, depuis le départ du mur) et de quel côté il est. */
+  function nearest(p: P) {
+    let best: { wall: { id: number; x1: number; y1: number }; ux: number; uy: number; len: number; along: number; d: number; side: number } | null = null;
+    for (const wall of plan?.walls ?? []) {
+      const dx = wall.x2 - wall.x1, dy = wall.y2 - wall.y1, len = Math.hypot(dx, dy);
+      if (!len) continue;
+      const ux = dx / len, uy = dy / len;
+      const along = Math.max(0, Math.min(len, (p.x - wall.x1) * ux + (p.y - wall.y1) * uy));
+      const rx = p.x - wall.x1 - ux * along, ry = p.y - wall.y1 - uy * along, d = Math.hypot(rx, ry);
+      if (!best || d < best.d) best = { wall, ux, uy, len, along, d, side: rx * -uy + ry * ux < 0 ? -1 : 1 };
+    }
+    return best;
+  }
+
+  /** Colle un symbole au mur proche, dos au mur, du côté du pointeur ; loin d'un mur (ou avec Maj), il va sur la grille et garde `angle`. */
+  function stick(p: P, mount: Mount | null, free: boolean, angle = 0): Spot {
+    const near = mount && !free ? nearest(p) : null;
+    if (!mount || !near || near.d > Math.max(50, 20 / cam!.k)) return { x: grid(p.x), y: grid(p.y), angle };
+    const along = Math.round(near.along / 5) * 5, nx = -near.uy * near.side, ny = near.ux * near.side;
+    const turn = Math.round((Math.atan2(-nx, ny) * 180) / Math.PI) + mount.turn;
+    return {
+      x: clamp(Math.round(near.wall.x1 + near.ux * along + nx * mount.offset_cm)),
+      y: clamp(Math.round(near.wall.y1 + near.uy * along + ny * mount.offset_cm)),
+      angle: ((turn % 360) + 360) % 360,
+    };
+  }
+
+  /** Où une ouverture de cette largeur se poserait sur le mur proche du pointeur. */
+  function slotAt(p: P, width: number): Slot | null {
+    const near = nearest(p);
+    if (!near || near.d > Math.max(60, 24 / cam!.k) || near.len < 30) return null;
+    const len = Math.round(near.len), wide = Math.min(width, len);
+    const at = Math.max(0, Math.min(len - wide, Math.round((near.along - wide / 2) / 5) * 5));
+    const { wall, ux, uy } = near;
+    return { wall: wall.id, at, x1: wall.x1 + ux * at, y1: wall.y1 + uy * at, x2: wall.x1 + ux * (at + wide), y2: wall.y1 + uy * (at + wide) };
+  }
+
   function zoom(f: number, cx = w / 2, cy = h / 2) {
     if (!cam) return;
     const k = Math.max(0.04, Math.min(4, cam.k * f));
@@ -117,10 +170,10 @@
   }
 
   /** Pose un symbole. Depuis la liste armée, on enchaîne : le même tant qu'il en reste, puis le suivant. */
-  async function place(what: Placed, x: number, y: number) {
+  async function place(what: Placed, spot: Spot) {
     if (!plan) return;
     const index = plan.to_place.findIndex((e) => same(e.what, what));
-    if (!(await run({ type: 'place', floor: plan.floor, what, x, y })) || !armed) return;
+    if (!(await run({ type: 'place', floor: plan.floor, what, x: spot.x, y: spot.y, angle: spot.angle })) || !armed) return;
     const list = view.plans[0]?.to_place ?? [];
     armed = list.some((e) => same(e.what, what)) ? what : (list[Math.min(Math.max(index, 0), list.length - 1)]?.what ?? null);
   }
@@ -132,8 +185,18 @@
     if (e.button === 1 || (e.button === 0 && space)) { e.preventDefault(); startPan(e); return; }
     if (e.button !== 0) return;
     const p = at(e);
-    if (armed) { await place(armed, grid(p.x), grid(p.y)); return; }
-    if (tool === 'wall') {
+    if (armed) { await place(armed, stick(p, armedEntry?.mount ?? null, e.shiftKey)); return; }
+    if (isOpening(tool)) {
+      const s = slotAt(p, WIDTHS[tool]);
+      if (s) await run({ type: 'add_opening', wall: s.wall, kind: tool, at: s.at });
+    } else if (tool === 'stair') {
+      // L'escalier posé est aussitôt choisi : sa taille et son sens se règlent dans la fiche.
+      if (await run({ type: 'add_stair', floor: plan.floor, x: grid(p.x), y: grid(p.y) })) {
+        const added = view.plans[0]?.stairs.at(-1);
+        tool = 'select';
+        sel = added ? { t: 'stair', id: added.id } : null;
+      }
+    } else if (tool === 'wall') {
       const s = snapWall(p, wallFrom, e.shiftKey);
       const from = wallFrom;
       if (!from) { wallFrom = s.p; hover = s.p; return; }
@@ -151,13 +214,19 @@
   }
 
   /** Clic sur un élément du plan : on le choisit et on peut le glisser. Hors de l'outil « Sélectionner », le clic va au plan. */
-  function pick(e: PointerEvent, t: 'item' | 'wall' | 'room', id: number, x = 0, y = 0) {
+  function pick(e: PointerEvent, t: 'item' | 'wall' | 'room' | 'stair', id: number, x = 0, y = 0, angle = 0) {
     if (tool !== 'select' || armed || space || e.button !== 0 || !cam) return;
     e.stopPropagation();
     sel = { t, id };
     if (t === 'wall') return;
     const p = at(e);
-    drag = { t, id, dx: x - p.x, dy: y - p.y, x, y, moved: false };
+    drag = { t, id, dx: x - p.x, dy: y - p.y, x, y, angle, moved: false };
+  }
+  function pickOpening(e: PointerEvent, o: PlanOpening) {
+    if (tool !== 'select' || armed || space || e.button !== 0 || !cam) return;
+    e.stopPropagation();
+    sel = { t: 'opening', id: o.id };
+    drag = { t: 'opening', id: o.id, width: o.width_cm, slot: null, moved: false };
   }
   function grab(e: PointerEvent, c: P) {
     if (e.button !== 0) return;
@@ -172,14 +241,24 @@
     if (drag?.t === 'list') {
       drag.sx = e.clientX; drag.sy = e.clientY;
       if (Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) > 6) drag.active = true;
-    } else if (drag?.t === 'item' || drag?.t === 'room') {
+    } else if (drag?.t === 'item') {
+      const id = drag.id, mount = plan?.items.find((i) => i.id === id)?.mount ?? null;
+      const s = stick({ x: p.x + drag.dx, y: p.y + drag.dy }, mount, e.shiftKey, drag.angle);
+      if (s.x !== drag.x || s.y !== drag.y || s.angle !== drag.angle) { drag.x = s.x; drag.y = s.y; drag.angle = s.angle; drag.moved = true; }
+    } else if (drag?.t === 'room' || drag?.t === 'stair') {
       const x = grid(p.x + drag.dx), y = grid(p.y + drag.dy);
       if (x !== drag.x || y !== drag.y) { drag.x = x; drag.y = y; drag.moved = true; }
+    } else if (drag?.t === 'opening') {
+      const s = slotAt(p, drag.width);
+      if (s) { drag.slot = s; drag.moved = true; }
     } else if (drag?.t === 'corner') {
       const s = snapWall(p, null, true, { x: drag.fx, y: drag.fy }).p;
       drag.x = s.x; drag.y = s.y; drag.moved = s.x !== drag.fx || s.y !== drag.fy;
     }
-    hover = !inside(e) ? null : tool === 'wall' && !armed ? snapWall(p, wallFrom, e.shiftKey).p : { x: grid(p.x), y: grid(p.y) };
+    const on = inside(e);
+    hover = !on ? null : tool === 'wall' && !armed ? snapWall(p, wallFrom, e.shiftKey).p : { x: grid(p.x), y: grid(p.y) };
+    ghost = on && armedEntry ? stick(p, armedEntry.mount, e.shiftKey) : null;
+    aim = on && !armed && isOpening(tool) ? slotAt(p, WIDTHS[tool]) : null;
   }
 
   async function up(e: PointerEvent) {
@@ -187,13 +266,15 @@
     if (!d || !plan || released) return;
     released = true;
     try {
-      if (d.t === 'item' && d.moved) await run({ type: 'move_placement', placement: d.id, x: d.x, y: d.y });
+      if (d.t === 'item' && d.moved) await run({ type: 'move_placement', placement: d.id, x: d.x, y: d.y, angle: d.angle });
       else if (d.t === 'room' && d.moved) await run({ type: 'move_room', room: d.id, x: d.x, y: d.y });
+      else if (d.t === 'stair' && d.moved) await run({ type: 'move_stair', stair: d.id, x: d.x, y: d.y });
+      else if (d.t === 'opening' && d.moved && d.slot) await run({ type: 'move_opening', opening: d.id, wall: d.slot.wall, at: d.slot.at });
       else if (d.t === 'corner' && d.moved) await run({ type: 'move_corner', floor: plan.floor, x: d.fx, y: d.fy, to_x: d.x, to_y: d.y });
       else if (d.t === 'list' && d.active) {
         skipClick = true;
         setTimeout(() => (skipClick = false));
-        if (inside(e)) { const p = at(e); await place(d.what, grid(p.x), grid(p.y)); }
+        if (inside(e)) await place(d.what, stick(at(e), d.mount, e.shiftKey));
       }
     } finally {
       drag = null;
@@ -207,7 +288,7 @@
     tool = 'select'; wallFrom = null; naming = null; sel = null;
   }
   function choose(next: Tool) {
-    tool = next; armed = null; wallFrom = null; naming = null;
+    tool = next; armed = null; wallFrom = null; naming = null; aim = null; ghost = null;
     if (next !== 'select') sel = null;
   }
 
@@ -219,8 +300,25 @@
   async function removeSelected() {
     const s = sel;
     if (!s) return;
-    const command: Command = s.t === 'item' ? { type: 'remove_placement', placement: s.id } : s.t === 'wall' ? { type: 'remove_wall', wall: s.id } : { type: 'remove_room', room: s.id };
+    const command: Command = s.t === 'item' ? { type: 'remove_placement', placement: s.id } : s.t === 'wall' ? { type: 'remove_wall', wall: s.id }
+      : s.t === 'opening' ? { type: 'remove_opening', opening: s.id } : s.t === 'stair' ? { type: 'remove_stair', stair: s.id } : { type: 'remove_room', room: s.id };
     if (await run(command)) sel = null;
+  }
+  const centimetres = (text: string) => Math.round(parseFloat(text.replace(',', '.')) * 100);
+  function setWidth(opening: number, text: string) {
+    const cm = centimetres(text);
+    if (Number.isFinite(cm) && cm > 0) run({ type: 'set_opening_width', opening, width_cm: cm });
+  }
+  /** Change une mesure ou le sens de l'escalier choisi ; ce qui n'est pas donné reste. */
+  function setStair(change: { width?: string; length?: string; turn?: boolean }) {
+    const s = selStair;
+    if (!s) return;
+    const width_cm = change.width === undefined ? s.width_cm : centimetres(change.width), length_cm = change.length === undefined ? s.length_cm : centimetres(change.length);
+    if (Number.isFinite(width_cm) && Number.isFinite(length_cm)) run({ type: 'set_stair', stair: s.id, width_cm, length_cm, angle: (s.angle + (change.turn ? 90 : 0)) % 360 });
+  }
+  function turnItem() {
+    const i = selItem;
+    if (i) run({ type: 'move_placement', placement: i.id, x: i.x, y: i.y, angle: (i.angle + 90) % 360 });
   }
   function setLength(wall: number, text: string) {
     const cm = Math.round(parseFloat(text.replace(',', '.')) * 100);
@@ -238,10 +336,12 @@
   }
 
   // Ce qui est glissé se dessine où il est tenu, avant que le cœur ne l'enregistre.
-  const held = (t: 'item' | 'room', id: number, x: number, y: number): P => (drag && drag.t === t && drag.id === id && drag.moved ? { x: drag.x, y: drag.y } : { x, y });
+  const held = (t: 'item' | 'room' | 'stair', id: number, x: number, y: number, angle = 0): Spot => (drag && drag.t === t && drag.id === id && drag.moved ? { x: drag.x, y: drag.y, angle: drag.angle } : { x, y, angle });
+  /** L'emplacement montré en aperçu : celui de l'outil, ou celui de l'ouverture qu'on glisse. */
+  const slot = $derived(drag?.t === 'opening' ? (drag.moved ? drag.slot : null) : aim);
   const end = (x: number, y: number): P => (drag?.t === 'corner' && drag.moved && x === drag.fx && y === drag.fy ? { x: drag.x, y: drag.y } : { x, y });
   const focus = (node: HTMLInputElement) => { node.focus(); };
-  const TOOLS: Tool[] = ['select', 'wall', 'room'];
+  const TOOLS: Tool[] = ['select', 'wall', 'door', 'window', 'garage', 'stair', 'room'];
 </script>
 
 <svelte:window onkeydown={key} onkeyup={(e) => { if (e.code === 'Space') space = false; }} onpointermove={move} onpointerup={up} />
@@ -281,7 +381,7 @@
         <div class="rows">
           {#each plan.to_place as entry (entry.what.t + ('point' in entry.what ? entry.what.point : ''))}
             <button class="row" class:on={same(entry.what, armed)} aria-pressed={same(entry.what, armed)} onclick={() => arm(entry)}
-              onpointerdown={(e) => { if (e.button === 0) drag = { t: 'list', what: entry.what, drawing: entry.drawing, x0: e.clientX, y0: e.clientY, sx: e.clientX, sy: e.clientY, active: false }; }}>
+              onpointerdown={(e) => { if (e.button === 0) drag = { t: 'list', what: entry.what, drawing: entry.drawing, mount: entry.mount, x0: e.clientX, y0: e.clientY, sx: e.clientX, sy: e.clientY, active: false }; }}>
               <svg viewBox="0 0 40 40" aria-hidden="true"><g class="sy">{@html draw(entry.drawing)}</g></svg>
               <span class="what">{#if entry.label}<b>{entry.label}</b>{/if}{t(entry.name)}</span>
               {#if entry.total > 1}<span class="left">{t('plan.left', { n: entry.remaining, total: entry.total })}</span>{/if}
@@ -296,7 +396,7 @@
 
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div class="stage" class:draw={tool !== 'select' || !!armed} class:pan={drag?.t === 'pan' || space} bind:this={stage} bind:clientWidth={w} bind:clientHeight={h}
-      use:wheel onpointerdown={down} onpointerleave={() => (hover = null)}>
+      use:wheel onpointerdown={down} onpointerleave={() => { hover = null; ghost = null; aim = null; }}>
       {#if plan && cam}
         {@const minor = cam.k * 50 >= 10 ? 50 : 100}
         <svg viewBox="{cam.x} {cam.y} {w / cam.k} {h / cam.k}" width={w} height={h} role="img" aria-label={t('dossier.plan')}>
@@ -319,6 +419,26 @@
             {/if}
           {/each}
 
+          <!-- Portes et fenêtres : le mur est effacé sur leur largeur, puis les traits du cœur sont dessinés. -->
+          {#each plan.openings as o (o.id)}
+            <g class="opening" class:on={sel?.t === 'opening' && sel.id === o.id} class:away={drag?.t === 'opening' && drag.id === o.id && drag.moved}>
+              <line class="gap" x1={o.x1} y1={o.y1} x2={o.x2} y2={o.y2} stroke-width={Math.max(plan.wall_cm, px(2)) + px(1)} />
+              <path class="thin" d={path(o.lines)} />
+              <line class="hit" x1={o.x1} y1={o.y1} x2={o.x2} y2={o.y2} stroke-width={Math.max(plan.wall_cm, px(16))} style="stroke-linecap:butt" onpointerdown={(e) => pickOpening(e, o)} />
+            </g>
+          {/each}
+          {#if slot}
+            <line class="slot" x1={slot.x1} y1={slot.y1} x2={slot.x2} y2={slot.y2} stroke-width={Math.max(plan.wall_cm, px(4))} />
+          {/if}
+
+          {#each plan.stairs as stair (stair.id)}
+            {@const p = held('stair', stair.id, stair.x, stair.y)}
+            <g class="stair" class:on={sel?.t === 'stair' && sel.id === stair.id} transform="translate({p.x - stair.x} {p.y - stair.y})" onpointerdown={(e) => pick(e, 'stair', stair.id, stair.x, stair.y)}>
+              <polygon points={stair.outline.map((c) => c.join(',')).join(' ')} />
+              <path class="thin" d={path(stair.lines)} />
+            </g>
+          {/each}
+
           {#each plan.rooms as room (room.id)}
             {@const p = held('room', room.id, room.x, room.y)}
             <text class="room" class:on={sel?.t === 'room' && sel.id === room.id} x={p.x} y={p.y + px(5)} font-size={Math.max(22, px(13))} text-anchor="middle"
@@ -326,11 +446,11 @@
           {/each}
 
           {#each plan.items as item (item.id)}
-            {@const p = held('item', item.id, item.x, item.y)}
-            <g class="item" class:on={sel?.t === 'item' && sel.id === item.id} onpointerdown={(e) => pick(e, 'item', item.id, item.x, item.y)}>
+            {@const p = held('item', item.id, item.x, item.y, item.angle)}
+            <g class="item" class:on={sel?.t === 'item' && sel.id === item.id} onpointerdown={(e) => pick(e, 'item', item.id, item.x, item.y, item.angle)}>
               <rect class="halo" x={p.x - size / 2 - px(3)} y={p.y - size / 2 - px(3)} width={size + px(6)} height={size + px(6)} rx={px(4)} />
-              <g class="sy" transform="translate({p.x - size / 2} {p.y - size / 2}) scale({size / 40})" style="stroke-width: {Math.max(1.6, (1.4 * 40) / (size * cam.k))}">{@html draw(item.drawing)}</g>
-              {#if item.label}<text class="label" x={p.x + size * 0.42} y={p.y + size / 2} font-size={Math.max(18, px(12))}>{item.label}</text>{/if}
+              <g class="sy" transform="translate({p.x - size / 2} {p.y - size / 2}) scale({size / 40}) rotate({p.angle} 20 20)" style="stroke-width: {Math.max(1.6, (1.4 * 40) / (size * cam.k))}">{@html draw(item.drawing)}</g>
+              {#if item.label}<text class="label" x={p.x + size * item.label_at[0]} y={p.y + size * item.label_at[1] + Math.max(18, px(12)) * 0.35} font-size={Math.max(18, px(12))} text-anchor={item.label_anchor}>{item.label}</text>{/if}
             </g>
           {/each}
 
@@ -348,12 +468,12 @@
             {/if}
             <circle class="dot" cx={hover.x} cy={hover.y} r={px(4)} />
           {/if}
-          {#if armedEntry && hover && !drag}
-            <g class="sy ghost" transform="translate({hover.x - size / 2} {hover.y - size / 2}) scale({size / 40})" style="stroke-width: {Math.max(1.6, (1.4 * 40) / (size * cam.k))}">{@html draw(armedEntry.drawing)}</g>
+          {#if armedEntry && ghost && !drag}
+            <g class="sy ghost" transform="translate({ghost.x - size / 2} {ghost.y - size / 2}) scale({size / 40}) rotate({ghost.angle} 20 20)" style="stroke-width: {Math.max(1.6, (1.4 * 40) / (size * cam.k))}">{@html draw(armedEntry.drawing)}</g>
           {/if}
         </svg>
 
-        {#if !plan.walls.length && !plan.items.length && !plan.rooms.length && !wallFrom && !armed}
+        {#if !plan.walls.length && !plan.items.length && !plan.rooms.length && !plan.stairs.length && !wallFrom && !armed}
           <div class="empty"><b>{t('plan.empty')}</b><span>{t('plan.emptyText')}</span></div>
         {/if}
 
@@ -363,13 +483,40 @@
             onkeydown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); else if (e.key === 'Escape') { naming = null; } }} />
         {/if}
 
-        {#if selItem || selWall || selRoom}
+        {#if selItem || selWall || selRoom || selOpening || selStair}
           <!-- svelte-ignore a11y_no_static_element_interactions -->
           <div class="card" onpointerdown={(e) => e.stopPropagation()}>
             {#if selItem}
               <h2>{t(selItem.name)}{#if selItem.label}<span>{selItem.label}</span>{/if}</h2>
+              <button class="plain" onclick={turnItem}>{t('plan.turn')}</button>
               <p>{t('plan.takeOffHelp')}</p>
               <button class="danger" onclick={removeSelected}>{t('plan.takeOff')}</button>
+            {:else if selOpening}
+              <h2>{t('plan.opening.' + selOpening.kind)}</h2>
+              {#key selOpening.id + ':' + selOpening.width_cm}
+                <label>{t('plan.width')}
+                  <input inputmode="decimal" value={metres(selOpening.width_cm)} onchange={(e) => setWidth(selOpening.id, e.currentTarget.value)}
+                    onkeydown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
+                </label>
+              {/key}
+              <p>{t('plan.openingHelp')}</p>
+              {#if selOpening.kind === 'door'}<button class="plain" onclick={() => run({ type: 'flip_opening', opening: selOpening.id })}>{t('plan.flip')}</button>{/if}
+              <button class="danger" onclick={removeSelected}>{t('plan.removeOpening')}</button>
+            {:else if selStair}
+              <h2>{t('plan.stair')}</h2>
+              {#key selStair.id + ':' + selStair.width_cm + ':' + selStair.length_cm}
+                <label>{t('plan.width')}
+                  <input inputmode="decimal" value={metres(selStair.width_cm)} onchange={(e) => setStair({ width: e.currentTarget.value })}
+                    onkeydown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
+                </label>
+                <label>{t('plan.stairLength')}
+                  <input inputmode="decimal" value={metres(selStair.length_cm)} onchange={(e) => setStair({ length: e.currentTarget.value })}
+                    onkeydown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
+                </label>
+              {/key}
+              <p>{t('plan.stairHelp')}</p>
+              <button class="plain" onclick={() => setStair({ turn: true })}>{t('plan.turn')}</button>
+              <button class="danger" onclick={removeSelected}>{t('plan.removeStair')}</button>
             {:else if selWall}
               <h2>{t('plan.wall')}</h2>
               {#key selWall.id + ':' + selWall.length_cm}
@@ -416,7 +563,7 @@
   .bar { display: flex; align-items: center; gap: 16px; min-height: 48px; padding: 6px 24px 6px 12px; border-bottom: 1px solid var(--line); background: var(--panel); }
   .spacer { flex: 1; }
   .seg { display: flex; border: 1px solid var(--line-strong); border-radius: var(--radius); overflow: hidden; }
-  .seg button { min-height: 32px; padding: 0 12px; border: 0; border-radius: 0; background: transparent; font-size: 13px; color: var(--text-2); }
+  .seg button { min-height: 32px; padding: 0 12px; white-space: nowrap; border: 0; border-radius: 0; background: transparent; font-size: 13px; color: var(--text-2); }
   .seg button + button { border-left: 1px solid var(--line); }
   .seg button:hover { background: var(--hover); }
   .seg button.on { background: var(--accent-bg); color: var(--accent); font-weight: 600; }
@@ -452,7 +599,15 @@
   .wall { stroke: #1b2330; stroke-linecap: square; pointer-events: none; }
   .wall.on { stroke: var(--accent); }
   .hit { stroke: transparent; stroke-linecap: square; }
-  .stage:not(.draw) .hit, .stage:not(.draw) .item, .stage:not(.draw) .room { cursor: pointer; }
+  .stage:not(.draw) .hit, .stage:not(.draw) .item, .stage:not(.draw) .room, .stage:not(.draw) .stair { cursor: pointer; }
+  .gap { stroke: #fff; pointer-events: none; }
+  .thin { fill: none; stroke: #1b2330; stroke-width: 1.5px; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; pointer-events: none; }
+  .opening.on .thin, .stair.on .thin { stroke: var(--accent); }
+  .opening.away { opacity: .3; }
+  .slot { stroke: var(--accent); opacity: .55; pointer-events: none; }
+  .stair polygon { fill: #fff; stroke: none; }
+  .stair.on polygon { fill: var(--accent-bg); }
+  .plain { display: block; min-height: 32px; margin: 4px 0 8px; padding: 0 12px; font-size: 13px; }
   .rubber { stroke: var(--accent); stroke-linecap: square; opacity: .55; pointer-events: none; }
   .dot { fill: var(--accent); pointer-events: none; }
   .measure { fill: var(--muted); font-family: var(--font); font-variant-numeric: tabular-nums; pointer-events: none; paint-order: stroke; stroke: #fff; stroke-width: 3px; vector-effect: non-scaling-stroke; }

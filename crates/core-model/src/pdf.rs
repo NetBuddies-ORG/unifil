@@ -563,10 +563,15 @@ fn sheet(c: &mut Canvas, sheet: &Sheet, scenes: &[Scene], texts: &Texts) {
                 c.text(*x, *y, text, *size, if *bold { Style::Bold } else { Style::Regular }, anchor, *rotate);
                 c.restore();
             }
-            Item::Symbol { x, y, scale, key } => {
+            Item::Symbol { x, y, scale, key, rotate } => {
                 c.save();
                 c.translate(*x, *y);
                 c.scale(*scale, *scale);
+                if *rotate != 0.0 {
+                    c.translate(20.0, 20.0);
+                    c.rotate(*rotate);
+                    c.translate(-20.0, -20.0);
+                }
                 c.fragment(&symbols::for_legend(key));
                 c.restore();
             }

@@ -375,6 +375,44 @@ pub struct Placement {
     pub what: Placed,
     pub x: i32,
     pub y: i32,
+    /// Degrees, clockwise, around its centre (0 to 359): a symbol against a wall turns its back to it.
+    #[serde(default)]
+    pub angle: u16,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OpeningKind {
+    Door,
+    Window,
+    Garage,
+}
+
+/// A door, a window or a garage door: a stretch of a wall, so it follows the wall wherever it goes.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Opening {
+    pub id: Id,
+    pub wall: Id,
+    pub kind: OpeningKind,
+    /// Distance from the start of the wall to the near edge of the opening, in centimetres.
+    pub at: i32,
+    pub width_cm: i32,
+    /// A door only: bit 0, hinged at the far edge; bit 1, opening on the other side of the wall.
+    #[serde(default)]
+    pub flip: u8,
+}
+
+/// A straight flight of stairs; `x`, `y` is its centre. At angle 0 the arrow (going up) points to the top of the plan.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Stair {
+    pub id: Id,
+    pub x: i32,
+    pub y: i32,
+    pub width_cm: i32,
+    pub length_cm: i32,
+    /// Degrees, clockwise (0 to 359).
+    #[serde(default)]
+    pub angle: u16,
 }
 
 /// One level of the dwelling. A document has one level for now; the file already holds a list.
@@ -389,11 +427,15 @@ pub struct Floor {
     pub rooms: Vec<Room>,
     #[serde(default)]
     pub placements: Vec<Placement>,
+    #[serde(default)]
+    pub openings: Vec<Opening>,
+    #[serde(default)]
+    pub stairs: Vec<Stair>,
 }
 
 impl Floor {
     pub fn new(id: Id) -> Self {
-        Floor { id, name: String::new(), walls: vec![], rooms: vec![], placements: vec![] }
+        Floor { id, name: String::new(), walls: vec![], rooms: vec![], placements: vec![], openings: vec![], stairs: vec![] }
     }
 }
 
@@ -420,6 +462,9 @@ pub struct Document {
     pub floors: Vec<Floor>,
 }
 
+/// 10 (11 November 2026): doors, windows, garage doors and stairs on the plan (`Floor::openings`,
+/// `Floor::stairs`) and the angle of a symbol (`Placement::angle`). A format 9 file opens as it was: no opening,
+/// no stairs, every symbol upright.
 /// 9 (11 November 2026): a light switched by the switch of another light (`Point::switched_with`) and the number
 /// of intermediate switches of a two-way chain (`Point::intermediates`). A format 8 file opens as it was: every
 /// light has its own switch, a chain has one intermediate.
@@ -433,7 +478,7 @@ pub struct Document {
 /// level: every point is still to place.
 /// 5 (11 November 2026): socket options on a point. A format 4 file opens as it was: its sockets get the
 /// default options (earth and child protection), which is how they were drawn.
-pub const FORMAT_VERSION: u32 = 9;
+pub const FORMAT_VERSION: u32 = 10;
 
 /// A differential, or a sub-board's feed: what a circuit hangs on, and what a differential sits under.
 #[derive(Clone, Copy, Debug, PartialEq)]

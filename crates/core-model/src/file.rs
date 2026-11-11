@@ -130,6 +130,8 @@ pub fn blank_plan(doc: &mut Document) {
         f.walls.clear();
         f.rooms.clear();
         f.placements.clear();
+        f.openings.clear();
+        f.stairs.clear();
     }
 }
 
@@ -221,6 +223,7 @@ pub fn validate(doc: &Document) -> Result<(), CoreError> {
         .chain(doc.circuits.iter().flat_map(|c| c.points.iter().map(|p| p.id)))
         .chain(doc.floors.iter().flat_map(|f| {
             std::iter::once(f.id).chain(f.walls.iter().map(|w| w.id)).chain(f.rooms.iter().map(|r| r.id)).chain(f.placements.iter().map(|p| p.id))
+                .chain(f.openings.iter().map(|o| o.id)).chain(f.stairs.iter().map(|s| s.id))
         }))
         .all(|id| id < doc.next_id && ids.insert(id));
     if !ids_ok || !plan::valid(doc) {
@@ -550,7 +553,7 @@ mod tests {
         let mut doc = sample();
         let floor = doc.floors[0].id;
         let board = doc.main_board();
-        apply(&mut doc, &Command::Place { floor, what: Placed::Board { board }, x: 50, y: 50 }).unwrap();
+        apply(&mut doc, &Command::Place { floor, what: Placed::Board { board }, x: 50, y: 50, angle: 0 }).unwrap();
         let old = tamper(&doc, |f| {
             f["format"] = 6.into();
             f["document"]["format"] = 6.into();
@@ -574,7 +577,7 @@ mod tests {
         let (floor, point) = (doc.floors[0].id, doc.circuits[0].points[0].id);
         apply(&mut doc, &Command::AddWall { floor, x1: 0, y1: 0, x2: 400, y2: 0 }).unwrap();
         apply(&mut doc, &Command::AddRoom { floor, name: "Cuisine".into(), x: 200, y: 150 }).unwrap();
-        apply(&mut doc, &Command::Place { floor, what: Placed::Point { point }, x: 200, y: 200 }).unwrap();
+        apply(&mut doc, &Command::Place { floor, what: Placed::Point { point }, x: 200, y: 200, angle: 0 }).unwrap();
         assert_eq!(read(&write(&doc)).unwrap(), doc);
         let cases: Vec<Box<dyn Fn(&mut serde_json::Value)>> = vec![
             // The same light twice while it exists once.
@@ -613,7 +616,7 @@ mod tests {
         apply(&mut doc, &Command::AddWall { floor, x1: 0, y1: 0, x2: 400, y2: 0 }).unwrap();
         apply(&mut doc, &Command::AddRoom { floor, name: "Chambre de Zoé".into(), x: 200, y: 150 }).unwrap();
         let board = doc.main_board();
-        apply(&mut doc, &Command::Place { floor, what: Placed::Board { board }, x: 50, y: 50 }).unwrap();
+        apply(&mut doc, &Command::Place { floor, what: Placed::Board { board }, x: 50, y: 50, angle: 0 }).unwrap();
         let text = write_template(&doc, "Maison").unwrap();
         assert!(!text.contains("Zoé"));
         let (_, back) = read_template(&text).unwrap();
