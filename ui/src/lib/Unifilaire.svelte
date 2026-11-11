@@ -1,6 +1,6 @@
 <script lang="ts">
   // Dessine la scène calculée par le cœur. Aucune mise en page ici : seulement le rendu et les clics.
-  import { sceneSymbolSvg } from './symbols';
+  import { sceneSymbolSvg } from './symbols.svelte';
   import { t } from './i18n';
   import type { Scene, Target } from './types';
 

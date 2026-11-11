@@ -2,14 +2,14 @@
   // Écran « Installation » du prototype : l'unifilaire dessiné par le cœur, les boutons + pour ajouter,
   // un panneau de réglages et la vérification. Même code sur le desktop et sur le web.
   import { onMount } from 'svelte';
-  import { createBridge, type CoreBridge } from './lib/bridge';
-  import { t } from './lib/i18n';
-  import { layingIcon, symbolSvg } from './lib/symbols';
+  import { createBridge, FileError, type CoreBridge, type Project as OpenProject } from './lib/bridge';
+  import { dictionary, t } from './lib/i18n';
+  import { drawings, layingIcon, symbolSvg } from './lib/symbols.svelte';
   import Library from './lib/Library.svelte';
   import Project from './lib/Project.svelte';
   import Dossier from './lib/Dossier.svelte';
   import Unifilaire from './lib/Unifilaire.svelte';
-  import type { Command, Kind, Network, Target, View } from './lib/types';
+  import type { Command, Kind, Network, Reply, Target, View } from './lib/types';
 
   const BREAKERS = [10, 16, 20, 25, 32, 40];
   const SECTIONS = [15, 25, 40, 60, 100];
@@ -33,22 +33,119 @@
   let pan: { x: number; y: number; cx: number; cy: number; moved: boolean } | null = null;
   let spaceHeld = false;
   let swallowClick = false;
+  // Fichier du projet (desktop) : enregistré peu après chaque changement, sans jamais poser de question (docs/04-ux.md).
+  let fileName = $state<string | null>(null);
+  let saveFailed = $state(false);
+  let saving = $state(false);
+  let saveTimer: ReturnType<typeof setTimeout> | undefined;
+  const SAVE_DELAY_MS = 400;
+
+  // La date vient de l'enveloppe : le cœur n'a pas d'horloge.
+  const today = () => new Date().toISOString().slice(0, 10);
+  const defaultName = () => t('file.defaultName', { date: today() });
+
+  // PDF du dossier : produit par le cœur, enregistré par l'enveloppe.
+  let pdfBusy = $state(false);
+  let pdfNotice = $state('');
 
   onMount(async () => {
     bridge = await createBridge();
-    view = (await bridge.send({ op: 'get' })).view;
-    // La date vient de l'enveloppe : le cœur n'a pas d'horloge.
-    if (!view.document.meta.date) await run({ type: 'set_meta', field: 'date', value: new Date().toISOString().slice(0, 10) });
+    // Le cœur écrit le dossier imprimé avec nos traductions : il ne contient aucun texte lui-même.
+    await bridge.send({ op: 'texts', texts: dictionary() });
+    try {
+      show(await bridge.start(today(), defaultName()));
+    } catch (e) {
+      // Le dossier Documents est introuvable : on travaille quand même, sans fichier.
+      message = fileError(e);
+      view = (await bridge.send({ op: 'get' })).view;
+    }
+    if (!view!.document.meta.date) await run({ type: 'set_meta', field: 'date', value: today() });
   });
+
+  const errorText = (reply: Reply) =>
+    reply.ok ? '' : reply.error?.code === 'circuit_limit' ? t('error.circuit_limit', { max: reply.error.max ?? 0 }) : t('error.' + (reply.error?.code ?? 'generic'));
+  const fileError = (e: unknown) => t('error.' + (e instanceof FileError ? e.code : 'generic'));
 
   async function send(request: Parameters<CoreBridge['send']>[0]) {
     if (!bridge) return false;
     const reply = await bridge.send(request);
     view = reply.view;
-    message = reply.ok ? '' : reply.error?.code === 'circuit_limit' ? t('error.circuit_limit', { max: reply.error.max ?? 0 }) : t('error.' + (reply.error?.code ?? 'generic'));
+    message = errorText(reply);
+    if (bridge.target === 'desktop' && reply.view.dirty) {
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(flush, SAVE_DELAY_MS);
+    }
     return reply.ok;
   }
   const run = (command: Command) => send({ op: 'apply', command });
+
+  function show(project: OpenProject) {
+    view = project.reply.view;
+    fileName = project.name;
+    message = errorText(project.reply);
+  }
+
+  /** Écrit tout de suite ce qui attend d'être enregistré (desktop). */
+  async function flush() {
+    clearTimeout(saveTimer);
+    if (!bridge || bridge.target !== 'desktop' || !view?.dirty) return;
+    saving = true;
+    try {
+      const project = await bridge.save();
+      view = project.reply.view;
+      fileName = project.name;
+      saveFailed = false;
+    } catch (e) {
+      saveFailed = true;
+      message = fileError(e);
+    } finally {
+      saving = false;
+    }
+  }
+
+  /** Nouveau, ouvrir, enregistrer une copie : le projet en cours est d'abord écrit dans son fichier. */
+  async function fileAction(action: (b: CoreBridge) => Promise<OpenProject | null>, then?: () => void) {
+    if (!bridge) return;
+    await flush();
+    try {
+      const project = await action(bridge);
+      if (!project) return;
+      show(project);
+      if (project.reply.ok) {
+        saveFailed = false;
+        selected = null;
+        popover = null;
+        cam = null;
+        then?.();
+      }
+    } catch (e) {
+      message = fileError(e);
+    }
+  }
+  const newProject = () => fileAction((b) => b.newProject!(today(), defaultName()), () => (step = 'project'));
+  const openProject = () => fileAction((b) => b.open());
+  const saveCopy = () => fileAction((b) => b.saveAs(fileName ?? (doc?.meta.address || defaultName())));
+  const fileStatus = $derived(
+    bridge?.target === 'web' ? t('file.browser') : saveFailed ? t('file.failed') : saving || view?.dirty ? t('file.saving') : t('file.saved'),
+  );
+
+  // Les dessins des symboles viennent du cœur avec la vue ; ils ne changent pas, une fois suffit.
+  $effect(() => { if (view && !Object.keys(drawings.map).length) drawings.map = view.symbols; });
+
+  async function exportPdf() {
+    if (!bridge || pdfBusy) return;
+    pdfBusy = true;
+    pdfNotice = '';
+    message = '';
+    try {
+      const name = await bridge.exportPdf(fileName ?? (doc?.meta.address || defaultName()));
+      if (name) pdfNotice = t('dossier.pdfSaved', { name });
+    } catch (e) {
+      message = fileError(e);
+    } finally {
+      pdfBusy = false;
+    }
+  }
 
   const doc = $derived(view?.document ?? null);
   const selCircuit = $derived(selected?.t === 'circuit' && doc ? doc.circuits.find((c) => c.id === selected!.id) ?? null : null);
@@ -218,6 +315,14 @@
   const typing = (e: KeyboardEvent) => /^(INPUT|SELECT|TEXTAREA)$/.test((e.target as Element).tagName);
   function onkey(e: KeyboardEvent) {
     if (e.key === 'Escape') { popover = null; drag = null; return; }
+    // Raccourcis habituels, jamais nécessaires : Ctrl/Cmd + S enregistre (télécharge sur le web), Ctrl/Cmd + O ouvre.
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === 's' || e.key === 'o')) {
+      e.preventDefault();
+      if (e.key === 'o') openProject();
+      else if (bridge?.target === 'desktop') flush();
+      else saveCopy();
+      return;
+    }
     if (typing(e)) return;
     if (e.code === 'Space') { spaceHeld = true; e.preventDefault(); }
     if (e.shiftKey && e.code === 'Digit1') fit();
@@ -239,6 +344,11 @@
 <header class="bar">
   <strong>{t('app.title')}</strong><span class="muted">{t('app.prototype')}</span>
   {#if bridge}<span class="target">{t('target.' + bridge.target)}</span>{/if}
+  {#if bridge && view}
+    <button class="quiet file" title={t('file.show')} onclick={() => (step = 'project')}>
+      {#if fileName}<span class="fname">{fileName}</span>{/if}<span class:failed={saveFailed}>{fileStatus}</span>
+    </button>
+  {/if}
   <nav class="steps">
     {#each STEPS as name, i}
       <button class:on={step === name} aria-current={step === name ? 'step' : undefined} onclick={() => (step = name)}><span class="n">{i + 1}</span>{t('step.' + name)}{#if name === 'installation' && view?.findings.length}<span class="badge">{view.findings.length}</span>{/if}</button>
@@ -251,9 +361,11 @@
 {#if !view || !doc}
   <p class="loading">{t('loading')}</p>
 {:else if step === 'project'}
-  <Project meta={doc.meta} {run} onnext={() => (step = 'installation')} />
+  <Project meta={doc.meta} {run} onnext={() => (step = 'installation')} target={bridge!.target} {fileName} {message}
+    onnew={bridge?.newProject ? newProject : null} onopen={openProject} onsavecopy={saveCopy} />
 {:else if step === 'dossier'}
-  <Dossier {view} onpaper={(a3) => run({ type: 'set_paper', a3 })} onfix={() => (step = 'installation')} />
+  <Dossier {view} busy={pdfBusy} notice={pdfNotice} {message} onpdf={exportPdf}
+    onpaper={(a3) => { pdfNotice = ''; run({ type: 'set_paper', a3 }); }} onfix={() => (step = 'installation')} />
 {:else}
   <main>
     <aside class="lib">
@@ -439,6 +551,9 @@
   :global(#app) { height: 100vh; display: grid; grid-template-rows: auto 1fr; }
   .bar { display: flex; align-items: center; gap: 10px; padding: 8px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
   .bar strong { font-size: 18px; }
+  .file { display: flex; gap: 8px; align-items: baseline; max-width: 340px; padding: 0 8px; font-size: 13px; }
+  .file .fname { color: var(--text); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .file .failed { color: var(--err); font-weight: 600; }
   .target { font-size: 13px; color: var(--accent); background: var(--accent-bg); border-radius: 12px; padding: 2px 10px; }
   .steps { flex: 1; display: flex; justify-content: center; align-items: center; }
   .steps button { position: relative; border: 0; background: transparent; color: var(--muted); border-radius: 20px; padding: 0 12px 0 6px; margin-left: 26px; }

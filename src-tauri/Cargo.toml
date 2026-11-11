@@ -10,4 +10,9 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 core-model = { path = "../crates/core-model" }
+serde.workspace = true
+serde_json.workspace = true
 tauri = { version = "2", features = [] }
+# Fenêtres natives « Ouvrir » et « Enregistrer sous », appelées depuis Rust uniquement :
+# la webview ne reçoit aucune permission de dialogue ni d'accès aux fichiers (docs/adr/0003-fichier-unifil.md).
+tauri-plugin-dialog = "2"

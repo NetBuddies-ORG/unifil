@@ -54,6 +54,14 @@ pub enum CoreError {
     /// The current offer does not allow more circuits.
     CircuitLimit { max: u32 },
     BadRequest,
+    /// The file is not a Unifil project (another JSON file, a picture…).
+    NotAProject,
+    /// The file was written by a newer version of Unifil.
+    FileTooNew,
+    /// The file is a Unifil project but its content is invalid or truncated.
+    FileDamaged,
+    /// The file is larger than `file::MAX_FILE_BYTES`.
+    FileTooLarge,
 }
 
 pub const BREAKERS_A: [u32; 6] = [10, 16, 20, 25, 32, 40];

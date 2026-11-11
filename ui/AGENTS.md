@@ -10,9 +10,12 @@ Lire [../AGENTS.md](../AGENTS.md) et [../docs/04-ux.md](../docs/04-ux.md). Ce gu
 
 ## Frontières
 
-- `src/lib/bridge.ts` : seul endroit où desktop et web diffèrent, et seul fichier qui parle au cœur (`invoke('dispatch')` côté Tauri, module WebAssembly et `localStorage` côté web).
+- `src/lib/bridge.ts` : seul endroit où desktop et web diffèrent, et seul fichier qui parle au cœur (`invoke` côté Tauri, module WebAssembly et `localStorage` côté web). Il porte aussi le fichier `.unifil` : démarrer, nouveau, ouvrir, enregistrer, enregistrer une copie ou télécharger (`docs/adr/0003-fichier-unifil.md`).
+- Enregistrement automatique (desktop) : `App.svelte` demande l'écriture 400 ms après chaque réponse `dirty` ; aucune question « enregistrer ? » (`docs/04-ux.md`).
 - `src/lib/types.ts` : miroir des types du cœur (`Command`, `View`, `Scene`).
-- `src/lib/i18n.ts` : tous les textes. `src/lib/symbols.ts` : dessin des symboles.
+- `src/lib/i18n.ts` : tous les textes, envoyés aussi au cœur au démarrage pour écrire le dossier imprimé (`dictionary()`).
+- `src/lib/symbols.svelte.ts` : retrouve par nom les dessins des symboles reçus du cœur (`View.symbols`). Aucun dessin ici : un symbole se dessine dans `crates/core-model/src/symbols.rs`.
+- `src/lib/Dossier.svelte` : dessine les feuilles composées par le cœur (`View.sheets`), sans rien calculer ; « Enregistrer le PDF » demande le PDF au cœur par la passerelle.
 - `src/App.svelte` : étapes Projet, Installation, Dossier. Composants dans `src/lib/*.svelte`.
 - `src/lib/core-wasm/` : généré par `pnpm wasm`, ignoré par git, jamais modifié à la main.
 
@@ -21,7 +24,7 @@ Lire [../AGENTS.md](../AGENTS.md) et [../docs/04-ux.md](../docs/04-ux.md). Ce gu
 - L'interface ne modifie jamais le document : elle envoie une commande par la passerelle et affiche la vue renvoyée.
 - Aucun texte en dur : passer par `t(clé, paramètres)`. Les codes du cœur se traduisent ici (`finding.*`, `kind.*`, `laying.*`).
 - Aucune position recalculée : le schéma se dessine à partir de la `Scene` du cœur.
-- `{@html …}` uniquement pour du SVG produit par `symbols.ts` à partir d'une clé du catalogue, et pour la règle d'impression `@page` de `Dossier.svelte` (construite à partir d'un booléen) ; jamais pour un texte saisi par l'utilisateur ou lu dans un document.
+- `{@html …}` uniquement pour les dessins de symboles venus du cœur (`View.symbols`), choisis par une clé du catalogue ; jamais pour un texte saisi par l'utilisateur ou lu dans un document. Les textes des feuilles du dossier s'écrivent comme texte, jamais comme HTML.
 - Style sobre : blanc, texte noir, bleu pour l'information (`docs/04-ux.md`).
 
 ## Commandes

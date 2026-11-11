@@ -6,12 +6,17 @@
 
 pub mod catalog;
 pub mod command;
+pub mod dossier;
 pub mod engine;
+pub mod file;
 pub mod labels;
 pub mod layout;
 pub mod listing;
+mod metrics;
 pub mod model;
+pub mod pdf;
 pub mod rules;
+pub mod symbols;
 
 pub use command::{Command, CoreError};
 pub use engine::{Engine, Entitlements, Reply, Request, View};

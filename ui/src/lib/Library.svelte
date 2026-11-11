@@ -2,7 +2,7 @@
   // Bibliothèque latérale : liste par catégories (une seule ouverte), recherche sans accents.
   // Un symbole se glisse sur le schéma ; un clic l'ajoute à l'endroit sélectionné.
   import { t } from './i18n';
-  import { symbolSvg } from './symbols';
+  import { symbolSvg } from './symbols.svelte';
   import type { Control, Device, Kind } from './types';
 
   let { catalog, controls, devices, onpick, ondragstart }: {

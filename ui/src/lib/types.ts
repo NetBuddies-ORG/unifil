@@ -59,12 +59,23 @@ export interface Row { letter: string; name: string; sensitivity_ma: number; dif
 
 export interface Entitlements { max_circuits: number | null; watermark: boolean }
 
+// Feuilles du dossier composées par le cœur (dossier.rs) : l'aperçu et le PDF dessinent les mêmes.
+export type SheetItem =
+  | { t: 'rect'; x: number; y: number; w: number; h: number; stroke: string | null; fill: string | null; width: number }
+  | { t: 'line'; x1: number; y1: number; x2: number; y2: number; color: string; width: number }
+  | { t: 'text'; x: number; y: number; text: string; size: number; bold: boolean; anchor: 'start' | 'middle' | 'end'; color: string; rotate: number; alpha: number }
+  | { t: 'symbol'; x: number; y: number; scale: number; key: string };
+export interface Sheet { width: number; height: number; diagram?: { page: number; x: number; y: number; w: number; h: number }; items: SheetItem[] }
+
 export interface View {
   document: Document;
   labels: { circuits: Record<string, string>; points: Record<string, string> };
   scene: Scene;
   pages: Scene[];
   rows: Row[];
+  sheets: Sheet[];
+  /** Dessins des symboles par nom : source unique de l'écran et du PDF. */
+  symbols: Record<string, string>;
   catalog: Kind[];
   controls: Control[];
   devices: Device[];
@@ -73,6 +84,8 @@ export interface View {
   findings: Finding[];
   can_undo: boolean;
   can_redo: boolean;
+  /** Le document diffère du dernier fichier ouvert ou enregistré. */
+  dirty: boolean;
   entitlements: Entitlements;
 }
 
@@ -101,7 +114,19 @@ export type Command =
   | { type: 'set_paper'; a3: boolean }
   | { type: 'remove_point'; point: Id };
 
-export type Request = { op: 'get' } | { op: 'apply'; command: Command } | { op: 'undo' } | { op: 'redo' } | { op: 'load'; document: Document };
+export type Request =
+  | { op: 'get' }
+  | { op: 'apply'; command: Command }
+  | { op: 'undo' }
+  | { op: 'redo' }
+  | { op: 'load'; document: Document }
+  | { op: 'new'; date: string }
+  | { op: 'open'; file: string }
+  | { op: 'import'; file: string }
+  | { op: 'save' }
+  | { op: 'saved' }
+  | { op: 'texts'; texts: Record<string, string> }
+  | { op: 'pdf' };
 
 export interface CoreErrorInfo { code: string; max?: number }
-export interface Reply { ok: boolean; error: CoreErrorInfo | null; view: View }
+export interface Reply { ok: boolean; error: CoreErrorInfo | null; view: View; /** Contenu `.unifil` en réponse à `save`, PDF en réponse à `pdf`. */ file?: string }

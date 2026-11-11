@@ -146,6 +146,19 @@ const fr: Record<string, string> = {
   'project.responsible': 'Le responsable des travaux',
   'project.document': 'Le document',
   'project.next': 'Continuer vers l\'installation',
+  'project.file': 'Le fichier',
+  'file.defaultName': 'Projet {date}',
+  'file.where.desktop': 'Ce projet est enregistré automatiquement dans le fichier « {name}.unifil » à chaque modification.',
+  'file.where.web': 'Ce projet est gardé dans ce navigateur. Téléchargez le fichier pour le conserver ailleurs ou l\'ouvrir dans l\'application desktop.',
+  'file.new': 'Commencer un nouveau projet',
+  'file.open': 'Ouvrir un projet…',
+  'file.saveAs': 'Enregistrer une copie…',
+  'file.download': 'Télécharger le fichier',
+  'file.saved': 'Enregistré',
+  'file.saving': 'Enregistrement…',
+  'file.failed': 'Non enregistré',
+  'file.browser': 'Gardé dans ce navigateur',
+  'file.show': 'Voir où le projet est enregistré',
   'meta.required': 'obligatoire',
   'meta.address': 'Adresse de l\'installation',
   'meta.client': 'Client',
@@ -169,7 +182,9 @@ const fr: Record<string, string> = {
   'dossier.listN': 'Liste des circuits · feuille {n} / {total}',
   'dossier.legend': 'Légende',
   'dossier.paper': 'Format du papier',
-  'dossier.print': 'Imprimer ou enregistrer en PDF',
+  'dossier.pdf': 'Enregistrer le PDF',
+  'dossier.pdfBusy': 'Préparation du PDF…',
+  'dossier.pdfSaved': 'PDF enregistré : {name}',
   'dossier.ready': 'Dossier prêt.',
   'dossier.error': '{n} point à corriger avant le contrôle.',
   'dossier.errors': '{n} points à corriger avant le contrôle.',
@@ -212,8 +227,18 @@ const fr: Record<string, string> = {
   'error.circuit_limit': 'L\'offre gratuite est limitée à {max} circuits.',
   'error.differential_in_use': 'Videz d\'abord ce différentiel pour pouvoir le supprimer.',
   'error.generic': 'Cette action n\'a pas pu être faite.',
+  'error.not_a_project': 'Ce fichier n\'est pas un projet Unifil. Votre projet actuel n\'a pas changé.',
+  'error.file_too_new': 'Ce projet a été fait avec une version plus récente d\'Unifil. Mettez l\'application à jour pour l\'ouvrir.',
+  'error.file_damaged': 'Ce fichier est abîmé : Unifil ne peut pas l\'ouvrir. Votre projet actuel n\'a pas changé.',
+  'error.file_too_large': 'Ce fichier est trop gros pour être un projet Unifil.',
+  'error.file_read_failed': 'Ce fichier n\'a pas pu être lu. Vérifiez qu\'il est toujours à sa place.',
+  'error.pdf_write_failed': 'Le PDF n\'a pas pu être enregistré. Choisissez un autre endroit.',
+  'error.file_write_failed': 'Le projet n\'a pas pu être enregistré. Choisissez un autre endroit avec « Enregistrer une copie ».',
   'offer.watermark': 'Les dossiers imprimés avec cette offre porteront la mention « non valable pour le contrôle ».',
 };
+
+/** Toutes les traductions, envoyées au cœur pour écrire le dossier imprimé (feuilles et PDF). */
+export const dictionary = (): Record<string, string> => ({ ...fr });
 
 export function t(key: string, params: Record<string, string | number> = {}): string {
   const text = fr[key] ?? fr['error.generic'] ?? key;

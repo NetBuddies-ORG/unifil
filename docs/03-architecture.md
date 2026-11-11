@@ -73,23 +73,27 @@ Règles du modèle :
 
 ## Format de fichier
 
-- Un seul fichier par projet (extension à choisir), archive ZIP contenant `project.json` (schéma versionné) et les fonds de plan dans `assets/`.
-- Champ `schema_version` ; migrations ascendantes testées dans `core-storage`. Un fichier plus récent que l'application s'ouvre en lecture seule avec un message clair.
-- Enregistrement automatique : écriture atomique (fichier temporaire puis renommage) et journal des commandes pour la récupération après plantage.
+État réalisé et décisions : `docs/adr/0003-fichier-unifil.md`.
+
+- Un seul fichier `.unifil` par projet. Aujourd'hui du JSON (`{ "app": "unifil", "format": 4, "document": … }`), lu et validé par `core-model/src/file.rs`. Quand les fonds de plan arriveront : archive ZIP contenant ce même JSON et les images dans `assets/`, les fichiers JSON restant lisibles.
+- Champ `format` ; migrations ascendantes testées dans le cœur. Un fichier plus récent que l'application est aujourd'hui refusé avec un message clair ; à terme, il s'ouvrira en lecture seule.
+- Enregistrement automatique (fait) : chaque projet desktop est un fichier, écrit peu après chaque modification, par écriture atomique (fichier temporaire puis renommage). Reste à faire : journal des commandes pour la récupération après plantage.
 - Format documenté et ouvert : argument commercial face aux formats fermés.
 
 ## Rendu
 
 - Les deux vues sont en **SVG** dans la webview : quelques centaines d'éléments au maximum pour une maison, zoom net, accessibilité, et même géométrie que le PDF.
-- Un seul jeu de symboles (`assets/symbols/*.svg`), utilisé à l'écran et dans le PDF.
+- Un seul jeu de symboles (`core-model/src/symbols.rs`, fragments SVG), utilisé à l'écran et dans le PDF.
 - Si les mesures montrent un plafond (plans très chargés, WebKitGTK sous Linux), bascule de la vue plan vers Canvas 2D derrière la même interface. À décider sur mesures, pas avant.
 
 ## Export PDF
 
-- Généré dans `core-export`, en vectoriel, à partir du modèle et de la mise en page : ce n'est pas une impression de la webview. Le résultat est identique sur les trois systèmes.
-- Polices embarquées. Texte sélectionnable.
-- L'aperçu à l'écran affiche le PDF produit, pas une approximation.
-- Bibliothèques candidates : `krilla` ou `printpdf` pour l'écriture, `usvg` / `svg2pdf` pour les symboles. Choix à faire par un prototype (phase 0).
+Décision et état : `docs/adr/0004-pdf-vectoriel.md`.
+
+- Généré par le cœur (`core-model/src/pdf.rs`), en vectoriel, à partir des feuilles composées par `dossier.rs` : ce n'est pas une impression de la webview. Le résultat est identique sur les trois systèmes.
+- Texte sélectionnable, en polices standard du PDF (Helvetica, Symbol pour « Δ ») ; largeurs exactes tirées des métriques d'Adobe. Polices embarquées : à faire pour un PDF/A.
+- L'aperçu à l'écran dessine les mêmes feuilles que le PDF, pas une approximation.
+- Aucune bibliothèque PDF : un écrivain maison suffit (`krilla`, `printpdf`, `usvg` / `svg2pdf` écartés pour leur poids dans le module WebAssembly).
 
 ## Moteur de règles
 
