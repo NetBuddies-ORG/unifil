@@ -100,6 +100,9 @@ pub const DEVICES: &[Device] = &[
 
 pub const CABLES: &[&str] = &["XVB", "EXVB", "XGB", "VOB", "VVB"];
 
+/// Reaction to fire classes of cables (table 4.6). The real class is the manufacturer's.
+pub const FIRE_CLASSES: &[&str] = &["Aca", "B1ca", "B2ca", "Cca", "Dca", "Eca", "Fca"];
+
 /// How a cable is laid (family C). `below`: marks drawn on the other side of the wire.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub struct Laying {

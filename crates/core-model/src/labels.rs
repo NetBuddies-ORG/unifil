@@ -16,6 +16,10 @@ pub struct Labels {
     pub points: BTreeMap<Id, String>,
     /// Board names as written; empty for a main board left with its default name (the UI names it).
     pub boards: BTreeMap<Id, String>,
+    /// The label of a light's switch when it also switches other lights of its circuit (`Point::switched_with`):
+    /// every point it switches, in the order of their numbers, "A2, A3" (3.1.2.1 a speaks of one point; listing
+    /// them is a choice of Unifil, to be checked). Absent when the switch serves its own point only.
+    pub controls: BTreeMap<Id, String>,
 }
 
 fn letter(index: usize) -> String {
@@ -36,6 +40,10 @@ pub fn compute(doc: &Document) -> Labels {
             out.points.insert(p.id, label);
         }
         out.circuits.insert(c.id, l);
+        for master in c.points.iter().filter(|p| c.points.iter().any(|x| x.switched_with == Some(p.id))) {
+            let served: Vec<String> = c.points.iter().filter(|x| x.id == master.id || x.switched_with == Some(master.id)).filter_map(|x| out.points.get(&x.id).cloned()).collect();
+            out.controls.insert(master.id, served.join(", "));
+        }
     }
     for b in &doc.boards {
         out.boards.insert(b.id, b.name.clone());

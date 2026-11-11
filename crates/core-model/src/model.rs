@@ -45,10 +45,44 @@ impl Network {
     }
 }
 
+/// Type of a residual current device. AC is excluded (5.3.5.3 a); F is offered for a combined breaker, not
+/// named by the text (to be checked).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum DifferentialType {
     A,
     B,
+    F,
+}
+
+/// Tripping curve of a breaker. Livre 1 imposes none; figure 3.1 uses C everywhere.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Curve {
+    B,
+    #[default]
+    C,
+    D,
+}
+
+/// The residual current function of a combined breaker (RCBO): one device, one circuit. The text treats it as a
+/// residual current device (4.4.4.2, 5.3.5.5 e).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Rcd {
+    pub sensitivity_ma: u32,
+    pub kind: DifferentialType,
+}
+
+/// A cable of its own for the stretch that leads to one point (a longer run to a remote point, through a junction
+/// box). Conductors and protective conductor follow the circuit's cable.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Segment {
+    /// One of `catalog::CABLES`.
+    pub cable: String,
+    pub section_x10: u32,
+    /// Key of `catalog::LAYINGS`.
+    pub laying: String,
+    /// Typed by hand, for the list of materials; not printed on the diagram (3.1.2.2 b only asks it outside dwellings).
+    #[serde(default)]
+    pub length_m: Option<u32>,
 }
 
 /// Residual current device. `parent == None` means it sits at the head of its board: right after the meter
@@ -138,6 +172,13 @@ pub struct Point {
     /// Number of push-buttons when `control` is "pushbutton".
     #[serde(default = "one")]
     pub buttons: u8,
+    /// Intermediate switches between the two two-way switches when `control` is "intermediate" (1 to 4).
+    #[serde(default = "one")]
+    pub intermediates: u8,
+    /// A light switched by the switch of another light of the same circuit: it has no switch of its own, and only
+    /// that one is drawn and placed.
+    #[serde(default)]
+    pub switched_with: Option<Id>,
     /// Board device this point goes through: key of `catalog::DEVICES`.
     #[serde(default)]
     pub device: Option<String>,
@@ -154,11 +195,14 @@ pub struct Point {
     /// Built-in two-pole switch (F7).
     #[serde(default)]
     pub switched: bool,
+    /// The cable that leads to this point when it is not the circuit's.
+    #[serde(default)]
+    pub segment: Option<Segment>,
 }
 
 impl Point {
     pub fn new(id: Id, kind: &str) -> Self {
-        Point { id, kind: kind.to_string(), quantity: 1, side_by_side: false, per_box: 1, control: None, buttons: 1, device: None, earth: true, child_safe: true, waterproof: false, switched: false }
+        Point { id, kind: kind.to_string(), quantity: 1, side_by_side: false, per_box: 1, control: None, buttons: 1, intermediates: 1, switched_with: None, device: None, earth: true, child_safe: true, waterproof: false, switched: false, segment: None }
     }
 
     /// The socket options that are on, as letters in a fixed order: `e` earth, `c` child protection,
@@ -192,12 +236,63 @@ pub struct Circuit {
     /// How the cable is laid: key of `catalog::LAYINGS` (symbols of family C).
     #[serde(default = "default_laying")]
     pub laying: String,
+    #[serde(default)]
+    pub curve: Curve,
+    /// Breaking capacity in tenths of kA (30 = 3 kA, the minimum in a dwelling, 5.3.5.5 e).
+    #[serde(default = "default_breaking")]
+    pub breaking_ka_x10: u32,
+    /// The breaker also has a residual current function (RCBO).
+    #[serde(default)]
+    pub rcd: Option<Rcd>,
+    /// Conductors of the cable, protective conductor included (C12); `None` follows the network.
+    #[serde(default)]
+    pub conductors: Option<u8>,
+    /// The cable has a protective conductor (5.4.3.6: always, in a dwelling, except towards switches).
+    #[serde(default = "yes")]
+    pub protective: bool,
+    /// Reaction to fire class (table 4.6): one of `catalog::FIRE_CLASSES`; `None` when not stated.
+    #[serde(default)]
+    pub fire_class: Option<String>,
+    /// Typed by hand, for the list of materials; not printed on the diagram.
+    #[serde(default)]
+    pub length_m: Option<u32>,
     pub points: Vec<Point>,
+}
+
+fn default_breaking() -> u32 {
+    30
 }
 
 impl Circuit {
     pub fn new(id: Id, differential: Id) -> Self {
-        Circuit { id, name: String::new(), differential, breaker_a: 20, section_x10: 25, three_phase: false, cable: default_cable(), laying: default_laying(), points: vec![] }
+        Circuit {
+            id,
+            name: String::new(),
+            differential,
+            breaker_a: 20,
+            section_x10: 25,
+            three_phase: false,
+            cable: default_cable(),
+            laying: default_laying(),
+            curve: Curve::C,
+            breaking_ka_x10: default_breaking(),
+            rcd: None,
+            conductors: None,
+            protective: true,
+            fire_class: None,
+            length_m: None,
+            points: vec![],
+        }
+    }
+
+    /// The smallest cross-section on the way to any point: the breaker protects the whole run (4.4.1.4).
+    pub fn smallest_section(&self) -> u32 {
+        self.points.iter().filter_map(|p| p.segment.as_ref()).map(|s| s.section_x10).fold(self.section_x10, u32::min)
+    }
+
+    /// The residual current function of its own breaker, at 30 mA or less.
+    pub fn own_30ma(&self) -> bool {
+        self.rcd.is_some_and(|r| r.sensitivity_ma <= 30)
     }
 }
 
@@ -325,13 +420,20 @@ pub struct Document {
     pub floors: Vec<Floor>,
 }
 
+/// 9 (11 November 2026): a light switched by the switch of another light (`Point::switched_with`) and the number
+/// of intermediate switches of a two-way chain (`Point::intermediates`). A format 8 file opens as it was: every
+/// light has its own switch, a chain has one intermediate.
+/// 8 (11 November 2026): protection and cable details of a circuit (curve, breaking capacity, residual current
+/// function, conductors, protective conductor, fire class, length) and a cable of its own for a point
+/// (`Point::segment`). A format 7 file opens as it was: curve C, 3 kA, conductors after the network, with a
+/// protective conductor, class not stated.
 /// 7 (11 November 2026): boards and supply (`boards`, `Differential::board`, `supply`, `Placed::Board` names
 /// its board). A format 6 file opens as it was: one main board holding everything, the default supply cable.
 /// 6 (11 November 2026): the position plan (`floors`). A format 5 file opens as it was, with one empty
 /// level: every point is still to place.
 /// 5 (11 November 2026): socket options on a point. A format 4 file opens as it was: its sockets get the
 /// default options (earth and child protection), which is how they were drawn.
-pub const FORMAT_VERSION: u32 = 7;
+pub const FORMAT_VERSION: u32 = 9;
 
 /// A differential, or a sub-board's feed: what a circuit hangs on, and what a differential sits under.
 #[derive(Clone, Copy, Debug, PartialEq)]

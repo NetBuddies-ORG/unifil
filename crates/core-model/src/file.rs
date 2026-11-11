@@ -10,7 +10,7 @@ use std::collections::HashSet;
 use serde::{Deserialize, Serialize};
 
 use crate::catalog;
-use crate::command::{CoreError, BREAKERS_A, DIFF_RATINGS_A, MAX_BOARDS, MAX_BOARD_DEPTH, METER_A, SECTIONS_X10, SENSITIVITIES_MA, SUPPLY_SECTIONS_X10};
+use crate::command::{length_ok, segment_ok, CoreError, BREAKERS_A, BREAKING_KA_X10, CONDUCTORS, RCBO_SENSITIVITIES_MA, DIFF_RATINGS_A, MAX_BOARDS, MAX_BOARD_DEPTH, METER_A, SECTIONS_X10, SENSITIVITIES_MA, SUPPLY_SECTIONS_X10};
 use crate::model::{Board, Document, Floor, Id, Meta, Placed, Upstream, FORMAT_VERSION, MAX_BOARD_NAME, META_FIELDS};
 use crate::plan;
 
@@ -283,7 +283,13 @@ pub fn validate(doc: &Document) -> Result<(), CoreError> {
             && (!c.three_phase || doc.network.is_three_phase())
             && catalog::CABLES.contains(&c.cable.as_str())
             && catalog::laying(&c.laying).is_some()
-            && c.name.chars().count() <= 60;
+            && c.name.chars().count() <= 60
+            && BREAKING_KA_X10.contains(&c.breaking_ka_x10)
+            && c.rcd.is_none_or(|r| RCBO_SENSITIVITIES_MA.contains(&r.sensitivity_ma) && doc.fed_board(c.id).is_none())
+            && c.conductors.is_none_or(|n| CONDUCTORS.contains(&n))
+            && c.fire_class.as_deref().is_none_or(|f| catalog::FIRE_CLASSES.contains(&f))
+            && length_ok(c.length_m)
+            && c.points.iter().all(|p| p.segment.as_ref().is_none_or(segment_ok));
         if !circuit_ok {
             return bad;
         }
@@ -297,7 +303,10 @@ pub fn validate(doc: &Document) -> Result<(), CoreError> {
                 Some(key) => catalog::device(key).is_some_and(|d| kind.light || !d.light_only),
                 None => true,
             };
+            let shared_ok = p.switched_with.is_none_or(|w| crate::command::shared_switch_ok(c, p, w));
             let point_ok = (1..=8).contains(&p.quantity)
+                && shared_ok
+                && (1..=crate::command::MAX_INTERMEDIATES).contains(&p.intermediates)
                 && (1..=4).contains(&p.per_box)
                 && (p.per_box == 1 || kind.socket)
                 && (kind.socket || p.default_socket_options())
@@ -343,7 +352,7 @@ mod tests {
     fn a_written_file_reads_back_identical() {
         let doc = sample();
         let text = write(&doc);
-        assert!(text.starts_with("{\n  \"app\": \"unifil\",\n  \"format\": 7,"));
+        assert!(text.starts_with(&format!("{{\n  \"app\": \"unifil\",\n  \"format\": {FORMAT_VERSION},")));
         assert_eq!(read(&text).unwrap(), doc);
     }
 
@@ -512,6 +521,27 @@ mod tests {
         assert_eq!(back.boards, vec![Board { id: 5, name: String::new(), feed: None }], "the main board took a fresh identifier");
         assert_eq!(back.next_id, 6);
         assert_eq!((back.differentials, back.circuits), (doc.differentials.iter().map(|d| Differential { board: 5, ..d.clone() }).collect::<Vec<_>>(), doc.circuits));
+    }
+
+    #[test]
+    fn a_format_7_file_opens_with_the_cable_and_protection_it_was_drawn_with() {
+        let doc = sample();
+        let old = tamper(&doc, |f| {
+            f["format"] = 7.into();
+            f["document"]["format"] = 7.into();
+            for c in f["document"]["circuits"].as_array_mut().unwrap() {
+                let c = c.as_object_mut().unwrap();
+                for key in ["curve", "breaking_ka_x10", "rcd", "conductors", "protective", "fire_class", "length_m"] {
+                    c.remove(key);
+                }
+                for p in c["points"].as_array_mut().unwrap() {
+                    p.as_object_mut().unwrap().remove("segment");
+                }
+            }
+        });
+        assert!(!old.contains("breaking_ka_x10"));
+        let back = read(&old).unwrap();
+        assert_eq!(back.circuits, doc.circuits, "curve C, 3 kA, a protective conductor, conductors after the network");
     }
 
     #[test]

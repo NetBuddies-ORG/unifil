@@ -130,7 +130,8 @@ pub struct Plus {
     pub target: Target,
 }
 
-/// A place between two points of a circuit where a new point can be inserted (`Command::InsertPoint`).
+/// A place in a circuit where a point can be inserted (`Command::InsertPoint`) or dropped (`Command::MovePoint`):
+/// before the first point, between two points, or after the last one.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Insert {
     pub x: f32,
@@ -138,6 +139,37 @@ pub struct Insert {
     pub circuit: Id,
     /// Position the new point takes in the circuit.
     pub at: u32,
+    /// After the last point, where the circuit's "+" stands: only a place to drop onto.
+    pub end: bool,
+}
+
+/// A place on a bus where a circuit can be inserted (`Command::InsertCircuit`) or dropped (`Command::MoveCircuit`):
+/// before one of the circuits of `holder`, or after the last one.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct CircuitInsert {
+    pub x: f32,
+    pub y: f32,
+    /// The differential, or the sub-board for circuits right on its feed.
+    pub holder: Id,
+    /// The board `holder` is in: a circuit only moves within its board.
+    pub board: Id,
+    pub at: u32,
+    /// After the last circuit, where the bus "+" stands (or in the empty column): only a place to drop onto.
+    pub end: bool,
+}
+
+/// A place where a differential can be inserted (`Command::InsertDifferential`) or dropped
+/// (`Command::MoveDifferential`): on the supply line among the head differentials of `board` (`parent == None`), or
+/// on a head's bus among the differentials under it.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct DifferentialInsert {
+    pub x: f32,
+    pub y: f32,
+    pub board: Id,
+    pub parent: Option<Id>,
+    pub at: u32,
+    /// After the last one, where the "+" of the supply line or of the bus stands: only a place to drop onto.
+    pub end: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
@@ -151,8 +183,12 @@ pub struct Scene {
     pub symbols: Vec<Symbol>,
     pub hits: Vec<Hit>,
     pub plus: Vec<Plus>,
-    /// Places between two points, while editing only.
+    /// Places for a point in a circuit, while editing only.
     pub inserts: Vec<Insert>,
+    /// Places for a circuit on a bus, while editing only.
+    pub circuit_inserts: Vec<CircuitInsert>,
+    /// Places for a differential, while editing only.
+    pub differential_inserts: Vec<DifferentialInsert>,
     /// Symbols drawn here that are not in table 2.23: the sheet's legend must explain them (3.1.2.1 a).
     pub legend: Vec<String>,
     pub breaks: Vec<Break>,
@@ -232,8 +268,24 @@ fn device_w(p: &Point) -> f32 {
     if p.device.as_deref().and_then(catalog::device).is_some() { DEVICE_W } else { 0.0 }
 }
 
+/// The switches drawn after a light, in series on its feed (3.1.2.2 a asks the switches; figure 3.1 draws each one
+/// of a two-way pair): a two-way chain is its two two-way switches with its intermediates between them.
+fn control_keys(p: &Point) -> Vec<&'static str> {
+    match p.control.as_deref().and_then(catalog::control) {
+        Some(c) if c.key == "two_way" => vec!["two_way", "two_way"],
+        Some(c) if c.key == "intermediate" => {
+            let mut keys = vec!["two_way"];
+            keys.extend(std::iter::repeat_n("intermediate", p.intermediates.clamp(1, 4) as usize));
+            keys.push("two_way");
+            keys
+        }
+        Some(c) => vec![c.key],
+        None => vec![],
+    }
+}
+
 fn control_w(p: &Point) -> f32 {
-    if p.control.as_deref().and_then(catalog::control).is_some() { CONTROL_W } else { 0.0 }
+    control_keys(p).len() as f32 * CONTROL_W
 }
 
 fn span_of(p: &Point) -> (u32, f32, f32) {
@@ -243,11 +295,30 @@ fn span_of(p: &Point) -> (u32, f32, f32) {
     (count, SYM_W + extra, extra)
 }
 
-fn col_width(col: &Col) -> f32 {
+/// The two lines written right of a differential's contact: its rating, then its type and poles.
+fn differential_texts(doc: &Document, d: &Differential) -> [String; 2] {
+    [format!("{}/{}A", d.rating_a, fr(d.sensitivity_ma as f32 / 1000.0)), format!("Type {:?} · {}P", d.kind, doc.network.poles())]
+}
+
+/// Width of a line of the diagram's small text, from the Helvetica widths of the PDF, widened by a tenth for the
+/// screen's font (Inter, 11.5 px): enough to keep texts apart, not to place them.
+fn text_w(text: &str) -> f32 {
+    let em: u32 = text.chars().map(|ch| crate::metrics::winansi(ch).and_then(|b| crate::metrics::HELVETICA.get(b as usize - 32).copied()).filter(|w| *w > 0).unwrap_or(556) as u32).sum();
+    em as f32 * 11.5 / 1000.0 * 1.1
+}
+
+/// Room kept between a differential's texts and the contact of the next device on the right.
+const TEXT_GAP: f32 = 48.0;
+
+fn col_width(doc: &Document, col: &Col) -> f32 {
     match col {
-        Col::Empty(_) => COL_W,
+        // A differential with nothing under it yet: its column holds its texts, clear of the next one.
+        Col::Empty(holder) => doc.differential(*holder).map_or(COL_W, |d| {
+            let widest = differential_texts(doc, d).iter().map(|t| text_w(t)).fold(0.0, f32::max);
+            COL_W.max(8.0 + widest + TEXT_GAP)
+        }),
         Col::Circuit(c) => {
-            let widest = c.points.iter().map(|p| { let (n, adv, extra) = span_of(p); device_w(p) + (n - 1) as f32 * adv + extra + control_w(p) }).fold(0.0, f32::max);
+            let widest = c.points.iter().map(|p| { let (n, adv, extra) = span_of(p); device_w(p) + (n - 1) as f32 * adv + extra + control_w(p) + segment_w(doc, c, p) }).fold(0.0, f32::max);
             COL_W + widest
         }
     }
@@ -259,13 +330,35 @@ fn fr(value: f32) -> String {
     s.trim_end_matches('0').trim_end_matches('.').replace('.', ",")
 }
 
-/// Conductors of a circuit's cable, earth included.
+/// Conductors of a circuit's cable, protective conductor included: as set, or after the network.
 pub fn conductors(doc: &Document, c: &Circuit) -> u8 {
-    if c.three_phase { doc.network.three_phase_conductors() } else { 3 }
+    c.conductors.unwrap_or_else(|| {
+        let with_earth = if c.three_phase { doc.network.three_phase_conductors() } else { 3 };
+        if c.protective { with_earth } else { with_earth - 1 }
+    })
+}
+
+/// "XVB 3G2,5 Cca": "G" with a protective conductor, "X" without (figure 3.1: "XVB 4X10 Cca").
+fn cable_words(cable: &str, conductors: u8, protective: bool, section_x10: u32, fire: Option<&str>) -> String {
+    let core = format!("{cable} {conductors}{}{}", if protective { "G" } else { "X" }, fr(section_x10 as f32 / 10.0));
+    match fire {
+        Some(f) => format!("{core} {f}"),
+        None => core,
+    }
 }
 
 pub fn cable_text(doc: &Document, c: &Circuit) -> String {
-    format!("{} {}G{}", c.cable, conductors(doc, c), fr(c.section_x10 as f32 / 10.0))
+    cable_words(&c.cable, conductors(doc, c), c.protective, c.section_x10, c.fire_class.as_deref())
+}
+
+/// The cable of the stretch leading to a point that has one of its own; conductors follow the circuit.
+pub fn segment_text(doc: &Document, c: &Circuit, s: &Segment) -> String {
+    cable_words(&s.cable, conductors(doc, c), c.protective, s.section_x10, None)
+}
+
+/// Width taken after a point's symbols by the text of its own cable.
+fn segment_w(doc: &Document, c: &Circuit, p: &Point) -> f32 {
+    p.segment.as_ref().map_or(0.0, |s| 14.0 + segment_text(doc, c, s).chars().count() as f32 * 6.0)
 }
 
 /// The cable from the meter to the main board, without its earth conductor ("X", as in figure 3.1: "XVB 4X10").
@@ -294,7 +387,7 @@ const MIN_SCALE: f32 = 0.75;
 /// only as a last resort.
 pub fn sheets(doc: &Document) -> Vec<Sheet> {
     let (cols, blocks) = columns(doc);
-    let w: Vec<f32> = cols.iter().map(col_width).collect();
+    let w: Vec<f32> = cols.iter().map(|c| col_width(doc, c)).collect();
     let min_scale = if doc.meta.a3 { MIN_SCALE / 1.414 } else { MIN_SCALE };
     let max_w = PAGE_W / min_scale - X0 - 40.0;
     let width = |a: usize, b: usize| w[a..=b].iter().sum::<f32>();
@@ -352,6 +445,25 @@ pub fn printed(doc: &Document, labels: &Labels) -> Vec<Scene> {
 
 /// Room between two boards while editing.
 const BOARD_GAP: f32 = 60.0;
+/// A place for a circuit sits on the bus, this far left of the wire of the circuit it comes before.
+const BAY_X: f32 = 30.0;
+
+/// The places for a circuit on the bus of `span`, whose own circuits are the columns `span.first..own_end`.
+fn circuit_inserts(s: &mut Scene, cols: &[Col], xs: &[f32], span: &Span, own_end: usize, y_bus: f32, board: Id) {
+    let n = (span.first..own_end).filter(|&i| matches!(cols[i], Col::Circuit(_))).count();
+    for k in 0..=n {
+        let (x, y) = if k < n {
+            (xs[span.first + k] - BAY_X, y_bus)
+        } else if own_end <= span.last {
+            (xs[own_end] - BAY_X, y_bus) // before the first child differential
+        } else if n == 0 {
+            (xs[span.first], Y_BREAKER + 30.0) // the empty column, where its "+" stands
+        } else {
+            (xs[span.last] + 24.0, y_bus) // the "+" at the end of the bus
+        };
+        s.circuit_inserts.push(CircuitInsert { x, y, holder: span.holder, board, at: k as u32, end: k == n });
+    }
+}
 
 fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Scene {
     let (cols, blocks) = columns(doc);
@@ -382,7 +494,7 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
         }
         xs.push(acc);
         if in_range(i) {
-            acc += col_width(col);
+            acc += col_width(doc, col);
         }
         ends.push(acc);
     }
@@ -481,15 +593,15 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
             Some(d) => Target { t: "differential", id: d.id },
             None => Target { t: "board", id: span.holder },
         };
-        let rating = span.diff.map_or(String::new(), |d| format!("{}/{}A", d.rating_a, fr(d.sensitivity_ma as f32 / 1000.0)));
+        let [rating, kind] = span.diff.map_or([String::new(), String::new()], |d| differential_texts(doc, d));
         if here {
             match span.diff {
-                Some(d) => {
+                Some(_) => {
                     wire(s, x, y_top, x, y_top + 8.0, "wire");
                     s.contacts.push(Contact { x, y: y_top + 8.0 });
                     wire(s, x, y_top + 38.0, x, y_bus, "wire");
                     text(s, x + 8.0, y_top + 20.0, rating.clone(), "start", false, false);
-                    text(s, x + 8.0, y_top + 33.0, format!("Type {:?} · {}P", d.kind, poles), "start", false, false);
+                    text(s, x + 8.0, y_top + 33.0, kind.clone(), "start", false, false);
                 }
                 // Right on the feed of a sub-board: no device of its own.
                 None => wire(s, x, y_top, x, y_bus, "wire"),
@@ -516,6 +628,35 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
             for child in &head.children {
                 span_bus(&mut s, child, Y_BUS_HEAD, Y_BUS_CHILD);
             }
+            if interactive {
+                // Before each differential under this head, on its bus; the last place is the bus "+".
+                if let Some(d) = head.diff {
+                    let n = head.children.len();
+                    for (k, child) in head.children.iter().enumerate() {
+                        s.differential_inserts.push(DifferentialInsert { x: xs[child.first] - BAY_X, y: Y_BUS_HEAD, board: block.board.id, parent: Some(d.id), at: k as u32, end: false });
+                    }
+                    s.differential_inserts.push(DifferentialInsert { x: xs[head.last] + 24.0, y: Y_BUS_HEAD, board: block.board.id, parent: Some(d.id), at: n as u32, end: true });
+                }
+                // A head's own circuits stop where its first child differential starts.
+                let own_end = head.children.first().map_or(head.last + 1, |c| c.first);
+                circuit_inserts(&mut s, &cols, &xs, head, own_end, Y_BUS_HEAD, block.board.id);
+                for child in &head.children {
+                    circuit_inserts(&mut s, &cols, &xs, child, child.last + 1, Y_BUS_CHILD, block.board.id);
+                }
+            }
+        }
+    }
+
+    if interactive {
+        // Before each head differential, on the supply line; the last place is the supply line's "+" (or, in an
+        // empty sub-board, its only "+").
+        for block in &blocks {
+            let heads: Vec<&Span> = block.heads.iter().filter(|h| h.diff.is_some()).collect();
+            for (k, h) in heads.iter().enumerate() {
+                s.differential_inserts.push(DifferentialInsert { x: xs[h.first] - BAY_X, y: Y_SUPPLY, board: block.board.id, parent: None, at: k as u32, end: false });
+            }
+            let (x, y) = if block.heads.is_empty() { (xs[block.first], Y_BREAKER + 30.0) } else { (ends[block.last] - 14.0, Y_SUPPLY) };
+            s.differential_inserts.push(DifferentialInsert { x, y, board: block.board.id, parent: None, at: heads.len() as u32, end: true });
         }
     }
 
@@ -551,7 +692,11 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
         s.contacts.push(Contact { x, y: Y_BREAKER });
         wire(&mut s, x, Y_BREAKER + 30.0, x, y_end, "wire");
         text(&mut s, x - 14.0, Y_BREAKER + 44.0, labels.circuits.get(&c.id).cloned().unwrap_or_default(), "end", false, true);
-        text(&mut s, x + 6.0, Y_BREAKER + 14.0, format!("C{}", c.breaker_a), "start", false, false);
+        text(&mut s, x + 6.0, Y_BREAKER + 14.0, format!("{:?}{}", c.curve, c.breaker_a), "start", false, false);
+        if let Some(r) = c.rcd {
+            // A combined breaker: its residual current function under the rating (D6 and D5 together, table 2.23 D).
+            text(&mut s, x + 6.0, Y_BREAKER + 40.0, format!("{}A {:?}", fr(r.sensitivity_ma as f32 / 1000.0), r.kind), "start", false, false);
+        }
         text(&mut s, x + 6.0, Y_BREAKER + 26.0, format!("{}P", if c.three_phase { poles } else { 2 }), "start", false, false);
         // Number of conductors (C12): an oblique stroke across the wire with the count.
         wire(&mut s, x - 5.0, Y_BREAKER + 62.0, x + 5.0, Y_BREAKER + 54.0, "wire");
@@ -593,15 +738,27 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
                 s.masks.push(Mask { x: x + 2.25, y: y - 6.0, w: 25.5, h: 12.0 });
                 s.symbols.push(Symbol { x, y: y - 15.0, scale: 0.75, kind: format!("device_{}", dev.key), inline: false, per_box: 1, vertical: false, opts: String::new() });
             }
-            if let Some(ctl) = p.control.as_deref().and_then(catalog::control) {
+            let keys = control_keys(p);
+            if !keys.is_empty() {
                 let wide = (count - 1) as f32 * advance;
-                s.symbols.push(Symbol { x: x + 40.0 + off + wide, y: y - 6.0, scale: 0.5, kind: format!("control_{}", ctl.key), inline: false, per_box: 1, vertical: false, opts: String::new() });
-                if ctl.key == "pushbutton" && p.buttons > 1 {
-                    text(&mut s, x + 50.0 + off + wide, y + 24.0, format!("x{}", p.buttons), "middle", false, false);
+                for (k, key) in keys.iter().enumerate() {
+                    s.symbols.push(Symbol { x: x + 40.0 + off + wide + k as f32 * CONTROL_W, y: y - 6.0, scale: 0.5, kind: format!("control_{key}"), inline: false, per_box: 1, vertical: false, opts: String::new() });
+                }
+                let under = x + 50.0 + off + wide + (keys.len() - 1) as f32 * CONTROL_W / 2.0;
+                if keys == ["pushbutton"] && p.buttons > 1 {
+                    text(&mut s, under, y + 24.0, format!("x{}", p.buttons), "middle", false, false);
+                } else if let Some(shared) = labels.controls.get(&p.id) {
+                    // A switch that also switches other lights of the circuit says which.
+                    text(&mut s, under, y + 24.0, shared.clone(), "middle", false, false);
                 }
             }
             if c.points.len() > 1 {
                 text(&mut s, x - 6.0, y + 4.0, (j + 1).to_string(), "end", false, false);
+            }
+            if let Some(seg) = &p.segment {
+                // Its own cable, written after its symbols.
+                let after = x + 12.0 + off + (count - 1) as f32 * advance + extra + SYM_W + control_w(p) + 8.0;
+                text(&mut s, after, y + 4.0, segment_text(doc, c, seg), "start", false, false);
             }
             if p.quantity > 1 && count == 1 {
                 text(&mut s, x + 42.0 + off + extra, y - 12.0, format!("x{}", p.quantity), "start", false, false);
@@ -611,8 +768,11 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
         if interactive {
             wire(&mut s, x, y_end, x, y_end + 22.0, "ghost");
             s.plus.push(Plus { x, y: y_end + 34.0, r: 12.0, target });
-            for j in 1..c.points.len() {
-                s.inserts.push(Insert { x, y: Y_POINTS + (j as f32 - 0.5) * ROW_H, circuit: c.id, at: j as u32 });
+            let n = c.points.len();
+            for j in 0..=n {
+                // Before the first point: on the wire just above its row, clear of the cable name written higher up.
+                let y = if j == n { y_end + 34.0 } else if j == 0 { Y_POINTS - 26.0 } else { Y_POINTS + (j as f32 - 0.5) * ROW_H };
+                s.inserts.push(Insert { x, y, circuit: c.id, at: j as u32, end: j == n });
             }
         }
     }
@@ -631,6 +791,9 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
         let Col::Circuit(c) = col else { continue };
         if !in_range(i) {
             continue;
+        }
+        if c.rcd.is_some() {
+            note(String::from("rcbo"));
         }
         for p in &c.points {
             if catalog::kind(&p.kind).is_some_and(|k| k.official.is_none()) {
@@ -659,6 +822,21 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
 mod tests {
     use super::*;
     use crate::labels;
+
+    #[test]
+    fn an_empty_differential_keeps_its_texts_clear_of_the_next_one() {
+        let mut doc = Document::new();
+        let head = doc.differentials[0].id;
+        let main = doc.main_board();
+        doc.differentials.insert(1, Differential { id: 50, sensitivity_ma: 30, kind: DifferentialType::A, rating_a: 40, parent: Some(head), board: main });
+        let scene = unifilaire(&doc, &labels::compute(&doc));
+        let x = |id: Id| scene.hits.iter().find(|h| h.target == Target { t: "differential", id }).unwrap().x + 26.0;
+        let next = x(doc.differentials[2].id);
+        // "Type A · 4P", measured at 63 units on screen: its end stays well before the next contact (9 units left).
+        let end = x(50) + 8.0 + text_w("Type A · 4P");
+        assert!((63.0..=70.0).contains(&text_w("Type A · 4P")), "never below what the screen measures: {}", text_w("Type A · 4P"));
+        assert!(next - 12.0 - end >= 32.0, "only {} between the texts and the next contact", next - 12.0 - end);
+    }
 
     #[test]
     fn decimal_comma_without_trailing_zero() {
@@ -742,11 +920,58 @@ mod tests {
         }
         doc.circuits.push(circuit);
         let scene = unifilaire(&doc, &labels::compute(&doc));
-        let at: Vec<u32> = scene.inserts.iter().map(|i| i.at).collect();
-        assert_eq!(at, [1, 2]);
-        // Each mark sits on the wire, halfway between the two rows it separates.
+        let at: Vec<(u32, bool)> = scene.inserts.iter().map(|i| (i.at, i.end)).collect();
+        assert_eq!(at, [(0, false), (1, false), (2, false), (3, true)]);
+        // Each mark sits on the wire: above the first row, halfway between two rows, and where the "+" stands.
         let rows: Vec<f32> = scene.hits.iter().filter(|h| h.target.t == "point").map(|h| h.y + 25.0).collect();
-        assert_eq!(scene.inserts[0].y, (rows[0] + rows[1]) / 2.0);
+        assert!(scene.inserts[0].y < rows[0]);
+        assert_eq!(scene.inserts[1].y, (rows[0] + rows[1]) / 2.0);
+        let plus = scene.plus.iter().find(|p| p.target.t == "circuit").unwrap();
+        assert_eq!((scene.inserts[3].x, scene.inserts[3].y), (plus.x, plus.y));
+    }
+
+    #[test]
+    fn circuits_can_be_inserted_on_each_bus_and_not_on_paper() {
+        let mut doc = Document::new();
+        let (head, child) = (doc.differentials[0].id, doc.differentials[1].id);
+        doc.circuits.push(Circuit::new(10, head));
+        doc.circuits.push(Circuit::new(20, child));
+        doc.circuits.push(Circuit::new(21, child));
+        let scene = unifilaire(&doc, &labels::compute(&doc));
+        let of = |holder: Id| scene.circuit_inserts.iter().filter(|b| b.holder == holder).map(|b| (b.at, b.end)).collect::<Vec<_>>();
+        assert_eq!(of(head), [(0, false), (1, true)]);
+        assert_eq!(of(child), [(0, false), (1, false), (2, true)]);
+        assert!(scene.circuit_inserts.iter().all(|b| b.board == doc.main_board()));
+        // Before a circuit: on its bus, left of its wire. After the head's own circuit: before the child differential.
+        let wire = |id: Id| scene.hits.iter().find(|h| h.target == Target { t: "circuit", id }).unwrap().x + 30.0;
+        let bay = |holder: Id, at: u32| scene.circuit_inserts.iter().find(|b| b.holder == holder && b.at == at).unwrap();
+        assert_eq!((bay(child, 1).x, bay(child, 1).y), (wire(21) - BAY_X, Y_BUS_CHILD));
+        assert_eq!((bay(head, 1).x, bay(head, 1).y), (wire(20) - BAY_X, Y_BUS_HEAD));
+        // The end of the child's bus is its "+".
+        let plus = scene.plus.iter().find(|p| p.target == Target { t: "differential", id: child }).unwrap();
+        assert_eq!((bay(child, 2).x, bay(child, 2).y), (plus.x, plus.y));
+        assert!(printed(&doc, &labels::compute(&doc)).iter().all(|p| p.circuit_inserts.is_empty()));
+    }
+
+    #[test]
+    fn differentials_can_be_inserted_on_the_supply_line_and_on_a_head_bus_and_not_on_paper() {
+        let mut doc = Document::new();
+        let (head, child) = (doc.differentials[0].id, doc.differentials[1].id);
+        doc.circuits.push(Circuit::new(10, head));
+        doc.circuits.push(Circuit::new(20, child));
+        let scene = unifilaire(&doc, &labels::compute(&doc));
+        let of = |parent: Option<Id>| scene.differential_inserts.iter().filter(|m| m.parent == parent).map(|m| (m.at, m.end)).collect::<Vec<_>>();
+        assert_eq!(of(None), [(0, false), (1, true)]);
+        assert_eq!(of(Some(head)), [(0, false), (1, true)]);
+        let at = |parent: Option<Id>, k: u32| scene.differential_inserts.iter().find(|m| m.parent == parent && m.at == k).map(|m| (m.x, m.y)).unwrap();
+        let wire = |id: Id| scene.hits.iter().find(|h| h.target == Target { t: "circuit", id }).unwrap().x + 30.0;
+        assert_eq!(at(None, 0), (wire(10) - BAY_X, Y_SUPPLY), "before the head, on the supply line");
+        assert_eq!(at(Some(head), 0), (wire(20) - BAY_X, Y_BUS_HEAD), "before the child, on the head's bus");
+        // The last places are the "+" of the supply line and of the head's bus.
+        let plus = |t: Target| scene.plus.iter().find(|p| p.target == t).map(|p| (p.x, p.y)).unwrap();
+        assert_eq!(at(None, 1), plus(Target { t: "meter", id: 0 }));
+        assert_eq!(at(Some(head), 1), plus(Target { t: "differential", id: head }));
+        assert!(printed(&doc, &labels::compute(&doc)).iter().all(|p| p.differential_inserts.is_empty()));
     }
 
     #[test]

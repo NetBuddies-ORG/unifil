@@ -3,14 +3,24 @@
 export type Id = number;
 export type Network = 'mono230' | 'tri230' | 'tri400_n';
 
-export interface Differential { id: Id; sensitivity_ma: number; kind: 'A' | 'B'; rating_a: number; parent: Id | null; board: Id }
+export type DifferentialType = 'A' | 'B' | 'F';
+export interface Differential { id: Id; sensitivity_ma: number; kind: DifferentialType; rating_a: number; parent: Id | null; board: Id }
+export type Curve = 'B' | 'C' | 'D';
+/** La fonction différentielle d'un disjoncteur différentiel (un appareil, un circuit). */
+export interface Rcd { sensitivity_ma: number; kind: DifferentialType }
+/** Le câble propre au tronçon qui mène à un point ; conducteurs et conducteur de protection suivent le circuit. */
+export interface Segment { cable: string; section_x10: number; laying: string; length_m: number | null }
 /** Un tableau (docs/adr/0010-tableaux.md) : le principal (`feed` nul) ou un sous-tableau alimenté par un circuit. */
 export interface Board { id: Id; name: string; feed: Id | null }
 /** Le câble du compteur au tableau principal, et le calibre du disjoncteur du gestionnaire de réseau s'il est connu. */
 export interface Supply { cable: string; section_x10: number; laying: string; meter_a: number | null }
-export interface Point { id: Id; kind: string; quantity: number; side_by_side: boolean; per_box: number; control: string | null; buttons: number; device: string | null; earth: boolean; child_safe: boolean; waterproof: boolean; switched: boolean }
+export interface Point { id: Id; kind: string; quantity: number; side_by_side: boolean; per_box: number; control: string | null; buttons: number; intermediates: number; switched_with: Id | null; device: string | null; earth: boolean; child_safe: boolean; waterproof: boolean; switched: boolean; segment: Segment | null }
 export type SocketOption = 'earth' | 'child_safe' | 'waterproof' | 'switched';
-export interface Circuit { id: Id; name: string; differential: Id; breaker_a: number; section_x10: number; three_phase: boolean; cable: string; laying: string; points: Point[] }
+export interface Circuit {
+  id: Id; name: string; differential: Id; breaker_a: number; section_x10: number; three_phase: boolean; cable: string; laying: string;
+  curve: Curve; breaking_ka_x10: number; rcd: Rcd | null; conductors: number | null; protective: boolean; fire_class: string | null; length_m: number | null;
+  points: Point[];
+}
 export interface Meta { address: string; client: string; responsible: string; quality: string; vat: string; organism: string; number: string; version: string; date: string; a3: boolean }
 // Plan de position : tout est en centimètres entiers, de 0 à 10 000 (plan.rs, model.rs).
 export interface Wall { id: Id; x1: number; y1: number; x2: number; y2: number }
@@ -78,8 +88,14 @@ export interface Scene {
   symbols: { x: number; y: number; scale: number; kind: string; inline: boolean; per_box: number; vertical: boolean; opts: string }[];
   hits: { x: number; y: number; w: number; h: number; target: Target }[];
   plus: { x: number; y: number; r: number; target: Target }[];
-  /** Places between two points of a circuit (`insert_point`), while editing only. */
-  inserts: { x: number; y: number; circuit: Id; at: number }[];
+  /** Places for a point in a circuit (`insert_point`, `move_point`), while editing only. `end` : après le dernier
+   * point, là où se trouve le « + » du circuit (seulement pour y déposer). */
+  inserts: { x: number; y: number; circuit: Id; at: number; end: boolean }[];
+  /** Places for a circuit on a bus (`insert_circuit`, `move_circuit`), while editing only. */
+  circuit_inserts: { x: number; y: number; holder: Id; board: Id; at: number; end: boolean }[];
+  /** Places for a differential (`insert_differential`, `move_differential`) : parmi les têtes d'un tableau
+   * (`parent` nul) ou sous une tête, while editing only. */
+  differential_inserts: { x: number; y: number; board: Id; parent: Id | null; at: number; end: boolean }[];
   legend: string[];
   breaks: { x: number; page: number }[];
   page: number;
@@ -89,7 +105,7 @@ export interface Scene {
 }
 
 // Une ligne de la liste des circuits imprimée dans le dossier.
-export interface Row { letter: string; name: string; sensitivity_ma: number; differential_type: 'A' | 'B'; breaker_a: number; poles: number; cable: string; laying: string; content: [string, number][]; feeds: string }
+export interface Row { letter: string; name: string; sensitivity_ma: number; differential_type: DifferentialType; breaker_a: number; curve: Curve; rcbo: boolean; poles: number; cable: string; laying: string; content: [string, number][]; feeds: string }
 
 /** Ce que donne l'offre (docs/adr/0008-licence.md) : la mention « non valable pour le contrôle » (gratuite) ou le
  * titulaire de la licence en pied de page (pro). Aucune limite de ce qu'on dessine, ouvre ou enregistre. */
@@ -127,7 +143,7 @@ export interface Sheet { width: number; height: number; diagram?: { page: number
 
 export interface View {
   document: Document;
-  labels: { circuits: Record<string, string>; points: Record<string, string>; boards: Record<string, string> };
+  labels: { circuits: Record<string, string>; points: Record<string, string>; boards: Record<string, string>; controls: Record<string, string> };
   scene: Scene;
   pages: Scene[];
   rows: Row[];
@@ -153,9 +169,14 @@ export interface View {
 export type Command =
   | { type: 'set_network'; network: Network }
   | { type: 'add_differential'; parent: Id | null; board?: Id | null }
-  | { type: 'set_differential'; differential: Id; sensitivity_ma: number; kind: 'A' | 'B'; rating_a: number }
+  | { type: 'insert_differential'; parent: Id | null; board?: Id | null; at: number }
+  | { type: 'move_differential'; differential: Id; parent: Id | null; at: number }
+  | { type: 'set_differential'; differential: Id; sensitivity_ma: number; kind: DifferentialType; rating_a: number }
   | { type: 'remove_differential'; differential: Id }
   | { type: 'add_circuit'; differential: Id }
+  | { type: 'insert_circuit'; differential: Id; at: number }
+  | { type: 'duplicate_circuit'; circuit: Id }
+  | { type: 'move_circuit'; circuit: Id; holder: Id; at: number }
   | { type: 'rename_circuit'; circuit: Id; name: string }
   | { type: 'set_breaker'; circuit: Id; amps: number }
   | { type: 'set_section'; circuit: Id; section_x10: number }
@@ -163,6 +184,7 @@ export type Command =
   | { type: 'remove_circuit'; circuit: Id }
   | { type: 'add_point'; circuit: Id; kind: string }
   | { type: 'insert_point'; circuit: Id; kind: string; at: number }
+  | { type: 'move_point'; point: Id; circuit: Id; at: number }
   | { type: 'set_quantity'; point: Id; quantity: number }
   | { type: 'set_side_by_side'; point: Id; on: boolean }
   | { type: 'set_per_box'; point: Id; per_box: number }
@@ -172,6 +194,16 @@ export type Command =
   | { type: 'set_control'; point: Id; control: string | null }
   | { type: 'set_buttons'; point: Id; buttons: number }
   | { type: 'set_device'; point: Id; device: string | null }
+  | { type: 'set_curve'; circuit: Id; curve: Curve }
+  | { type: 'set_breaking_capacity'; circuit: Id; breaking_ka_x10: number }
+  | { type: 'set_rcbo'; circuit: Id; rcd: Rcd | null }
+  | { type: 'set_conductors'; circuit: Id; conductors: number | null }
+  | { type: 'set_protective_conductor'; circuit: Id; on: boolean }
+  | { type: 'set_fire_class'; circuit: Id; fire_class: string | null }
+  | { type: 'set_length'; circuit: Id; length_m: number | null }
+  | { type: 'set_segment'; point: Id; segment: Segment | null }
+  | { type: 'set_intermediates'; point: Id; intermediates: number }
+  | { type: 'set_switched_with'; point: Id; with: Id | null }
   | { type: 'set_surge'; on: boolean }
   | { type: 'set_supply'; cable: string; section_x10: number; laying: string; meter_a: number | null }
   | { type: 'add_board'; circuit: Id; name: string }

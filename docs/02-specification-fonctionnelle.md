@@ -36,7 +36,7 @@ L'assistant propose ensuite une répartition en circuits, avec protections et se
 | Mention « partie ancienne » sur les parties antérieures au 1/10/1981 | V1 |
 | Mode de pose de chaque canalisation (exigé par 3.1.2.2 a) | V1 |
 | Boîtes de connexion et de dérivation (exigées sur les deux documents) | V1 |
-| Glisser un point d'un circuit à un autre, réordonner les circuits | V1 |
+| Glisser un point d'un circuit à un autre, réordonner les circuits, dupliquer un circuit (fait le 11 novembre 2026 ; pas encore d'un tableau à l'autre) | V1 |
 | Pagination automatique quand le schéma dépasse la page | V1 |
 | Commandes : va-et-vient, télérupteurs, minuteries, contacteurs jour/nuit | V1 |
 | PV, onduleur, batterie, borne de recharge | V1 |

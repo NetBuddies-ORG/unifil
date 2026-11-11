@@ -45,10 +45,14 @@ pub fn wanted(doc: &Document, what: Placed) -> u32 {
         Placed::Control { point } => doc
             .point(point)
             .filter(|p| catalog::kind(&p.kind).is_some_and(|k| k.light))
-            .and_then(|p| p.control.as_deref())
-            .and_then(catalog::control)
-            .map_or(0, |c| c.symbols as u32),
+            .and_then(|p| p.control.as_deref().and_then(catalog::control).map(|c| control_symbols(c, p)))
+            .unwrap_or(0),
     }
+}
+
+/// Switches a light's control puts on the plan: a two-way chain has its two two-way switches and its intermediates.
+pub fn control_symbols(c: &catalog::Control, p: &crate::model::Point) -> u32 {
+    if c.key == "intermediate" { 2 + p.intermediates as u32 } else { c.symbols as u32 }
 }
 
 /// How many symbols of `what` are on the plan, all levels together.
@@ -181,7 +185,8 @@ fn drawing(doc: &Document, what: Placed) -> (String, String) {
 fn label(labels: &Labels, what: Placed) -> String {
     match what {
         Placed::Board { board } => labels.boards.get(&board).cloned().unwrap_or_default(),
-        Placed::Point { point } | Placed::Control { point } => labels.points.get(&point).cloned().unwrap_or_default(),
+        Placed::Point { point } => labels.points.get(&point).cloned().unwrap_or_default(),
+        Placed::Control { point } => labels.controls.get(&point).or_else(|| labels.points.get(&point)).cloned().unwrap_or_default(),
     }
 }
 

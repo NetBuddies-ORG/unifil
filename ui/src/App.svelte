@@ -14,14 +14,33 @@
   import Dossier from './lib/Dossier.svelte';
   import Plan from './lib/Plan.svelte';
   import Unifilaire from './lib/Unifilaire.svelte';
-  import AddSlots from './lib/AddSlots.svelte';
-  import type { Command, Kind, Network, Reply, Target, View, SocketOption } from './lib/types';
+  import AddSlots, { type Mark } from './lib/AddSlots.svelte';
+  import type { Circuit, Command, Curve, Differential, DifferentialType, Kind, Network, Point, Reply, Scene, Segment, Target, View, SocketOption } from './lib/types';
 
   const BREAKERS = [10, 16, 20, 25, 32, 40, 50, 63, 80, 100];
   const SECTIONS = [15, 25, 40, 60, 100, 160, 250, 350];
   // Arrivée : câble du compteur au tableau principal et disjoncteur du gestionnaire de réseau (command.rs).
   const SUPPLY_SECTIONS = [60, 100, 160, 250, 350];
   const METER_A = [25, 32, 40, 50, 63];
+  // Protection et câble d'un circuit (command.rs, catalog.rs) : 3 kA au moins dans un logement (5.3.5.5 e).
+  const CURVES: Curve[] = ['B', 'C', 'D'];
+  const BREAKING = [30, 45, 60, 100];
+  const RCBO_SENSITIVITIES = [10, 30, 100, 300];
+  const RCD_TYPES: DifferentialType[] = ['A', 'B', 'F'];
+  const CONDUCTORS = [2, 3, 4, 5];
+  const FIRE_CLASSES = ['Aca', 'B1ca', 'B2ca', 'Cca', 'Dca', 'Eca', 'Fca'];
+  /** Nombre de conducteurs que le cœur prend quand on suit le réseau (layout::conductors). */
+  function autoConductors(c: Circuit): number {
+    const withEarth = !c.three_phase ? 3 : doc?.network === 'tri230' ? 4 : 5;
+    return c.protective ? withEarth : withEarth - 1;
+  }
+  const ka = (x10: number) => String(x10 / 10).replace('.', ',') + ' kA';
+  /** Une longueur tapée : un nombre entier de mètres, ou rien. */
+  const metres = (v: string) => { const n = Math.round(Number(v.replace(',', '.'))); return v.trim() && n > 0 ? n : null; };
+  function setSegment(p: Point, change: Partial<Segment> | null, c: Circuit) {
+    const base: Segment = p.segment ?? { cable: c.cable, section_x10: c.section_x10, laying: c.laying, length_m: null };
+    run({ type: 'set_segment', point: p.id, segment: change === null ? null : { ...base, ...change } });
+  }
   const SENSITIVITIES = [30, 100, 300];
   const RATINGS = [25, 40, 63];
   const NETWORKS: Network[] = ['mono230', 'tri230', 'tri400_n'];
@@ -42,7 +61,17 @@
   // `at` : le menu insère entre deux points du circuit, à cette position.
   let popover = $state<{ target: Target; x: number; y: number; at?: number } | null>(null);
   // Glisser un symbole depuis la bibliothèque : `over` est l'endroit du schéma où il se brancherait.
-  let drag = $state<{ key: string; x0: number; y0: number; x: number; y: number; active: boolean; over: Target | null } | null>(null);
+  // `at` : pour un point lâché sur un circuit, sa place entre les points (repère du cœur le plus proche).
+  let drag = $state<{ key: string; x0: number; y0: number; x: number; y: number; active: boolean; over: Target | null; at?: number } | null>(null);
+  // Déplacer un circuit ou un point du schéma en le glissant : `drop` est l'endroit où il tomberait, un repère donné
+  // par le cœur (`Scene.inserts`, `Scene.circuit_inserts`). `stay` : c'est sa place actuelle, rien ne bougera.
+  type Drop = ({ t: 'point'; circuit: number } | { t: 'circuit'; holder: number } | { t: 'differential'; parent: number | null }) & { at: number; stay: boolean };
+  let move = $state<{ what: Target; x0: number; y0: number; x: number; y: number; active: boolean; drop: Drop | null } | null>(null);
+  // Après une suppression, un déplacement ou une copie : ce qui s'est passé, et « Annuler » (docs/04-ux.md, pas de
+  // boîte de confirmation). Le message s'efface à la commande suivante.
+  let notice = $state<{ text: string; n: number } | null>(null);
+  let noticeTimer: ReturnType<typeof setTimeout> | undefined;
+  const NOTICE_MS = 8000;
   // Vue du schéma : position et zoom, comme dans les outils de dessin.
   let cam = $state<{ x: number; y: number; k: number } | null>(null);
   let viewport = $state<HTMLElement | null>(null);
@@ -96,6 +125,8 @@
   // Web : rappel de télécharger quand le travail n'est gardé que par le navigateur depuis un moment.
   const REMIND_AFTER_MS = 15 * 60 * 1000;
   let remind = $state(false);
+  // « Plus tard » : le rappel se tait pour le même délai, sans faire croire que le fichier a été téléchargé.
+  let remindQuietUntil = 0;
 
   onMount(async () => {
     bridge = await createBridge();
@@ -155,6 +186,7 @@
 
   async function send(request: Parameters<CoreBridge['send']>[0]) {
     if (!bridge) return false;
+    notice = null;
     const reply = await bridge.send(request);
     view = reply.view;
     message = errorText(reply);
@@ -163,7 +195,7 @@
       saveTimer = setTimeout(flush, SAVE_DELAY_MS);
     }
     // Pas de minuterie (processeur au repos) : le rappel se décide à chaque modification.
-    if (bridge.target === 'web') remind = reply.view.dirty && reply.view.document.circuits.length > 0 && Date.now() - lastDownload() > REMIND_AFTER_MS;
+    if (bridge.target === 'web') remind = reply.view.dirty && reply.view.document.circuits.length > 0 && Date.now() - lastDownload() > REMIND_AFTER_MS && Date.now() > remindQuietUntil;
     return reply.ok;
   }
   const run = (command: Command) => send({ op: 'apply', command });
@@ -348,6 +380,36 @@
   const focusIn = (node: HTMLElement) => { node.focus({ preventScroll: true }); };
   const kindOf = (key: string): Kind | undefined => view?.catalog.find((k) => k.key === key);
   const letterOf = (id: number | null) => (view && id !== null ? view.labels.circuits[String(id)] ?? '' : '');
+  const pointLabel = (id: number) => view?.labels.points[String(id)] ?? '';
+  const circuitOf = (point: number) => doc?.circuits.find((c) => c.points.some((p) => p.id === point));
+  /** Ce qui porte des circuits : un différentiel, ou un sous-tableau pour ceux posés sur son arrivée. */
+  const holderBoard = (holder: number) => doc?.differentials.find((d) => d.id === holder)?.board ?? holder;
+  const holderCircuits = (holder: number) => doc?.circuits.filter((c) => c.differential === holder) ?? [];
+  /** Les endroits d'un tableau où un circuit peut se ranger, dans l'ordre du schéma. */
+  function holdersOf(board: number): { id: number; label: string }[] {
+    if (!doc) return [];
+    const out: { id: number; label: string }[] = [];
+    if (doc.boards.find((b) => b.id === board)?.feed != null) out.push({ id: board, label: t('move.onFeed', { name: boardName(board) }) });
+    for (const d of boardDiffs(board)) out.push({ id: d.id, label: diffLabel(d) });
+    return out;
+  }
+  /** Les différentiels d'un tableau dans l'ordre du schéma : chaque tête, puis ceux qui sont dessous. */
+  function boardDiffs(board: number): Differential[] {
+    const diffs = doc?.differentials.filter((d) => d.board === board) ?? [];
+    return diffs.filter((d) => d.parent === null).flatMap((head) => [head, ...diffs.filter((x) => x.parent === head.id)]);
+  }
+  const diffLabel = (d: Differential) => t(d.parent === null ? 'move.diffHead' : 'move.diffChild', { n: boardDiffs(d.board).findIndex((x) => x.id === d.id) + 1, ma: d.sensitivity_ma, a: d.rating_a });
+  /** Ceux qui sont au même niveau : les têtes du tableau, ou ceux qui sont sous la même tête. */
+  const diffSiblings = (d: { board: number; parent: number | null }) => doc?.differentials.filter((x) => x.board === d.board && x.parent === d.parent) ?? [];
+  /** Les circuits qui peuvent recevoir un point, par ordre des lettres. */
+  const pointHolders = $derived(doc ? doc.circuits.filter((c) => !doc!.boards.some((b) => b.feed === c.id)).sort((a, b) => letterOf(a.id).length - letterOf(b.id).length || letterOf(a.id).localeCompare(letterOf(b.id))) : []);
+  const moveLabel = $derived.by(() => {
+    if (!move) return '';
+    if (move.what.t === 'circuit') return t('circuit.title', { letter: letterOf(move.what.id) });
+    if (move.what.t === 'differential') { const d = doc?.differentials.find((x) => x.id === move!.what.id); return d ? diffLabel(d) : ''; }
+    const p = circuitOf(move.what.id)?.points.find((x) => x.id === move!.what.id);
+    return p ? `${pointLabel(p.id)} · ${t('kind.' + p.kind)}` : '';
+  });
   const section = (x10: number) => String(x10 / 10).replace('.', ',') + ' mm²';
 
   // Ce qui se branche à l'endroit d'un « + » : la même logique que dans la maquette.
@@ -384,6 +446,8 @@
     if (owner) chain.push({ t: isBoard(owner.differential) ? 'board' : 'differential', id: owner.differential });
     return chain.find((x) => accepts(x, key)) ?? null;
   }
+  /** Un symbole de la bibliothèque qui devient un point d'un circuit. */
+  const isPointKind = (key: string) => !['differential', 'circuit', 'board', 'surge_arrester'].includes(key) && !key.startsWith('control_') && !key.startsWith('device_');
   function where(key: string) {
     if (key === 'differential' || key === 'circuit') return t('where.' + key);
     if (key === 'board') return t('board.addHelp');
@@ -470,17 +534,49 @@
     if (x.t === slot.t && x.id === slot.id) return true;
     return slot.t === 'circuit' && x.t === 'point' && doc.circuits.some((c) => c.id === slot.id && c.points.some((p) => p.id === x.id));
   }
-  function slotOpen(slot: Target, index: number): boolean {
-    if (!doc || !view || drag?.active) return false;
-    // Un différentiel sans circuit a deux boutons (bout du rail, colonne vide) : seul le dernier s'ouvre.
-    if (view.scene.plus.some((p, i) => i > index && p.target.t === slot.t && p.target.id === slot.id)) return false;
-    if (branchIs(hover, slot) || branchIs(selected, slot)) return true;
-    // Une branche encore vide garde son bouton ouvert : c'est la suite évidente.
+  /** Une branche encore vide : son bouton est la suite évidente. */
+  function emptyBranch(slot: Target): boolean {
+    if (!doc) return false;
     if (slot.t === 'meter') return doc.differentials.length === 0;
     if (slot.t === 'differential') return !doc.circuits.some((c) => c.differential === slot.id) && !doc.differentials.some((d) => d.parent === slot.id);
     if (slot.t === 'board') return !doc.circuits.some((c) => c.differential === slot.id) && !doc.differentials.some((d) => d.board === slot.id);
     return slot.t === 'circuit' && doc.circuits.some((c) => c.id === slot.id && c.points.length === 0);
   }
+  /** Le seul bouton d'ajout dont le libellé est ouvert : sinon les libellés de branches voisines se recouvrent. La
+   * branche survolée d'abord, puis la branche choisie, puis la première branche encore vide. Un différentiel sans
+   * circuit a deux boutons (bout du rail, colonne vide) : c'est le dernier qui s'ouvre. */
+  const openSlot = $derived.by(() => {
+    if (!doc || !view || drag?.active || move?.active) return -1;
+    const plus = view.scene.plus;
+    const lastOf = (ok: (slot: Target) => boolean) => {
+      for (let i = plus.length - 1; i >= 0; i--) if (ok(plus[i].target)) return i;
+      return -1;
+    };
+    for (const x of [hover, selected]) {
+      const i = lastOf((slot) => branchIs(x, slot));
+      if (i >= 0) return i;
+    }
+    // Une branche vide ne s'ouvre d'elle-même que si son libellé ne couvre rien du schéma voisin.
+    for (let i = 0; i < plus.length; i++) {
+      const target = plus[i].target;
+      if (!emptyBranch(target)) continue;
+      const last = lastOf((slot) => slot.t === target.t && slot.id === target.id);
+      if (labelFits(last)) return last;
+    }
+    return -1;
+  });
+  /** Le libellé ouvert du bouton `i` (rond de 40 px, puis le texte vers la droite) ne recouvre aucune zone du schéma
+   * hors de sa branche. Lecture des zones que donne le cœur, rien n'est placé ici. */
+  function labelFits(i: number): boolean {
+    const p = view?.scene.plus[i];
+    if (!p || !cam || !view) return false;
+    const k = cam.k, w = (48 + slotLabel(p.target).length * 7.5) / k;
+    const [x1, x2, y1, y2] = [p.x - 20 / k, p.x - 20 / k + w, p.y - 20 / k, p.y + 20 / k];
+    const r = 20 / k; // un autre bouton « + » : un rond de 40 px
+    return !view.scene.hits.some((h) => !branchIs(h.target, p.target) && h.x < x2 && h.x + h.w > x1 && h.y < y2 && h.y + h.h > y1)
+      && !view.scene.plus.some((q, j) => j !== i && !branchIs(q.target, p.target) && q.x - r < x2 && q.x + r > x1 && q.y - r < y2 && q.y + r > y1);
+  }
+  const slotOpen = (_slot: Target, index: number) => index === openSlot;
   const slotLabel = (slot: Target) =>
     slot.t === 'meter' ? t('add.differential') : slot.t === 'board' ? t('add.inBoard', { name: boardName(slot.id) }) : slot.t === 'differential' ? t('add.circuit') : t('add.toCircuit', { letter: letterOf(slot.id) });
   // Projet sans circuit : le tableau de départ est en place, il manque le premier circuit.
@@ -496,7 +592,93 @@
   }
   /** Les repères d'insertion d'un circuit n'apparaissent que sur la branche survolée ou choisie. */
   const showInserts = (circuit: number) => !drag?.active && (branchIs(hover, { t: 'circuit', id: circuit }) || branchIs(selected, { t: 'circuit', id: circuit }));
-  const insertLabel = (circuit: number, at: number) => t('add.insertBetween', { a: at, b: at + 1, letter: letterOf(circuit) });
+  function insertLabel(circuit: number, at: number) {
+    const n = doc?.circuits.find((c) => c.id === circuit)?.points.length ?? 0;
+    if (at === 0) return t('add.insertFirst', { letter: letterOf(circuit) });
+    if (at >= n) return t('add.insertLast', { letter: letterOf(circuit) });
+    return t('add.insertBetween', { a: at, b: at + 1, letter: letterOf(circuit) });
+  }
+  /** Ce que montre un repère d'un point : la place visée pendant un glisser, sinon « Insérer ici » sur la branche. */
+  function pointMark(m: Scene['inserts'][number]): Mark {
+    if (move?.active) {
+      const d = move.drop;
+      return d?.t === 'point' && d.circuit === m.circuit ? (d.at === m.at && !d.stay ? 'target' : 'shown') : 'hidden';
+    }
+    if (drag?.active) return drag.over?.t === 'circuit' && drag.over.id === m.circuit && drag.at !== undefined ? (drag.at === m.at ? 'target' : 'shown') : 'hidden';
+    if (popover?.target.t === 'circuit' && popover.target.id === m.circuit && popover.at === m.at) return 'target';
+    return !m.end && showInserts(m.circuit) ? 'shown' : 'hidden';
+  }
+  /** Les repères entre les circuits d'un différentiel : sur le différentiel ou l'un de ses circuits survolé ou choisi. */
+  // Sur le différentiel (ou le sous-tableau) survolé ou choisi seulement : un circuit choisi montre déjà les repères
+  // de ses points, ceux du rail en plus chargeraient le schéma.
+  const showBays = (holder: number) => [hover, selected].some((x) => !!x && (x.t === 'differential' || x.t === 'board') && x.id === holder);
+  function circuitMark(m: Scene['circuit_inserts'][number]): Mark {
+    if (move?.active) {
+      const c = move.what.t === 'circuit' ? doc?.circuits.find((x) => x.id === move!.what.id) : undefined;
+      if (!c || holderBoard(c.differential) !== m.board) return 'hidden';
+      const d = move.drop;
+      return d?.t === 'circuit' && d.holder === m.holder && d.at === m.at && !d.stay ? 'target' : 'shown';
+    }
+    if (drag?.active || popover || m.end) return 'hidden';
+    return showBays(m.holder) ? 'shown' : 'hidden';
+  }
+  /** Les repères des différentiels : sur un différentiel, le compteur ou un tableau survolé ou choisi ; pendant le
+   * glisser d'un différentiel, ceux de son tableau où il peut aller. */
+  function diffMark(m: Scene['differential_inserts'][number]): Mark {
+    if (move?.active) {
+      if (move.what.t !== 'differential' || !diffAllowed(move.what.id, m)) return 'hidden';
+      const d = move.drop;
+      return d?.t === 'differential' && d.parent === m.parent && d.at === m.at && !d.stay ? 'target' : 'shown';
+    }
+    if (drag?.active || popover || m.end) return 'hidden';
+    return [hover, selected].some((x) => {
+      if (!x || !doc) return false;
+      if (x.t === 'meter') return m.parent === null && m.board === doc.boards[0]?.id;
+      if (x.t === 'board') return m.parent === null && m.board === x.id;
+      if (x.t !== 'differential') return false;
+      const d = doc.differentials.find((y) => y.id === x.id);
+      if (!d) return false;
+      return d.parent === null ? (m.parent === null && m.board === d.board) || m.parent === d.id : m.parent === d.parent;
+    }) ? 'shown' : 'hidden';
+  }
+  /** Où un différentiel peut aller : dans son tableau ; sous une tête seulement s'il n'a rien dessous, jamais sous lui-même. */
+  function diffAllowed(id: number, m: Scene['differential_inserts'][number]) {
+    const d = doc?.differentials.find((x) => x.id === id);
+    if (!d || m.board !== d.board) return false;
+    return m.parent === null || (m.parent !== id && !doc!.differentials.some((x) => x.parent === id));
+  }
+  async function insertDifferential(m: Scene['differential_inserts'][number]) {
+    if (!doc || swallowClick) return;
+    popover = null;
+    const before = new Set(doc.differentials.map((d) => d.id));
+    if (await run({ type: 'insert_differential', parent: m.parent, board: m.board, at: m.at })) {
+      const added = view!.document.differentials.find((d) => !before.has(d.id));
+      if (added) { selected = { t: 'differential', id: added.id }; flashOn(selected); }
+    }
+  }
+  function circuitInsertLabel(holder: number, at: number) {
+    const list = holderCircuits(holder);
+    const [a, b] = [list[at - 1], list[at]];
+    if (a && b) return t('add.circuitBetween', { a: letterOf(a.id), b: letterOf(b.id) });
+    if (b) return t('add.circuitBefore', { letter: letterOf(b.id) });
+    if (a) return t('add.circuitAfter', { letter: letterOf(a.id) });
+    return t('add.circuit');
+  }
+  /** Un nouveau circuit à cette place du rail, choisi pour qu'on y ajoute aussitôt ses points. */
+  async function insertCircuit(holder: number, at: number) {
+    if (!doc || swallowClick) return;
+    popover = null;
+    const before = new Set(doc.circuits.map((c) => c.id));
+    if (await run({ type: 'insert_circuit', differential: holder, at })) {
+      const added = view!.document.circuits.find((c) => !before.has(c.id));
+      if (added) { selected = { t: 'circuit', id: added.id }; flashOn(selected); }
+    }
+  }
+  /** La branche d'un repère posé sur le schéma : en le survolant, c'est elle qui est survolée. Ses repères restent
+   * donc visibles, et une autre branche ne garde pas son bouton ouvert. */
+  const holderBranch = (holder: number): Target => ({ t: isBoard(holder) ? 'board' : 'differential', id: holder });
+  const diffBranch = (m: Scene['differential_inserts'][number]): Target =>
+    m.parent !== null ? { t: 'differential', id: m.parent } : m.board === doc?.boards[0]?.id ? { t: 'meter', id: 0 } : { t: 'board', id: m.board };
   function hoverBranch(target: Target | null) {
     clearTimeout(hoverTimer);
     if (target) hover = target;
@@ -598,7 +780,7 @@
   });
   // L'élément choisi ne reste pas caché sous le volet de réglages.
   $effect(() => { const s = selected; if (s && panelOpen) untrack(() => ensureVisible(s)); });
-  $effect(() => { if (step !== 'installation') { cam = null; popover = null; drag = null; } });
+  $effect(() => { if (step !== 'installation') { cam = null; popover = null; drag = null; move = null; notice = null; } });
   $effect(() => {
     // La molette doit pouvoir empêcher le défilement de la page : écouteur non passif.
     const el = viewport; if (!el) return;
@@ -606,6 +788,7 @@
       if (!cam) return;
       e.preventDefault();
       popover = null;
+      ctx = null;
       if (e.ctrlKey || e.metaKey) zoomAt(Math.exp(-e.deltaY * 0.002), e.clientX, e.clientY);
       else { takeView(); cam = { ...cam, x: cam.x - (e.shiftKey ? e.deltaY : e.deltaX), y: cam.y - (e.shiftKey ? 0 : e.deltaY) }; }
     };
@@ -615,11 +798,179 @@
 
   function viewportDown(e: PointerEvent) {
     if (!cam) return;
-    const onElement = (e.target as Element).closest('[data-t], .empty');
+    const onElement = (e.target as Element).closest('[data-t], .empty, .toast, .remind');
     if (e.button === 1 || (e.button === 0 && (spaceHeld || e.ctrlKey || !onElement))) {
       pan = { x: e.clientX, y: e.clientY, cx: cam.x, cy: cam.y, moved: false };
       e.preventDefault();
+      return;
     }
+    // Un circuit ou un point du schéma se déplace en le glissant ; un simple clic le choisit.
+    const hit = (e.target as Element).closest('.hit') as SVGElement | null;
+    const kind = hit?.dataset.t;
+    if (e.button === 0 && hit && (kind === 'circuit' || kind === 'point' || kind === 'differential')) {
+      move = { what: { t: kind, id: Number(hit.dataset.id) }, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, active: false, drop: null };
+      e.preventDefault(); // pas de sélection de texte pendant le geste
+    }
+  }
+
+  // --- glisser : où tombe un point, où se range un circuit. Seulement le choix du repère le plus proche parmi ceux
+  // que le cœur a placés ; aucune position n'est calculée ici.
+  const toScene = (cx: number, cy: number) => (cam && vpRect ? { x: (cx - vpRect.left - cam.x) / cam.k, y: (cy - vpRect.top - cam.y) / cam.k } : null);
+  /** Le repère le plus proche du pointeur : dans le circuit visé (`only`) ou survolé, sinon à moins de 60 px. */
+  function pointDrop(cx: number, cy: number, only?: number): { circuit: number; at: number } | null {
+    const s = toScene(cx, cy);
+    if (!s || !view || !cam) return null;
+    let circuit = only;
+    if (circuit === undefined) {
+      const under = targetAt(cx, cy);
+      circuit = under?.t === 'circuit' ? under.id : under?.t === 'point' ? circuitOf(under.id)?.id : undefined;
+    }
+    let best: Scene['inserts'][number] | null = null, dist = Infinity;
+    for (const m of view.scene.inserts) {
+      if (circuit !== undefined && m.circuit !== circuit) continue;
+      const d = Math.hypot(m.x - s.x, m.y - s.y);
+      if (d < dist) { best = m; dist = d; }
+    }
+    if (!best || (circuit === undefined && dist * cam.k > 60)) return null;
+    return { circuit: best.circuit, at: best.at };
+  }
+  /** La place d'un circuit glissé, dans son tableau : entre les circuits de la branche survolée (au plus près en
+   * largeur), sinon le repère le plus proche à moins de 80 px. */
+  function circuitDrop(cx: number, cy: number, circuit: number): { holder: number; at: number } | null {
+    const s = toScene(cx, cy);
+    const c = doc?.circuits.find((x) => x.id === circuit);
+    if (!s || !view || !cam || !c) return null;
+    const board = holderBoard(c.differential);
+    const under = targetAt(cx, cy);
+    const underCircuit = under?.t === 'circuit' ? doc!.circuits.find((x) => x.id === under.id) : under?.t === 'point' ? circuitOf(under.id) : undefined;
+    const holder = underCircuit?.differential ?? (under?.t === 'differential' || under?.t === 'board' ? under.id : undefined);
+    const mine = view.scene.circuit_inserts.filter((m) => m.board === board);
+    const pool = mine.filter((m) => m.holder === holder);
+    let best: Scene['circuit_inserts'][number] | null = null, dist = Infinity;
+    for (const m of pool.length ? pool : mine) {
+      const d = pool.length ? Math.abs(m.x - s.x) : Math.hypot(m.x - s.x, m.y - s.y);
+      if (d < dist) { best = m; dist = d; }
+    }
+    if (!best || (!pool.length && dist * cam.k > 80)) return null;
+    return { holder: best.holder, at: best.at };
+  }
+  /** La place d'un différentiel glissé : le repère permis le plus proche, à moins de 120 px. */
+  function diffDrop(cx: number, cy: number, id: number): Drop | null {
+    const s = toScene(cx, cy);
+    if (!s || !view || !cam) return null;
+    let best: Scene['differential_inserts'][number] | null = null, dist = Infinity;
+    for (const m of view.scene.differential_inserts) {
+      if (!diffAllowed(id, m)) continue;
+      const d = Math.hypot(m.x - s.x, m.y - s.y);
+      if (d < dist) { best = m; dist = d; }
+    }
+    if (!best || dist * cam.k > 120) return null;
+    const i = diffSiblings(best).findIndex((x) => x.id === id);
+    return { t: 'differential', parent: best.parent, at: best.at, stay: i >= 0 && (best.at === i || best.at === i + 1) };
+  }
+  function moveDrop(what: Target, cx: number, cy: number): Drop | null {
+    if (what.t === 'differential') return diffDrop(cx, cy, what.id);
+    if (what.t === 'circuit') {
+      const d = circuitDrop(cx, cy, what.id);
+      if (!d) return null;
+      const i = holderCircuits(d.holder).findIndex((x) => x.id === what.id);
+      return { t: 'circuit', ...d, stay: i >= 0 && (d.at === i || d.at === i + 1) };
+    }
+    const d = pointDrop(cx, cy);
+    if (!d) return null;
+    const from = circuitOf(what.id);
+    const j = from?.points.findIndex((p) => p.id === what.id) ?? -1;
+    return { t: 'point', ...d, stay: from?.id === d.circuit && (d.at === j || d.at === j + 1) };
+  }
+  const say = (text: string) => {
+    clearTimeout(noticeTimer);
+    notice = { text, n: (notice?.n ?? 0) + 1 };
+    noticeTimer = setTimeout(() => (notice = null), NOTICE_MS);
+  };
+  /** Déplace un circuit ou un point (glisser, boutons du volet) et dit son nouveau repère s'il a changé. */
+  async function applyMove(what: Target, drop: Drop) {
+    if (drop.stay) return;
+    const name = () => (what.t === 'circuit' ? letterOf(what.id) : pointLabel(what.id));
+    const before = name();
+    const letters = JSON.stringify(view?.labels.circuits);
+    const command: Command =
+      drop.t === 'differential' ? { type: 'move_differential', differential: what.id, parent: drop.parent, at: drop.at }
+      : drop.t === 'circuit' ? { type: 'move_circuit', circuit: what.id, holder: drop.holder, at: drop.at }
+      : { type: 'move_point', point: what.id, circuit: drop.circuit, at: drop.at };
+    if (!(await run(command))) return;
+    selected = what;
+    flashOn(what);
+    // Il a pu changer de place sur le schéma : la vue le suit, en glissant (sauf si le système limite les animations).
+    await tick();
+    ensureVisible(what);
+    if (drop.t === 'differential') { say(t(JSON.stringify(view?.labels.circuits) !== letters ? 'notice.diffMovedLetters' : 'notice.diffMoved')); return; }
+    const after = name();
+    say(after !== before ? t('notice.movedAs', { before, after }) : t('notice.moved', { label: after }));
+  }
+  /** Copie d'un circuit, posée juste après lui. */
+  async function duplicate(circuit: number) {
+    if (!doc) return;
+    const before = new Set(doc.circuits.map((c) => c.id));
+    if (await run({ type: 'duplicate_circuit', circuit })) {
+      const added = view!.document.circuits.find((c) => !before.has(c.id));
+      if (added) {
+        selected = { t: 'circuit', id: added.id };
+        flashOn(selected);
+        say(t(added.points.length ? 'notice.duplicated' : 'notice.duplicatedEmpty', { letter: letterOf(added.id), from: letterOf(circuit) }));
+      }
+    }
+  }
+  /** Monter (-1) ou descendre (+1) l'élément choisi parmi ses voisins : les boutons du volet, Alt + ↑ / ↓, le menu. */
+  function nudgeDrop(target: Target, dir: -1 | 1): Drop | null {
+    if (!doc) return null;
+    const step = (i: number, n: number) => (i < 0 || i + dir < 0 || i + dir >= n ? null : dir < 0 ? i - 1 : i + 2);
+    if (target.t === 'point') {
+      const c = circuitOf(target.id);
+      const at = c ? step(c.points.findIndex((p) => p.id === target.id), c.points.length) : null;
+      return c && at !== null ? { t: 'point', circuit: c.id, at, stay: false } : null;
+    }
+    if (target.t === 'circuit') {
+      const c = doc.circuits.find((x) => x.id === target.id);
+      const sib = c ? holderCircuits(c.differential) : [];
+      const at = c ? step(sib.findIndex((x) => x.id === c.id), sib.length) : null;
+      return c && at !== null ? { t: 'circuit', holder: c.differential, at, stay: false } : null;
+    }
+    if (target.t === 'differential') {
+      const d = doc.differentials.find((x) => x.id === target.id);
+      const sib = d ? diffSiblings(d) : [];
+      const at = d ? step(sib.findIndex((x) => x.id === d.id), sib.length) : null;
+      return d && at !== null ? { t: 'differential', parent: d.parent, at, stay: false } : null;
+    }
+    return null;
+  }
+  function nudge(target: Target | null, dir: -1 | 1) {
+    const d = target && nudgeDrop(target, dir);
+    if (target && d) applyMove(target, d);
+  }
+
+  // Clic droit sur un différentiel, un circuit ou un point : ses actions, à l'endroit du clic. Jamais nécessaire : les
+  // mêmes sont dans le volet (docs/04-ux.md).
+  let ctx = $state<{ target: Target; x: number; y: number } | null>(null);
+  function openContext(e: MouseEvent) {
+    const hit = (e.target as Element).closest('.hit') as SVGElement | null;
+    const kind = hit?.dataset.t;
+    if (!hit || (kind !== 'circuit' && kind !== 'point' && kind !== 'differential')) return;
+    e.preventDefault();
+    const target: Target = { t: kind, id: Number(hit.dataset.id) };
+    selected = target;
+    popover = null;
+    ctx = { target, x: Math.min(e.clientX, window.innerWidth - 228), y: Math.min(e.clientY, window.innerHeight - 200) };
+  }
+  /** Ferme le menu, puis agit sur l'élément qu'il visait (lu avant de fermer : le menu fermé ne le connaît plus). */
+  function ctxRun(action: (target: Target) => void) {
+    const target = ctx?.target;
+    ctx = null;
+    if (target) action(target);
+  }
+
+  function undoNotice() {
+    clearTimeout(noticeTimer);
+    send({ op: 'undo' });
   }
   function pointerMove(e: PointerEvent) {
     if (pan && cam) {
@@ -628,15 +979,78 @@
       if (pan.moved) { takeView(); cam = { ...cam, x: pan.cx + dx, y: pan.cy + dy }; }
       return;
     }
+    if (move) {
+      const active = move.active || Math.hypot(e.clientX - move.x0, e.clientY - move.y0) >= 6;
+      if (active && !move.active) popover = null;
+      move = { ...move, x: e.clientX, y: e.clientY, active, drop: active ? moveDrop(move.what, e.clientX, e.clientY) : null };
+      if (active) edgeScroll();
+      return;
+    }
     if (!drag) return;
     const active = drag.active || Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) >= 6;
     if (active && !drag.active) popover = null;
-    drag = { ...drag, x: e.clientX, y: e.clientY, active, over: active ? resolve(targetAt(e.clientX, e.clientY), drag.key) : null };
+    drag = { ...drag, x: e.clientX, y: e.clientY, active };
+    if (active) { dragTarget(); edgeScroll(); }
+  }
+  /** Où se brancherait le symbole glissé depuis la bibliothèque, à l'endroit du pointeur. */
+  function dragTarget() {
+    if (!drag?.active) return;
+    let over = resolve(targetAt(drag.x, drag.y), drag.key);
+    // Un point lâché sur un circuit prend la place du repère le plus proche, pas forcément la dernière ; lâché entre
+    // deux rangées (hors de toute zone), celle du repère tout proche.
+    let at: number | undefined;
+    if (isPointKind(drag.key)) {
+      const d = over?.t === 'circuit' ? pointDrop(drag.x, drag.y, over.id) : over ? null : pointDrop(drag.x, drag.y);
+      if (d) { over = { t: 'circuit', id: d.circuit }; at = d.at; }
+    }
+    drag = { ...drag, over, at };
+  }
+
+  // Pendant un glisser, le pointeur près d'un bord du schéma fait défiler la vue : on peut emmener un élément vers
+  // une partie hors de l'écran. Plus le pointeur est près du bord, plus ça va vite.
+  const EDGE = 56, EDGE_SPEED = 10;
+  let edgeAnim = 0;
+  function edgeScroll() {
+    if (!edgeAnim) edgeAnim = requestAnimationFrame(edgeTick);
+  }
+  function stopEdgeScroll() {
+    cancelAnimationFrame(edgeAnim);
+    edgeAnim = 0;
+  }
+  function edgeTick() {
+    edgeAnim = 0;
+    const p = move?.active ? move : drag?.active ? drag : null;
+    if (!p || !cam || !viewport) return;
+    const r = viewport.getBoundingClientRect(), right = r.left + roomW();
+    // Seulement dans la partie visible du schéma : pas depuis la bibliothèque ni au-dessus du volet de réglages.
+    if (p.x < r.left || p.x > right || p.y < r.top || p.y > r.bottom) return;
+    const push = (d: number) => (d < EDGE ? EDGE_SPEED * (1 - d / EDGE) : 0);
+    let dx = push(p.x - r.left) - push(right - p.x), dy = push(p.y - r.top) - push(r.bottom - p.y);
+    // Pas plus loin que le bord du schéma : une fois son bord visible, la vue s'arrête.
+    const w = (view?.scene.width ?? 0) * cam.k, h = (view?.scene.height ?? 0) * cam.k;
+    if ((dx > 0 && cam.x >= FIT_PAD) || (dx < 0 && cam.x + w <= roomW() - FIT_PAD)) dx = 0;
+    if ((dy > 0 && cam.y >= FIT_PAD) || (dy < 0 && cam.y + h <= r.height - FIT_PAD)) dy = 0;
+    if (!dx && !dy) return;
+    takeView();
+    cam = { ...cam, x: cam.x + dx, y: cam.y + dy };
+    // La vue a bougé sous le pointeur immobile : l'endroit visé change.
+    if (move?.active) move = { ...move, drop: moveDrop(move.what, move.x, move.y) };
+    else dragTarget();
+    edgeAnim = requestAnimationFrame(edgeTick);
   }
   function pointerUp(e: PointerEvent) {
     if (pan) {
       if (pan.moved) { swallowClick = true; setTimeout(() => (swallowClick = false), 0); }
       pan = null;
+      return;
+    }
+    stopEdgeScroll();
+    if (move) {
+      const m = move;
+      move = null;
+      if (!m.active) return; // simple clic : la sélection
+      swallowClick = true; setTimeout(() => (swallowClick = false), 0);
+      if (m.drop) applyMove(m.what, m.drop);
       return;
     }
     if (!drag) return;
@@ -646,18 +1060,30 @@
     swallowClick = true; setTimeout(() => (swallowClick = false), 0);
     const inside = viewport?.contains(document.elementFromPoint(e.clientX, e.clientY));
     const target = d.over ?? (inside ? resolve(null, d.key) : null);
-    if (target) addTo(target, d.key); else if (inside) message = where(d.key);
+    if (target) addTo(target, d.key, false, target === d.over ? d.at : undefined); else if (inside) message = where(d.key);
   }
 
-  async function remove(command: Command) {
-    if (await run(command)) selected = null;
+  /** Supprime sans demander : le message qui suit offre « Annuler » (docs/04-ux.md). */
+  async function remove(command: Command, text = t('notice.removed')) {
+    if (await run(command)) { selected = null; say(text); }
+  }
+  /** Touche Suppr : ce que ferait le bouton « Supprimer » du volet. */
+  function removeSelected() {
+    const s = selected;
+    if (!s || !doc) return;
+    if (s.t === 'point') remove({ type: 'remove_point', point: s.id }, t('notice.pointRemoved', { label: pointLabel(s.id) }));
+    else if (s.t === 'circuit') remove({ type: 'remove_circuit', circuit: s.id }, t('notice.circuitRemoved', { letter: letterOf(s.id) }));
+    else if (s.t === 'differential') remove({ type: 'remove_differential', differential: s.id });
+    else if (s.t === 'board' && doc.boards.find((b) => b.id === s.id)?.feed != null) remove({ type: 'remove_board', board: s.id });
+    else if (s.t === 'surge' && doc.surge) remove({ type: 'set_surge', on: false });
   }
 
   const typing = (e: KeyboardEvent) => /^(INPUT|SELECT|TEXTAREA)$/.test((e.target as Element).tagName);
   function onkey(e: KeyboardEvent) {
     if (e.key === 'Escape') {
       // Du plus passager au plus durable : menu, listes du bas, puis la sélection.
-      if (popover || drag) { popover = null; drag = null; }
+      if (ctx) ctx = null;
+      else if (popover || drag || move) { popover = null; drag = null; move = null; stopEdgeScroll(); }
       else if (findingsOpen || helpOpen) { findingsOpen = false; helpOpen = false; }
       else if (screen === 'project' && step === 'installation' && !touring && !typing(e)) selected = null;
       return;
@@ -672,6 +1098,24 @@
       return;
     }
     if (typing(e)) return;
+    // Annuler, rétablir : Ctrl/Cmd + Z, Ctrl/Cmd + Maj + Z ou Ctrl + Y.
+    if (screen === 'project' && (e.ctrlKey || e.metaKey) && !e.altKey && (e.key.toLowerCase() === 'z' || e.key === 'y')) {
+      e.preventDefault();
+      const redo = e.key === 'y' || e.shiftKey;
+      if (redo ? view?.can_redo : view?.can_undo) send({ op: redo ? 'redo' : 'undo' });
+      return;
+    }
+    if (screen === 'project' && step === 'installation' && !touring) {
+      // Suppr : supprime l'élément choisi. Ctrl/Cmd + D : duplique le circuit choisi.
+      if ((e.key === 'Delete' || e.key === 'Backspace') && selected && !popover) { e.preventDefault(); removeSelected(); return; }
+      // Alt + ↑ / ↓ : monter ou descendre l'élément choisi, comme les boutons du volet.
+      if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && selected) { e.preventDefault(); nudge(selected, e.key === 'ArrowUp' ? -1 : 1); return; }
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'd') {
+        e.preventDefault();
+        if (selected?.t === 'circuit' && !fedBoard(selected.id)) duplicate(selected.id);
+        return;
+      }
+    }
     if (e.code === 'Space') { spaceHeld = true; e.preventDefault(); }
     if (e.shiftKey && e.code === 'Digit1') fit();
   }
@@ -681,6 +1125,7 @@
 </script>
 
 <svelte:window onkeydown={onkey} onkeyup={onkeyup} onpointermove={pointerMove} onpointerup={pointerUp}
+  onpointerdown={(e) => { if (ctx && !(e.target as Element).closest('.ctx')) ctx = null; }}
   ondragover={dragOver} ondragleave={(e) => { if (!e.relatedTarget) dropping = false; }} ondrop={drop} />
 
 {#snippet tile(key: string, perBox = 1)}
@@ -719,7 +1164,16 @@
 {/if}
 
 <!-- Toujours présent (vide le plus souvent) : le rappel du web s'insère sans décaler la page. -->
-<div>{#if remind && screen === 'project'}<div class="remind" role="status">{t('web.reminder')} <button onclick={saveCopy}>{t('file.download')}</button></div>{/if}</div>
+{#snippet reminder(style = '')}
+  <div class="remind" role="status" {style}>
+    <span>{t('web.reminder')}</span>
+    <button onclick={(e) => { e.stopPropagation(); saveCopy(); }}>{t('file.download')}</button>
+    <button class="quiet" onclick={(e) => { e.stopPropagation(); remind = false; remindQuietUntil = Date.now() + REMIND_AFTER_MS; }}>{t('web.later')}</button>
+  </div>
+{/snippet}
+<!-- Posé par-dessus le haut de l'étape, sans rien décaler : il apparaît après une modification, parfois en plein geste.
+     À l'étape Installation, il se pose sur le schéma, à gauche du volet de réglages. -->
+<div class="remindwrap">{#if remind && screen === 'project' && step !== 'installation'}{@render reminder()}{/if}</div>
 
 <div class="content">
 {#if !view || !doc || !bridge}
@@ -752,16 +1206,16 @@
     <div class="work">
       <div class="stage">
         <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-        <section class="canvas" class:dragging={drag?.active} bind:this={viewport} onpointerdown={viewportDown}
+        <section class="canvas" class:dragging={drag?.active || move?.active} oncontextmenu={openContext} bind:this={viewport} onpointerdown={viewportDown}
           style="background-position: {cam?.x ?? 0}px {cam?.y ?? 0}px; background-size: {grid}px {grid}px"
-          onclick={(e) => { if (swallowClick) return; findingsOpen = false; helpOpen = false; if (!(e.target as Element).closest('[data-t]')) { selected = null; popover = null; } }}>
+          onclick={(e) => { ctx = null; if (swallowClick) return; findingsOpen = false; helpOpen = false; if (!(e.target as Element).closest('[data-t]')) { selected = null; popover = null; } }}>
           {#if cam}
             <div class="sheet" style="transform: translate({cam.x}px, {cam.y}px) scale({cam.k})">
-              <Unifilaire scene={view.scene} {selected} {flash} droppable={drag?.active ? (target) => accepts(target, drag!.key) : null} over={drag?.over ?? null}
+              <Unifilaire scene={view.scene} {selected} {flash} droppable={drag?.active ? (target) => accepts(target, drag!.key) : null} over={drag?.over ?? null} moved={move?.active ? move.what : null}
                 onselect={(target) => { if (swallowClick) return; selected = target; popover = null; }} onhover={hoverBranch} />
             </div>
             <AddSlots scene={view.scene} {cam} open={slotOpen} label={slotLabel} over={drag?.over ?? null} active={popover?.at === undefined ? popover?.target ?? null : null}
-              inserts={showInserts} {insertLabel} activeInsert={popover?.at !== undefined ? { circuit: popover.target.id, at: popover.at } : null} onadd={openAdd} />
+              moving={!!drag?.active || !!move?.active} hidePlus={!!move?.active} {pointMark} {insertLabel} {circuitMark} {circuitInsertLabel} {diffMark} oninsertdiff={insertDifferential} {holderBranch} {diffBranch} onhover={hoverBranch} room={(vpRect?.width ?? 0) - (panelOpen ? PANEL_W : 0)} onadd={openAdd} oninsertcircuit={insertCircuit} />
           {/if}
           {#if cam && startDiff && !drag?.active}
             <div class="empty" role="note">
@@ -774,6 +1228,13 @@
             </div>
           {/if}
           {#if message}<p class="msg" role="alert">{message}</p>{/if}
+          {#if remind && !drag?.active && !move?.active}{@render reminder(`left: calc(50% - ${panelOpen ? PANEL_W / 2 : 0}px); max-width: min(640px, calc(100% - ${panelOpen ? PANEL_W + 32 : 32}px))`)}{/if}
+          {#if notice && !drag?.active && !move?.active}
+            <div class="toast" role="status" style="left: calc(50% - {panelOpen ? PANEL_W / 2 : 0}px); bottom: {startDiff ? 160 : 24}px">
+              <span>{notice.text}</span>
+              {#if view.can_undo}<button onclick={(e) => { e.stopPropagation(); undoNotice(); }}>{t('action.undo')}</button>{/if}
+            </div>
+          {/if}
         </section>
 
         {#if panelOpen}
@@ -822,6 +1283,15 @@
             {@const d = selDiff}
             <h2>{t('target.differential')}</h2>
             <p class="muted">{d.parent === null ? t('differential.head') : t('differential.child')}{#if d.board !== doc.boards[0]?.id} · {boardName(d.board)}{/if}</p>
+            {@const sib = diffSiblings(d)}
+            {@const idx = sib.findIndex((x) => x.id === d.id)}
+            {@const me = { t: 'differential', id: d.id } as Target}
+            {@const leads = doc.differentials.some((x) => x.parent === d.id)}
+            <div class="acts">
+              <button disabled={!nudgeDrop(me, -1)} onclick={() => nudge(me, -1)}>{t('move.up')}</button>
+              <button disabled={!nudgeDrop(me, 1)} onclick={() => nudge(me, 1)}>{t('move.down')}</button>
+              <button class="danger" onclick={() => remove({ type: 'remove_differential', differential: d.id })}>{t('action.remove')}</button>
+            </div>
             <label class="f">{t('differential.sensitivity')}
               <select value={d.sensitivity_ma} onchange={(e) => run({ type: 'set_differential', differential: d.id, sensitivity_ma: +e.currentTarget.value, kind: d.kind, rating_a: d.rating_a })}>
                 {#each SENSITIVITIES as s}<option value={s}>{s} mA</option>{/each}
@@ -837,7 +1307,16 @@
                 {#each RATINGS as a}<option value={a}>{a} A</option>{/each}
               </select>
             </label>
-            <button class="danger" onclick={() => remove({ type: 'remove_differential', differential: d.id })}>{t('action.remove')}</button>
+            {#if !leads}
+              <label class="f">{t('move.placedUnder')}
+                <select value={d.parent ?? ''} onchange={(e) => { const v = e.currentTarget.value; const parent = v ? +v : null; applyMove(me, { t: 'differential', parent, at: diffSiblings({ board: d.board, parent }).length, stay: false }); }}>
+                  <option value="">{t('move.asHead')}</option>
+                  {#each doc.differentials.filter((x) => x.board === d.board && x.parent === null && x.id !== d.id) as h (h.id)}<option value={h.id}>{diffLabel(h)}</option>{/each}
+                </select>
+              </label>
+            {:else}
+              <p class="muted">{t('move.leadsHelp')}</p>
+            {/if}
           {:else if selBoard}
             {@const b = selBoard}
             <h2>{t('target.board')}</h2>
@@ -859,6 +1338,16 @@
           {:else if selCircuit}
             {@const c = selCircuit}
             <h2>{t('circuit.title', { letter: letterOf(c.id) })}</h2>
+            {@const fed = fedBoard(c.id)}
+            {@const sib = holderCircuits(c.differential)}
+            {@const idx = sib.findIndex((x) => x.id === c.id)}
+            {@const me = { t: 'circuit', id: c.id } as Target}
+            <div class="acts">
+              {#if !fed}<button onclick={() => duplicate(c.id)} title={t('circuit.duplicateHelp')}>{t('circuit.duplicate')}</button>{/if}
+              <button disabled={!nudgeDrop(me, -1)} onclick={() => nudge(me, -1)}>{t('move.up')}</button>
+              <button disabled={!nudgeDrop(me, 1)} onclick={() => nudge(me, 1)}>{t('move.down')}</button>
+              {#if !fed}<button class="danger" onclick={() => remove({ type: 'remove_circuit', circuit: c.id }, t('notice.circuitRemoved', { letter: letterOf(c.id) }))}>{t('action.remove')}</button>{/if}
+            </div>
             <label class="f">{t('circuit.name')}
               <input value={c.name} onchange={(e) => run({ type: 'rename_circuit', circuit: c.id, name: e.currentTarget.value })} />
             </label>
@@ -889,21 +1378,76 @@
             {#if doc.network !== 'mono230'}
               <label class="chk"><input type="checkbox" checked={c.three_phase} onchange={(e) => run({ type: 'set_three_phase', circuit: c.id, on: e.currentTarget.checked })} /> {t('circuit.threePhase')}</label>
             {/if}
-            {@const fed = fedBoard(c.id)}
+            <details class="more">
+              <summary>{t('circuit.more')}</summary>
+              <label class="f">{t('circuit.curve')}
+                <select value={c.curve} onchange={(e) => run({ type: 'set_curve', circuit: c.id, curve: e.currentTarget.value as Curve })}>
+                  {#each CURVES as k}<option value={k}>{t('circuit.curve.' + k)}</option>{/each}
+                </select>
+              </label>
+              <label class="f">{t('circuit.breaking')}
+                <select value={c.breaking_ka_x10} onchange={(e) => run({ type: 'set_breaking_capacity', circuit: c.id, breaking_ka_x10: +e.currentTarget.value })}>
+                  {#each BREAKING as x}<option value={x}>{ka(x)}</option>{/each}
+                </select>
+              </label>
+              {#if !fedBoard(c.id)}
+                <label class="chk"><input type="checkbox" checked={c.rcd !== null} onchange={(e) => run({ type: 'set_rcbo', circuit: c.id, rcd: e.currentTarget.checked ? { sensitivity_ma: 30, kind: 'A' } : null })} /> {t('circuit.rcbo')}</label>
+                {#if c.rcd}
+                  {@const r = c.rcd}
+                  <label class="f">{t('differential.sensitivity')}
+                    <select value={r.sensitivity_ma} onchange={(e) => run({ type: 'set_rcbo', circuit: c.id, rcd: { ...r, sensitivity_ma: +e.currentTarget.value } })}>
+                      {#each RCBO_SENSITIVITIES as x}<option value={x}>{x} mA</option>{/each}
+                    </select>
+                  </label>
+                  <label class="f">{t('differential.type')}
+                    <select value={r.kind} onchange={(e) => run({ type: 'set_rcbo', circuit: c.id, rcd: { ...r, kind: e.currentTarget.value as DifferentialType } })}>
+                      {#each RCD_TYPES as k}<option value={k}>Type {k}</option>{/each}
+                    </select>
+                  </label>
+                {/if}
+              {/if}
+              <label class="f">{t('circuit.conductors')}
+                <select value={c.conductors ?? ''} onchange={(e) => run({ type: 'set_conductors', circuit: c.id, conductors: e.currentTarget.value ? +e.currentTarget.value : null })}>
+                  <option value="">{t('circuit.conductorsAuto', { n: autoConductors(c) })}</option>
+                  {#each CONDUCTORS as n}<option value={n}>{n}</option>{/each}
+                </select>
+              </label>
+              <label class="chk"><input type="checkbox" checked={c.protective} onchange={(e) => run({ type: 'set_protective_conductor', circuit: c.id, on: e.currentTarget.checked })} /> {t('circuit.protective')}</label>
+              <label class="f">{t('circuit.fire')}
+                <select value={c.fire_class ?? ''} onchange={(e) => run({ type: 'set_fire_class', circuit: c.id, fire_class: e.currentTarget.value || null })}>
+                  <option value="">{t('circuit.fireUnknown')}</option>
+                  {#each FIRE_CLASSES as f}<option value={f}>{f}</option>{/each}
+                </select>
+              </label>
+              <label class="f">{t('circuit.length')}
+                <input type="number" min="1" max="1000" inputmode="numeric" value={c.length_m ?? ''} onchange={(e) => run({ type: 'set_length', circuit: c.id, length_m: metres(e.currentTarget.value) })} />
+              </label>
+              <p class="muted">{t('circuit.lengthHelp')}</p>
+            </details>
+            <label class="f">{t('move.protectedBy')}
+              <select value={c.differential} onchange={(e) => { const h = +e.currentTarget.value; applyMove(me, { t: 'circuit', holder: h, at: holderCircuits(h).length, stay: false }); }}>
+                {#each holdersOf(holderBoard(c.differential)) as h (h.id)}<option value={h.id}>{h.label}</option>{/each}
+              </select>
+            </label>
             {#if fed}
               <p class="muted">{t('board.feeds', { name: fed.name })}</p>
               <button onclick={() => { selected = { t: 'board', id: fed.id }; }}>{t('board.open')}</button>
-            {:else}
-              {#if c.points.length === 0}
-                <p class="muted">{t('board.addHelp')}</p>
-                <button onclick={() => addBoard(c.id)}>{t('board.add')}</button>
-              {/if}
-              <button class="danger" onclick={() => remove({ type: 'remove_circuit', circuit: c.id })}>{t('action.remove')}</button>
+            {:else if c.points.length === 0}
+              <p class="muted">{t('board.addHelp')}</p>
+              <button onclick={() => addBoard(c.id)}>{t('board.add')}</button>
             {/if}
           {:else if selPoint}
             {@const p = selPoint.p}
             <h2>{view.labels.points[String(p.id)]} · {t('kind.' + p.kind)}</h2>
             <p class="muted">{t('circuit.title', { letter: letterOf(selPoint.c.id) })}</p>
+            {@const pc = selPoint.c}
+            {@const j = pc.points.findIndex((x) => x.id === p.id)}
+            {@const me = { t: 'point', id: p.id } as Target}
+            <div class="acts">
+              <button disabled={!nudgeDrop(me, -1)} onclick={() => nudge(me, -1)}>{t('move.up')}</button>
+              <button disabled={!nudgeDrop(me, 1)} onclick={() => nudge(me, 1)}>{t('move.down')}</button>
+              <button class="danger" onclick={() => remove({ type: 'remove_point', point: p.id }, t('notice.pointRemoved', { label: pointLabel(p.id) }))}>{t('action.remove')}</button>
+            </div>
             {#if kindOf(p.kind)?.socket}
               <label class="f">{t('point.perBox')}
                 <select value={p.per_box} onchange={(e) => run({ type: 'set_per_box', point: p.id, per_box: +e.currentTarget.value })}>
@@ -928,12 +1472,30 @@
               {/if}
             {/if}
             {#if kindOf(p.kind)?.light}
+              {@const masters = selPoint.c.points.filter((m) => m.id !== p.id && kindOf(m.kind)?.light && m.control !== null && m.switched_with === null && !selPoint!.c.points.some((x) => x.switched_with === p.id))}
+              {#if masters.length || p.switched_with !== null}
+                <label class="f">{t('point.switchedWith')}
+                  <select value={p.switched_with ?? ''} onchange={(e) => run({ type: 'set_switched_with', point: p.id, with: e.currentTarget.value ? +e.currentTarget.value : null })}>
+                    <option value="">{t('point.ownSwitch')}</option>
+                    {#each masters as m (m.id)}<option value={m.id}>{t('point.switchOf', { label: view.labels.points[String(m.id)] ?? '' })}</option>{/each}
+                  </select>
+                </label>
+              {/if}
+            {/if}
+            {#if kindOf(p.kind)?.light && p.switched_with === null}
               <label class="f">{t('point.control')}
                 <select value={p.control ?? ''} onchange={(e) => run({ type: 'set_control', point: p.id, control: e.currentTarget.value || null })}>
                   <option value="">{t('point.noControl')}</option>
                   {#each view.controls as k}<option value={k.key}>{t('kind.control_' + k.key)}</option>{/each}
                 </select>
               </label>
+              {#if p.control === 'two_way' || p.control === 'intermediate'}
+                <label class="f">{t('point.intermediates')}
+                  <select value={p.control === 'two_way' ? 0 : p.intermediates} onchange={(e) => run({ type: 'set_intermediates', point: p.id, intermediates: +e.currentTarget.value })}>
+                    {#each [0, 1, 2, 3, 4] as n}<option value={n}>{t('point.intermediates.' + (n === 0 ? 'none' : 'n'), { n, total: n + 2 })}</option>{/each}
+                  </select>
+                </label>
+              {/if}
               {#if p.control === 'pushbutton'}
                 <label class="f">{t('point.buttons')}
                   <select value={p.buttons} onchange={(e) => run({ type: 'set_buttons', point: p.id, buttons: +e.currentTarget.value })}>
@@ -942,6 +1504,29 @@
                 </label>
               {/if}
             {/if}
+            <label class="chk"><input type="checkbox" checked={p.segment !== null} onchange={(e) => setSegment(p, e.currentTarget.checked ? {} : null, selPoint!.c)} /> {t('point.segment')}</label>
+            {#if p.segment}
+              {@const sg = p.segment}
+              <p class="muted">{t('point.segmentHelp')}</p>
+              <label class="f">{t('circuit.cable')}
+                <select value={sg.cable} onchange={(e) => setSegment(p, { cable: e.currentTarget.value }, selPoint!.c)}>
+                  {#each view.cables as cable}<option value={cable}>{t('cable.' + cable)}</option>{/each}
+                </select>
+              </label>
+              <label class="f">{t('circuit.section')}
+                <select value={sg.section_x10} onchange={(e) => setSegment(p, { section_x10: +e.currentTarget.value }, selPoint!.c)}>
+                  {#each SECTIONS as x}<option value={x}>{section(x)}</option>{/each}
+                </select>
+              </label>
+              <label class="f">{t('circuit.laying')}
+                <select value={sg.laying} onchange={(e) => setSegment(p, { laying: e.currentTarget.value }, selPoint!.c)}>
+                  {#each view.layings as l (l.key)}<option value={l.key}>{t('laying.' + l.key)}</option>{/each}
+                </select>
+              </label>
+              <label class="f">{t('circuit.length')}
+                <input type="number" min="1" max="1000" inputmode="numeric" value={sg.length_m ?? ''} onchange={(e) => setSegment(p, { length_m: metres(e.currentTarget.value) }, selPoint!.c)} />
+              </label>
+            {/if}
             <label class="f">{t('point.device')}
               <select value={p.device ?? ''} onchange={(e) => run({ type: 'set_device', point: p.id, device: e.currentTarget.value || null })}>
                 <option value="">{t('point.noDevice')}</option>
@@ -949,7 +1534,11 @@
               </select>
             </label>
             {#if kindOf(p.kind)?.official === null || (p.device && view.devices.find((d) => d.key === p.device)?.official === null) || (kindOf(p.kind)?.socket && view.scene.legend.includes('socket/1:' + SOCKET_OPTIONS.filter((o) => p[o]).map((o) => SOCKET_LETTER[o]).join('')))}<p class="muted">{t('point.legend')}</p>{/if}
-            <button class="danger" onclick={() => remove({ type: 'remove_point', point: p.id })}>{t('action.remove')}</button>
+            <label class="f">{t('move.inCircuit')}
+              <select value={pc.id} onchange={(e) => { const to = +e.currentTarget.value; applyMove(me, { t: 'point', circuit: to, at: doc.circuits.find((x) => x.id === to)?.points.length ?? 0, stay: false }); }}>
+                {#each pointHolders as x (x.id)}<option value={x.id}>{t('circuit.title', { letter: letterOf(x.id) })}{x.name ? ' · ' + x.name : ''}</option>{/each}
+              </select>
+            </label>
           {/if}
           </aside>
         {/if}
@@ -989,7 +1578,7 @@
             {#if helpOpen}
               <div class="bubble" role="note">
                 <b>{t('help.label')}</b>
-                <ul><li>{t('help.wheel')}</li><li>{t('help.zoom')}</li><li>{t('help.pan')}</li><li>{t('help.fit')}</li></ul>
+                <ul><li>{t('help.wheel')}</li><li>{t('help.zoom')}</li><li>{t('help.pan')}</li><li>{t('help.fit')}</li><li>{t('help.move')}</li><li>{t('help.delete')}</li><li>{t('help.duplicate')}</li><li>{t('help.undo')}</li><li>{t('help.nudge')}</li><li>{t('help.context')}</li></ul>
               </div>
             {/if}
           </div>
@@ -1001,12 +1590,26 @@
   {#if drag?.active}
     <div class="ghost" style="left: {drag.x}px; top: {drag.y}px"><svg viewBox="0 0 40 40" aria-hidden="true"><g class="sy">{@html symbolSvg(drag.key)}</g></svg></div>
   {/if}
+  {#if move?.active}
+    <div class="tag" style="left: {move.x}px; top: {move.y}px">{moveLabel}</div>
+  {/if}
+
+  {#if ctx}
+    {@const c = ctx.target}
+    <div class="ctx" role="menu" tabindex="-1" aria-label={t('ctx.label')} style="left: {ctx.x}px; top: {ctx.y}px" use:focusIn
+      onkeydown={(e) => { const items = [...(e.currentTarget as HTMLElement).querySelectorAll<HTMLButtonElement>('button:not(:disabled)')]; const i = items.indexOf(document.activeElement as HTMLButtonElement); if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]?.focus(); } }}>
+      {#if c.t === 'circuit' && !fedBoard(c.id)}<button role="menuitem" onclick={() => ctxRun((x) => duplicate(x.id))}>{t('circuit.duplicate')}<kbd>Ctrl D</kbd></button>{/if}
+      <button role="menuitem" disabled={!nudgeDrop(c, -1)} onclick={() => ctxRun((x) => nudge(x, -1))}>{t('move.up')}<kbd>Alt ↑</kbd></button>
+      <button role="menuitem" disabled={!nudgeDrop(c, 1)} onclick={() => ctxRun((x) => nudge(x, 1))}>{t('move.down')}<kbd>Alt ↓</kbd></button>
+      <button role="menuitem" class="danger" onclick={() => ctxRun(() => removeSelected())}>{t('action.remove')}<kbd>Suppr</kbd></button>
+    </div>
+  {/if}
 
   {#if popover && popPos}
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
     <div class="pop" role="dialog" tabindex="-1" aria-label={t('action.addHere')} bind:clientHeight={popH} style="left: {popPos.left}px; top: {popPos.top}px" onclick={(e) => e.stopPropagation()}>
       <div class="pophead">
-        <b>{popover.target.t === 'meter' ? t('pop.meter') : popover.target.t === 'board' ? t('pop.board', { name: boardName(popover.target.id) }) : popover.target.t === 'differential' ? t('pop.differential') : popover.at !== undefined ? t('pop.insert', { a: popover.at, b: popover.at + 1, letter: letterOf(popover.target.id) }) : t('pop.circuit', { letter: letterOf(popover.target.id) })}</b>
+        <b>{popover.target.t === 'meter' ? t('pop.meter') : popover.target.t === 'board' ? t('pop.board', { name: boardName(popover.target.id) }) : popover.target.t === 'differential' ? t('pop.differential') : popover.at === 0 ? t('pop.insertFirst', { letter: letterOf(popover.target.id) }) : popover.at !== undefined ? t('pop.insert', { a: popover.at, b: popover.at + 1, letter: letterOf(popover.target.id) }) : t('pop.circuit', { letter: letterOf(popover.target.id) })}</b>
         <button class="quiet" aria-label={t('action.close')} onclick={() => (popover = null)}>✕</button>
       </div>
       {#if popover.target.t === 'meter'}
@@ -1075,8 +1678,12 @@
   .steps .n { font-size: 13px; font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; }
   .steps .badge { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; font-weight: 600; color: var(--err); font-variant-numeric: tabular-nums; }
   .steps .badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--err); }
-  .remind { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 6px 16px; border-bottom: 1px solid #ecd9a8; background: #fdf6e3; color: #5c3d00; font-size: 13px; }
-  .remind button { min-height: 28px; padding: 0 10px; font-size: 13px; }
+  .remindwrap { position: relative; z-index: 25; height: 0; }
+  .remind { position: absolute; z-index: 7; top: 8px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; padding: 4px 4px 4px 14px; border: 1px solid #ecd9a8; border-radius: var(--radius); background: #fdf6e3; color: #5c3d00; font-size: 13px; width: max-content; max-width: min(640px, calc(100vw - 32px)); animation: remind-in .2s ease-out; }
+  @keyframes remind-in { from { opacity: 0; transform: translate(-50%, -6px); } }
+  @media (prefers-reduced-motion: reduce) { .remind { animation: none; } }
+  .remind button { flex: none; min-height: 28px; padding: 0 10px; font-size: 13px; }
+  .remind button.quiet { color: #5c3d00; }
   .dropzone { position: fixed; inset: 8px; z-index: 70; display: grid; place-items: center; border: 2px dashed var(--accent); border-radius: 8px; background: rgba(231, 238, 252, .88); pointer-events: none; }
   .dropzone span { font-size: 18px; font-weight: 600; color: var(--accent); }
   @media print { .bar { display: none; } :global(#app), .content { display: block; height: auto; } :global(body) { background: #fff; } }
@@ -1139,6 +1746,22 @@
   .opts .chk { min-height: 32px; }
   .chk input { width: 16px; height: 16px; min-height: 0; accent-color: var(--accent); }
   .danger { min-height: 36px; margin-top: 12px; color: var(--err); }
+  /* Actions de l'élément choisi, sous son titre : visibles sans faire défiler le volet. Deux par ligne. */
+  .acts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 12px 0 4px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+  .acts button { min-height: 36px; margin: 0; padding: 0 8px; font-size: 14px; font-weight: 500; color: var(--text); }
+  .acts button.danger { color: var(--err); }
+  /* Après une suppression, un déplacement ou une copie : une ligne et « Annuler », sans boîte de confirmation. */
+  .toast { position: absolute; z-index: 6; display: flex; align-items: center; gap: 12px; max-width: min(560px, calc(100% - 32px)); padding: 6px 6px 6px 16px; transform: translateX(-50%); border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--panel); color: var(--text); font-size: 14px; animation: appear-up .16s ease-out; }
+  .toast button { flex: none; min-height: 32px; padding: 0 12px; font-weight: 600; color: var(--accent); }
+  @media (prefers-reduced-motion: reduce) { .toast { animation: none; } }
+  /* Menu du clic droit : une courte liste, chaque action avec son raccourci. */
+  .ctx { position: fixed; z-index: 40; width: 220px; padding: 4px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--panel); box-shadow: 0 8px 24px rgba(17, 24, 39, .12); outline: none; }
+  .ctx button { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 36px; margin: 0; padding: 0 10px; border: 0; background: transparent; font-size: 14px; font-weight: 500; text-align: left; color: var(--text); }
+  .ctx button:hover:not(:disabled), .ctx button:focus-visible { background: var(--hover); }
+  .ctx button.danger { color: var(--err); }
+  .ctx kbd { font: inherit; font-size: 12px; font-weight: 400; color: var(--muted); }
+  /* Ce qu'on déplace, sous le pointeur : son repère. */
+  .tag { position: fixed; z-index: 30; margin: 14px 0 0 14px; padding: 4px 10px; border: 1.5px solid var(--accent); border-radius: var(--radius); background: #fff; font-size: 13px; font-weight: 600; white-space: nowrap; pointer-events: none; }
   /* Vérification : une liste, un point de couleur par ligne, pas de bloc coloré. */
   .finding { position: relative; display: block; width: calc(100% + 40px); height: auto; margin: 0 -20px; padding: 10px 20px 10px 40px; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: transparent; font-weight: 400; text-align: left; color: var(--text); }
   .finding::before { content: ""; position: absolute; left: 20px; top: 17px; width: 8px; height: 8px; border-radius: 50%; background: var(--err); }
@@ -1165,6 +1788,8 @@
   .pop { position: fixed; z-index: 20; width: 360px; max-height: 460px; padding: 8px 12px 8px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--panel); box-shadow: 0 8px 24px rgba(17, 24, 39, .12); overflow: auto; }
   .pophead { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .pophead button { min-height: 32px; padding: 0 8px; }
+  details.more { margin: 12px 0; border-top: 1px solid var(--line); padding-top: 8px; }
+  details.more summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
   .pop h3 { margin: 8px 0 4px; font-size: 13px; font-weight: 600; color: var(--text-2); }
   .popsearch { display: block; width: 100%; min-height: 36px; margin: 4px 0 4px; }
   .added { display: flex; gap: 8px; margin: 8px 0 4px; padding: 8px 10px; border-radius: var(--radius); background: var(--ok-bg); color: var(--ok); font-size: 13px; font-weight: 600; }

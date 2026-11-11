@@ -17,21 +17,60 @@ pub enum Command {
         #[serde(default)]
         board: Option<Id>,
     },
+    /// Like `AddDifferential`, but the new one takes position `at` among its siblings: the head differentials of the
+    /// board, or the differentials under `parent` (0 = first; `at` = their number = last).
+    InsertDifferential {
+        parent: Option<Id>,
+        #[serde(default)]
+        board: Option<Id>,
+        at: u32,
+    },
+    /// Moves the differential, with its circuits (and, for a head, the differentials under it), to position `at`
+    /// among the head differentials of its board (`parent == None`) or among those under the head `parent`, before
+    /// the one now there (`at` = their number: last). Within its board only; a head that has differentials under
+    /// it stays a head (two levels at most).
+    MoveDifferential { differential: Id, parent: Option<Id>, at: u32 },
     SetDifferential { differential: Id, sensitivity_ma: u32, kind: DifferentialType, rating_a: u32 },
     /// Only an empty differential can go, and one must remain.
     RemoveDifferential { differential: Id },
     /// `differential`: a differential, or a sub-board to hang the circuit right on its feed.
     AddCircuit { differential: Id },
+    /// Like `AddCircuit`, but the new circuit takes position `at` among those of `differential` (0 = first;
+    /// `at` = their number = last).
+    InsertCircuit { differential: Id, at: u32 },
+    /// A copy of the circuit right after it, under the same differential: same protection, cable and points, the
+    /// points under new identifiers (still to place on the plan). Not the feed of a sub-board.
+    DuplicateCircuit { circuit: Id },
+    /// Moves the circuit under `holder` (a differential, or a sub-board's feed) of the same board, before the
+    /// circuit now at position `at` among those of `holder` (`at` = their number: last). Letters follow.
+    MoveCircuit { circuit: Id, holder: Id, at: u32 },
     RenameCircuit { circuit: Id, name: String },
     SetBreaker { circuit: Id, amps: u32 },
     SetSection { circuit: Id, section_x10: u32 },
     SetThreePhase { circuit: Id, on: bool },
     SetCable { circuit: Id, cable: String },
     SetLaying { circuit: Id, laying: String },
+    SetCurve { circuit: Id, curve: Curve },
+    /// In tenths of kA: one of `BREAKING_KA_X10`.
+    SetBreakingCapacity { circuit: Id, breaking_ka_x10: u32 },
+    /// `None` removes the residual current function of the circuit's breaker. Not on the feed of a sub-board.
+    SetRcbo { circuit: Id, rcd: Option<Rcd> },
+    /// `None` follows the network.
+    SetConductors { circuit: Id, conductors: Option<u8> },
+    SetProtectiveConductor { circuit: Id, on: bool },
+    /// One of `catalog::FIRE_CLASSES`, or `None` when not stated.
+    SetFireClass { circuit: Id, fire_class: Option<String> },
+    /// Metres, from 1 to `MAX_LENGTH_M`; `None` when not known.
+    SetLength { circuit: Id, length_m: Option<u32> },
+    /// A cable of its own for the stretch leading to `point`; `None` goes back to the circuit's cable.
+    SetSegment { point: Id, segment: Option<Segment> },
     RemoveCircuit { circuit: Id },
     AddPoint { circuit: Id, kind: String },
     /// Like `AddPoint`, but the new point takes position `at` in the circuit (0 = first; `at` = number of points = last).
     InsertPoint { circuit: Id, kind: String, at: u32 },
+    /// Moves the point into `circuit` (its own or another), before the point now at position `at` (`at` = number
+    /// of points: last). Its symbols on the plan stay; its number follows its new place (3.1.2.1 a).
+    MovePoint { point: Id, circuit: Id, at: u32 },
     SetQuantity { point: Id, quantity: u32 },
     SetSideBySide { point: Id, on: bool },
     SetPerBox { point: Id, per_box: u8 },
@@ -40,6 +79,12 @@ pub enum Command {
     /// `None` removes the switch. Only lights are switched.
     SetControl { point: Id, control: Option<String> },
     SetButtons { point: Id, buttons: u8 },
+    /// Intermediate switches of a two-way chain on a light switched by two-way switches: 0 is a plain two-way
+    /// pair ("two_way"), 1 to 4 a chain ("intermediate"). One step, undone at once.
+    SetIntermediates { point: Id, intermediates: u8 },
+    /// `with`: another light of the same circuit, whose switch also switches this one; the light loses its own.
+    /// `None` gives it back a switch of its own.
+    SetSwitchedWith { point: Id, with: Option<Id> },
     /// `None` removes the board device.
     SetDevice { point: Id, device: Option<String> },
     SetSurge { on: bool },
@@ -124,6 +169,13 @@ pub const MAX_BOARDS: usize = 10;
 /// Boards fed one from another below the main board: three levels of sub-boards.
 pub const MAX_BOARD_DEPTH: usize = 3;
 pub const SENSITIVITIES_MA: [u32; 3] = [30, 100, 300];
+/// Sensitivities of the residual current function of a combined breaker.
+pub const RCBO_SENSITIVITIES_MA: [u32; 4] = [10, 30, 100, 300];
+/// Breaking capacities offered, in tenths of kA: 3 kA at least in a dwelling (5.3.5.5 e), so nothing lower is offered.
+pub const BREAKING_KA_X10: [u32; 4] = [30, 45, 60, 100];
+/// Conductors of a cable, protective conductor included.
+pub const CONDUCTORS: std::ops::RangeInclusive<u8> = 2..=5;
+pub const MAX_LENGTH_M: u32 = 1_000;
 pub const DIFF_RATINGS_A: [u32; 3] = [25, 40, 63];
 
 /// Applies `cmd` to `doc`. On error the caller must discard `doc` (the engine works on a copy).
@@ -136,27 +188,38 @@ pub fn apply(doc: &mut Document, cmd: &Command) -> Result<(), CoreError> {
             }
         }
         Command::AddDifferential { parent, board } => {
-            let main = doc.main_board();
-            let board = match parent {
-                Some(p) => {
-                    let parent = doc.differential(*p).ok_or(CoreError::UnknownDifferential)?;
-                    if parent.parent.is_some() {
-                        return Err(CoreError::DifferentialTooDeep);
-                    }
-                    parent.board
+            add_differential(doc, *parent, *board)?;
+        }
+        Command::InsertDifferential { parent, board, at } => {
+            add_differential(doc, *parent, *board)?;
+            // Added last; then taken to its place among its siblings.
+            let d = doc.differentials.pop().ok_or(CoreError::UnknownDifferential)?;
+            let slot = differential_slot(doc, d.board, d.parent, *at as usize).ok_or(CoreError::InvalidValue)?;
+            doc.differentials.insert(slot, d);
+        }
+        Command::MoveDifferential { differential, parent, at } => {
+            let i = doc.differentials.iter().position(|d| d.id == *differential).ok_or(CoreError::UnknownDifferential)?;
+            let board = doc.differentials[i].board;
+            if let Some(p) = parent {
+                let head = doc.differential(*p).ok_or(CoreError::UnknownDifferential)?;
+                // Under a head of the same board, never under itself.
+                if head.parent.is_some() || *p == *differential {
+                    return Err(CoreError::DifferentialTooDeep);
                 }
-                None => {
-                    let b = board.unwrap_or(main);
-                    doc.board(b).ok_or(CoreError::UnknownBoard)?;
-                    b
+                if head.board != board {
+                    return Err(CoreError::InvalidValue);
                 }
-            };
-            // The head of the main board is the general one (300 mA) unless there is one already; anything
-            // else protects final circuits (30 mA).
-            let has_300 = doc.differentials.iter().any(|d| d.parent.is_none() && d.board == main && d.sensitivity_ma > 30);
-            let sensitivity_ma = if parent.is_some() || has_300 || board != main { 30 } else { 300 };
-            let id = doc.fresh_id();
-            doc.differentials.push(Differential { id, sensitivity_ma, kind: DifferentialType::A, rating_a: 40, parent: *parent, board });
+                if doc.differentials.iter().any(|d| d.parent == Some(*differential)) {
+                    return Err(CoreError::DifferentialTooDeep);
+                }
+            }
+            let mut slot = differential_slot(doc, board, *parent, *at as usize).ok_or(CoreError::InvalidValue)?;
+            let mut d = doc.differentials.remove(i);
+            if i < slot {
+                slot -= 1;
+            }
+            d.parent = *parent;
+            doc.differentials.insert(slot, d);
         }
         Command::SetDifferential { differential, sensitivity_ma, kind, rating_a } => {
             if !SENSITIVITIES_MA.contains(sensitivity_ma) || !DIFF_RATINGS_A.contains(rating_a) {
@@ -182,6 +245,50 @@ pub fn apply(doc: &mut Document, cmd: &Command) -> Result<(), CoreError> {
             doc.holder(*differential).ok_or(CoreError::UnknownDifferential)?;
             let id = doc.fresh_id();
             doc.circuits.push(Circuit::new(id, *differential));
+        }
+        Command::InsertCircuit { differential, at } => {
+            doc.holder(*differential).ok_or(CoreError::UnknownDifferential)?;
+            let slot = circuit_slot(doc, *differential, *at as usize).ok_or(CoreError::InvalidValue)?;
+            let id = doc.fresh_id();
+            doc.circuits.insert(slot, Circuit::new(id, *differential));
+        }
+        Command::DuplicateCircuit { circuit } => {
+            let i = doc.circuits.iter().position(|c| c.id == *circuit).ok_or(CoreError::UnknownCircuit)?;
+            // A copy of a feed would be a second feed of the same board.
+            if doc.fed_board(*circuit).is_some() {
+                return Err(CoreError::BoardInUse);
+            }
+            let mut copy = doc.circuits[i].clone();
+            copy.id = doc.fresh_id();
+            let mut renamed: Vec<(Id, Id)> = Vec::with_capacity(copy.points.len());
+            for p in &mut copy.points {
+                let id = doc.fresh_id();
+                renamed.push((p.id, id));
+                p.id = id;
+            }
+            // A light switched with another one of the circuit is switched with its copy.
+            for p in &mut copy.points {
+                p.switched_with = p.switched_with.and_then(|w| renamed.iter().find(|(old, _)| *old == w).map(|(_, new)| *new));
+            }
+            doc.circuits.insert(i + 1, copy);
+        }
+        Command::MoveCircuit { circuit, holder, at } => {
+            let i = doc.circuits.iter().position(|c| c.id == *circuit).ok_or(CoreError::UnknownCircuit)?;
+            let to_board = match doc.holder(*holder).ok_or(CoreError::UnknownDifferential)? {
+                Upstream::Differential(d) => d.board,
+                Upstream::Board(b) => b.id,
+            };
+            // Within its board only: another board would change the tree of boards (docs/adr/0010-tableaux.md).
+            if doc.board_of(&doc.circuits[i]) != Some(to_board) {
+                return Err(CoreError::InvalidValue);
+            }
+            let mut slot = circuit_slot(doc, *holder, *at as usize).ok_or(CoreError::InvalidValue)?;
+            let mut c = doc.circuits.remove(i);
+            if i < slot {
+                slot -= 1;
+            }
+            c.differential = *holder;
+            doc.circuits.insert(slot, c);
         }
         Command::RenameCircuit { circuit, name } => {
             doc.circuit_mut(*circuit).ok_or(CoreError::UnknownCircuit)?.name = name.trim().chars().take(60).collect();
@@ -214,6 +321,48 @@ pub fn apply(doc: &mut Document, cmd: &Command) -> Result<(), CoreError> {
             catalog::laying(laying).ok_or(CoreError::InvalidValue)?;
             doc.circuit_mut(*circuit).ok_or(CoreError::UnknownCircuit)?.laying = laying.clone();
         }
+        Command::SetCurve { circuit, curve } => doc.circuit_mut(*circuit).ok_or(CoreError::UnknownCircuit)?.curve = *curve,
+        Command::SetBreakingCapacity { circuit, breaking_ka_x10 } => {
+            if !BREAKING_KA_X10.contains(breaking_ka_x10) {
+                return Err(CoreError::InvalidValue);
+            }
+            doc.circuit_mut(*circuit).ok_or(CoreError::UnknownCircuit)?.breaking_ka_x10 = *breaking_ka_x10;
+        }
+        Command::SetRcbo { circuit, rcd } => {
+            if rcd.is_some_and(|r| !RCBO_SENSITIVITIES_MA.contains(&r.sensitivity_ma)) {
+                return Err(CoreError::InvalidValue);
+            }
+            // One device, one circuit: the feed of a sub-board would protect a whole board.
+            if rcd.is_some() && doc.fed_board(*circuit).is_some() {
+                return Err(CoreError::BoardInUse);
+            }
+            doc.circuit_mut(*circuit).ok_or(CoreError::UnknownCircuit)?.rcd = *rcd;
+        }
+        Command::SetConductors { circuit, conductors } => {
+            if conductors.is_some_and(|n| !CONDUCTORS.contains(&n)) {
+                return Err(CoreError::InvalidValue);
+            }
+            doc.circuit_mut(*circuit).ok_or(CoreError::UnknownCircuit)?.conductors = *conductors;
+        }
+        Command::SetProtectiveConductor { circuit, on } => doc.circuit_mut(*circuit).ok_or(CoreError::UnknownCircuit)?.protective = *on,
+        Command::SetFireClass { circuit, fire_class } => {
+            if fire_class.as_deref().is_some_and(|f| !catalog::FIRE_CLASSES.contains(&f)) {
+                return Err(CoreError::InvalidValue);
+            }
+            doc.circuit_mut(*circuit).ok_or(CoreError::UnknownCircuit)?.fire_class = fire_class.clone();
+        }
+        Command::SetLength { circuit, length_m } => {
+            if !length_ok(*length_m) {
+                return Err(CoreError::InvalidValue);
+            }
+            doc.circuit_mut(*circuit).ok_or(CoreError::UnknownCircuit)?.length_m = *length_m;
+        }
+        Command::SetSegment { point, segment } => {
+            if segment.as_ref().is_some_and(|s| !segment_ok(s)) {
+                return Err(CoreError::InvalidValue);
+            }
+            doc.point_mut(*point).ok_or(CoreError::UnknownPoint)?.segment = segment.clone();
+        }
         Command::RemoveCircuit { circuit } => {
             if doc.fed_board(*circuit).is_some() {
                 return Err(CoreError::BoardInUse);
@@ -233,6 +382,38 @@ pub fn apply(doc: &mut Document, cmd: &Command) -> Result<(), CoreError> {
                 return Err(CoreError::InvalidValue);
             }
             add_point(doc, *circuit, kind, *at as usize)?;
+        }
+        Command::MovePoint { point, circuit, at } => {
+            let from = doc.circuits.iter().position(|c| c.points.iter().any(|p| p.id == *point)).ok_or(CoreError::UnknownPoint)?;
+            let to = doc.circuits.iter().position(|c| c.id == *circuit).ok_or(CoreError::UnknownCircuit)?;
+            // The feed of a sub-board carries the board, nothing else.
+            if doc.fed_board(*circuit).is_some() {
+                return Err(CoreError::BoardInUse);
+            }
+            let mut at = *at as usize;
+            if at > doc.circuits[to].points.len() {
+                return Err(CoreError::InvalidValue);
+            }
+            let j = doc.circuits[from].points.iter().position(|p| p.id == *point).ok_or(CoreError::UnknownPoint)?;
+            let mut p = doc.circuits[from].points.remove(j);
+            if from == to {
+                if j < at {
+                    at -= 1;
+                }
+            } else {
+                // A shared switch stays in its circuit: the light that leaves, and the lights it switched, each get a
+                // switch of their own back instead of being left without one.
+                if p.switched_with.take().is_some() {
+                    p.control = Some(String::from("switch"));
+                }
+                for q in &mut doc.circuits[from].points {
+                    if q.switched_with == Some(p.id) {
+                        q.switched_with = None;
+                        q.control = Some(String::from("switch"));
+                    }
+                }
+            }
+            doc.circuits[to].points.insert(at, p);
         }
         Command::SetQuantity { point, quantity } => {
             if !(1..=8).contains(quantity) {
@@ -275,6 +456,38 @@ pub fn apply(doc: &mut Document, cmd: &Command) -> Result<(), CoreError> {
             }
             p.control = control.clone();
         }
+        Command::SetIntermediates { point, intermediates } => {
+            let p = doc.point_mut(*point).ok_or(CoreError::UnknownPoint)?;
+            if *intermediates > MAX_INTERMEDIATES || !matches!(p.control.as_deref(), Some("two_way" | "intermediate")) {
+                return Err(CoreError::InvalidValue);
+            }
+            if *intermediates == 0 {
+                p.control = Some(String::from("two_way"));
+            } else {
+                p.control = Some(String::from("intermediate"));
+                p.intermediates = *intermediates;
+            }
+        }
+        Command::SetSwitchedWith { point, with } => {
+            let c = doc.circuits.iter().find(|c| c.points.iter().any(|p| p.id == *point)).ok_or(CoreError::UnknownPoint)?;
+            let is_light = |p: &Point| catalog::kind(&p.kind).is_some_and(|k| k.light);
+            let me = c.points.iter().find(|p| p.id == *point).ok_or(CoreError::UnknownPoint)?;
+            if let Some(w) = with {
+                let master = c.points.iter().find(|p| p.id == *w).ok_or(CoreError::InvalidValue)?;
+                // One switch, lights of its circuit; no chain of shared switches.
+                let leads_others = c.points.iter().any(|p| p.switched_with == Some(*point));
+                if *w == *point || !is_light(me) || !is_light(master) || master.control.is_none() || master.switched_with.is_some() || leads_others {
+                    return Err(CoreError::InvalidValue);
+                }
+            }
+            let p = doc.point_mut(*point).ok_or(CoreError::UnknownPoint)?;
+            p.switched_with = *with;
+            match with {
+                Some(_) => p.control = None,
+                None if p.control.is_none() => p.control = Some(String::from("switch")),
+                None => {}
+            }
+        }
         Command::SetButtons { point, buttons } => {
             if !(1..=6).contains(buttons) {
                 return Err(CoreError::InvalidValue);
@@ -314,7 +527,7 @@ pub fn apply(doc: &mut Document, cmd: &Command) -> Result<(), CoreError> {
         Command::AddBoard { circuit, name } => {
             let name = board_name(name)?;
             let c = doc.circuit(*circuit).ok_or(CoreError::UnknownCircuit)?;
-            if !c.points.is_empty() || doc.fed_board(*circuit).is_some() {
+            if !c.points.is_empty() || doc.fed_board(*circuit).is_some() || c.rcd.is_some() {
                 return Err(CoreError::BoardInUse);
             }
             let from = doc.board_of(c).ok_or(CoreError::UnknownBoard)?;
@@ -436,6 +649,9 @@ pub fn apply(doc: &mut Document, cmd: &Command) -> Result<(), CoreError> {
             f.placements.retain(|p| p.id != *placement);
         }
     }
+    // A light whose shared switch went away gets nothing back by itself: it is left without a switch, and says so
+    // through the verification of the switch it needs.
+    tidy_switches(doc);
     // A point that goes, or that has fewer items, takes its symbols off the plan in the same step.
     plan::prune(doc);
     Ok(())
@@ -525,6 +741,42 @@ fn room_name(name: &str) -> Result<String, CoreError> {
     Ok(name)
 }
 
+/// Most intermediate switches in one two-way chain.
+pub const MAX_INTERMEDIATES: u8 = 4;
+
+/// True when `p` may be switched with the light `with` of circuit `c` (`Point::switched_with`).
+pub fn shared_switch_ok(c: &Circuit, p: &Point, with: Id) -> bool {
+    let is_light = |p: &Point| catalog::kind(&p.kind).is_some_and(|k| k.light);
+    c.points.iter().find(|m| m.id == with).is_some_and(|m| m.id != p.id && is_light(m) && m.control.is_some() && m.switched_with.is_none())
+        && is_light(p)
+        && p.control.is_none()
+}
+
+/// Drops the links to a shared switch that no longer holds: the other light went, lost its switch, or a light
+/// got a switch of its own back.
+fn tidy_switches(doc: &mut Document) {
+    for i in 0..doc.circuits.len() {
+        let snapshot = doc.circuits[i].clone();
+        for p in &mut doc.circuits[i].points {
+            if let Some(w) = p.switched_with {
+                if !shared_switch_ok(&snapshot, &snapshot.points.iter().find(|x| x.id == p.id).cloned().unwrap_or_else(|| p.clone()), w) {
+                    p.switched_with = None;
+                }
+            }
+        }
+    }
+}
+
+/// A length typed by hand: from 1 m to `MAX_LENGTH_M`, or unknown.
+pub fn length_ok(length_m: Option<u32>) -> bool {
+    length_m.is_none_or(|m| (1..=MAX_LENGTH_M).contains(&m))
+}
+
+/// A point's own cable: known type, section and laying, and a sensible length.
+pub fn segment_ok(s: &Segment) -> bool {
+    catalog::CABLES.contains(&s.cable.as_str()) && SECTIONS_X10.contains(&s.section_x10) && catalog::laying(&s.laying).is_some() && length_ok(s.length_m)
+}
+
 /// A board name as typed: without control characters, trimmed, at most `MAX_BOARD_NAME` characters, not empty.
 fn board_name(name: &str) -> Result<String, CoreError> {
     let name: String = name.chars().filter(|c| !c.is_control()).collect::<String>().trim().chars().take(MAX_BOARD_NAME).collect();
@@ -532,6 +784,58 @@ fn board_name(name: &str) -> Result<String, CoreError> {
         return Err(CoreError::InvalidValue);
     }
     Ok(name)
+}
+
+/// A new differential with its default settings, last in `doc.differentials`.
+fn add_differential(doc: &mut Document, parent: Option<Id>, board: Option<Id>) -> Result<(), CoreError> {
+    let main = doc.main_board();
+    let board = match parent {
+        Some(p) => {
+            let parent = doc.differential(p).ok_or(CoreError::UnknownDifferential)?;
+            if parent.parent.is_some() {
+                return Err(CoreError::DifferentialTooDeep);
+            }
+            parent.board
+        }
+        None => {
+            let b = board.unwrap_or(main);
+            doc.board(b).ok_or(CoreError::UnknownBoard)?;
+            b
+        }
+    };
+    // The head of the main board is the general one (300 mA) unless there is one already; anything
+    // else protects final circuits (30 mA).
+    let has_300 = doc.differentials.iter().any(|d| d.parent.is_none() && d.board == main && d.sensitivity_ma > 30);
+    let sensitivity_ma = if parent.is_some() || has_300 || board != main { 30 } else { 300 };
+    let id = doc.fresh_id();
+    doc.differentials.push(Differential { id, sensitivity_ma, kind: DifferentialType::A, rating_a: 40, parent, board });
+    Ok(())
+}
+
+/// Where a differential goes in `doc.differentials` to stand at position `at` among its siblings (the heads of
+/// `board`, or the differentials under `parent`): before the one now there, or right after the last one.
+fn differential_slot(doc: &Document, board: Id, parent: Option<Id>, at: usize) -> Option<usize> {
+    let of: Vec<usize> = doc.differentials.iter().enumerate().filter(|(_, d)| d.board == board && d.parent == parent).map(|(i, _)| i).collect();
+    if at > of.len() {
+        return None;
+    }
+    Some(match of.get(at) {
+        Some(&i) => i,
+        None => of.last().map_or(doc.differentials.len(), |&i| i + 1),
+    })
+}
+
+/// Where a circuit goes in `doc.circuits` to stand at position `at` among the circuits of `holder`: before the
+/// one now there, or right after the last one. `None` when `at` is beyond their number.
+fn circuit_slot(doc: &Document, holder: Id, at: usize) -> Option<usize> {
+    let of: Vec<usize> = doc.circuits.iter().enumerate().filter(|(_, c)| c.differential == holder).map(|(i, _)| i).collect();
+    if at > of.len() {
+        return None;
+    }
+    Some(match of.get(at) {
+        Some(&i) => i,
+        None => of.last().map_or(doc.circuits.len(), |&i| i + 1),
+    })
 }
 
 /// A new point of `kind` at position `at` of the circuit (`at` already checked).
@@ -812,5 +1116,396 @@ mod tests {
             edit(&mut bad);
             assert_eq!(file::validate(&bad), Err(CoreError::FileDamaged), "case {i}");
         }
+    }
+
+    fn finding(doc: &Document, code: &str) -> Option<rules::Finding> {
+        rules::check(doc).into_iter().find(|f| f.code == code)
+    }
+
+    fn segment(cable: &str, section_x10: u32) -> Segment {
+        Segment { cable: cable.into(), section_x10, laying: "embedded".into(), length_m: Some(18) }
+    }
+
+    #[test]
+    fn the_breaker_protects_the_smallest_section_of_the_run() {
+        let mut doc = Document::new();
+        let c = circuit(&mut doc, child_of_new(), Some("light"));
+        run(&mut doc, Command::AddPoint { circuit: c, kind: "light".into() });
+        let far = doc.circuit(c).unwrap().points[1].id;
+        assert!(finding(&doc, "breaker_too_high").is_none(), "C20 on 2.5 mm²");
+        run(&mut doc, Command::SetSegment { point: far, segment: Some(segment("XVB", 15)) });
+        let f = finding(&doc, "breaker_too_high").unwrap();
+        assert_eq!((f.value, f.limit), (20, 16), "a 1.5 mm² stretch limits the breaker");
+        run(&mut doc, Command::SetBreaker { circuit: c, amps: 16 });
+        assert!(finding(&doc, "breaker_too_high").is_none(), "16 A: the limit");
+        // Lighting alone may be 1.5 mm²; a socket on the circuit asks 2.5 mm² on every stretch (table 5.1).
+        assert!(finding(&doc, "socket_section_too_small").is_none());
+        run(&mut doc, Command::AddPoint { circuit: c, kind: "socket".into() });
+        assert_eq!(finding(&doc, "socket_section_too_small").unwrap().value, 15);
+        run(&mut doc, Command::SetSegment { point: far, segment: None });
+        assert!(finding(&doc, "socket_section_too_small").is_none());
+        assert_eq!(apply(&mut doc, &Command::SetSegment { point: far, segment: Some(segment("XYZ", 25)) }), Err(CoreError::InvalidValue));
+    }
+
+    #[test]
+    fn a_combined_breaker_is_the_circuit_s_own_differential() {
+        let mut doc = Document::new();
+        let head = doc.differentials[0].id;
+        let charger = circuit(&mut doc, head, Some("charger"));
+        assert!(finding(&doc, "charger_own_differential").is_some(), "behind the 300 mA alone");
+        run(&mut doc, Command::SetRcbo { circuit: charger, rcd: Some(Rcd { sensitivity_ma: 30, kind: DifferentialType::B }) });
+        assert!(finding(&doc, "charger_own_differential").is_none() && finding(&doc, "needs_30ma").is_none());
+        // It counts for itself, not among the eight of the 30 mA above it.
+        let d = child(&doc);
+        for _ in 0..8 {
+            circuit(&mut doc, d, Some("socket"));
+        }
+        let own = circuit(&mut doc, d, Some("socket"));
+        assert_eq!(finding(&doc, "too_many_circuits").map(|f| f.value), Some(9));
+        run(&mut doc, Command::SetRcbo { circuit: own, rcd: Some(Rcd { sensitivity_ma: 30, kind: DifferentialType::A }) });
+        assert!(finding(&doc, "too_many_circuits").is_none());
+        // On the diagram, in the legend and in the list.
+        let l = labels::compute(&doc);
+        let scene = layout::unifilaire(&doc, &l);
+        assert!(scene.texts.iter().any(|t| t.text == "0,03A B") && scene.legend.contains(&String::from("rcbo")));
+        assert!(crate::listing::rows(&doc, &l).iter().any(|r| r.rcbo && r.sensitivity_ma == 30));
+        // One device, one circuit: not on the feed of a sub-board.
+        let (feed, _) = sub_board(&mut doc, d, "Garage");
+        assert_eq!(apply(&mut doc, &Command::SetRcbo { circuit: feed, rcd: Some(Rcd { sensitivity_ma: 30, kind: DifferentialType::A }) }), Err(CoreError::BoardInUse));
+    }
+
+    #[test]
+    fn every_cable_of_a_dwelling_has_a_protective_conductor() {
+        let mut doc = Document::new();
+        let c = circuit(&mut doc, child_of_new(), Some("light"));
+        run(&mut doc, Command::SetSection { circuit: c, section_x10: 15 });
+        run(&mut doc, Command::SetBreaker { circuit: c, amps: 16 });
+        assert_eq!(layout::cable_text(&doc, doc.circuit(c).unwrap()), "XVB 3G1,5");
+        run(&mut doc, Command::SetProtectiveConductor { circuit: c, on: false });
+        assert_eq!(layout::cable_text(&doc, doc.circuit(c).unwrap()), "XVB 2X1,5", "written without its earth, as 4X10 in figure 3.1");
+        let f = finding(&doc, "missing_protective_conductor").unwrap();
+        assert_eq!((f.severity, f.reference), (rules::Severity::Error, "5.4.3.6"));
+    }
+
+    #[test]
+    fn conductors_fire_class_curve_and_length_are_settings_of_the_cable() {
+        let mut doc = Document::new();
+        let c = circuit(&mut doc, child_of_new(), Some("socket"));
+        run(&mut doc, Command::SetCurve { circuit: c, curve: Curve::B });
+        run(&mut doc, Command::SetBreakingCapacity { circuit: c, breaking_ka_x10: 60 });
+        run(&mut doc, Command::SetFireClass { circuit: c, fire_class: Some("Cca".into()) });
+        run(&mut doc, Command::SetLength { circuit: c, length_m: Some(25) });
+        let scene = layout::unifilaire(&doc, &labels::compute(&doc));
+        assert!(scene.texts.iter().any(|t| t.text == "B20") && scene.texts.iter().any(|t| t.text == "XVB 3G2,5 Cca"));
+        assert!(scene.texts.iter().all(|t| !t.text.contains("25 m")), "the length is not printed");
+        assert_eq!(apply(&mut doc, &Command::SetBreakingCapacity { circuit: c, breaking_ka_x10: 15 }), Err(CoreError::InvalidValue), "3 kA at least (5.3.5.5 e)");
+        assert_eq!(apply(&mut doc, &Command::SetFireClass { circuit: c, fire_class: Some("Zca".into()) }), Err(CoreError::InvalidValue));
+        assert_eq!(apply(&mut doc, &Command::SetLength { circuit: c, length_m: Some(0) }), Err(CoreError::InvalidValue));
+        // Fca: only where 5.2.7.1 exempts it.
+        run(&mut doc, Command::SetFireClass { circuit: c, fire_class: Some("Fca".into()) });
+        assert!(finding(&doc, "fire_class_fca").is_some());
+        run(&mut doc, Command::SetLaying { circuit: c, laying: "buried".into() });
+        assert!(finding(&doc, "fire_class_fca").is_none());
+        // Three-phase with neutral in a 3G cable: fewer conductors than it needs.
+        run(&mut doc, Command::SetThreePhase { circuit: c, on: true });
+        assert!(finding(&doc, "conductors_inconsistent").is_none(), "after the network: 5G");
+        run(&mut doc, Command::SetConductors { circuit: c, conductors: Some(3) });
+        let f = finding(&doc, "conductors_inconsistent").unwrap();
+        assert_eq!((f.value, f.limit, f.verified), (3, 5, false));
+        // Everything travels in the file.
+        assert_eq!(file::read(&file::write(&doc)).unwrap(), doc);
+    }
+
+    #[test]
+    fn one_switch_for_two_lights_is_labelled_with_both_and_placed_once() {
+        let mut doc = Document::new();
+        let c = circuit(&mut doc, child_of_new(), Some("light"));
+        run(&mut doc, Command::AddPoint { circuit: c, kind: "light".into() });
+        run(&mut doc, Command::AddPoint { circuit: c, kind: "light".into() });
+        let ids: Vec<Id> = doc.circuit(c).unwrap().points.iter().map(|p| p.id).collect();
+        let (a2, a3) = (ids[1], ids[2]);
+        run(&mut doc, Command::SetSwitchedWith { point: a3, with: Some(a2) });
+        let p3 = doc.point(a3).unwrap();
+        assert_eq!((p3.control.clone(), p3.switched_with), (None, Some(a2)), "it loses its own switch");
+        let l = labels::compute(&doc);
+        assert_eq!(l.controls[&a2], "A2, A3");
+        // Two switch symbols to place instead of three; the shared one carries both numbers.
+        assert_eq!(crate::plan::wanted(&doc, Placed::Control { point: a3 }), 0);
+        let plan = crate::plan::scene(&doc, &l, &doc.floors[0]);
+        assert!(plan.to_place.iter().any(|t| t.what == Placed::Control { point: a2 } && t.label == "A2, A3"));
+        assert!(layout::unifilaire(&doc, &l).texts.iter().any(|t| t.text == "A2, A3"));
+        // No chain of shared switches, no switch shared with a socket.
+        assert_eq!(apply(&mut doc, &Command::SetSwitchedWith { point: ids[0], with: Some(a3) }), Err(CoreError::InvalidValue));
+        assert_eq!(apply(&mut doc, &Command::SetSwitchedWith { point: a2, with: Some(ids[0]) }), Err(CoreError::InvalidValue), "A2 leads A3");
+        // The shared switch goes: the link goes with it, in the same step.
+        run(&mut doc, Command::SetControl { point: a2, control: None });
+        assert_eq!(doc.point(a3).unwrap().switched_with, None);
+        // Back to a switch of its own.
+        run(&mut doc, Command::SetControl { point: a2, control: Some("switch".into()) });
+        run(&mut doc, Command::SetSwitchedWith { point: a3, with: Some(a2) });
+        run(&mut doc, Command::SetSwitchedWith { point: a3, with: None });
+        assert_eq!(doc.point(a3).unwrap().control.as_deref(), Some("switch"));
+        assert_eq!(file::read(&file::write(&doc)).unwrap(), doc);
+    }
+
+    #[test]
+    fn a_two_way_chain_draws_and_places_each_of_its_switches() {
+        let mut doc = Document::new();
+        let c = circuit(&mut doc, child_of_new(), Some("light"));
+        let p = doc.circuit(c).unwrap().points[0].id;
+        assert_eq!(apply(&mut doc, &Command::SetIntermediates { point: p, intermediates: 2 }), Err(CoreError::InvalidValue), "a plain switch has no chain");
+        run(&mut doc, Command::SetControl { point: p, control: Some("two_way".into()) });
+        let count = |doc: &Document, key: &str| layout::unifilaire(doc, &labels::compute(doc)).symbols.iter().filter(|s| s.kind == key).count();
+        assert_eq!((count(&doc, "control_two_way"), crate::plan::wanted(&doc, Placed::Control { point: p })), (2, 2));
+        run(&mut doc, Command::SetIntermediates { point: p, intermediates: 3 });
+        assert_eq!(doc.point(p).unwrap().control.as_deref(), Some("intermediate"));
+        assert_eq!((count(&doc, "control_two_way"), count(&doc, "control_intermediate")), (2, 3), "E7, E9 x 3, E7");
+        assert_eq!(crate::plan::wanted(&doc, Placed::Control { point: p }), 5);
+        // Fewer intermediates take the extra symbols off the plan in the same step.
+        let floor = doc.floors[0].id;
+        for x in 0..5 {
+            run(&mut doc, Command::Place { floor, what: Placed::Control { point: p }, x: 100 + x * 100, y: 100 });
+        }
+        run(&mut doc, Command::SetIntermediates { point: p, intermediates: 0 });
+        assert_eq!((doc.point(p).unwrap().control.as_deref(), crate::plan::placed(&doc, Placed::Control { point: p })), (Some("two_way"), 2));
+        assert_eq!(apply(&mut doc, &Command::SetIntermediates { point: p, intermediates: 5 }), Err(CoreError::InvalidValue));
+    }
+
+    #[test]
+    fn a_double_switch_is_for_two_different_points() {
+        let mut doc = Document::new();
+        let c = circuit(&mut doc, child_of_new(), Some("light"));
+        run(&mut doc, Command::AddPoint { circuit: c, kind: "light".into() });
+        let ids: Vec<Id> = doc.circuit(c).unwrap().points.iter().map(|p| p.id).collect();
+        run(&mut doc, Command::SetControl { point: ids[0], control: Some("double".into()) });
+        assert!(finding(&doc, "double_switch_one_point").is_some());
+        run(&mut doc, Command::SetSwitchedWith { point: ids[1], with: Some(ids[0]) });
+        assert!(finding(&doc, "double_switch_one_point").is_none());
+        assert_eq!(labels::compute(&doc).controls[&ids[0]], "A1, A2");
+    }
+
+    fn point_ids(doc: &Document, c: Id) -> Vec<Id> {
+        doc.circuit(c).unwrap().points.iter().map(|p| p.id).collect()
+    }
+
+    fn circuit_ids(doc: &Document) -> Vec<Id> {
+        doc.ordered_circuits().iter().map(|c| c.id).collect()
+    }
+
+    #[test]
+    fn a_duplicated_circuit_follows_its_original_with_new_points_still_to_place() {
+        let mut doc = Document::new();
+        let d = child(&doc);
+        let a = circuit(&mut doc, d, Some("light"));
+        run(&mut doc, Command::AddPoint { circuit: a, kind: "light".into() });
+        run(&mut doc, Command::AddPoint { circuit: a, kind: "socket".into() });
+        run(&mut doc, Command::RenameCircuit { circuit: a, name: "Salon".into() });
+        run(&mut doc, Command::SetBreaker { circuit: a, amps: 16 });
+        let ids = point_ids(&doc, a);
+        run(&mut doc, Command::SetSwitchedWith { point: ids[1], with: Some(ids[0]) });
+        run(&mut doc, Command::SetSegment { point: ids[2], segment: Some(segment("XVB", 25)) });
+        let b = circuit(&mut doc, d, Some("socket"));
+        let floor = doc.floors[0].id;
+        run(&mut doc, Command::Place { floor, what: Placed::Point { point: ids[0] }, x: 100, y: 100 });
+        let placed = doc.floors[0].placements.len();
+
+        run(&mut doc, Command::DuplicateCircuit { circuit: a });
+        let order = circuit_ids(&doc);
+        assert_eq!((order[0], order[2]), (a, b), "the copy comes right after its original");
+        let copy = doc.circuit(order[1]).unwrap().clone();
+        let original = doc.circuit(a).unwrap();
+        assert_eq!((copy.name.as_str(), copy.breaker_a, copy.differential, copy.points.len()), ("Salon", 16, d, 3));
+        assert!(copy.points.iter().all(|p| !ids.contains(&p.id)), "new identifiers");
+        assert_eq!(copy.points[1].switched_with, Some(copy.points[0].id), "switched with its own copy");
+        assert_eq!(copy.points[2].segment, original.points[2].segment);
+        let l = labels::compute(&doc);
+        assert_eq!((l.circuits[&a].as_str(), l.circuits[&copy.id].as_str(), l.circuits[&b].as_str()), ("A", "B", "C"));
+        assert_eq!(doc.floors[0].placements.len(), placed, "nothing of the copy on the plan yet");
+        assert_eq!(crate::plan::placed(&doc, Placed::Point { point: copy.points[0].id }), 0);
+        assert_eq!(file::read(&file::write(&doc)).unwrap(), doc);
+        // A feed is not copied: it would feed the same board twice.
+        let (feed, _) = sub_board(&mut doc, d, "Garage");
+        assert_eq!(apply(&mut doc, &Command::DuplicateCircuit { circuit: feed }), Err(CoreError::BoardInUse));
+    }
+
+    #[test]
+    fn a_point_moves_within_its_circuit_and_takes_its_new_number() {
+        let mut doc = Document::new();
+        let c = circuit(&mut doc, child_of_new(), Some("light"));
+        run(&mut doc, Command::AddPoint { circuit: c, kind: "socket".into() });
+        let [light, socket] = point_ids(&doc, c)[..] else { panic!() };
+        run(&mut doc, Command::SetSegment { point: socket, segment: Some(segment("XVB", 25)) });
+        let floor = doc.floors[0].id;
+        run(&mut doc, Command::Place { floor, what: Placed::Point { point: socket }, x: 100, y: 100 });
+        // The socket before the light.
+        run(&mut doc, Command::MovePoint { point: socket, circuit: c, at: 0 });
+        assert_eq!(point_ids(&doc, c), [socket, light]);
+        let l = labels::compute(&doc);
+        assert_eq!((l.points[&socket].as_str(), l.points[&light].as_str()), ("A1", "A2"));
+        assert!(doc.point(socket).unwrap().segment.is_some(), "its own cable goes with it");
+        assert_eq!(crate::plan::placed(&doc, Placed::Point { point: socket }), 1, "still on the plan");
+        // Down again: "before the point at 2" is after the light. Its own place is no move at all.
+        run(&mut doc, Command::MovePoint { point: socket, circuit: c, at: 2 });
+        assert_eq!(point_ids(&doc, c), [light, socket]);
+        run(&mut doc, Command::MovePoint { point: socket, circuit: c, at: 1 });
+        assert_eq!(point_ids(&doc, c), [light, socket]);
+        assert_eq!(apply(&mut doc, &Command::MovePoint { point: socket, circuit: c, at: 3 }), Err(CoreError::InvalidValue));
+    }
+
+    #[test]
+    fn a_point_moves_to_another_circuit_but_never_onto_a_feed() {
+        let mut doc = Document::new();
+        let d = child(&doc);
+        let a = circuit(&mut doc, d, Some("light"));
+        run(&mut doc, Command::AddPoint { circuit: a, kind: "light".into() });
+        run(&mut doc, Command::AddPoint { circuit: a, kind: "light".into() });
+        let ids = point_ids(&doc, a);
+        run(&mut doc, Command::SetSwitchedWith { point: ids[1], with: Some(ids[0]) });
+        run(&mut doc, Command::SetSwitchedWith { point: ids[2], with: Some(ids[0]) });
+        let b = circuit(&mut doc, d, Some("socket"));
+        // The light that leads the shared switch leaves: the lights it switched get a switch of their own.
+        run(&mut doc, Command::MovePoint { point: ids[0], circuit: b, at: 1 });
+        assert_eq!(point_ids(&doc, a), [ids[1], ids[2]]);
+        assert_eq!(point_ids(&doc, b)[1], ids[0]);
+        for p in [ids[1], ids[2]] {
+            let p = doc.point(p).unwrap();
+            assert_eq!((p.switched_with, p.control.as_deref()), (None, Some("switch")));
+        }
+        // A light switched by another one leaves with a switch of its own too.
+        run(&mut doc, Command::SetSwitchedWith { point: ids[2], with: Some(ids[1]) });
+        run(&mut doc, Command::MovePoint { point: ids[2], circuit: b, at: 0 });
+        let moved = doc.point(ids[2]).unwrap();
+        assert_eq!((moved.switched_with, moved.control.as_deref()), (None, Some("switch")));
+        assert!(codes(&doc).is_empty(), "{:?}", codes(&doc));
+        let (feed, _) = sub_board(&mut doc, d, "Garage");
+        let before = doc.clone();
+        assert_eq!(apply(&mut doc, &Command::MovePoint { point: ids[1], circuit: feed, at: 0 }), Err(CoreError::BoardInUse));
+        assert_eq!(apply(&mut before.clone(), &Command::MovePoint { point: 9_999, circuit: b, at: 0 }), Err(CoreError::UnknownPoint));
+        assert_eq!(file::read(&file::write(&before)).unwrap(), before);
+    }
+
+    #[test]
+    fn a_circuit_moves_under_another_differential_of_its_board_only() {
+        let mut doc = Document::new();
+        let (head, d) = (doc.differentials[0].id, child(&doc));
+        let a = circuit(&mut doc, d, Some("socket"));
+        let b = circuit(&mut doc, d, Some("light"));
+        let c = circuit(&mut doc, d, Some("socket"));
+        // Up and down under the same differential: "before the circuit at `at`", counting itself.
+        run(&mut doc, Command::MoveCircuit { circuit: c, holder: d, at: 0 });
+        assert_eq!(circuit_ids(&doc), [c, a, b]);
+        run(&mut doc, Command::MoveCircuit { circuit: c, holder: d, at: 3 });
+        assert_eq!(circuit_ids(&doc), [a, b, c]);
+        run(&mut doc, Command::MoveCircuit { circuit: a, holder: d, at: 2 });
+        assert_eq!(circuit_ids(&doc), [b, a, c]);
+        assert_eq!(labels::compute(&doc).circuits[&a], "B", "letters follow the drawing");
+        assert_eq!(apply(&mut doc, &Command::MoveCircuit { circuit: a, holder: d, at: 4 }), Err(CoreError::InvalidValue));
+        // Under the head differential alone: a socket circuit there misses its 30 mA, and says so.
+        run(&mut doc, Command::MoveCircuit { circuit: c, holder: head, at: 0 });
+        assert_eq!(doc.circuit(c).unwrap().differential, head);
+        assert!(rules::check(&doc).iter().any(|f| f.code == "needs_30ma" && f.circuit == Some(c)));
+        // Not into another board.
+        let (feed, board) = sub_board(&mut doc, d, "Garage");
+        assert_eq!(apply(&mut doc, &Command::MoveCircuit { circuit: a, holder: board, at: 0 }), Err(CoreError::InvalidValue));
+        // A feed moves within its board and keeps feeding its board.
+        run(&mut doc, Command::MoveCircuit { circuit: feed, holder: d, at: 0 });
+        assert_eq!(doc.fed_board(feed).map(|x| x.id), Some(board));
+        file::validate(&doc).unwrap();
+    }
+
+    #[test]
+    fn a_circuit_is_inserted_between_two_others() {
+        let mut doc = Document::new();
+        let d = child(&doc);
+        let a = circuit(&mut doc, d, Some("socket"));
+        let b = circuit(&mut doc, d, Some("socket"));
+        run(&mut doc, Command::InsertCircuit { differential: d, at: 1 });
+        let new = circuit_ids(&doc)[1];
+        assert!(new != a && new != b && doc.circuit(new).unwrap().points.is_empty());
+        assert_eq!(circuit_ids(&doc), [a, new, b]);
+        run(&mut doc, Command::InsertCircuit { differential: d, at: 0 });
+        assert_eq!(circuit_ids(&doc)[1..], [a, new, b]);
+        assert_eq!(apply(&mut doc, &Command::InsertCircuit { differential: d, at: 9 }), Err(CoreError::InvalidValue));
+        let main = doc.main_board();
+        assert_eq!(apply(&mut doc, &Command::InsertCircuit { differential: main, at: 0 }), Err(CoreError::UnknownDifferential));
+    }
+
+    fn diff_ids(doc: &Document, board: Id, parent: Option<Id>) -> Vec<Id> {
+        doc.differentials.iter().filter(|d| d.board == board && d.parent == parent).map(|d| d.id).collect()
+    }
+
+    #[test]
+    fn a_differential_is_inserted_between_two_others() {
+        let mut doc = Document::new();
+        let main = doc.main_board();
+        let (head, d1) = (doc.differentials[0].id, child(&doc));
+        run(&mut doc, Command::AddDifferential { parent: Some(head), board: None });
+        let d2 = doc.differentials.last().unwrap().id;
+        run(&mut doc, Command::InsertDifferential { parent: Some(head), board: None, at: 1 });
+        let new = doc.differentials.iter().map(|d| d.id).max().unwrap();
+        assert_eq!(diff_ids(&doc, main, Some(head)), [d1, new, d2]);
+        assert_eq!(doc.differential(new).unwrap().sensitivity_ma, 30);
+        // A head before the general one: a 30 mA, the general one being there already.
+        run(&mut doc, Command::InsertDifferential { parent: None, board: None, at: 0 });
+        let first = diff_ids(&doc, main, None)[0];
+        assert!(first != head && doc.differential(first).unwrap().sensitivity_ma == 30);
+        assert_eq!(apply(&mut doc, &Command::InsertDifferential { parent: Some(head), board: None, at: 9 }), Err(CoreError::InvalidValue));
+        assert_eq!(apply(&mut doc, &Command::InsertDifferential { parent: Some(d1), board: None, at: 0 }), Err(CoreError::DifferentialTooDeep));
+        file::validate(&doc).unwrap();
+    }
+
+    #[test]
+    fn a_differential_moves_with_its_circuits_within_its_board() {
+        let mut doc = Document::new();
+        let main = doc.main_board();
+        let (h1, d1) = (doc.differentials[0].id, child(&doc));
+        let a = circuit(&mut doc, d1, Some("socket"));
+        run(&mut doc, Command::AddDifferential { parent: None, board: None });
+        let h2 = doc.differentials.last().unwrap().id;
+        run(&mut doc, Command::SetDifferential { differential: h2, sensitivity_ma: 30, kind: DifferentialType::A, rating_a: 40 });
+        let b = circuit(&mut doc, h2, Some("socket"));
+        let (feed, board) = sub_board(&mut doc, h2, "Garage");
+        let in_sub = circuit(&mut doc, board, Some("socket"));
+        let letters = |doc: &Document| [a, b, feed, in_sub].map(|c| labels::compute(doc).circuits[&c].clone());
+        assert_eq!(letters(&doc), ["A", "B", "C", "D"]);
+        // The second head first: its circuits, its feed and the sub-board's letters move along.
+        run(&mut doc, Command::MoveDifferential { differential: h2, parent: None, at: 0 });
+        assert_eq!(diff_ids(&doc, main, None), [h2, h1]);
+        assert_eq!(letters(&doc), ["C", "A", "B", "D"], "the main board first, then the sub-board");
+        assert_eq!(doc.fed_board(feed).map(|x| x.id), Some(board));
+        file::validate(&doc).unwrap();
+        // Its own place: nothing moves.
+        let before = doc.clone();
+        run(&mut doc, Command::MoveDifferential { differential: h2, parent: None, at: 1 });
+        assert_eq!(doc, before);
+        // A head with nothing under it goes under the other head, and back to a head.
+        run(&mut doc, Command::MoveDifferential { differential: h2, parent: Some(h1), at: 0 });
+        assert_eq!((doc.differential(h2).unwrap().parent, diff_ids(&doc, main, Some(h1))), (Some(h1), vec![h2, d1]));
+        assert!(codes(&doc).is_empty(), "{:?}", codes(&doc));
+        file::validate(&doc).unwrap();
+        run(&mut doc, Command::MoveDifferential { differential: d1, parent: None, at: 1 });
+        assert_eq!(diff_ids(&doc, main, None), [h1, d1]);
+        assert_eq!(doc.circuit(a).unwrap().differential, d1, "its circuits follow");
+        file::validate(&doc).unwrap();
+        // Two levels at most, one board, no place beyond the last.
+        assert_eq!(apply(&mut doc, &Command::MoveDifferential { differential: h1, parent: Some(d1), at: 0 }), Err(CoreError::DifferentialTooDeep), "h1 leads h2");
+        assert_eq!(apply(&mut doc, &Command::MoveDifferential { differential: d1, parent: Some(d1), at: 0 }), Err(CoreError::DifferentialTooDeep));
+        assert_eq!(apply(&mut doc, &Command::MoveDifferential { differential: h2, parent: Some(h2), at: 0 }), Err(CoreError::DifferentialTooDeep));
+        assert_eq!(apply(&mut doc, &Command::MoveDifferential { differential: d1, parent: None, at: 3 }), Err(CoreError::InvalidValue));
+        run(&mut doc, Command::AddDifferential { parent: None, board: Some(board) });
+        let sub_head = doc.differentials.last().unwrap().id;
+        assert_eq!(apply(&mut doc, &Command::MoveDifferential { differential: d1, parent: Some(sub_head), at: 0 }), Err(CoreError::InvalidValue));
+        assert_eq!(file::read(&file::write(&doc)).unwrap(), doc);
+    }
+
+    #[test]
+    fn a_child_of_25_a_moved_to_the_head_of_the_main_board_is_reported() {
+        let mut doc = Document::new();
+        let d = child(&doc);
+        circuit(&mut doc, d, Some("socket"));
+        run(&mut doc, Command::SetDifferential { differential: d, sensitivity_ma: 30, kind: DifferentialType::A, rating_a: 25 });
+        assert!(!codes(&doc).contains(&"head_rating_too_low"));
+        run(&mut doc, Command::MoveDifferential { differential: d, parent: None, at: 0 });
+        assert!(codes(&doc).contains(&"head_rating_too_low"), "{:?}", codes(&doc));
     }
 }

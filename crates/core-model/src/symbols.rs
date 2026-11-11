@@ -104,6 +104,8 @@ fn fixed(key: &str) -> Option<String> {
         "earth" => r#"<path d="M20 4 V20 M8 20 H32 M12 25 H28 M16 30 H24"/>"#.into(),
         "differential" => format!(r#"<path d="M16 4 V10 M16 36 V30 L7 10"/>{}{}"#, dot(7.0, 10.0, 2.6), txt("ΔI", 29.0, 24.0, 11.0)),
         "circuit" => format!(r#"<path d="M16 4 V10 M16 36 V30 L7 10"/>{}{}"#, dot(7.0, 10.0, 2.6), txt("C", 29.0, 24.0, 11.0)),
+        // Breaker with a residual current function (table 2.23 D): both marks on one device. Explained in the legend.
+        "rcbo" => format!(r#"<path d="M16 4 V10 M16 36 V30 L7 10"/>{}{}{}"#, dot(7.0, 10.0, 2.6), txt("C", 29.0, 17.0, 10.0), txt("ΔI", 29.0, 30.0, 10.0)),
         "data_socket" => r#"<path d="M6 20 H18 M27 10 H18 V30 H27"/>"#.into(),
         "light" => r#"<path d="M10 10 L30 30 M30 10 L10 30"/>"#.into(),
         "wall_light" => r#"<path d="M8 12 L24 28 M24 12 L8 28 M32 6 V34"/>"#.into(),
@@ -236,7 +238,7 @@ pub fn name(kind: &str, inline: bool, per_box: u8, opts: &str) -> String {
 /// Every drawing the interface needs whatever the document, by `name`; plus `icon:laying` (laying buttons).
 pub fn all() -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
-    let mut keys: Vec<String> = ["meter", "earth", "differential", "circuit", "surge_arrester", "board"].iter().map(|k| k.to_string()).collect();
+    let mut keys: Vec<String> = ["meter", "earth", "differential", "circuit", "rcbo", "surge_arrester", "board"].iter().map(|k| k.to_string()).collect();
     keys.extend(catalog::KINDS.iter().map(|k| k.key.to_string()));
     keys.extend(catalog::CONTROLS.iter().map(|c| format!("control_{}", c.key)));
     keys.extend(catalog::DEVICES.iter().map(|d| format!("device_{}", d.key)));

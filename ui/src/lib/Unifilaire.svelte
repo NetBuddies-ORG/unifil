@@ -5,7 +5,7 @@
   import { t } from './i18n';
   import type { Scene, Target } from './types';
 
-  let { scene, selected = null, interactive = true, box = null, droppable = null, over = null, flash = null, onselect = () => {}, onhover = () => {} }: {
+  let { scene, selected = null, interactive = true, box = null, droppable = null, over = null, moved = null, flash = null, onselect = () => {}, onhover = () => {} }: {
     scene: Scene;
     selected?: Target | null;
     /** Faux pour une feuille imprimée : ni sélection ni survol. */
@@ -16,6 +16,8 @@
     droppable?: ((target: Target) => boolean) | null;
     /** Cible survolée pendant un glisser. */
     over?: Target | null;
+    /** Élément du schéma qu'on est en train de déplacer. */
+    moved?: Target | null;
     /** Élément qui vient d'être ajouté : un bref éclair montre où il est arrivé. `n` relance l'éclair. */
     flash?: { target: Target; n: number } | null;
     onselect?: (target: Target | null) => void;
@@ -29,7 +31,7 @@
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <svg x={box?.x} y={box?.y} width={box ? box.w : scene.width} height={box ? box.h : scene.height} viewBox="0 0 {scene.width} {scene.height}" class:screen={!box} role="img" aria-label={t('diagram.label')}>
   {#each scene.hits as h}
-    {#if same(selected, h.target)}<rect class="selbox" x={h.x} y={h.y} width={h.w} height={h.h} rx="6" />{/if}
+    {#if same(selected, h.target) || same(moved, h.target)}<rect class="selbox" class:moved={same(moved, h.target)} x={h.x} y={h.y} width={h.w} height={h.h} rx="6" />{/if}
     {#if flash && same(flash.target, h.target)}{#key flash.n}<rect class="flash" x={h.x} y={h.y} width={h.w} height={h.h} rx="6" />{/key}{/if}
   {/each}
   {#each scene.lines as l}<line class={l.class} x1={l.x1} y1={l.y1} x2={l.x2} y2={l.y2} />{/each}
@@ -42,7 +44,7 @@
     <g class="sy" transform={s.vertical ? `translate(${s.x} ${s.y}) rotate(-90) translate(-20 -26)` : `translate(${s.x} ${s.y}) scale(${s.scale})`}>{@html sceneSymbolSvg(s.kind, s.inline, s.per_box, s.opts)}</g>
   {/each}
   {#each scene.texts as x}
-    <text class:bold={x.bold} class:ref={!!x.page_ref} text-anchor={x.anchor} transform={x.vertical ? `translate(${x.x} ${x.y}) rotate(-90)` : `translate(${x.x} ${x.y})`}>{x.page_ref ? t(x.page_ref.key ?? (x.page_ref.to ? 'ref.to' : x.page_ref.detail ? 'ref.fromDetail' : 'ref.from'), x.page_ref) : x.text}</text>
+    <text class:bold={x.bold} class:ref={!!x.page_ref} text-anchor={x.anchor} transform={x.vertical ? `translate(${x.x} ${x.y}) rotate(-90)` : `translate(${x.x} ${x.y})`}>{x.page_ref ? t(x.page_ref.key ?? (x.page_ref.to ? 'ref.to' : x.page_ref.detail ? 'ref.fromDetail' : 'ref.from'), { page: x.page_ref.page, detail: x.page_ref.detail }) : x.text}</text>
   {/each}
   {#each scene.breaks as b}
     <path class="break" d="M{b.x} 4 V{scene.height - 4}" />
@@ -81,6 +83,7 @@
   .hit.drop { fill: rgba(31, 85, 214, .06); stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 5 4; }
   .hit.over { fill: rgba(31, 85, 214, .18); stroke: var(--accent); stroke-width: 2; stroke-dasharray: none; }
   .selbox { fill: rgba(31, 85, 214, .07); stroke: var(--accent); stroke-width: 1.5; }
+  .selbox.moved { stroke-dasharray: 5 4; }
   .flash { fill: var(--accent); opacity: 0; animation: flash 1.1s ease-out; pointer-events: none; }
   @keyframes flash { 0% { opacity: .22; } 100% { opacity: 0; } }
   @media (prefers-reduced-motion: reduce) { .flash { animation: none; } }

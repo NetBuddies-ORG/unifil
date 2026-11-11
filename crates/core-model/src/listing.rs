@@ -14,6 +14,10 @@ pub struct Row {
     pub sensitivity_ma: u32,
     pub differential_type: DifferentialType,
     pub breaker_a: u32,
+    /// Tripping curve, written before the rating ("C20").
+    pub curve: Curve,
+    /// The breaker has its own residual current function: the sensitivity and type above are its own.
+    pub rcbo: bool,
     pub poles: u8,
     pub cable: String,
     pub laying: String,
@@ -32,14 +36,21 @@ pub fn rows(doc: &Document, labels: &Labels) -> Vec<Row> {
                 None => content.push((p.kind.clone(), p.quantity)),
             }
         }
-        // The nearest differential upstream: a circuit right on a sub-board's feed is protected by those before it.
+        // Its own residual current function, or the nearest differential upstream: a circuit right on a sub-board's
+        // feed is protected by those before it.
         let d = doc.upstream(c).into_iter().next();
+        let (sensitivity_ma, differential_type) = match c.rcd {
+            Some(r) => (r.sensitivity_ma, r.kind),
+            None => (d.map_or(0, |d| d.sensitivity_ma), d.map_or(DifferentialType::A, |d| d.kind)),
+        };
         Row {
             letter: labels.circuits.get(&c.id).cloned().unwrap_or_default(),
             name: c.name.clone(),
-            sensitivity_ma: d.map_or(0, |d| d.sensitivity_ma),
-            differential_type: d.map_or(DifferentialType::A, |d| d.kind),
+            sensitivity_ma,
+            differential_type,
             breaker_a: c.breaker_a,
+            curve: c.curve,
+            rcbo: c.rcd.is_some(),
             poles: if c.three_phase { doc.network.poles() } else { 2 },
             cable: cable_text(doc, c),
             laying: c.laying.clone(),

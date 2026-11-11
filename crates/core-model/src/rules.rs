@@ -95,16 +95,18 @@ pub const REFERENCE: Reference = Reference {
         Rule { code: "too_many_circuits", reference: "4.2.4.3 b", verified: true, since: "2026-11-11", page: 101 },
         Rule { code: "too_many_circuits_downstream", reference: "4.2.4.3 b", verified: false, since: "2026-11-11", page: 101 },
         Rule { code: "breaker_too_high", reference: "4.4.1.4, tableau 4.11", verified: true, since: "2026-11-11", page: 117 },
-        Rule { code: "socket_section_too_small", reference: "5.2.1.2", verified: true, since: "2026-11-10", page: 129 },
+        Rule { code: "socket_section_too_small", reference: "5.2.1.2", verified: true, since: "2026-11-11", page: 129 },
         Rule { code: "dedicated_not_alone", reference: "5.2.1.2", verified: true, since: "2026-11-11", page: 129 },
         Rule { code: "heating_not_dedicated", reference: "5.2.1.2", verified: true, since: "2026-11-11", page: 129 },
         Rule { code: "may_need_dedicated", reference: "5.2.1.2", verified: true, since: "2026-11-11", page: 129 },
+        Rule { code: "fire_class_fca", reference: "5.2.7.2", verified: true, since: "2026-11-11", page: 141 },
         Rule { code: "too_many_sockets", reference: "5.3.5.2 b", verified: true, since: "2026-11-11", page: 167 },
         // Counting a light point as a socket in a mixed circuit is a reading of the text, not confirmed (docs/01 §7).
         Rule { code: "mixed_too_many_points", reference: "5.3.5.2 b", verified: false, since: "2026-11-11", page: 167 },
         Rule { code: "one_lighting_circuit", reference: "5.3.5.2 b", verified: true, since: "2026-11-11", page: 167 },
         Rule { code: "socket_without_earth", reference: "5.3.5.2 b", verified: true, since: "2026-11-11", page: 167 },
         Rule { code: "head_rating_too_low", reference: "5.3.5.3 a", verified: true, since: "2026-11-10", page: 168 },
+        Rule { code: "missing_protective_conductor", reference: "5.4.3.6", verified: true, since: "2026-11-11", page: 181 },
         Rule { code: "charger_own_differential", reference: "7.22.4.1 b", verified: true, since: "2026-11-11", page: 250 },
     ],
     changes: CHANGES,
@@ -115,6 +117,8 @@ pub const REFERENCE: Reference = Reference {
 /// An entry that was not read in the official text stays `verified: false` and says so on screen; the summaries
 /// (`change.*` texts) only say what was read.
 pub const CHANGES: &[Change] = &[
+    Change { key: "unifil_switches", kind: "unifil", date: "2026-11-11", in_force: None, reference: "3.1.2.1 a, 3.1.2.3 a, tableau 2.23 E", source: "Unifil", url: "", verified: true, rule: None },
+    Change { key: "unifil_cables", kind: "unifil", date: "2026-11-11", in_force: None, reference: "4.4.1.4, 5.2.1.2, 5.2.7.2, 5.4.3.6", source: "Unifil", url: "", verified: true, rule: Some("missing_protective_conductor") },
     Change { key: "unifil_boards", kind: "unifil", date: "2026-11-11", in_force: None, reference: "2.6.1, 3.1.2.1 a, 4.2.4.3 b, 4.4.1.4", source: "Unifil", url: "", verified: true, rule: Some("too_many_circuits") },
     Change { key: "unifil_position_plan", kind: "unifil", date: "2026-11-11", in_force: None, reference: "3.1.2.3 a", source: "Unifil", url: "", verified: true, rule: Some("points_to_place") },
     Change { key: "unifil_socket_options", kind: "unifil", date: "2026-11-11", in_force: None, reference: "5.3.5.2 b, tableau 2.23", source: "Unifil", url: "", verified: true, rule: Some("socket_without_earth") },
@@ -184,6 +188,12 @@ fn terminal(doc: &Document, c: &Circuit) -> bool {
     doc.fed_board(c.id).is_none()
 }
 
+/// A final circuit whose nearest protection of 30 mA or less is the differential `d`: not one with its own
+/// combined breaker of 30 mA or less, which counts for itself.
+fn behind(doc: &Document, c: &Circuit, d: Id) -> bool {
+    terminal(doc, c) && !c.own_30ma() && nearest_30ma(doc, c).is_some_and(|x| x.id == d)
+}
+
 /// The differential of 30 mA or less nearest upstream of a circuit, across boards.
 fn nearest_30ma<'a>(doc: &'a Document, c: &Circuit) -> Option<&'a Differential> {
     doc.upstream(c).into_iter().find(|d| d.sensitivity_ma <= 30)
@@ -212,7 +222,9 @@ pub fn check(doc: &Document) -> Vec<Finding> {
         out.push(Finding { severity: Severity::Error, code, reference, verified: true, circuit: Some(c.id), differential: None, value, limit });
     };
     for c in &doc.circuits {
-        if let Some(max) = max_breaker_a(c.section_x10) {
+        // The breaker protects the whole run: the smallest section, a point's own cable included (4.4.1.4).
+        let smallest = c.smallest_section();
+        if let Some(max) = max_breaker_a(smallest) {
             if c.breaker_a > max {
                 on_circuit("breaker_too_high", "4.4.1.4, tableau 4.11", c, c.breaker_a, max);
             }
@@ -229,13 +241,14 @@ pub fn check(doc: &Document) -> Vec<Finding> {
             // Same paragraph, as read: a light point would count as one socket too. Not confirmed, hence a warning.
             warnings.push(Finding { severity: Severity::Warning, code: "mixed_too_many_points", reference: "5.3.5.2 b", verified: false, circuit: Some(c.id), differential: None, value: sockets + fixed + lights, limit: 8 });
         }
-        if sockets > 0 && c.section_x10 < 25 {
-            on_circuit("socket_section_too_small", "5.2.1.2", c, c.section_x10, 25);
+        // Table 5.1: 1.5 mm² only for circuits without a socket, so every stretch of a circuit with a socket is 2.5 mm².
+        if sockets > 0 && smallest < 25 {
+            on_circuit("socket_section_too_small", "5.2.1.2", c, smallest, 25);
         }
         let near = nearest_30ma(doc, c);
         // 4.2.4.3 b: sockets, lighting and water-using machines behind 30 mA at most, in their board or in a
         // board upstream (a sub-board needs no differential of its own).
-        if kinds(c).any(|k| k.socket || k.light || k.water) && near.is_none() {
+        if kinds(c).any(|k| k.socket || k.light || k.water) && near.is_none() && !c.own_30ma() {
             let nearest = doc.upstream(c).first().map_or(0, |d| d.sensitivity_ma);
             on_circuit("needs_30ma", "4.2.4.3 b", c, nearest, 30);
         }
@@ -259,8 +272,9 @@ pub fn check(doc: &Document) -> Vec<Finding> {
         }
         // 7.22.4.1 b: a charging point has its own differential of 30 mA at most: the nearest one upstream protects
         // no other final circuit, sub-boards included.
-        if kinds(c).any(|k| k.charger) {
-            let shared = near.map_or(0, |d| doc.circuits.iter().filter(|x| terminal(doc, x) && nearest_30ma(doc, x).is_some_and(|n| n.id == d.id)).count() as u32);
+        // Its own combined breaker of 30 mA or less is such a differential.
+        if kinds(c).any(|k| k.charger) && !c.own_30ma() {
+            let shared = near.map_or(0, |d| doc.circuits.iter().filter(|x| behind(doc, x, d.id)).count() as u32);
             if near.is_none() || shared > 1 {
                 on_circuit("charger_own_differential", "7.22.4.1 b", c, shared.max(1), 1);
             }
@@ -274,7 +288,7 @@ pub fn check(doc: &Document) -> Vec<Finding> {
         // 4.2.4.3 b: at most eight final circuits behind a differential of 30 mA or less: those for which it is the
         // nearest one upstream, sub-boards included. A feed is not a final circuit.
         if d.sensitivity_ma <= 30 {
-            let n = doc.circuits.iter().filter(|c| terminal(doc, c) && nearest_30ma(doc, c).is_some_and(|x| x.id == d.id)).count() as u32;
+            let n = doc.circuits.iter().filter(|c| behind(doc, c, d.id)).count() as u32;
             if n > 8 {
                 on_diff("too_many_circuits", "4.2.4.3 b", n, 8);
             } else {
@@ -300,6 +314,18 @@ pub fn check(doc: &Document) -> Vec<Finding> {
             warnings.push(Finding { severity: Severity::Warning, code: "socket_without_earth", reference: "5.3.5.2 b", verified: true, circuit: Some(c.id), differential: None, value: bare, limit: 0 });
         }
     }
+    for c in &doc.circuits {
+        // 5.4.3.6: in a dwelling every cable has a protective conductor, except towards switches, at SELV and upstream
+        // of the general differential; none of these is a circuit of the model.
+        if !c.protective {
+            out.push(Finding { severity: Severity::Error, code: "missing_protective_conductor", reference: "5.4.3.6", verified: true, circuit: Some(c.id), differential: None, value: 0, limit: 0 });
+        }
+        // 5.2.7.2: Fca only where 5.2.7.1 exempts the cable (embedded under 3 cm of non-combustible material, buried…).
+        // The depth is not in the model: a warning, except buried or overhead.
+        if c.fire_class.as_deref() == Some("Fca") && !matches!(c.laying.as_str(), "buried" | "overhead") {
+            warnings.push(Finding { severity: Severity::Warning, code: "fire_class_fca", reference: "5.2.7.2", verified: true, circuit: Some(c.id), differential: None, value: 0, limit: 0 });
+        }
+    }
     out.append(&mut warnings);
     // Consistency checks of the drawing. They are not RGIE rules: no article, `verified: false`, shown as warnings.
     for c in &doc.circuits {
@@ -309,6 +335,19 @@ pub fn check(doc: &Document) -> Vec<Finding> {
         }
         if c.cable == "VOB" && !catalog::laying(&c.laying).is_some_and(|l| l.conduit) {
             out.push(warn("wires_need_conduit"));
+        }
+        // Table 2.23 E: a double switch switches two circuits separately, so two different points. Drawn on one point
+        // that no other point shares, it switches one group only.
+        if c.points.iter().any(|p| p.control.as_deref() == Some("double") && !c.points.iter().any(|x| x.switched_with == Some(p.id))) {
+            out.push(warn("double_switch_one_point"));
+        }
+        // Fewer conductors than the circuit's live conductors, plus its protective conductor.
+        if let Some(n) = c.conductors {
+            let live = if !c.three_phase { 2 } else if doc.network == Network::Tri230 { 3 } else { 4 };
+            let needed = live + u8::from(c.protective);
+            if n < needed {
+                out.push(Finding { value: n as u32, limit: needed as u32, ..warn("conductors_inconsistent") });
+            }
         }
         // A breaker of a sub-board stronger than the one feeding the board: no article forbids it, it is most often
         // a typing mistake.

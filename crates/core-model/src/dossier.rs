@@ -265,7 +265,7 @@ fn cells(row: &Row, texts: &Texts) -> Vec<String> {
         row.letter.clone(),
         row.name.clone(),
         format!("{} mA · {:?}", row.sensitivity_ma, row.differential_type),
-        format!("{} A · {}P", row.breaker_a, row.poles),
+        format!("{:?}{} · {}P{}", row.curve, row.breaker_a, row.poles, if row.rcbo { " · ΔI" } else { "" }),
         row.cable.clone(),
         tr(texts, &format!("laying.{}", row.laying), &[]),
         if !row.feeds.is_empty() { tr(texts, "list.feeds", &[("board", row.feeds.clone())]) } else if content.is_empty() { tr(texts, "list.empty", &[]) } else { content },

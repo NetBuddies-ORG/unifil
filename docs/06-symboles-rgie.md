@@ -210,6 +210,7 @@ C'est le modèle de mise en page à reproduire.
 - **Un circuit qui n'alimente qu'un appareil ne porte pas de numéro** : la lettre seule suffit.
 - **Un numéro de point lumineux peut couvrir plusieurs luminaires** : la mention « x2 », « x3 », « x5 » est écrite près du symbole.
 - L'interrupteur est dessiné **accroché au point lumineux qu'il commande** et n'a pas de numéro propre.
+- Va-et-vient (relevé du 11 novembre 2026) : les dérivations H2 et H3 portent chacune **deux symboles d'interrupteur** en série, un par interrupteur ; forme exacte (E7 ou E1) illisible à la résolution de l'image. Aucun intermédiaire ni double allumage dans la figure.
 - Un appareil fixe branché sur prise est dessiné comme une prise suivie du symbole de l'appareil.
 - La cuisinière passe par une boîte de connexion.
 - La lettre « h » marque une prise étanche dans la série.
@@ -223,6 +224,7 @@ C'est le modèle de mise en page à reproduire.
 - Chaque symbole porte son repère : `B1` à `B8`, `C2` à `C6`, `D1` à `D5`, `H1` à `H5`.
 - **Plusieurs luminaires portent le même repère** (cinq « D1 », deux « H3 »…), ce qui correspond aux « x5 », « x2 » de l'unifilaire.
 - **Les interrupteurs portent le repère du point qu'ils commandent** (un interrupteur « D4 » près des luminaires « D4 »).
+- **Va-et-vient** (relevé du 11 novembre 2026) : deux interrupteurs « H2 » et deux interrupteurs « H3 », de forme E7 probable (trait traversant le cercle), chacun au repère du point commandé. Un seul interrupteur « D1 » pour les cinq luminaires « D1 ».
 - Les appareils seuls sur leur circuit portent la lettre seule : `A`, `E`, `F`, `G`, `I`, `J`, `K`.
 - Le tableau, le compteur kWh et la borne de charge sont positionnés. Aucun câble n'est tracé.
 
