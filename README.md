@@ -72,7 +72,7 @@ Vérifié : version web manipulée dans le navigateur ; version desktop compilé
 Ce qui reste à porter depuis la maquette :
 
 - polices embarquées dans le PDF (PDF/A), dossier dans une autre langue que l'interface ;
-- plan de position : plusieurs niveaux, portes et fenêtres, fond de plan importé, sélection croisée avec l'unifilaire ;
+- plan de position : portes et fenêtres, fond de plan importé, sélection croisée avec l'unifilaire ;
 - récupération après plantage (journal des commandes) ; IndexedDB et rappel d'exporter côté web ;
 - circuits tout faits et réglages rapides ;
 - prise commandée par un interrupteur séparé, raccourcis de bibliothèque (« Prise étanche »…), texte libre ;

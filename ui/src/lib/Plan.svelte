@@ -21,8 +21,53 @@
   const WIDTHS: Record<OpeningKind, number> = { door: 80, window: 120, garage: 240 };
   const isOpening = (name: Tool): name is OpeningKind => name in WIDTHS;
 
-  // Un niveau pour l'instant : le premier.
-  const plan = $derived(view.plans?.[0]);
+  // Le niveau affiché est un état de l'écran, pas du document : en changer n'est pas une commande. La liste va
+  // du bas de la maison vers le haut, dans l'ordre des feuilles du dossier (docs/adr/0014-niveaux-du-plan.md).
+  let floorId = $state<number | null>(null);
+  const floors = $derived(view.document.floors);
+  const floorIndex = $derived(Math.max(0, floors.findIndex((f) => f.id === floorId)));
+  const floor = $derived(floors[floorIndex]);
+  const plan = $derived(view.plans?.[floorIndex]);
+  /** La scène du niveau affiché, relue après une commande. */
+  const current = () => view.plans.find((p) => p.floor === floor?.id);
+  const floorName = (f: { name: string }) => f.name || t('floor.default');
+  const PRESETS = ['cellar', 'ground', 'upstairs', 'attic', 'garage'];
+  /** Ajout, renommage ou suppression en cours, dans la barre des niveaux : jamais de fenêtre par-dessus. */
+  let panel = $state<{ t: 'add'; name: string; copy: boolean } | { t: 'rename'; name: string } | { t: 'remove' } | null>(null);
+  /** Un nom qu'aucun niveau ne porte : « Étage », puis « Étage 2 ». */
+  function unique(base: string) {
+    const taken = new Set(floors.map((f) => floorName(f).toLocaleLowerCase()));
+    let name = base;
+    for (let n = 2; taken.has(name.toLocaleLowerCase()); n++) name = `${base} ${n}`;
+    return name;
+  }
+  function show(id: number) {
+    if (id === floorId) return;
+    floorId = id;
+    panel = null; sel = null; wallFrom = null; naming = null; hover = null; ghost = null; aim = null;
+    cam = null;
+  }
+  async function addFloor(e: SubmitEvent) {
+    e.preventDefault();
+    if (panel?.t !== 'add' || !panel.name.trim() || !floor) return;
+    const before = new Set(floors.map((f) => f.id));
+    if (!(await run({ type: 'add_floor', name: panel.name, after: floor.id, walls_from: panel.copy ? floor.id : null }))) return;
+    const added = view.document.floors.find((f) => !before.has(f.id));
+    panel = null;
+    if (added) show(added.id);
+  }
+  async function renameFloor(e: SubmitEvent) {
+    e.preventDefault();
+    if (panel?.t !== 'rename' || !panel.name.trim() || !floor) return;
+    if (await run({ type: 'rename_floor', floor: floor.id, name: panel.name })) panel = null;
+  }
+  async function removeFloor() {
+    if (!floor || floors.length < 2) return;
+    // Un niveau vide part sans question ; sinon la barre dit d'abord ce qui part.
+    if (panel?.t !== 'remove' && (floor.walls.length || floor.placements.length)) { panel = { t: 'remove' }; return; }
+    const next = floors[floorIndex + 1] ?? floors[floorIndex - 1];
+    if (await run({ type: 'remove_floor', floor: floor.id })) { floorId = null; show(next.id); panel = null; }
+  }
   const draw = (name: string) => drawings.map[name] ?? drawings.map.appliance ?? '';
   const same = (a: Placed, b: Placed | null) => !!b && a.t === b.t && (a.t === 'board' ? a.board === (b as { board: number }).board : a.point === (b as { point: number }).point);
   const metres = (cm: number) => (cm / 100).toFixed(2).replace('.', ',');
@@ -174,7 +219,7 @@
     if (!plan) return;
     const index = plan.to_place.findIndex((e) => same(e.what, what));
     if (!(await run({ type: 'place', floor: plan.floor, what, x: spot.x, y: spot.y, angle: spot.angle })) || !armed) return;
-    const list = view.plans[0]?.to_place ?? [];
+    const list = current()?.to_place ?? [];
     armed = list.some((e) => same(e.what, what)) ? what : (list[Math.min(Math.max(index, 0), list.length - 1)]?.what ?? null);
   }
 
@@ -192,7 +237,7 @@
     } else if (tool === 'stair') {
       // L'escalier posé est aussitôt choisi : sa taille et son sens se règlent dans la fiche.
       if (await run({ type: 'add_stair', floor: plan.floor, x: grid(p.x), y: grid(p.y) })) {
-        const added = view.plans[0]?.stairs.at(-1);
+        const added = current()?.stairs.at(-1);
         tool = 'select';
         sel = added ? { t: 'stair', id: added.id } : null;
       }
@@ -370,6 +415,51 @@
       <span class="state" class:todo={plan.remaining > 0}><i></i>{plan.remaining > 0 ? t('plan.remaining', { n: plan.remaining }) : t('plan.allPlaced')}</span>
     {/if}
   </div>
+
+  <div class="floors">
+    <div class="tabs" role="tablist" aria-label={t('floor.levels')}>
+      {#each floors as f (f.id)}
+        <button role="tab" aria-selected={f.id === floor?.id} class:on={f.id === floor?.id} onclick={() => show(f.id)}>{floorName(f)}</button>
+      {/each}
+    </div>
+    <button class="act" aria-expanded={panel?.t === 'add'} onclick={() => (panel = panel?.t === 'add' ? null : { t: 'add', name: unique(t('floor.preset.upstairs')), copy: false })}>+ {t('floor.add')}</button>
+    <span class="spacer"></span>
+    {#if floor}
+      <button class="act" aria-expanded={panel?.t === 'rename'} onclick={() => (panel = panel?.t === 'rename' ? null : { t: 'rename', name: floorName(floor) })}>{t('floor.rename')}</button>
+      {#if floors.length > 1}
+        <button class="act" title={t('floor.downTitle')} disabled={floorIndex === 0} onclick={() => run({ type: 'move_floor', floor: floor.id, up: false })}>{t('floor.down')}</button>
+        <button class="act" title={t('floor.upTitle')} disabled={floorIndex === floors.length - 1} onclick={() => run({ type: 'move_floor', floor: floor.id, up: true })}>{t('floor.up')}</button>
+        <button class="act warn" onclick={removeFloor}>{t('floor.remove')}</button>
+      {/if}
+    {/if}
+  </div>
+  {#if panel?.t === 'add' && floor}
+    <form class="panel" onsubmit={addFloor}>
+      <div class="chips">
+        {#each PRESETS as key}
+          <button type="button" onclick={() => { if (panel?.t === 'add') panel.name = unique(t('floor.preset.' + key)); }}>{t('floor.preset.' + key)}</button>
+        {/each}
+      </div>
+      <label>{t('floor.name')} <input bind:value={panel.name} maxlength="60" /></label>
+      {#if floor.walls.length}
+        <label class="check"><input type="checkbox" bind:checked={panel.copy} /> {t('floor.copyWalls', { name: floorName(floor) })}</label>
+      {/if}
+      <button class="primary" type="submit" disabled={!panel.name.trim()}>{t('floor.create')}</button>
+      <button type="button" onclick={() => (panel = null)}>{t('floor.cancel')}</button>
+    </form>
+  {:else if panel?.t === 'rename'}
+    <form class="panel" onsubmit={renameFloor}>
+      <label>{t('floor.name')} <input bind:value={panel.name} maxlength="60" /></label>
+      <button class="primary" type="submit" disabled={!panel.name.trim()}>{t('floor.renameOk')}</button>
+      <button type="button" onclick={() => (panel = null)}>{t('floor.cancel')}</button>
+    </form>
+  {:else if panel?.t === 'remove' && floor && floors.length > 1}
+    <div class="panel" role="alert">
+      <span>{t('floor.removeAsk', { name: floorName(floor), walls: floor.walls.length, symbols: floor.placements.length })}</span>
+      <button class="warn" onclick={removeFloor}>{t('floor.removeOk')}</button>
+      <button onclick={() => (panel = null)}>{t('floor.cancel')}</button>
+    </div>
+  {/if}
 
   <div class="body">
     <aside class="list">
@@ -558,7 +648,23 @@
 {/if}
 
 <style>
-  .wrap { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-height: 0; }
+  .wrap { display: flex; flex-direction: column; min-height: 0; }
+  .wrap > .body { flex: 1; }
+  /* Les niveaux : des onglets du bas de la maison vers le haut, puis les actions sur le niveau affiché. */
+  .floors { display: flex; align-items: center; gap: 4px; min-height: 40px; padding: 0 24px 0 12px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  .tabs { display: flex; align-self: stretch; gap: 4px; min-width: 0; overflow-x: auto; }
+  .tabs button { min-height: 40px; padding: 0 12px; white-space: nowrap; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; font-size: 13px; color: var(--text-2); }
+  .tabs button:hover { background: var(--hover); }
+  .tabs button.on { border-bottom-color: var(--accent); color: var(--text); font-weight: 600; }
+  .act { min-height: 28px; padding: 0 8px; white-space: nowrap; border: 0; background: transparent; font-size: 13px; color: var(--accent); }
+  .act:hover:not(:disabled) { background: var(--hover); }
+  .act:disabled { color: var(--muted); }
+  .act.warn, .panel .warn { color: var(--err); }
+  .panel { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 24px 8px 12px; border-bottom: 1px solid var(--line); background: var(--panel); font-size: 13px; }
+  .panel label { display: inline-flex; align-items: center; gap: 8px; color: var(--text-2); }
+  .panel input:not([type]) { min-height: 32px; width: 200px; }
+  .panel button { min-height: 32px; padding: 0 12px; font-size: 13px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 4px; }
   /* Barre d'outils : les trois outils à gauche, l'état du plan à droite ; aucune action pleine sur cet écran. */
   .bar { display: flex; align-items: center; gap: 16px; min-height: 48px; padding: 6px 24px 6px 12px; border-bottom: 1px solid var(--line); background: var(--panel); }
   .spacer { flex: 1; }

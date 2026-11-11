@@ -550,7 +550,8 @@ pub struct Stair {
     pub angle: u16,
 }
 
-/// One level of the dwelling. A document has one level for now; the file already holds a list.
+/// One level of the dwelling. The list goes from the bottom of the house to its top; a level never named is
+/// shown as the ground floor.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Floor {
     pub id: Id,

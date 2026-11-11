@@ -170,7 +170,9 @@ pub fn sheets(doc: &Document, pages: &[Scene], rows: &[Row], offer: &Entitlement
 
     for (i, (floor, scene)) in plans.iter().enumerate() {
         let mut p = Page { items: Vec::new(), texts };
-        let title = if floor.name.is_empty() { p.t("dossier.plan", &[]) } else { format!("{} · {}", p.t("dossier.plan", &[]), floor.name) };
+        // A level never named is the ground floor, said only once there are several levels to tell apart.
+        let name = if floor.name.is_empty() && doc.floors.len() > 1 { p.t("floor.default", &[]) } else { floor.name.clone() };
+        let title = if name.is_empty() { p.t("dossier.plan", &[]) } else { format!("{} · {}", p.t("dossier.plan", &[]), name) };
         p.text(34.0, 46.0, title, 17.0, true, INK);
         let legend = legend_rows(&plan::legend(doc, floor), texts);
         let lh = legend_block(&mut p, &legend);
@@ -556,5 +558,37 @@ mod tests {
         let sheets = sheets(&doc, &pages, &crate::listing::rows(&doc, &labels), &Entitlements::default(), &texts());
         assert!(sheets[0].items.iter().any(|i| matches!(i, Item::Symbol { key, .. } if key == "hood")));
         assert!(sheets[0].items.iter().any(|i| matches!(i, Item::Text { text, .. } if text == "Hotte")));
+    }
+
+    #[test]
+    fn each_level_with_something_placed_gets_its_sheet_in_order_under_its_name() {
+        use crate::command::{apply, Command};
+        use crate::model::Placed;
+        let mut doc = Document::new();
+        let child = doc.differentials[1].id;
+        apply(&mut doc, &Command::AddCircuit { differential: child }).unwrap();
+        let c = doc.circuits[0].id;
+        apply(&mut doc, &Command::AddPoint { circuit: c, kind: "socket".into() }).unwrap();
+        apply(&mut doc, &Command::AddPoint { circuit: c, kind: "socket".into() }).unwrap();
+        let ground = doc.floors[0].id;
+        apply(&mut doc, &Command::AddFloor { name: "Cave".into(), after: None, walls_from: None }).unwrap();
+        apply(&mut doc, &Command::AddFloor { name: "Grenier".into(), after: None, walls_from: None }).unwrap();
+        let (cellar, attic) = (doc.floors[1].id, doc.floors[2].id);
+        apply(&mut doc, &Command::MoveFloor { floor: cellar, up: false }).unwrap();
+        apply(&mut doc, &Command::AddWall { floor: attic, x1: 0, y1: 0, x2: 400, y2: 0 }).unwrap();
+        let (a, b) = (doc.circuits[0].points[0].id, doc.circuits[0].points[1].id);
+        apply(&mut doc, &Command::Place { floor: ground, what: Placed::Point { point: a }, x: 100, y: 100, angle: 0 }).unwrap();
+        apply(&mut doc, &Command::Place { floor: cellar, what: Placed::Point { point: b }, x: 100, y: 100, angle: 0 }).unwrap();
+        let labels = crate::labels::compute(&doc);
+        let pages = crate::layout::printed(&doc, &labels);
+        let rows = crate::listing::rows(&doc, &labels);
+        let texts: Texts = [("dossier.plan", "Plan de position"), ("floor.default", "Rez-de-chaussée")].into_iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        let sheets = sheets(&doc, &pages, &rows, &Entitlements::default(), &texts);
+        let titles: Vec<String> = sheets.iter().flat_map(|s| s.items.iter()).filter_map(|i| match i {
+            Item::Text { text, .. } if text.starts_with("Plan de position") => Some(text.clone()),
+            _ => None,
+        }).collect();
+        // The attic has walls but nothing placed: no sheet. The level never named is the ground floor.
+        assert_eq!(titles, vec!["Plan de position · Cave", "Plan de position · Rez-de-chaussée"]);
     }
 }

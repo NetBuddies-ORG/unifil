@@ -246,6 +246,10 @@ export type Command =
   | { type: 'flip_opening'; opening: Id }
   | { type: 'remove_opening'; opening: Id }
   | { type: 'add_stair'; floor: Id; x: number; y: number }
+  | { type: 'add_floor'; name: string; after?: Id | null; walls_from?: Id | null }
+  | { type: 'rename_floor'; floor: Id; name: string }
+  | { type: 'move_floor'; floor: Id; up: boolean }
+  | { type: 'remove_floor'; floor: Id }
   | { type: 'move_stair'; stair: Id; x: number; y: number }
   | { type: 'set_stair'; stair: Id; width_cm: number; length_cm: number; angle: number }
   | { type: 'remove_stair'; stair: Id };

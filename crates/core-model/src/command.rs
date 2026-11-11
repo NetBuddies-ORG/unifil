@@ -146,6 +146,20 @@ pub enum Command {
     /// Size and direction of a flight of stairs; `angle` in degrees, clockwise, 0 to 359.
     SetStair { stair: Id, width_cm: i32, length_cm: i32, angle: u16 },
     RemoveStair { stair: Id },
+    /// A new level, put right above `after` (at the top without it). With `walls_from`, it starts with the walls
+    /// of that level, and nothing else of it: no opening, no room name, no symbol.
+    AddFloor {
+        name: String,
+        #[serde(default)]
+        after: Option<Id>,
+        #[serde(default)]
+        walls_from: Option<Id>,
+    },
+    RenameFloor { floor: Id, name: String },
+    /// One place up (towards the attic) or down in the list of levels, which is also the order of the sheets.
+    MoveFloor { floor: Id, up: bool },
+    /// Removes the level with its walls; what was placed on it is to place again. The last level stays.
+    RemoveFloor { floor: Id },
 }
 
 /// Errors carry a stable code; the UI turns it into a translated sentence.
@@ -185,6 +199,10 @@ pub enum CoreError {
     AlreadyPlaced,
     /// The plan holds as many walls, room names, openings or stairs as it can.
     PlanFull,
+    /// The plan holds `plan::MAX_FLOORS` levels.
+    TooManyFloors,
+    /// A dwelling keeps at least one level.
+    LastFloor,
 }
 
 pub const SOCKET_OPTIONS: [&str; 4] = ["earth", "child_safe", "waterproof", "switched"];
@@ -725,6 +743,43 @@ pub fn apply(doc: &mut Document, cmd: &Command) -> Result<(), CoreError> {
         Command::RemoveOpening { opening } => {
             let f = doc.floors.iter_mut().find(|f| f.openings.iter().any(|o| o.id == *opening)).ok_or(CoreError::UnknownPlanItem)?;
             f.openings.retain(|o| o.id != *opening);
+        }
+        Command::AddFloor { name, after, walls_from } => {
+            let name = room_name(name)?;
+            if doc.floors.len() >= plan::MAX_FLOORS {
+                return Err(CoreError::TooManyFloors);
+            }
+            let at = match after {
+                Some(a) => doc.floors.iter().position(|f| f.id == *a).ok_or(CoreError::UnknownPlanItem)? + 1,
+                None => doc.floors.len(),
+            };
+            let walls = match walls_from {
+                Some(w) => doc.floors.iter().find(|f| f.id == *w).ok_or(CoreError::UnknownPlanItem)?.walls.clone(),
+                None => vec![],
+            };
+            let mut floor = Floor::new(doc.fresh_id());
+            floor.name = name;
+            floor.walls = walls.into_iter().map(|w| crate::model::Wall { id: doc.fresh_id(), ..w }).collect();
+            doc.floors.insert(at, floor);
+        }
+        Command::RenameFloor { floor, name } => {
+            let name = room_name(name)?;
+            floor_mut(doc, *floor)?.name = name;
+        }
+        Command::MoveFloor { floor, up } => {
+            let i = doc.floors.iter().position(|f| f.id == *floor).ok_or(CoreError::UnknownPlanItem)?;
+            let j = if *up { i + 1 } else { i.checked_sub(1).ok_or(CoreError::InvalidValue)? };
+            if j >= doc.floors.len() {
+                return Err(CoreError::InvalidValue);
+            }
+            doc.floors.swap(i, j);
+        }
+        Command::RemoveFloor { floor } => {
+            floor_mut(doc, *floor)?;
+            if doc.floors.len() == 1 {
+                return Err(CoreError::LastFloor);
+            }
+            doc.floors.retain(|f| f.id != *floor);
         }
         Command::AddStair { floor, x, y } => {
             if !plan::in_plan(*x, *y) {
@@ -1620,5 +1675,72 @@ mod tests {
         assert!(!codes(&doc).contains(&"head_rating_too_low"));
         run(&mut doc, Command::MoveDifferential { differential: d, parent: None, at: 0 });
         assert!(codes(&doc).contains(&"head_rating_too_low"), "{:?}", codes(&doc));
+    }
+
+    #[test]
+    fn levels_are_added_named_ordered_and_removed() {
+        let mut doc = Document::new();
+        let child = doc.differentials[1].id;
+        run(&mut doc, Command::AddCircuit { differential: child });
+        let c = doc.circuits[0].id;
+        run(&mut doc, Command::AddPoint { circuit: c, kind: "light".into() });
+        let light = doc.circuits[0].points[0].id;
+        run(&mut doc, Command::SetQuantity { point: light, quantity: 3 });
+        let ground = doc.floors[0].id;
+        run(&mut doc, Command::AddWall { floor: ground, x1: 0, y1: 0, x2: 400, y2: 0 });
+        run(&mut doc, Command::AddWall { floor: ground, x1: 400, y1: 0, x2: 400, y2: 300 });
+        let wall = doc.floors[0].walls[0].id;
+        run(&mut doc, Command::AddOpening { wall, kind: OpeningKind::Door, at: 100 });
+        run(&mut doc, Command::AddRoom { floor: ground, name: "Salon".into(), x: 200, y: 150 });
+
+        // Above the ground floor, with its walls and nothing else of it; then a cellar, moved to the bottom.
+        run(&mut doc, Command::AddFloor { name: "  Étage ".into(), after: Some(ground), walls_from: Some(ground) });
+        let upstairs = doc.floors[1].clone();
+        assert_eq!(upstairs.name, "Étage");
+        assert_eq!(upstairs.walls.iter().map(|w| (w.x1, w.y1, w.x2, w.y2)).collect::<Vec<_>>(), vec![(0, 0, 400, 0), (400, 0, 400, 300)]);
+        assert!(upstairs.walls.iter().all(|w| doc.floors[0].walls.iter().all(|g| g.id != w.id)), "walls of its own");
+        assert!(upstairs.openings.is_empty() && upstairs.rooms.is_empty() && upstairs.placements.is_empty());
+        run(&mut doc, Command::AddFloor { name: "Cave".into(), after: None, walls_from: None });
+        let cellar = doc.floors[2].id;
+        assert!(doc.floors[2].walls.is_empty());
+        run(&mut doc, Command::MoveFloor { floor: cellar, up: false });
+        run(&mut doc, Command::MoveFloor { floor: cellar, up: false });
+        assert_eq!(doc.floors.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), vec!["Cave", "", "Étage"]);
+        assert_eq!(apply(&mut doc, &Command::MoveFloor { floor: cellar, up: false }), Err(CoreError::InvalidValue));
+        assert_eq!(apply(&mut doc, &Command::MoveFloor { floor: upstairs.id, up: true }), Err(CoreError::InvalidValue));
+        run(&mut doc, Command::RenameFloor { floor: ground, name: "Rez-de-chaussée".into() });
+        assert_eq!(doc.floors[1].name, "Rez-de-chaussée");
+        assert_eq!(apply(&mut doc, &Command::RenameFloor { floor: ground, name: "  ".into() }), Err(CoreError::InvalidValue));
+        assert_eq!(apply(&mut doc, &Command::AddFloor { name: "X".into(), after: Some(999), walls_from: None }), Err(CoreError::UnknownPlanItem));
+        assert!(crate::file::validate(&doc).is_ok());
+        assert_eq!(crate::file::read(&crate::file::write(&doc)).unwrap(), doc);
+
+        // One light in three copies, shared out between two levels; "to place" is counted for the whole house.
+        run(&mut doc, Command::Place { floor: ground, what: Placed::Point { point: light }, x: 100, y: 100, angle: 0 });
+        run(&mut doc, Command::Place { floor: ground, what: Placed::Point { point: light }, x: 200, y: 100, angle: 0 });
+        run(&mut doc, Command::Place { floor: upstairs.id, what: Placed::Point { point: light }, x: 100, y: 100, angle: 0 });
+        let left = plan::remaining(&doc);
+        run(&mut doc, Command::SetQuantity { point: light, quantity: 2 });
+        assert_eq!(doc.floors.iter().map(|f| f.placements.len()).sum::<usize>(), 2, "one symbol too many goes");
+        run(&mut doc, Command::SetQuantity { point: light, quantity: 3 });
+
+        // Removing a level gives back what was placed on it; the last level stays.
+        let before = plan::remaining(&doc);
+        let on_ground = doc.floors[1].placements.len() as u32;
+        run(&mut doc, Command::RemoveFloor { floor: ground });
+        assert_eq!(doc.floors.len(), 2);
+        assert_eq!(plan::remaining(&doc), before + on_ground);
+        assert!(left <= plan::remaining(&doc));
+        run(&mut doc, Command::RemoveFloor { floor: cellar });
+        assert_eq!(apply(&mut doc, &Command::RemoveFloor { floor: upstairs.id }), Err(CoreError::LastFloor));
+        assert_eq!(apply(&mut doc, &Command::RemoveFloor { floor: cellar }), Err(CoreError::UnknownPlanItem));
+
+        // No more levels than a file may hold.
+        while doc.floors.len() < plan::MAX_FLOORS {
+            run(&mut doc, Command::AddFloor { name: "Niveau".into(), after: None, walls_from: None });
+        }
+        let full = doc.clone();
+        assert_eq!(apply(&mut doc, &Command::AddFloor { name: "Trop".into(), after: None, walls_from: None }), Err(CoreError::TooManyFloors));
+        assert_eq!(doc, full);
     }
 }
