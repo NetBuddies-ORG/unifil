@@ -9,6 +9,11 @@ use crate::model::*;
 /// One line per circuit. Names of kinds and of the laying are keys: the UI translates them.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Row {
+    /// The circuit of this line, the board it sits in and what it hangs on (a differential, or the sub-board
+    /// itself for a circuit right on its feed): the screen groups and edits the lines with them; print ignores them.
+    pub circuit: Id,
+    pub board: Id,
+    pub holder: Id,
     pub letter: String,
     pub name: String,
     pub sensitivity_ma: u32,
@@ -44,6 +49,9 @@ pub fn rows(doc: &Document, labels: &Labels) -> Vec<Row> {
             None => (d.map_or(0, |d| d.sensitivity_ma), d.map_or(DifferentialType::A, |d| d.kind)),
         };
         Row {
+            circuit: c.id,
+            board: doc.board_of(c).unwrap_or_default(),
+            holder: c.differential,
             letter: labels.circuits.get(&c.id).cloned().unwrap_or_default(),
             name: c.name.clone(),
             sensitivity_ma,
@@ -58,4 +66,39 @@ pub fn rows(doc: &Document, labels: &Labels) -> Vec<Row> {
             feeds: doc.fed_board(c.id).map_or(String::new(), |b| b.name.clone()),
         }
     }).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::command::{apply, Command};
+    use crate::labels;
+
+    fn run(doc: &mut Document, cmd: Command) {
+        apply(doc, &cmd).unwrap_or_else(|e| panic!("{cmd:?}: {e:?}"));
+    }
+
+    fn circuit(doc: &mut Document, holder: Id) -> Id {
+        run(doc, Command::AddCircuit { differential: holder });
+        doc.circuits.last().unwrap().id
+    }
+
+    #[test]
+    fn each_line_says_its_circuit_its_board_and_what_it_hangs_on() {
+        let mut doc = Document::new();
+        let main = doc.boards[0].id;
+        let diff = doc.differentials[1].id;
+        let first = circuit(&mut doc, diff);
+        let feed = circuit(&mut doc, diff);
+        run(&mut doc, Command::SetSection { circuit: feed, section_x10: 100 });
+        run(&mut doc, Command::SetBreaker { circuit: feed, amps: 40 });
+        run(&mut doc, Command::AddBoard { circuit: feed, name: "Garage".into() });
+        let garage = doc.boards.last().unwrap().id;
+        let on_feed = circuit(&mut doc, garage);
+
+        let rows = rows(&doc, &labels::compute(&doc));
+        let seen: Vec<(Id, Id, Id, &str)> = rows.iter().map(|r| (r.circuit, r.board, r.holder, r.letter.as_str())).collect();
+        assert_eq!(seen, vec![(first, main, diff, "A"), (feed, main, diff, "B"), (on_feed, garage, garage, "C")]);
+        assert_eq!(rows[1].feeds, "Garage");
+    }
 }

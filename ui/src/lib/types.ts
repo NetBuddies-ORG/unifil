@@ -21,7 +21,7 @@ export interface Circuit {
   curve: Curve; breaking_ka_x10: number; rcd: Rcd | null; conductors: number | null; protective: boolean; fire_class: string | null; length_m: number | null;
   points: Point[];
 }
-export interface Meta { address: string; client: string; responsible: string; quality: string; vat: string; organism: string; number: string; version: string; date: string; a3: boolean }
+export interface Meta { street: string; house: string; postcode: string; city: string; country: string; client: string; client_street: string; client_house: string; client_postcode: string; client_city: string; client_country: string; responsible: string; quality: string; vat: string; responsible_street: string; responsible_house: string; responsible_postcode: string; responsible_city: string; responsible_country: string; organism: string; number: string; version: string; date: string; a3: boolean }
 // Plan de position : tout est en centimètres entiers, de 0 à 10 000 (plan.rs, model.rs).
 export interface Wall { id: Id; x1: number; y1: number; x2: number; y2: number }
 export interface Room { id: Id; name: string; x: number; y: number }
@@ -116,8 +116,9 @@ export interface Scene {
   board: string;
 }
 
-// Une ligne de la liste des circuits imprimée dans le dossier.
-export interface Row { letter: string; name: string; sensitivity_ma: number; differential_type: DifferentialType; breaker_a: number; curve: Curve; rcbo: boolean; poles: number; cable: string; laying: string; content: [string, number][]; feeds: string }
+// Une ligne de la liste des circuits : imprimée dans le dossier, et réglable à l'écran (CircuitTable.svelte).
+// `holder` : ce qui porte le circuit, un différentiel ou le sous-tableau lui-même (circuit sur son arrivée).
+export interface Row { circuit: Id; board: Id; holder: Id; letter: string; name: string; sensitivity_ma: number; differential_type: DifferentialType; breaker_a: number; curve: Curve; rcbo: boolean; poles: number; cable: string; laying: string; content: [string, number][]; feeds: string }
 
 /** Ce que donne l'offre (docs/adr/0008-licence.md) : la mention « non valable pour le contrôle » (gratuite) ou le
  * titulaire de la licence en pied de page (pro). Aucune limite de ce qu'on dessine, ouvre ou enregistre. */
@@ -128,7 +129,8 @@ export interface Entitlements { watermark: boolean; holder: string | null }
 export interface LicenceInfo { state: 'none' | 'pro' | 'too_old'; holder: string | null; issued: string | null; updates_until: string | null; release: string }
 
 /** « Mes informations » : ce que le responsable des travaux écrit dans chaque cartouche. */
-export interface Profile { responsible: string; quality: string; vat: string }
+export interface Profile { responsible: string; quality: string; vat: string; street: string; house: string; postcode: string; city: string; country: string }
+export const emptyProfile = (): Profile => ({ responsible: '', quality: '', vat: '', street: '', house: '', postcode: '', city: '', country: '' });
 
 /** Le référentiel des règles appliquées et le journal des nouveautés (rules.rs). */
 export interface Change { key: string; kind: 'rgie' | 'unifil'; date: string; in_force: string | null; reference: string; source: string; url: string; verified: boolean; rule: string | null }
@@ -155,6 +157,8 @@ export interface Sheet { width: number; height: number; diagram?: { page: number
 
 export interface View {
   document: Document;
+  /** L'adresse de l'installation sur une ligne, composée par le cœur : sert à nommer le projet. */
+  address: string;
   labels: { circuits: Record<string, string>; points: Record<string, string>; boards: Record<string, string>; controls: Record<string, string> };
   scene: Scene;
   pages: Scene[];
@@ -222,6 +226,7 @@ export type Command =
   | { type: 'rename_board'; board: Id; name: string }
   | { type: 'remove_board'; board: Id }
   | { type: 'set_meta'; field: string; value: string }
+  | { type: 'clear_client_address' }
   | { type: 'set_paper'; a3: boolean }
   | { type: 'remove_point'; point: Id }
   | { type: 'add_wall'; floor: Id; x1: number; y1: number; x2: number; y2: number }

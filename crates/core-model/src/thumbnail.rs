@@ -55,7 +55,7 @@ mod tests {
     #[test]
     fn a_thumbnail_is_a_standalone_svg_without_typed_text() {
         let mut doc = Document::new();
-        doc.meta.address = String::from("<script>alert(1)</script>");
+        doc.meta.street = String::from("<script>alert(1)</script>");
         let child = doc.differentials[1].id;
         let mut c = crate::model::Circuit::new(10, child);
         c.name = String::from("<b>Cuisine</b>");

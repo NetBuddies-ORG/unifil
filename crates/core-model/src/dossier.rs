@@ -329,8 +329,19 @@ fn title_block(p: &mut Page, doc: &Document, n: usize, total: usize, offer: &Ent
     let responsible = p.t("block.responsible", &[]);
     let organism = p.t("block.organism", &[]);
     let document = p.t("block.document", &[]);
-    cell(p, 20.0, 290.0, installation, vec![meta.address.clone(), voltage, client]);
-    cell(p, 310.0, 290.0, responsible, vec![meta.responsible.clone(), meta.quality.clone(), vat]);
+    // The address on two lines, as on an envelope; a line with nothing to say leaves no gap.
+    let mut lines: Vec<String> = [meta.street_line(), meta.city_line()].into_iter().filter(|l| !l.is_empty()).collect();
+    if lines.is_empty() {
+        lines.push(String::new());
+    }
+    // The client's own address under its name, only when it is not the address of the installation.
+    lines.push(voltage);
+    lines.extend([client, meta.client_address_line()].into_iter().filter(|l| !l.is_empty()));
+    cell(p, 20.0, 290.0, installation, lines);
+    // Four lines at most: a fifth would run into the signature line.
+    let mut who = vec![meta.responsible.clone(), meta.quality.clone()];
+    who.extend([vat, meta.responsible_address_line()].into_iter().filter(|l| !l.is_empty()));
+    cell(p, 310.0, 290.0, responsible, who);
     sign(p, 310.0, 290.0);
     let version = format!("{} {}", p.t("meta.version", &[]), meta.version);
     let dated = format!("{} : {date}", p.t("meta.date", &[]));

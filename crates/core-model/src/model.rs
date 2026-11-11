@@ -299,11 +299,49 @@ impl Circuit {
 /// What the title block of every sheet says (3.1.2.1 a). Dates come from the shell: the core has no clock.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Meta {
+    /// The address of the installation as one free line: what formats 4 to 10 wrote. `file::upgrade` shares it
+    /// out between the fields below and empties it; it is never written again.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub address: String,
+    /// The address of the installation, field by field (format 11).
+    #[serde(default)]
+    pub street: String,
+    /// House number, box included ("12 bte 3").
+    #[serde(default)]
+    pub house: String,
+    #[serde(default)]
+    pub postcode: String,
+    #[serde(default)]
+    pub city: String,
+    /// Optional: an installation under the RGIE is in Belgium.
+    #[serde(default)]
+    pub country: String,
     pub client: String,
+    /// Where the client lives, when it is not where the installation is. Optional: no rule asks for it.
+    #[serde(default)]
+    pub client_street: String,
+    #[serde(default)]
+    pub client_house: String,
+    #[serde(default)]
+    pub client_postcode: String,
+    #[serde(default)]
+    pub client_city: String,
+    #[serde(default)]
+    pub client_country: String,
     pub responsible: String,
     pub quality: String,
     pub vat: String,
+    /// The address of the person responsible for the work, taken from the profile. Optional as well.
+    #[serde(default)]
+    pub responsible_street: String,
+    #[serde(default)]
+    pub responsible_house: String,
+    #[serde(default)]
+    pub responsible_postcode: String,
+    #[serde(default)]
+    pub responsible_city: String,
+    #[serde(default)]
+    pub responsible_country: String,
     pub organism: String,
     pub number: String,
     pub version: String,
@@ -312,12 +350,104 @@ pub struct Meta {
     pub a3: bool,
 }
 
-pub const META_FIELDS: [&str; 9] = ["address", "client", "responsible", "quality", "vat", "organism", "number", "version", "date"];
+pub const META_FIELDS: [&str; 23] = [
+    "street", "house", "postcode", "city", "country",
+    "client", "client_street", "client_house", "client_postcode", "client_city", "client_country",
+    "responsible", "quality", "vat", "responsible_street", "responsible_house", "responsible_postcode", "responsible_city", "responsible_country",
+    "organism", "number", "version", "date",
+];
+
+/// The parts of the address of the installation, among `META_FIELDS`.
+pub const ADDRESS_FIELDS: [&str; 5] = ["street", "house", "postcode", "city", "country"];
+/// The parts of the address of the client.
+pub const CLIENT_ADDRESS_FIELDS: [&str; 5] = ["client_street", "client_house", "client_postcode", "client_city", "client_country"];
+
+/// An address on one line: "Rue de l'Exemple 12, 4000 Liège", then the country if it is given.
+pub fn one_line(street: &str, house: &str, postcode: &str, city: &str, country: &str) -> String {
+    join(&[join(&[street, house], " ").as_str(), join(&[postcode, city], " ").as_str(), country], ", ")
+}
 
 impl Meta {
+    /// First line of the address as written on an envelope: "Rue de l'Exemple 12".
+    pub fn street_line(&self) -> String {
+        join(&[self.street.as_str(), self.house.as_str()], " ")
+    }
+
+    /// Second line: "4000 Liège", then the country if it is given.
+    pub fn city_line(&self) -> String {
+        join(&[join(&[self.postcode.as_str(), self.city.as_str()], " ").as_str(), self.country.as_str()], ", ")
+    }
+
+    /// The whole address on one line, to name a project (file name, PDF title, recent projects). Computed,
+    /// never stored.
+    pub fn address_line(&self) -> String {
+        join(&[self.street_line().as_str(), self.city_line().as_str()], ", ")
+    }
+
+    /// The address of the client on one line; empty when it is where the installation is.
+    pub fn client_address_line(&self) -> String {
+        let line = one_line(&self.client_street, &self.client_house, &self.client_postcode, &self.client_city, &self.client_country);
+        if line == self.address_line() { String::new() } else { line }
+    }
+
+    /// The address of the person responsible for the work on one line.
+    pub fn responsible_address_line(&self) -> String {
+        one_line(&self.responsible_street, &self.responsible_house, &self.responsible_postcode, &self.responsible_city, &self.responsible_country)
+    }
+
+    /// Shares out an address written on one line (formats 4 to 10). When it reads as "street number, postcode
+    /// locality[, country]" with a Belgian postcode (four digits), each part goes to its field; otherwise the
+    /// whole text goes to `street`, for the user to share out. No word is ever dropped.
+    pub fn split_address(&mut self, line: &str) {
+        // Words, with each comma as a word of its own.
+        let spaced = line.replace(',', " , ");
+        let words: Vec<&str> = spaced.split_whitespace().collect();
+        let is_postcode = |w: &str| w.len() == 4 && w.bytes().all(|b| b.is_ascii_digit());
+        let has_word = |ws: &[&str]| ws.iter().any(|w| *w != ",");
+        // The last four-digit word with a street before it and a locality after it.
+        let Some(at) = (0..words.len()).rev().find(|&i| is_postcode(words[i]) && has_word(&words[..i]) && has_word(&words[i + 1..])) else {
+            self.street = line.split_whitespace().collect::<Vec<_>>().join(" ");
+            return;
+        };
+        let left: Vec<&str> = words[..at].iter().copied().filter(|w| *w != ",").collect();
+        // The number is the last word of the street part when it begins with a digit; "12 bte 3" is one number.
+        // "Rue du 11 Novembre" has none.
+        let digit = |w: &str| w.starts_with(|c: char| c.is_ascii_digit());
+        let boxed = |w: &str| ["bte", "bte.", "boîte", "boite", "bus", "box", "b"].contains(&w.to_lowercase().as_str());
+        let mut start = left.len();
+        if left.len() > 1 && digit(left[left.len() - 1]) {
+            start = left.len() - 1;
+            if start >= 3 && boxed(left[start - 1]) && digit(left[start - 2]) {
+                start -= 2;
+            }
+        }
+        self.street = left[..start].join(" ");
+        self.house = left[start..].join(" ");
+        self.postcode = words[at].to_string();
+        // The locality runs to the next comma; what follows is the country.
+        let right: Vec<&str> = words[at + 1..].iter().copied().skip_while(|w| *w == ",").collect();
+        let end = right.iter().position(|w| *w == ",").unwrap_or(right.len());
+        self.city = right[..end].join(" ");
+        self.country = right[end..].iter().copied().filter(|w| *w != ",").collect::<Vec<_>>().join(" ");
+    }
+
     pub fn field_mut(&mut self, name: &str) -> Option<&mut String> {
         Some(match name {
-            "address" => &mut self.address,
+            "street" => &mut self.street,
+            "house" => &mut self.house,
+            "postcode" => &mut self.postcode,
+            "city" => &mut self.city,
+            "country" => &mut self.country,
+            "client_street" => &mut self.client_street,
+            "client_house" => &mut self.client_house,
+            "client_postcode" => &mut self.client_postcode,
+            "client_city" => &mut self.client_city,
+            "client_country" => &mut self.client_country,
+            "responsible_street" => &mut self.responsible_street,
+            "responsible_house" => &mut self.responsible_house,
+            "responsible_postcode" => &mut self.responsible_postcode,
+            "responsible_city" => &mut self.responsible_city,
+            "responsible_country" => &mut self.responsible_country,
             "client" => &mut self.client,
             "responsible" => &mut self.responsible,
             "quality" => &mut self.quality,
@@ -329,6 +459,11 @@ impl Meta {
             _ => return None,
         })
     }
+}
+
+/// The parts that are not empty, joined by `sep`.
+fn join(parts: &[&str], sep: &str) -> String {
+    parts.iter().map(|p| p.trim()).filter(|p| !p.is_empty()).collect::<Vec<_>>().join(sep)
 }
 
 /// The position plan measures in whole centimetres, from 0 to this bound (100 m) on both axes.
@@ -478,7 +613,7 @@ pub struct Document {
 /// level: every point is still to place.
 /// 5 (11 November 2026): socket options on a point. A format 4 file opens as it was: its sockets get the
 /// default options (earth and child protection), which is how they were drawn.
-pub const FORMAT_VERSION: u32 = 10;
+pub const FORMAT_VERSION: u32 = 11;
 
 /// A differential, or a sub-board's feed: what a circuit hangs on, and what a differential sits under.
 #[derive(Clone, Copy, Debug, PartialEq)]

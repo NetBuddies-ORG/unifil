@@ -41,6 +41,11 @@ export const setLastDownload = (t: number) => write('last-download', String(t));
 export const libraryOpen = () => read('library') !== 'closed';
 export const setLibraryOpen = (open: boolean) => write('library', open ? 'open' : 'closed');
 
+/** Étape Installation : le schéma, ou la liste des circuits à régler ligne par ligne. */
+export type InstallationView = 'schema' | 'list';
+export const installationView = (): InstallationView => (read('installation-view') === 'list' ? 'list' : 'schema');
+export const setInstallationView = (v: InstallationView) => write('installation-view', v);
+
 /** Symboles ajoutés récemment par le menu d'ajout ou la bibliothèque, du plus récent au plus ancien. */
 const RECENT_MAX = 6;
 export function recentKinds(): string[] {

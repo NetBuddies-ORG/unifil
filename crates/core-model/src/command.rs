@@ -97,6 +97,8 @@ pub enum Command {
     RemoveBoard { board: Id },
     /// `field` is one of `META_FIELDS`.
     SetMeta { field: String, value: String },
+    /// The client lives where the installation is: its own address is emptied, in one step.
+    ClearClientAddress,
     SetPaper { a3: bool },
     RemovePoint { point: Id },
     // Position plan. Coordinates are whole centimetres, from 0 to `PLAN_MAX_CM`.
@@ -588,6 +590,13 @@ pub fn apply(doc: &mut Document, cmd: &Command) -> Result<(), CoreError> {
         Command::SetMeta { field, value } => {
             let slot = doc.meta.field_mut(field).ok_or(CoreError::InvalidValue)?;
             *slot = value.trim().chars().take(120).collect();
+        }
+        Command::ClearClientAddress => {
+            for field in crate::model::CLIENT_ADDRESS_FIELDS {
+                if let Some(v) = doc.meta.field_mut(field) {
+                    v.clear();
+                }
+            }
         }
         Command::SetPaper { a3 } => doc.meta.a3 = *a3,
         Command::RemovePoint { point } => {

@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::catalog;
 use crate::command::{length_ok, segment_ok, CoreError, BREAKERS_A, BREAKING_KA_X10, CONDUCTORS, RCBO_SENSITIVITIES_MA, DIFF_RATINGS_A, MAX_BOARDS, MAX_BOARD_DEPTH, METER_A, SECTIONS_X10, SENSITIVITIES_MA, SUPPLY_SECTIONS_X10};
-use crate::model::{Board, Document, Floor, Id, Meta, Placed, Upstream, FORMAT_VERSION, MAX_BOARD_NAME, META_FIELDS};
+use crate::model::{Board, Document, Floor, Id, Meta, Placed, Upstream, ADDRESS_FIELDS, FORMAT_VERSION, MAX_BOARD_NAME, META_FIELDS};
 use crate::plan;
 
 /// Marks a Unifil file, so that another JSON file is refused with a clear message.
@@ -29,6 +29,7 @@ pub const MAX_TEMPLATE_NAME: usize = 60;
 /// Format 4 lacks the socket options: `serde` gives them their defaults, so no rewriting is needed.
 /// Formats 4 and 5 have no position plan: `upgrade` gives them one empty level.
 /// Formats 4 to 6 have one board, not written: `upgrade` writes it and puts everything in it.
+/// Formats 4 to 10 write the address of the installation on one line: `upgrade` shares it out.
 pub const OLDEST_FORMAT: u32 = 4;
 
 // Bounds far above a real house (reference project: 3 boards, 40 circuits, 400 points),
@@ -198,6 +199,17 @@ pub fn upgrade(doc: &mut Document) -> Result<(), CoreError> {
             }
         }
     }
+    // Before format 11 the address of the installation was one free line: it is shared out between street,
+    // number, postcode and locality when it reads that way, and goes whole to the street otherwise.
+    if !doc.meta.address.is_empty() {
+        let line = std::mem::take(&mut doc.meta.address);
+        let mut meta = doc.meta.clone();
+        let filled = ADDRESS_FIELDS.iter().any(|f| meta.field_mut(f).is_some_and(|v| !v.is_empty()));
+        if line.chars().count() > 120 || filled {
+            return Err(CoreError::FileDamaged);
+        }
+        doc.meta.split_address(&line);
+    }
     doc.format = FORMAT_VERSION;
     Ok(())
 }
@@ -231,7 +243,8 @@ pub fn validate(doc: &Document) -> Result<(), CoreError> {
     }
 
     let mut meta = doc.meta.clone();
-    if META_FIELDS.iter().any(|f| meta.field_mut(f).is_some_and(|v| v.chars().count() > 120)) {
+    // The one-line address of the older formats is gone once `upgrade` has run.
+    if !meta.address.is_empty() || META_FIELDS.iter().any(|f| meta.field_mut(f).is_some_and(|v| v.chars().count() > 120)) {
         return bad;
     }
 
@@ -340,8 +353,59 @@ mod tests {
         light.control = Some(String::from("two_way"));
         c.points.push(light);
         doc.circuits.push(c);
-        doc.meta.address = String::from("Rue de l'Exemple 12, 4000 Liège");
+        doc.meta.street = String::from("Rue de l'Exemple");
+        doc.meta.house = String::from("12");
+        doc.meta.postcode = String::from("4000");
+        doc.meta.city = String::from("Liège");
         doc
+    }
+
+    /// What formats 4 to 10 wrote: the address on one line, none of its parts.
+    fn one_line_address(doc: &Document, line: &str) -> String {
+        tamper(doc, |f| {
+            f["format"] = 10.into();
+            f["document"]["format"] = 10.into();
+            let meta = f["document"]["meta"].as_object_mut().unwrap();
+            for key in ADDRESS_FIELDS {
+                meta.remove(key);
+            }
+            meta.insert("address".into(), line.into());
+        })
+    }
+
+    #[test]
+    fn a_format_10_file_opens_with_its_address_shared_out() {
+        let doc = sample();
+        assert_eq!(read(&one_line_address(&doc, "Rue de l'Exemple 12, 4000 Liège")).unwrap(), doc);
+        // (one line, street, number, postcode, locality, country)
+        let cases = [
+            ("Rue de l'Exemple 12 4000 Liège", "Rue de l'Exemple", "12", "4000", "Liège", ""),
+            ("Avenue Louise 54 bte 12, 1050 Ixelles, Belgique", "Avenue Louise", "54 bte 12", "1050", "Ixelles", "Belgique"),
+            ("Rue du 11 Novembre 12A, 7000 Mons", "Rue du 11 Novembre", "12A", "7000", "Mons", ""),
+            ("Rue du 11 Novembre, 7000 Mons", "Rue du 11 Novembre", "", "7000", "Mons", ""),
+            ("Kerkstraat 3/2,  9000  Gent", "Kerkstraat", "3/2", "9000", "Gent", ""),
+            ("Rue Haute 5, 1460 Ittre (Virginal)", "Rue Haute", "5", "1460", "Ittre (Virginal)", ""),
+            // Not read with certainty: everything stays in the street, nothing is lost.
+            ("Rue de l'Église 3, Liège", "Rue de l'Église 3, Liège", "", "", "", ""),
+            ("12 rue de la Paix, 75002 Paris", "12 rue de la Paix, 75002 Paris", "", "", "", ""),
+            ("4000 Liège", "4000 Liège", "", "", "", ""),
+        ];
+        for (line, street, house, postcode, city, country) in cases {
+            let m = read(&one_line_address(&doc, line)).unwrap().meta;
+            assert_eq!((m.street.as_str(), m.house.as_str(), m.postcode.as_str(), m.city.as_str(), m.country.as_str()), (street, house, postcode, city, country), "{line}");
+            assert!(m.address.is_empty(), "{line}");
+        }
+        assert_eq!(read(&one_line_address(&doc, "")).unwrap().meta.address_line(), "");
+        assert_eq!(read(&one_line_address(&doc, &"x".repeat(121))).unwrap_err(), CoreError::FileDamaged);
+    }
+
+    #[test]
+    fn a_one_line_address_beside_its_parts_is_a_damaged_file() {
+        let doc = sample();
+        let both = tamper(&doc, |f| f["document"]["meta"]["address"] = "Rue A 1".into());
+        assert_eq!(read(&both).unwrap_err(), CoreError::FileDamaged);
+        assert!(!write(&doc).contains("\"address\""), "the one-line address is never written again");
+        assert_eq!(doc.meta.address_line(), "Rue de l'Exemple 12, 4000 Liège");
     }
 
     /// Replaces one value inside the document of a written file.
@@ -393,6 +457,9 @@ mod tests {
             Box::new(|f| f["document"]["differentials"][0]["parent"] = 1.into()),
             Box::new(|f| f["document"]["differentials"] = serde_json::json!([])),
             Box::new(|f| f["document"]["meta"]["client"] = "x".repeat(121).into()),
+            Box::new(|f| f["document"]["meta"]["postcode"] = "9".repeat(121).into()),
+            Box::new(|f| f["document"]["meta"]["client_city"] = "x".repeat(121).into()),
+            Box::new(|f| f["document"]["meta"]["responsible_street"] = "x".repeat(121).into()),
             Box::new(|f| f["document"]["network"] = "tri999".into()),
         ];
         for (i, edit) in cases.iter().enumerate() {
@@ -404,6 +471,8 @@ mod tests {
     fn filled() -> Document {
         let mut doc = sample();
         doc.meta.client = String::from("M. Dupont");
+        doc.meta.client_street = String::from("Rue du Client");
+        doc.meta.responsible_city = String::from("Jodoigne");
         doc.meta.responsible = String::from("Jean Électricien");
         doc.meta.vat = String::from("BE0123456789");
         doc.meta.number = String::from("2026-042");
@@ -417,13 +486,13 @@ mod tests {
     fn a_template_keeps_the_installation_and_drops_the_title_block() {
         let doc = filled();
         let text = write_template(&doc, "  Maison 3 façades\n ").unwrap();
-        for private in ["Liège", "Dupont", "Électricien", "BE0123456789", "2026-042", "2026-11-11"] {
+        for private in ["Liège", "Dupont", "Rue du Client", "Jodoigne", "Électricien", "BE0123456789", "2026-042", "2026-11-11"] {
             assert!(!text.contains(private), "{private}");
         }
         let (name, back) = read_template(&text).unwrap();
         assert_eq!(name, "Maison 3 façades");
         assert_eq!((back.circuits.clone(), back.differentials.clone(), back.network), (doc.circuits.clone(), doc.differentials.clone(), doc.network));
-        assert_eq!((back.meta.version.as_str(), back.meta.a3, back.meta.address.as_str()), ("1", true, ""));
+        assert_eq!((back.meta.version.as_str(), back.meta.a3, back.meta.address_line().as_str()), ("1", true, ""));
     }
 
     #[test]
