@@ -1168,9 +1168,9 @@
   <div class="left">
     <button class="quiet back" onclick={() => goHome()}>‹ {t('home.back')}</button>
     <span class="sepv" aria-hidden="true"></span>
-    <button class="quiet file" title={t('file.show')} onclick={() => (step = 'project')}>
+    <button class="quiet file" title="{fileName ?? (view?.address || t('home.untitled'))} · {fileStatus} — {t('file.show')}" onclick={() => (step = 'project')}>
       <span class="fname">{fileName ?? (view?.address || t('home.untitled'))}</span>
-      <span class="fstate" class:failed={saveFailed} class:busy={!saveFailed && (bridge?.target === 'web' || saving || !!view?.dirty)}><i></i>{fileStatus}</span>
+      <span class="fstate" class:failed={saveFailed} class:busy={!saveFailed && (bridge?.target === 'web' || saving || !!view?.dirty)}><i></i><span>{fileStatus}</span></span>
     </button>
   </div>
   <nav class="steps">
@@ -1712,7 +1712,10 @@
   .content { flex: 1; min-height: 0; display: grid; }
 
   /* Barre du projet : retour et fichier à gauche, étapes au centre, annuler et rétablir à droite. */
+  /* Sur un grand écran, les étapes sont au centre. En dessous, la droite se réduit à ses deux boutons et le nom du
+     projet prend toute la place qui reste : c'est lui qu'on doit lire en entier. */
   .bar { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 16px; padding: 0 12px 0 8px; }
+  @media (max-width: 1500px) { .bar { grid-template-columns: minmax(0, 1fr) auto auto; } }
   .left, .right { display: flex; align-items: center; gap: 4px; min-width: 0; }
   .right { justify-content: flex-end; }
   .right svg { width: 16px; height: 16px; margin-right: 6px; vertical-align: -3px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
@@ -1721,16 +1724,22 @@
   /* Quatre étapes au centre : sur une fenêtre étroite, le nom et l'état du fichier se coupent au lieu de passer dessous. */
   .file { flex: 0 1 auto; display: flex; align-items: center; gap: 10px; min-width: 0; overflow: hidden; }
   .fname { font-size: 15px; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .fstate { flex: 0 1 auto; min-width: 0; display: inline-flex; align-items: center; gap: 6px; color: var(--muted); white-space: nowrap; overflow: hidden; }
-  .fstate i { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--ok); }
+  /* Le nom du projet passe avant l'état : faute de place, l'état cède d'abord et se réduit à son point (son texte
+     passe à la ligne, hors de vue, plutôt que d'être coupé au milieu d'un mot) ; il reste dans l'infobulle. */
+  /* Un poids énorme : l'état cède tout avant que le nom ne perde une fraction de pixel, qui suffirait à le couper. */
+  .fstate { flex: 0 1000000 auto; min-width: 6px; height: 20px; display: inline-flex; flex-wrap: wrap; column-gap: 6px; color: var(--muted); line-height: 20px; white-space: nowrap; overflow: hidden; }
+  .fstate span { flex: none; }
+  .fstate i { flex: none; width: 6px; height: 6px; margin: 7px 0; border-radius: 50%; background: var(--ok); }
   .fstate.busy i { background: #9aa3af; }
-  .fstate.failed { color: var(--err); font-weight: 600; }
+  /* Un enregistrement raté ne se réduit jamais à un point : c'est alors le nom qui cède. */
+  .fstate.failed { flex-shrink: 0; color: var(--err); font-weight: 600; }
   .fstate.failed i { background: var(--err); }
   /* Étapes : des onglets posés sur le filet de la barre. */
   .steps { align-self: stretch; display: flex; }
   .steps button { display: flex; align-items: center; gap: 8px; height: 100%; min-height: 0; padding: 2px 14px 0; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; color: var(--muted); font-size: 15px; font-weight: 500; }
   .steps button:hover { background: transparent; color: var(--text); }
   .steps button.on { border-bottom-color: var(--accent); color: var(--text); font-weight: 600; }
+  @media (max-width: 1180px) { .steps button { gap: 6px; padding: 2px 10px 0; } .right :global(button) { padding: 0 8px; } .bar { gap: 8px; } .back { padding: 0 8px; } }
   .steps .n { font-size: 13px; font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; }
   .steps .badge { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; font-weight: 600; color: var(--err); font-variant-numeric: tabular-nums; }
   .steps .badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--err); }
