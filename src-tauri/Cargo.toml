@@ -10,6 +10,8 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 core-model = { path = "../crates/core-model" }
+# Lit et vérifie la clé de licence, sans réseau (docs/adr/0008-licence.md).
+core-license = { path = "../crates/core-license" }
 serde.workspace = true
 serde_json.workspace = true
 tauri = { version = "2", features = [] }

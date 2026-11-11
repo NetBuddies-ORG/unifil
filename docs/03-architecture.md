@@ -65,6 +65,7 @@ Project
 Règles du modèle :
 
 - Un `Point` existe une seule fois. L'unifilaire le montre dans son circuit ; le plan le montre via ses `Placement`. Un point a une **quantité** (un point lumineux « x5 » = cinq luminaires au même repère, voir figures 3.1 et 3.2 du RGIE) et donc jusqu'à autant de placements ; tant qu'il en manque, il est « à placer ».
+- Réalisé le 11 novembre 2026 (`docs/adr/0009-plan-de-position.md`) : `Document.floors`, chaque niveau avec ses murs, ses noms de pièces et ses placements, en centimètres entiers ; un placement désigne le tableau, un élément d'un point ou un interrupteur d'une lampe. Pas encore de rotation ni de repère déplaçable ; un seul niveau à l'écran.
 - Un circuit qui n'alimente qu'un appareil n'a pas de numéro de point : son repère est la lettre seule.
 - Identifiants stables (UUID) ; les repères affichés (`B3`) sont **calculés**, jamais stockés comme identité. Le repère d'un interrupteur est dérivé du lien de commande (`controls`) : lettre de son circuit et numéro de ce qu'il commande (RGIE 3.1.2.1 a).
 - Chaque règle et chaque jeu de symboles porte la version du Livre 1 dont il provient (actuellement version 07 du 15.09.2026).
@@ -75,7 +76,7 @@ Règles du modèle :
 
 État réalisé et décisions : `docs/adr/0003-fichier-unifil.md`.
 
-- Un seul fichier `.unifil` par projet. Aujourd'hui du JSON (`{ "app": "unifil", "format": 4, "document": … }`), lu et validé par `core-model/src/file.rs`. Quand les fonds de plan arriveront : archive ZIP contenant ce même JSON et les images dans `assets/`, les fichiers JSON restant lisibles.
+- Un seul fichier `.unifil` par projet. Aujourd'hui du JSON (`{ "app": "unifil", "format": 6, "document": … }`), lu et validé par `core-model/src/file.rs`. Quand les fonds de plan arriveront : archive ZIP contenant ce même JSON et les images dans `assets/`, les fichiers JSON restant lisibles.
 - Champ `format` ; migrations ascendantes testées dans le cœur. Un fichier plus récent que l'application est aujourd'hui refusé avec un message clair ; à terme, il s'ouvrira en lecture seule.
 - Enregistrement automatique (fait) : chaque projet desktop est un fichier, écrit peu après chaque modification, par écriture atomique (fichier temporaire puis renommage). Reste à faire : journal des commandes pour la récupération après plantage.
 - Format documenté et ouvert : argument commercial face aux formats fermés.
@@ -120,7 +121,7 @@ Mesurés automatiquement en intégration continue sur les trois systèmes. Ces c
 
 ## Sécurité et confidentialité
 
-- Liste blanche stricte des commandes IPC et des permissions Tauri ; pas d'accès réseau depuis la webview.
+- Liste blanche stricte des commandes IPC et des permissions Tauri ; pas d'accès réseau depuis la webview, ni depuis le cœur : politique de sécurité de contenu, navigation verrouillée, bibliothèques réseau interdites par des tests (`docs/adr/0006-sans-reseau.md`).
 - Fonds de plan et fichiers ouverts traités comme données non fiables (taille, format, décompression bornée).
 - Mises à jour signées. Données personnelles (clients) stockées uniquement en local.
 
@@ -134,4 +135,4 @@ Mesurés automatiquement en intégration continue sur les trois systèmes. Ces c
 
 ## Deux cibles : desktop et web (ADR 0002)
 
-Le cœur Rust se compile en natif pour l'application desktop (Tauri) et en WebAssembly pour la version web (offres gratuite et étudiante). L'interface Svelte est la même ; elle appelle le cœur à travers une passerelle `CoreBridge` qui a deux implémentations. Les crates `core-*` ne font donc ni accès fichier, ni réseau, ni threads, ni lecture de l'horloge : ces services viennent de l'enveloppe. Les paliers d'offre sont des droits (`Entitlements`) passés au cœur, qui applique limites et mentions sur le PDF. Détails, budgets web et limites : `docs/adr/0002-cible-web.md`.
+Le cœur Rust se compile en natif pour l'application desktop (Tauri) et en WebAssembly pour la version web (offre gratuite). L'interface Svelte est la même ; elle appelle le cœur à travers une passerelle `CoreBridge` qui a deux implémentations. Les crates `core-*` ne font donc ni accès fichier, ni réseau, ni threads, ni lecture de l'horloge : ces services viennent de l'enveloppe. Les paliers d'offre sont des droits (`Entitlements`) passés au cœur, qui applique la mention de l'offre gratuite ou le titulaire de la licence sur chaque feuille du PDF ; aucune limite de ce qu'on dessine. Détails, budgets web et limites : `docs/adr/0002-cible-web.md`. Offres et licence (clé signée, vérifiée sans réseau, hors de `core-model`) : `docs/adr/0008-licence.md`.

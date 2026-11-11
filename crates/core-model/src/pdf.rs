@@ -498,7 +498,7 @@ fn scene(c: &mut Canvas, scene: &Scene, texts: &Texts) {
         } else {
             c.scale(s.scale, s.scale);
         }
-        c.fragment(&symbols::on_diagram(&s.kind, s.inline, s.per_box));
+        c.fragment(&symbols::on_diagram(&s.kind, s.inline, s.per_box, &s.opts));
         c.restore();
     }
     for t in &scene.texts {
@@ -567,7 +567,22 @@ fn sheet(c: &mut Canvas, sheet: &Sheet, scenes: &[Scene], texts: &Texts) {
                 c.save();
                 c.translate(*x, *y);
                 c.scale(*scale, *scale);
-                c.fragment(&symbols::upright(key, 1));
+                c.fragment(&symbols::for_legend(key));
+                c.restore();
+            }
+            Item::Strokes { lines, color, width } => {
+                c.save();
+                c.stroke_color(color);
+                c.line_width(*width);
+                c.op("1 J 1 j");
+                for line in lines {
+                    let mut points = line.iter();
+                    if let Some(first) = points.next() {
+                        c.move_to(first[0], first[1]);
+                        points.for_each(|p| c.line_to(p[0], p[1]));
+                    }
+                }
+                c.op("S");
                 c.restore();
             }
         }
@@ -677,7 +692,7 @@ mod tests {
         let scenes = crate::layout::printed(&doc, &labels);
         let rows = crate::listing::rows(&doc, &labels);
         let texts = Texts::new();
-        let sheets = dossier::sheets(&doc, &scenes, &rows, true, &texts);
+        let sheets = dossier::sheets(&doc, &scenes, &rows, &crate::engine::Entitlements { watermark: true, holder: None }, &texts);
         let pdf = document(&sheets, &scenes, &texts, false, &doc.meta.address);
         assert!(pdf.is_ascii());
         assert!(pdf.starts_with("%PDF-1.4\n") && pdf.ends_with("%%EOF\n"));
@@ -699,7 +714,24 @@ mod tests {
             let len: usize = len.parse().unwrap();
             assert!(rest[len..].starts_with("\nendstream"));
         }
-        assert!(pdf.contains("/GS1 gs"), "watermark of the free offer");
+        // The free offer: its mention in the title block of every sheet, and its mosaic drawn in strokes on each.
+        assert_eq!(pdf.matches("(NON VALABLE POUR LE CONTR\\324LE) Tj").count(), sheets.len());
+        assert!(pdf.matches("1 J 1 j").count() >= 4 * sheets.len(), "mosaic");
+        assert!(!pdf.contains("/GS1 gs"), "no layer of its own to delete");
         assert!(pdf.contains("(Rue de l'\\311glise 3, Li\\350ge)"));
+    }
+
+    #[test]
+    fn the_pro_offer_prints_its_holder_and_no_watermark() {
+        let doc = crate::model::Document::new();
+        let labels = crate::labels::compute(&doc);
+        let scenes = crate::layout::printed(&doc, &labels);
+        let rows = crate::listing::rows(&doc, &labels);
+        let texts: Texts = [("block.licensed".to_string(), "Licence : {holder}".to_string())].into_iter().collect();
+        let pro = crate::engine::Entitlements { watermark: false, holder: Some("Dupont SRL".into()) };
+        let sheets = dossier::sheets(&doc, &scenes, &rows, &pro, &texts);
+        let pdf = document(&sheets, &scenes, &texts, false, &doc.meta.address);
+        assert_eq!(pdf.matches("(Licence : Dupont SRL) Tj").count(), sheets.len());
+        assert!(!pdf.contains("NON VALABLE") && !pdf.contains("Version gratuite"));
     }
 }

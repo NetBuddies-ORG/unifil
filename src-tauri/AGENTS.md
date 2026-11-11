@@ -9,19 +9,24 @@ Lire [../AGENTS.md](../AGENTS.md) et [../docs/adr/0001-stack-desktop.md](../docs
 
 ## Frontières
 
-- `src/main.rs` : fenêtre, commande `dispatch(state, request: String)` qui transmet la requête au cœur, et commandes de fichier `start`, `new_project`, `open_project`, `save_project`, `save_project_as` (`docs/adr/0003-fichier-unifil.md`), et `export_pdf` qui enregistre le PDF écrit par le cœur (`docs/adr/0004-pdf-vectoriel.md`).
+- `src/main.rs` : fenêtre, commande `dispatch(state, request: String)` qui transmet la requête au cœur, et commandes de l'accueil `startup`, `home`, `recent_projects`, `open_recent`, `forget_recent`, `pin_recent`, `rename_recent`, `duplicate_recent`, `reveal_recent`, `locate_recent`, `get_profile`, `set_profile`, `set_zoom`, `list_templates`, `save_template`, `rename_template`, `delete_template` (modèles personnels, `docs/adr/0007-modeles-personnels.md`), `open_source` (texte officiel du RGIE dans le navigateur, seulement une adresse donnée par `rules.rs`) (`docs/adr/0005-accueil.md`), commandes de fichier `new_project`, `open_project`, `save_project`, `save_project_as` (`docs/adr/0003-fichier-unifil.md`), et `export_pdf` qui enregistre le PDF écrit par le cœur (`docs/adr/0004-pdf-vectoriel.md`).
 - Aucune règle métier ici : tout ce qui décide vit dans `crates/core-model`.
 - `tauri.conf.json` : `devUrl` `http://localhost:5173`, `frontendDist` `../ui/dist`, identifiant provisoire `be.unifil.app`.
 - `gen/` et `target/` sont générés, jamais modifiés à la main.
 
 ## Règles
 
-- Commandes Tauri exposées à l'interface : `dispatch`, les commandes de fichier de l'ADR 0003 et `export_pdf` (ADR 0004). Toute nouvelle commande se justifie (accès fichier, impression) et ne contient pas de métier : le contenu du fichier est produit et validé par le cœur.
+- Commandes Tauri exposées à l'interface : `dispatch`, les commandes de fichier de l'ADR 0003, `export_pdf` (ADR 0004), celles de l'accueil (ADR 0005), des modèles personnels (ADR 0007) et de la licence (ADR 0008). Toute nouvelle commande se justifie (accès fichier, impression) et ne contient pas de métier : le contenu du fichier est produit et validé par le cœur.
 - Le disque et les fenêtres « Ouvrir » / « Enregistrer sous » (`tauri-plugin-dialog`) ne sont utilisés que depuis Rust. La webview ne reçoit aucune permission de fichier ni de dialogue.
+- La liste des projets récents (`recent.json`, miniatures dans `thumbs/`), le profil (`profile.json`) et `session.lock` (projet ouvert, pour signaler une fermeture anormale) sont tenus ici, dans le dossier de configuration de l'application. Toute commande qui reçoit un chemin de l'interface refuse un chemin absent de la liste des récents (`known`).
+- Les modèles personnels sont un fichier chacun dans `templates/` du dossier de configuration (`<id>.json`), écrit et relu par le cœur. L'interface ne donne qu'un identifiant, jamais un chemin : `is_template_id` (chiffres et tirets) et `template_path` refusent le reste (ADR 0007).
+- Un projet ouvert depuis le système (glisser-déposer, double-clic, argument de lancement, `RunEvent::Opened`) est ouvert par Rust puis annoncé par l'événement `external-open` : son chemin ne vient jamais de la webview.
 - Écrire un projet passe par `write_atomic` (fichier temporaire puis renommage) ; un nouveau projet n'écrase jamais un fichier existant (`free_path`).
+- **Aucun accès réseau** (`docs/adr/0006-sans-reseau.md`) : politique de sécurité de contenu stricte dans `tauri.conf.json` (`csp`, `devCsp`), navigation limitée à l'application (`stays_in_app`), aucun plugin ni bibliothèque réseau. `tests/no_network.rs` fait échouer `cargo test -p unifil-desktop` sinon ; un usage du réseau se décide d'abord dans l'ADR.
 - `capabilities/default.json` reste au minimum : chaque permission ajoutée est demandée à l'utilisateur et justifiée.
-- La version desktop n'a ni limite de circuits ni filigrane (`Entitlements` sans limite dans `main.rs`).
-- L'icône de `icons/` est provisoire, comme le nom et l'identifiant.
+- Licence (`docs/adr/0008-licence.md`) : commandes `licence`, `set_licence`, `remove_licence`. La clé collée est vérifiée ici par `core-license`, rangée dans `licence.txt` du dossier de configuration, et son offre passée au cœur par `Engine::set_entitlements` au lancement (`setup`) et à chaque changement ; l'interface ne choisit jamais son offre. Sans licence valable : offre gratuite. Aucune ouverture ni aucun enregistrement n'est refusé pour une raison de licence.
+- `RELEASE_DATE` (`main.rs`) : date de sortie de la version, à mettre à jour avec le numéro de version à chaque publication. Une licence couvre les versions sorties jusqu'à sa date de fin.
+- L'icône de `icons/` est provisoire, comme le nom et l'identifiant. Ses fichiers sont générés par `pnpm icons` depuis les dessins de `icons/source/` (pleine surface, traits épaissis pour 24 px et moins, grille d'Apple pour `icon.icns`), avec le favicon `ui/public/favicon.ico` ; ne pas les retoucher à la main. Le logo de l'accueil (`ui/src/lib/Home.svelte`) reprend `icon.svg` et change avec lui.
 
 ## Commandes
 

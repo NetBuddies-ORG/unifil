@@ -1,13 +1,14 @@
 <script lang="ts">
   // Dessine la scène calculée par le cœur. Aucune mise en page ici : seulement le rendu et les clics.
+  // Les boutons d'ajout ne sont pas dessinés ici : à l'écran, `AddSlots.svelte` les pose par-dessus, à taille fixe.
   import { sceneSymbolSvg } from './symbols.svelte';
   import { t } from './i18n';
   import type { Scene, Target } from './types';
 
-  let { scene, selected = null, interactive = true, box = null, droppable = null, over = null, onselect = () => {}, onplus = () => {} }: {
+  let { scene, selected = null, interactive = true, box = null, droppable = null, over = null, flash = null, onselect = () => {}, onhover = () => {} }: {
     scene: Scene;
     selected?: Target | null;
-    /** Faux pour une feuille imprimée : ni sélection ni bouton +. */
+    /** Faux pour une feuille imprimée : ni sélection ni survol. */
     interactive?: boolean;
     /** Emplacement dans une feuille du dossier ; sans lui, le schéma prend sa taille naturelle. */
     box?: { x: number; y: number; w: number; h: number } | null;
@@ -15,17 +16,21 @@
     droppable?: ((target: Target) => boolean) | null;
     /** Cible survolée pendant un glisser. */
     over?: Target | null;
+    /** Élément qui vient d'être ajouté : un bref éclair montre où il est arrivé. `n` relance l'éclair. */
+    flash?: { target: Target; n: number } | null;
     onselect?: (target: Target | null) => void;
-    onplus?: (target: Target, x: number, y: number) => void;
+    /** Branche survolée par la souris (null en la quittant). */
+    onhover?: (target: Target | null) => void;
   } = $props();
 
-  const same = (a: Target | null, b: Target) => a !== null && a.t === b.t && a.id === b.id;
+  const same = (a: Target | null | undefined, b: Target) => !!a && a.t === b.t && a.id === b.id;
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <svg x={box?.x} y={box?.y} width={box ? box.w : scene.width} height={box ? box.h : scene.height} viewBox="0 0 {scene.width} {scene.height}" class:screen={!box} role="img" aria-label={t('diagram.label')}>
   {#each scene.hits as h}
     {#if same(selected, h.target)}<rect class="selbox" x={h.x} y={h.y} width={h.w} height={h.h} rx="6" />{/if}
+    {#if flash && same(flash.target, h.target)}{#key flash.n}<rect class="flash" x={h.x} y={h.y} width={h.w} height={h.h} rx="6" />{/key}{/if}
   {/each}
   {#each scene.lines as l}<line class={l.class} x1={l.x1} y1={l.y1} x2={l.x2} y2={l.y2} />{/each}
   {#each scene.contacts as c}
@@ -34,7 +39,7 @@
   {#each scene.masks as m}<rect x={m.x} y={m.y} width={m.w} height={m.h} fill="#fff" />{/each}
   {#each scene.symbols as s}
     <!-- Les marques de pose sont dessinées pour un trait horizontal : on les tourne le long du départ vertical. -->
-    <g class="sy" transform={s.vertical ? `translate(${s.x} ${s.y}) rotate(-90) translate(-20 -26)` : `translate(${s.x} ${s.y}) scale(${s.scale})`}>{@html sceneSymbolSvg(s.kind, s.inline, s.per_box)}</g>
+    <g class="sy" transform={s.vertical ? `translate(${s.x} ${s.y}) rotate(-90) translate(-20 -26)` : `translate(${s.x} ${s.y}) scale(${s.scale})`}>{@html sceneSymbolSvg(s.kind, s.inline, s.per_box, s.opts)}</g>
   {/each}
   {#each scene.texts as x}
     <text class:bold={x.bold} class:ref={!!x.page_ref} text-anchor={x.anchor} transform={x.vertical ? `translate(${x.x} ${x.y}) rotate(-90)` : `translate(${x.x} ${x.y})`}>{x.page_ref ? t(x.page_ref.to ? 'ref.to' : x.page_ref.detail ? 'ref.fromDetail' : 'ref.from', x.page_ref) : x.text}</text>
@@ -46,41 +51,37 @@
   {#if interactive}
   {#each scene.hits as h}
     <rect class="hit" class:drop={droppable?.(h.target)} class:over={same(over, h.target)} data-t={h.target.t} data-id={h.target.id} x={h.x} y={h.y} width={h.w} height={h.h} rx="6" role="button" tabindex="0" aria-label={t('target.' + h.target.t)}
+      onpointerenter={() => onhover(h.target)} onpointerleave={() => onhover(null)}
       onclick={(e) => { e.stopPropagation(); onselect(h.target); }}
       onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onselect(h.target); } }} />
-  {/each}
-  {#each scene.plus as p}
-    <g class="plus" class:over={same(over, p.target)} data-t={p.target.t} data-id={p.target.id} role="button" tabindex="0" aria-label={t('action.addHere')}
-      onclick={(e) => { e.stopPropagation(); onplus(p.target, e.clientX, e.clientY); }}
-      onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); const r = e.currentTarget.getBoundingClientRect(); onplus(p.target, r.right, r.top); } }}>
-      <title>{t('action.addHere')}</title>
-      <circle cx={p.x} cy={p.y} r={p.r} /><text x={p.x} y={p.y + 6} text-anchor="middle">+</text>
-    </g>
   {/each}
   {/if}
 </svg>
 
 <style>
-  svg.screen { display: block; background: #fff; }
+  svg.screen { display: block; overflow: visible; }
   text.ref { font-style: italic; }
   .break { stroke: var(--accent); stroke-width: 1.2; stroke-dasharray: 7 6; fill: none; opacity: .75; }
   text.breaklabel { fill: var(--accent); font-weight: 600; }
   text { font: 11px system-ui, "Segoe UI", sans-serif; fill: #1b2330; }
   text.bold { font-size: 13px; font-weight: 700; }
+  /* À l'écran, la police de l'application, un peu plus grande : la feuille imprimée garde ses tailles. */
+  svg.screen text { font-family: var(--font); font-size: 11.5px; font-weight: 450; letter-spacing: 0; }
+  svg.screen text.bold { font-size: 14px; font-weight: 650; }
   .wire { stroke: #1b2330; stroke-width: 1.6; fill: none; }
   .bus { stroke: #1b2330; stroke-width: 3; }
   .ghost { stroke: #9aa3af; stroke-width: 1.4; stroke-dasharray: 3 4; }
+  svg.screen .ghost { stroke: #c3c9d2; }
   .sy { fill: none; stroke: #1b2330; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
   .sy :global(.fill) { fill: #1b2330; }
   .sy :global(text) { fill: #1b2330; stroke: none; font-family: system-ui, "Segoe UI", sans-serif; }
-  .hit { fill: transparent; cursor: pointer; }
-  .hit:hover { fill: rgba(31, 85, 214, .07); }
+  .hit { fill: transparent; cursor: pointer; outline: none; }
+  .hit:hover { fill: rgba(31, 85, 214, .05); }
+  .hit:focus-visible { stroke: var(--accent); stroke-width: 2; }
   .hit.drop { fill: rgba(31, 85, 214, .06); stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 5 4; }
-  .hit.over { fill: rgba(31, 85, 214, .22); stroke: var(--accent); stroke-width: 2; stroke-dasharray: none; }
-  .selbox { fill: rgba(31, 85, 214, .10); stroke: var(--accent); stroke-width: 1.5; }
-  .plus { cursor: pointer; }
-  .plus circle { fill: #fff; stroke: var(--accent); stroke-width: 1.5; }
-  .plus text { fill: var(--accent); font-size: 18px; font-weight: 700; pointer-events: none; }
-  .plus:hover circle, .plus:focus-visible circle, .plus.over circle { fill: var(--accent); }
-  .plus:hover text, .plus:focus-visible text, .plus.over text { fill: #fff; }
+  .hit.over { fill: rgba(31, 85, 214, .18); stroke: var(--accent); stroke-width: 2; stroke-dasharray: none; }
+  .selbox { fill: rgba(31, 85, 214, .07); stroke: var(--accent); stroke-width: 1.5; }
+  .flash { fill: var(--accent); opacity: 0; animation: flash 1.1s ease-out; pointer-events: none; }
+  @keyframes flash { 0% { opacity: .22; } 100% { opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { .flash { animation: none; } }
 </style>

@@ -3,18 +3,34 @@
   import { t } from './i18n';
   import type { Command, Meta } from './types';
 
-  let { meta, run, onnext, target, fileName, message, onnew, onopen, onsavecopy }: {
+  let { meta, run, onnext, target, fileName, message, onsavecopy, onsavetemplate }: {
     meta: Meta;
     run: (command: Command) => void;
     onnext: () => void;
     target: 'desktop' | 'web';
     fileName: string | null;
     message: string;
-    /** `null` sur le web : un seul projet à la fois, gardé par le navigateur. */
-    onnew: (() => void) | null;
-    onopen: () => void;
     onsavecopy: () => void;
+    /** Garde l'installation comme modèle personnel ; `text` : le refus traduit, vide si tout va bien. */
+    onsavetemplate: (name: string) => Promise<{ ok: boolean; text: string }>;
   } = $props();
+
+  // Nom proposé : celui du fichier, sinon l'adresse, sinon « Mon modèle ». L'utilisateur le change avant d'enregistrer.
+  let templateName = $state('');
+  let templateDone = $state('');
+  let templateError = $state('');
+  let templateBusy = $state(false);
+  const suggested = $derived(fileName || meta.address || t('project.templateDefault'));
+  async function saveTemplate(e: SubmitEvent) {
+    e.preventDefault();
+    if (templateBusy) return;
+    templateBusy = true;
+    const name = (templateName.trim() || suggested).trim();
+    const result = await onsavetemplate(name);
+    templateBusy = false;
+    templateDone = result.ok ? t('project.templateSaved', { name }) : '';
+    templateError = result.ok ? '' : result.text;
+  }
 
   type Field = Exclude<keyof Meta, 'a3'>;
   const set = (field: Field) => (e: Event) => run({ type: 'set_meta', field, value: (e.currentTarget as HTMLInputElement).value });
@@ -39,11 +55,21 @@
       <p class="where">{t('file.where.desktop', { name: fileName })}</p>
     {/if}
     <div class="actions">
-      {#if onnew}<button onclick={onnew}>{t('file.new')}</button>{/if}
-      <button onclick={onopen}>{t('file.open')}</button>
       <button onclick={onsavecopy}>{target === 'desktop' ? t('file.saveAs') : t('file.download')}</button>
     </div>
     {#if message}<p class="msg" role="alert">{message}</p>{/if}
+
+    <h2>{t('project.template')}</h2>
+    <p class="where">{t('project.templateSub')}</p>
+    <form class="tpl" onsubmit={saveTemplate}>
+      <label class="f">
+        <span>{t('project.templateName')}</span>
+        <input bind:value={templateName} placeholder={suggested} maxlength="60" oninput={() => { templateDone = ''; templateError = ''; }} />
+      </label>
+      <button type="submit" disabled={templateBusy}>{t('project.templateSave')}</button>
+    </form>
+    {#if templateDone}<p class="done" role="status">{templateDone}</p>{/if}
+    {#if templateError}<p class="msg" role="alert">{templateError}</p>{/if}
 
     <h2>{t('project.installation')}</h2>
     {@render field('address', true)}
@@ -63,22 +89,29 @@
       {@render field('date', true, 'date')}
       {@render field('organism')}
     </div>
-    <button class="primary" onclick={onnext}>{t('project.next')} →</button>
+    <button class="primary" onclick={onnext}>{t('project.next')}</button>
   </div>
 </div>
 
 <style>
-  .scroll { overflow: auto; padding: 16px; }
-  .form { max-width: 760px; margin: 8px auto 24px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 20px 24px; }
-  h1 { font-size: 22px; margin: 0 0 4px; }
-  h2 { font-size: 16px; margin: 22px 0 0; }
-  .sub { color: var(--muted); margin: 0; }
+  /* Une page blanche, alignée à gauche sur la marge de 24 px : des sections séparées par des filets, pas de carte. */
+  .scroll { overflow: auto; background: var(--panel); }
+  .form { max-width: 720px; padding: 24px 24px 40px; }
+  h1 { margin: 0 0 4px; font-size: 18px; font-weight: 650; letter-spacing: -0.015em; }
+  h2 { margin: 24px 0 0; padding-top: 20px; border-top: 1px solid var(--line); font-size: 13px; font-weight: 600; color: var(--text-2); }
+  .sub { margin: 0; color: var(--muted); }
   .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
-  .f { display: block; margin: 10px 0; font-size: 14px; color: var(--muted); }
-  .f em { font-style: normal; color: var(--err); font-size: 12px; }
-  .f input { display: block; width: 100%; margin-top: 3px; color: var(--text); }
-  button.primary { margin-top: 16px; }
-  .where { margin: 6px 0 10px; }
+  .f { display: block; margin: 12px 0; font-size: 13px; font-weight: 500; color: var(--muted); }
+  .f em { margin-left: 4px; font-style: normal; font-weight: 400; color: var(--err); }
+  .f input { display: block; width: 100%; min-height: 36px; margin-top: 4px; font-size: 15px; font-weight: 400; color: var(--text); }
+  button.primary { min-height: 36px; margin-top: 20px; }
+  .where { margin: 8px 0 12px; color: var(--text-2); }
   .actions { display: flex; flex-wrap: wrap; gap: 8px; }
-  .msg { margin: 10px 0 0; background: var(--err-bg); color: var(--err); border-radius: 8px; padding: 8px 10px; }
+  .actions button { min-height: 32px; padding: 0 12px; font-size: 13px; }
+  .tpl { display: flex; align-items: flex-end; gap: 8px; }
+  .tpl .f { flex: 1; margin: 0; }
+  .tpl button { min-height: 36px; padding: 0 12px; font-size: 13px; white-space: nowrap; }
+  .done { margin: 12px 0 0; color: var(--text-2); }
+  .done::before { content: ''; display: inline-block; width: 6px; height: 6px; margin-right: 8px; border-radius: 50%; background: var(--ok); vertical-align: middle; }
+  .msg { margin: 12px 0 0; padding: 10px 12px; border-radius: var(--radius); background: var(--err-bg); color: var(--err); }
 </style>

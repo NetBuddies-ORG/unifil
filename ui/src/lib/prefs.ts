@@ -1,0 +1,54 @@
+// Préférences de confort propres à cet appareil (taille du texte, vue de la liste, visite vue).
+// Gardées dans le navigateur ou la webview : si le stockage manque, on revient aux valeurs par défaut.
+
+function read(key: string): string | null {
+  try {
+    return localStorage.getItem('unifil-' + key);
+  } catch {
+    return null;
+  }
+}
+
+function write(key: string, value: string) {
+  try {
+    localStorage.setItem('unifil-' + key, value);
+  } catch {
+    /* stockage indisponible : le réglage vaut pour cette session */
+  }
+}
+
+export const TEXT_SIZES = [100, 115, 130, 150] as const;
+export const textSize = () => { const v = Number(read('text-size')); return (TEXT_SIZES as readonly number[]).includes(v) ? v : 100; };
+export const setTextSize = (v: number) => write('text-size', String(v));
+
+export type ListView = 'list' | 'grid';
+export const listView = (): ListView => (read('list-view') === 'grid' ? 'grid' : 'list');
+export const setListView = (v: ListView) => write('list-view', v);
+
+export type Sort = 'date' | 'address' | 'client';
+export const sortOrder = (): Sort => { const v = read('sort'); return v === 'address' || v === 'client' ? v : 'date'; };
+export const setSortOrder = (v: Sort) => write('sort', v);
+
+/** Date (ISO) de la dernière nouveauté vue : au-delà, « Apprendre » porte une pastille. */
+export const seenNews = () => read('seen-news') ?? '';
+export const setSeenNews = (date: string) => write('seen-news', date);
+
+/** Dernier téléchargement du projet du navigateur (web), en millisecondes. */
+export const lastDownload = () => Number(read('last-download')) || 0;
+export const setLastDownload = (t: number) => write('last-download', String(t));
+
+/** Bibliothèque de l'écran Installation dépliée ou repliée. */
+export const libraryOpen = () => read('library') !== 'closed';
+export const setLibraryOpen = (open: boolean) => write('library', open ? 'open' : 'closed');
+
+/** Symboles ajoutés récemment par le menu d'ajout ou la bibliothèque, du plus récent au plus ancien. */
+const RECENT_MAX = 6;
+export function recentKinds(): string[] {
+  try {
+    const v: unknown = JSON.parse(read('recent-kinds') ?? '[]');
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').slice(0, RECENT_MAX) : [];
+  } catch {
+    return [];
+  }
+}
+export const pushRecentKind = (key: string) => write('recent-kinds', JSON.stringify([key, ...recentKinds().filter((k) => k !== key)].slice(0, RECENT_MAX)));

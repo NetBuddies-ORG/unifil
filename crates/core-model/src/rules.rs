@@ -5,6 +5,7 @@ use serde::Serialize;
 
 use crate::catalog::{self, Kind};
 use crate::model::*;
+use crate::plan;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -26,6 +27,141 @@ pub struct Finding {
     pub limit: u32,
 }
 
+/// The reference the rules come from, shown to the user as a mark of trust.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct Reference {
+    pub book: &'static str,
+    pub version: &'static str,
+    /// ISO date of that version.
+    pub date: &'static str,
+    /// The complete official text (French PDF of the SPF Économie), opened in the browser on request.
+    pub url: &'static str,
+    /// PDF page = printed page + this offset: a rule opens the text at its page (`url#page=…`).
+    pub pdf_page_offset: u32,
+    pub rules: &'static [Rule],
+    /// What changed recently, most recent first: in the RGIE, or in the rules Unifil applies.
+    pub changes: &'static [Change],
+}
+
+/// One entry of "Nouveautés". Title and summary are text keys (`change.<key>`, `change.<key>.text`).
+/// `verified`: read in the official text; otherwise the entry says it is to be checked.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct Change {
+    pub key: &'static str,
+    /// "rgie": a change of the regulation; "unifil": a rule added to or changed in Unifil.
+    pub kind: &'static str,
+    /// ISO date of publication (Moniteur belge) or of the change in Unifil.
+    pub date: &'static str,
+    /// ISO date it applies from, when it differs.
+    pub in_force: Option<&'static str>,
+    pub reference: &'static str,
+    /// Where it comes from, as the user can look it up (name, then address).
+    pub source: &'static str,
+    pub url: &'static str,
+    pub verified: bool,
+    /// Code of the rule of `REFERENCE.rules` it concerns, if any.
+    pub rule: Option<&'static str>,
+}
+
+/// One rule the core applies: its code (`finding.*` in the UI, `rule.*` for its short title), its article
+/// and whether that article was checked against the official text (`docs/01-domaine-rgie.md`).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct Rule {
+    pub code: &'static str,
+    pub reference: &'static str,
+    pub verified: bool,
+    /// ISO date the rule entered Unifil, or last changed in it.
+    pub since: &'static str,
+    /// Printed page of the article in `REFERENCE.url` (page numbers of `docs/01-domaine-rgie.md`).
+    pub page: u32,
+}
+
+/// The only sites a source link may lead to (SPF Économie, Moniteur belge). The desktop shell refuses any other
+/// address, so the window can never be made to open an arbitrary page.
+pub const SOURCE_SITES: &[&str] = &["https://economie.fgov.be/", "https://www.ejustice.just.fgov.be/"];
+
+/// Every rule of `check`, in the order of the RGIE. Keep in step with `check` (a test does).
+pub const REFERENCE: Reference = Reference {
+    book: "Livre 1",
+    version: "07",
+    date: "2026-09-15",
+    url: "https://economie.fgov.be/sites/default/files/Files/Publications/files/RGIE-Annexe-Livre-1-Installations-a-basse-tenstion-et-a-tres-basse-tension-2026.pdf",
+    // Read on the French PDF of version 07 (`docs/01-domaine-rgie.md`, "Méthode").
+    pdf_page_offset: 12,
+    rules: &[
+        Rule { code: "title_block", reference: "3.1.2.1 a", verified: true, since: "2026-11-10", page: 61 },
+        Rule { code: "points_to_place", reference: "3.1.2.3 a", verified: true, since: "2026-11-11", page: 65 },
+        Rule { code: "needs_30ma", reference: "4.2.4.3 b", verified: true, since: "2026-11-10", page: 101 },
+        Rule { code: "too_many_circuits", reference: "4.2.4.3 b", verified: true, since: "2026-11-10", page: 101 },
+        Rule { code: "breaker_too_high", reference: "4.4.1.4, tableau 4.11", verified: true, since: "2026-11-10", page: 117 },
+        Rule { code: "socket_section_too_small", reference: "5.2.1.2", verified: true, since: "2026-11-10", page: 129 },
+        Rule { code: "dedicated_not_alone", reference: "5.2.1.2", verified: true, since: "2026-11-11", page: 129 },
+        Rule { code: "heating_not_dedicated", reference: "5.2.1.2", verified: true, since: "2026-11-11", page: 129 },
+        Rule { code: "may_need_dedicated", reference: "5.2.1.2", verified: true, since: "2026-11-11", page: 129 },
+        Rule { code: "too_many_sockets", reference: "5.3.5.2 b", verified: true, since: "2026-11-11", page: 167 },
+        // Counting a light point as a socket in a mixed circuit is a reading of the text, not confirmed (docs/01 §7).
+        Rule { code: "mixed_too_many_points", reference: "5.3.5.2 b", verified: false, since: "2026-11-11", page: 167 },
+        Rule { code: "one_lighting_circuit", reference: "5.3.5.2 b", verified: true, since: "2026-11-11", page: 167 },
+        Rule { code: "socket_without_earth", reference: "5.3.5.2 b", verified: true, since: "2026-11-11", page: 167 },
+        Rule { code: "head_rating_too_low", reference: "5.3.5.3 a", verified: true, since: "2026-11-10", page: 168 },
+        Rule { code: "charger_own_differential", reference: "7.22.4.1 b", verified: true, since: "2026-11-10", page: 250 },
+    ],
+    changes: CHANGES,
+};
+
+/// Most recent first. RGIE entries were researched by the `expert-rgie` agent on 11 November 2026: dates and
+/// subject read in the official texts (Moniteur belge, "Aperçu des versions" p. 3 of Livre 1 version 07).
+/// An entry that was not read in the official text stays `verified: false` and says so on screen; the summaries
+/// (`change.*` texts) only say what was read.
+pub const CHANGES: &[Change] = &[
+    Change { key: "unifil_position_plan", kind: "unifil", date: "2026-11-11", in_force: None, reference: "3.1.2.3 a", source: "Unifil", url: "", verified: true, rule: Some("points_to_place") },
+    Change { key: "unifil_socket_options", kind: "unifil", date: "2026-11-11", in_force: None, reference: "5.3.5.2 b, tableau 2.23", source: "Unifil", url: "", verified: true, rule: Some("socket_without_earth") },
+    Change { key: "unifil_rules_review", kind: "unifil", date: "2026-11-11", in_force: None, reference: "5.2.1.2, 5.3.5.2 b", source: "Unifil", url: "", verified: true, rule: None },
+    Change { key: "unifil_rules", kind: "unifil", date: "2026-11-10", in_force: None, reference: "RGIE Livre 1, version 07", source: "Unifil", url: "", verified: true, rule: None },
+    Change {
+        key: "rgie_no_seals", kind: "rgie", date: "2026-09-15", in_force: Some("2026-11-01"),
+        reference: "AR du 13 août 2026 · 4.2.4.3 b, 6.4.6.4 b.6, 6.5.7.2 b.6", source: "Moniteur belge",
+        url: "https://www.ejustice.just.fgov.be/cgi/article.pl?language=fr&sum_date=2026-09-15&lg_txt=f&numac_search=2026006432",
+        verified: true, rule: None,
+    },
+    Change {
+        key: "rgie_version_07", kind: "rgie", date: "2026-09-15", in_force: Some("2026-11-01"),
+        reference: "Livre 1, version 07 · Aperçu des versions, p. 3", source: "SPF Économie",
+        url: "https://economie.fgov.be/sites/default/files/Files/Publications/files/RGIE-Annexe-Livre-1-Installations-a-basse-tenstion-et-a-tres-basse-tension-2026.pdf",
+        verified: true, rule: None,
+    },
+    Change {
+        key: "rgie_direct_current", kind: "rgie", date: "2025-10-29", in_force: Some("2026-04-01"),
+        reference: "AR du 6 octobre 2025", source: "Moniteur belge",
+        url: "https://www.ejustice.just.fgov.be/cgi/article.pl?language=fr&sum_date=2025-10-29&lg_txt=f&numac_search=2025007676",
+        verified: true, rule: None,
+    },
+    Change {
+        key: "rgie_bathrooms", kind: "rgie", date: "2024-10-28", in_force: Some("2025-03-01"),
+        reference: "AR du 3 octobre 2024 · chapitre 7.1, 5.3.5.2 b", source: "Moniteur belge",
+        url: "https://www.ejustice.just.fgov.be/cgi/article.pl?language=fr&sum_date=2024-10-28&lg_txt=f&numac_search=2024009613",
+        verified: true, rule: None,
+    },
+    Change {
+        key: "rgie_30ma_new_homes", kind: "rgie", date: "2023-03-28", in_force: Some("2023-06-01"),
+        reference: "AR du 5 mars 2023 · 4.2.4.3 b, 3.1.2.1, 5.3.5.2 b, 5.3.5.3 a", source: "Moniteur belge",
+        url: "https://www.ejustice.just.fgov.be/cgi/article_body.pl?language=fr&pub_date=2023-03-28&caller=summary&numac=2023041114",
+        verified: true, rule: Some("needs_30ma"),
+    },
+    Change {
+        key: "rgie_chargers", kind: "rgie", date: "2022-08-16", in_force: Some("2022-11-01"),
+        reference: "AR du 10 juillet 2022 · chapitre 7.22, 7.22.4.1 b", source: "Moniteur belge",
+        url: "https://www.ejustice.just.fgov.be/cgi/article.pl?language=fr&sum_date=2022-08-16&lg_txt=f&numac_search=2022015445",
+        verified: true, rule: Some("charger_own_differential"),
+    },
+    Change {
+        key: "rgie_book_1", kind: "rgie", date: "2019-10-28", in_force: Some("2020-06-01"),
+        reference: "AR du 8 septembre 2019 · Livre 1", source: "SPF Économie, Livre 1 version 07, Aperçu des versions (p. 3)",
+        url: "https://economie.fgov.be/sites/default/files/Files/Publications/files/RGIE-Annexe-Livre-1-Installations-a-basse-tenstion-et-a-tres-basse-tension-2026.pdf",
+        verified: true, rule: None,
+    },
+];
+
 /// Table 4.11 (4.4.1.4): highest breaker rating for a conductor cross-section.
 pub fn max_breaker_a(section_x10: u32) -> Option<u32> {
     match section_x10 {
@@ -38,12 +174,25 @@ pub fn max_breaker_a(section_x10: u32) -> Option<u32> {
     }
 }
 
+/// Findings about the dossier of one dwelling (title block, position plan), not about the installation drawn:
+/// a template has neither, so they say nothing about it.
+pub fn of_the_dossier(code: &str) -> bool {
+    code.starts_with("missing_") || code == "points_to_place"
+}
+
 fn kinds(c: &Circuit) -> impl Iterator<Item = &'static Kind> + '_ {
     c.points.iter().filter_map(|p| catalog::kind(&p.kind))
 }
 
+/// Points that draw current: sockets, lights, appliances. Junction boxes and data outlets never count.
+fn loads(c: &Circuit) -> impl Iterator<Item = (&Point, &'static Kind)> + '_ {
+    c.points.iter().filter_map(|p| catalog::kind(&p.kind).map(|k| (p, k))).filter(|(_, k)| !k.passive)
+}
+
 pub fn check(doc: &Document) -> Vec<Finding> {
     let mut out = Vec::new();
+    // Warnings found while `on_circuit` holds `out`; appended after the circuits.
+    let mut warnings = Vec::new();
     let mut on_circuit = |code: &'static str, reference: &'static str, c: &Circuit, value: u32, limit: u32| {
         out.push(Finding { severity: Severity::Error, code, reference, verified: true, circuit: Some(c.id), differential: None, value, limit });
     };
@@ -53,10 +202,17 @@ pub fn check(doc: &Document) -> Vec<Finding> {
                 on_circuit("breaker_too_high", "4.4.1.4, tableau 4.11", c, c.breaker_a, max);
             }
         }
-        // 5.3.5.2 b: at most eight socket outlets, single or multiple, per final circuit.
-        let sockets: u32 = c.points.iter().filter(|p| catalog::kind(&p.kind).is_some_and(|k| k.socket)).map(|p| p.quantity).sum();
-        if sockets > 8 {
-            on_circuit("too_many_sockets", "5.3.5.2 b", c, sockets, 8);
+        // 5.3.5.2 b: at most eight socket outlets, single or multiple, per final circuit. In a mixed circuit a fixed
+        // appliance that is not on a dedicated circuit counts as one socket: one point is one appliance, or a set
+        // switched together, so counting points never reports too much.
+        let sockets: u32 = loads(c).filter(|(_, k)| k.socket).map(|(p, _)| p.quantity).sum();
+        let fixed = loads(c).filter(|(_, k)| k.fixed && !k.dedicated && !k.heating).count() as u32;
+        let lights = loads(c).filter(|(_, k)| k.light).count() as u32;
+        if sockets > 0 && sockets + fixed > 8 {
+            on_circuit("too_many_sockets", "5.3.5.2 b", c, sockets + fixed, 8);
+        } else if [sockets, fixed, lights].iter().filter(|&&n| n > 0).count() >= 2 && sockets + fixed + lights > 8 {
+            // Same paragraph, as read: a light point would count as one socket too. Not confirmed, hence a warning.
+            warnings.push(Finding { severity: Severity::Warning, code: "mixed_too_many_points", reference: "5.3.5.2 b", verified: false, circuit: Some(c.id), differential: None, value: sockets + fixed + lights, limit: 8 });
         }
         if sockets > 0 && c.section_x10 < 25 {
             on_circuit("socket_section_too_small", "5.2.1.2", c, c.section_x10, 25);
@@ -66,9 +222,23 @@ pub fn check(doc: &Document) -> Vec<Finding> {
         if kinds(c).any(|k| k.socket || k.light || k.water) && diff.is_some_and(|d| d.sensitivity_ma > 30) {
             on_circuit("needs_30ma", "4.2.4.3 b", c, diff.map_or(0, |d| d.sensitivity_ma), 30);
         }
-        // 5.2.1.2: dedicated circuits.
-        if c.points.len() > 1 && kinds(c).any(|k| k.dedicated) {
-            on_circuit("dedicated_not_alone", "5.2.1.2", c, c.points.len() as u32, 1);
+        // 5.2.1.2: dedicated circuits. A machine named in the text (and a charging point, 7.22) is alone on its
+        // circuit; a junction box on the way is allowed (the cooker of figure 3.1 goes through one).
+        let appliances: u32 = loads(c).map(|(p, _)| p.quantity).sum();
+        let alone_broken = appliances > 1 && kinds(c).any(|k| k.dedicated);
+        if alone_broken {
+            on_circuit("dedicated_not_alone", "5.2.1.2", c, appliances, 1);
+        }
+        // Fixed electric heating has one or several circuits of its own, which may carry several heaters.
+        let others = loads(c).filter(|(_, k)| !k.heating).count() as u32;
+        let heating_broken = others > 0 && kinds(c).any(|k| k.heating);
+        if heating_broken {
+            on_circuit("heating_not_dedicated", "5.2.1.2", c, others, 0);
+        }
+        // From 2600 W an appliance needs its own circuit. The power is not in the model: a warning, unless an
+        // error above already asks to split the circuit.
+        if appliances > 1 && !alone_broken && !heating_broken && kinds(c).any(|k| k.high_power) {
+            warnings.push(Finding { severity: Severity::Warning, code: "may_need_dedicated", reference: "5.2.1.2", verified: true, circuit: Some(c.id), differential: None, value: appliances, limit: 1 });
         }
         // 7.22.4.1 b: a charging point has its own differential of 30 mA at most.
         if kinds(c).any(|k| k.charger) {
@@ -92,6 +262,16 @@ pub fn check(doc: &Document) -> Vec<Finding> {
             on_diff("head_rating_too_low", "5.3.5.3 a", d.rating_a, 40);
         }
     }
+    // 5.3.5.2 b, first paragraph: every socket has an earth contact, except at SELV or behind an individual
+    // separation transformer. The model knows neither exception, and the general symbol (F1) does not say the
+    // socket has no earth: a warning, counted once per circuit. Data sockets are not concerned.
+    for c in &doc.circuits {
+        let bare: u32 = c.points.iter().filter(|p| catalog::kind(&p.kind).is_some_and(|k| k.socket) && !p.earth).map(|p| p.quantity).sum();
+        if bare > 0 {
+            warnings.push(Finding { severity: Severity::Warning, code: "socket_without_earth", reference: "5.3.5.2 b", verified: true, circuit: Some(c.id), differential: None, value: bare, limit: 0 });
+        }
+    }
+    out.append(&mut warnings);
     // Consistency checks of the drawing. They are not RGIE rules: no article, `verified: false`, shown as warnings.
     for c in &doc.circuits {
         let warn = |code: &'static str| Finding { severity: Severity::Warning, code, reference: "", verified: false, circuit: Some(c.id), differential: None, value: 0, limit: 0 };
@@ -117,10 +297,167 @@ pub fn check(doc: &Document) -> Vec<Finding> {
             out.push(Finding { severity, code, reference: "3.1.2.1 a", verified: true, circuit: None, differential: None, value: 0, limit: 0 });
         }
     }
-    // 5.3.5.2 b: at least two separate lighting circuits (dwelling of more than two rooms).
+    // 3.1.2.3 a: the position plan shows the board, the sockets, the light points, the switches, the fixed
+    // appliances and the junction boxes named on the single-line diagram. The dossier can still be written while
+    // some are missing (an existing project keeps working): a warning that counts what is left to place.
+    let to_place = plan::remaining(doc);
+    if to_place > 0 && doc.circuits.iter().any(|c| !c.points.is_empty()) {
+        out.push(Finding { severity: Severity::Warning, code: "points_to_place", reference: "3.1.2.3 a", verified: true, circuit: None, differential: None, value: to_place, limit: 0 });
+    }
+    // 5.3.5.2 b: at least two separate lighting circuits "pour les unités d'habitation qui comprennent plus de deux
+    // locaux et/ou emplacements". The model does not know the rooms: a warning that recalls the condition. A mixed
+    // circuit with a light counts as a lighting circuit; no lighting at all (a charging point alone) says nothing.
     let lighting = doc.circuits.iter().filter(|c| kinds(c).any(|k| k.light)).count() as u32;
     if lighting == 1 {
-        out.push(Finding { severity: Severity::Error, code: "one_lighting_circuit", reference: "5.3.5.2 b", verified: true, circuit: None, differential: None, value: lighting, limit: 2 });
+        out.push(Finding { severity: Severity::Warning, code: "one_lighting_circuit", reference: "5.3.5.2 b", verified: true, circuit: None, differential: None, value: lighting, limit: 2 });
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn points_missing_from_the_plan_are_a_warning_that_counts_them() {
+        use crate::command::{apply, Command};
+        let to_place = |d: &Document| check(d).into_iter().find(|f| f.code == "points_to_place").map(|f| (f.severity, f.value, f.reference));
+        let mut d = Document::new();
+        assert_eq!(to_place(&d), None, "nothing drawn yet: nothing to say");
+        let child = d.differentials[1].id;
+        apply(&mut d, &Command::AddCircuit { differential: child }).unwrap();
+        let c = d.circuits[0].id;
+        apply(&mut d, &Command::AddPoint { circuit: c, kind: "socket".into() }).unwrap();
+        // The socket and the board.
+        assert_eq!(to_place(&d), Some((Severity::Warning, 2, "3.1.2.3 a")));
+        let (floor, point) = (d.floors[0].id, d.circuits[0].points[0].id);
+        apply(&mut d, &Command::Place { floor, what: Placed::Point { point }, x: 100, y: 100 }).unwrap();
+        apply(&mut d, &Command::Place { floor, what: Placed::Board, x: 300, y: 100 }).unwrap();
+        assert_eq!(to_place(&d), None);
+    }
+
+    #[test]
+    fn the_reference_lists_every_article_check_cites() {
+        let src = include_str!("rules.rs");
+        let check = &src[src.find("pub fn check").unwrap()..src.find("#[cfg(test)]").unwrap()];
+        for rule in REFERENCE.rules {
+            let code = if rule.code == "title_block" { "missing_address" } else { rule.code };
+            assert!(check.contains(&format!("\"{code}\"")), "{} is not checked", rule.code);
+            assert!(check.contains(&format!("\"{}\"", rule.reference)), "{} cites another article", rule.code);
+        }
+    }
+
+    /// One document per call; each circuit is a list of (kind, quantity), all behind the 30 mA differential.
+    fn doc(circuits: &[&[(&str, u32)]]) -> Document {
+        let mut doc = Document::new();
+        let diff = doc.differentials[1].id;
+        for points in circuits {
+            let id = doc.fresh_id();
+            let mut c = Circuit::new(id, diff);
+            for (kind, quantity) in *points {
+                let mut p = Point::new(doc.fresh_id(), kind);
+                p.quantity = *quantity;
+                c.points.push(p);
+            }
+            doc.circuits.push(c);
+        }
+        doc
+    }
+
+    fn found(doc: &Document, code: &str) -> Option<(Severity, u32)> {
+        check(doc).into_iter().find(|f| f.code == code).map(|f| (f.severity, f.value))
+    }
+
+    #[test]
+    fn a_fixed_appliance_counts_as_one_socket() {
+        assert_eq!(found(&doc(&[&[("socket", 8)]]), "too_many_sockets"), None);
+        assert_eq!(found(&doc(&[&[("socket", 5), ("hood", 1), ("fridge", 1), ("microwave", 1)]]), "too_many_sockets"), None);
+        assert_eq!(found(&doc(&[&[("socket", 7), ("fridge", 1), ("hood", 1)]]), "too_many_sockets"), Some((Severity::Error, 9)));
+        assert_eq!(found(&doc(&[&[("socket", 8), ("junction_box", 1)]]), "too_many_sockets"), None);
+        // Without a socket, the circuit is not one of sockets.
+        assert_eq!(found(&doc(&[&[("fridge", 1); 9]]), "too_many_sockets"), None);
+    }
+
+    #[test]
+    fn a_mixed_circuit_with_many_lights_is_a_warning() {
+        let mixed = doc(&[&[("socket", 6), ("fridge", 1), ("light", 1), ("light", 3)]]);
+        assert_eq!(found(&mixed, "mixed_too_many_points"), Some((Severity::Warning, 9)));
+        assert_eq!(found(&mixed, "too_many_sockets"), None);
+        assert_eq!(found(&doc(&[&[("light", 1); 12]]), "mixed_too_many_points"), None);
+        assert_eq!(found(&doc(&[&[("socket", 6), ("light", 1), ("light", 1)]]), "mixed_too_many_points"), None);
+        // The error, when it applies, is enough.
+        assert_eq!(found(&doc(&[&[("socket", 9), ("light", 1)]]), "mixed_too_many_points"), None);
+    }
+
+    #[test]
+    fn a_named_machine_is_alone_on_its_circuit() {
+        assert_eq!(found(&doc(&[&[("washing_machine", 1)]]), "dedicated_not_alone"), None);
+        assert_eq!(found(&doc(&[&[("washing_machine", 1), ("socket", 1)]]), "dedicated_not_alone"), Some((Severity::Error, 2)));
+        assert_eq!(found(&doc(&[&[("washing_machine", 2)]]), "dedicated_not_alone"), Some((Severity::Error, 2)));
+        assert_eq!(found(&doc(&[&[("junction_box", 1), ("cooker", 1)]]), "dedicated_not_alone"), None);
+    }
+
+    #[test]
+    fn heating_has_circuits_of_its_own() {
+        assert_eq!(found(&doc(&[&[("heater", 1), ("heater", 2), ("heater", 1)]]), "heating_not_dedicated"), None);
+        assert_eq!(found(&doc(&[&[("heater", 1), ("socket", 2)]]), "heating_not_dedicated"), Some((Severity::Error, 1)));
+        assert_eq!(found(&doc(&[&[("heater", 1), ("heat_pump", 1)]]), "heating_not_dedicated"), Some((Severity::Error, 1)));
+        assert_eq!(found(&doc(&[&[("heater", 1), ("junction_box", 1)]]), "heating_not_dedicated"), None);
+    }
+
+    #[test]
+    fn a_possibly_powerful_appliance_sharing_its_circuit_is_a_warning() {
+        assert_eq!(found(&doc(&[&[("boiler", 1)]]), "may_need_dedicated"), None);
+        assert_eq!(found(&doc(&[&[("boiler", 1), ("socket", 1)]]), "may_need_dedicated"), Some((Severity::Warning, 2)));
+        assert_eq!(found(&doc(&[&[("motor", 2)]]), "may_need_dedicated"), Some((Severity::Warning, 2)));
+        assert_eq!(found(&doc(&[&[("fridge", 1), ("socket", 4)]]), "may_need_dedicated"), None);
+        // An error already asks to split the circuit.
+        assert_eq!(found(&doc(&[&[("heater", 1), ("boiler", 1)]]), "may_need_dedicated"), None);
+        assert_eq!(found(&doc(&[&[("oven", 1), ("water_heater", 1)]]), "may_need_dedicated"), None);
+    }
+
+    #[test]
+    fn a_single_lighting_circuit_is_a_warning() {
+        assert_eq!(found(&doc(&[&[("light", 2), ("socket", 3)]]), "one_lighting_circuit"), Some((Severity::Warning, 1)));
+        assert_eq!(found(&doc(&[&[("light", 2)], &[("socket", 2), ("wall_light", 1)]]), "one_lighting_circuit"), None);
+        assert_eq!(found(&doc(&[&[("charger", 1)]]), "one_lighting_circuit"), None);
+    }
+
+    #[test]
+    fn changes_are_dated_most_recent_first_and_name_known_rules() {
+        let iso = |d: &str| d.len() == 10 && d.as_bytes()[4] == b'-' && d.as_bytes()[7] == b'-';
+        for c in CHANGES {
+            assert!(iso(c.date) && c.in_force.is_none_or(iso), "{}", c.key);
+            assert!(c.kind == "rgie" || c.kind == "unifil", "{}", c.key);
+            assert!(c.rule.is_none_or(|r| REFERENCE.rules.iter().any(|x| x.code == r)), "{}", c.key);
+            assert!(c.kind == "unifil" || !c.url.is_empty(), "{}: an RGIE change cites its source", c.key);
+        }
+        assert!(CHANGES.windows(2).all(|w| w[0].date >= w[1].date));
+        assert!(REFERENCE.rules.iter().all(|r| iso(r.since)));
+    }
+
+    #[test]
+    fn every_source_is_an_official_site_the_desktop_may_open() {
+        let official = |url: &str| SOURCE_SITES.iter().any(|s| url.starts_with(s)) && !url.contains(char::is_whitespace);
+        assert!(official(REFERENCE.url));
+        assert!(CHANGES.iter().all(|c| c.url.is_empty() || official(c.url)));
+        // Printed pages of Livre 1 version 07 that cite rules run from p. 48 (chapter 2.12) to p. 251 (7.22).
+        assert!(REFERENCE.rules.iter().all(|r| (48..=251).contains(&r.page)));
+    }
+
+    #[test]
+    fn a_socket_drawn_without_earth_is_a_warning_counted_once_per_circuit() {
+        let mut d = Document::new();
+        let child = d.differentials[1].id;
+        let mut c = Circuit::new(10, child);
+        c.points.push(Point::new(11, "socket"));
+        c.points.push(Point::new(12, "data_socket"));
+        d.circuits.push(c);
+        let earth = |d: &Document| check(d).into_iter().find(|f| f.code == "socket_without_earth").map(|f| (f.severity, f.value, f.reference, f.verified));
+        assert_eq!(earth(&d), None);
+        d.circuits[0].points[0].earth = false;
+        d.circuits[0].points[0].quantity = 3;
+        assert_eq!(earth(&d), Some((Severity::Warning, 3, "5.3.5.2 b", true)));
+        assert_eq!(check(&d).iter().filter(|f| f.code == "socket_without_earth").count(), 1);
+    }
 }

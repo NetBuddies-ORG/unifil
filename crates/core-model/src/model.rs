@@ -61,6 +61,10 @@ pub struct Differential {
     pub parent: Option<Id>,
 }
 
+fn yes() -> bool {
+    true
+}
+
 fn one() -> u8 {
     1
 }
@@ -96,11 +100,35 @@ pub struct Point {
     /// Board device this point goes through: key of `catalog::DEVICES`.
     #[serde(default)]
     pub device: Option<String>,
+    // Socket options. They only mean something on a socket; every other point keeps the defaults.
+    /// Earth contact drawn (F4). A socket drawn without it is reported (5.3.5.2 b).
+    #[serde(default = "yes")]
+    pub earth: bool,
+    /// Child protection (F5).
+    #[serde(default = "yes")]
+    pub child_safe: bool,
+    /// Semi-watertight, watertight or hermetic (F3, letter "h").
+    #[serde(default)]
+    pub waterproof: bool,
+    /// Built-in two-pole switch (F7).
+    #[serde(default)]
+    pub switched: bool,
 }
 
 impl Point {
     pub fn new(id: Id, kind: &str) -> Self {
-        Point { id, kind: kind.to_string(), quantity: 1, side_by_side: false, per_box: 1, control: None, buttons: 1, device: None }
+        Point { id, kind: kind.to_string(), quantity: 1, side_by_side: false, per_box: 1, control: None, buttons: 1, device: None, earth: true, child_safe: true, waterproof: false, switched: false }
+    }
+
+    /// The socket options that are on, as letters in a fixed order: `e` earth, `c` child protection,
+    /// `w` waterproof, `s` switch. A new socket is "ec". Names the drawing of the socket (`symbols::name`).
+    pub fn socket_flags(&self) -> String {
+        [(self.earth, 'e'), (self.child_safe, 'c'), (self.waterproof, 'w'), (self.switched, 's')].iter().filter(|(on, _)| *on).map(|(_, l)| *l).collect()
+    }
+
+    /// True while the socket options are those of a new point.
+    pub fn default_socket_options(&self) -> bool {
+        self.earth && self.child_safe && !self.waterproof && !self.switched
     }
 }
 
@@ -164,6 +192,69 @@ impl Meta {
     }
 }
 
+/// The position plan measures in whole centimetres, from 0 to this bound (100 m) on both axes.
+pub const PLAN_MAX_CM: i32 = 10_000;
+
+/// A wall of the position plan, drawn segment by segment.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Wall {
+    pub id: Id,
+    pub x1: i32,
+    pub y1: i32,
+    pub x2: i32,
+    pub y2: i32,
+}
+
+/// The name of a room, written on the plan where the user put it. Walls do not have to close around it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Room {
+    pub id: Id,
+    pub name: String,
+    pub x: i32,
+    pub y: i32,
+}
+
+/// What a symbol of the plan stands for. Nothing of the point is copied: the plan only says where it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(tag = "t", rename_all = "snake_case")]
+pub enum Placed {
+    /// The distribution board.
+    Board,
+    /// One of the identical items of a point.
+    Point { point: Id },
+    /// One of the switches (or push-buttons) of a light.
+    Control { point: Id },
+}
+
+/// A symbol on the plan; `x`, `y` is its centre.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Placement {
+    pub id: Id,
+    pub what: Placed,
+    pub x: i32,
+    pub y: i32,
+}
+
+/// One level of the dwelling. A document has one level for now; the file already holds a list.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Floor {
+    pub id: Id,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub walls: Vec<Wall>,
+    #[serde(default)]
+    pub rooms: Vec<Room>,
+    #[serde(default)]
+    pub placements: Vec<Placement>,
+}
+
+impl Floor {
+    pub fn new(id: Id) -> Self {
+        Floor { id, name: String::new(), walls: vec![], rooms: vec![], placements: vec![] }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Document {
     /// File format version, bumped on every breaking change of this structure.
@@ -177,18 +268,28 @@ pub struct Document {
     pub surge: bool,
     pub differentials: Vec<Differential>,
     pub circuits: Vec<Circuit>,
+    /// The position plan, level by level. Never empty once the document is loaded (`file::upgrade`).
+    #[serde(default)]
+    pub floors: Vec<Floor>,
 }
 
-pub const FORMAT_VERSION: u32 = 4;
+/// 6 (11 November 2026): the position plan (`floors`). A format 5 file opens as it was, with one empty
+/// level: every point is still to place.
+/// 5 (11 November 2026): socket options on a point. A format 4 file opens as it was: its sockets get the
+/// default options (earth and child protection), which is how they were drawn.
+pub const FORMAT_VERSION: u32 = 6;
 
 impl Document {
-    /// A new document is never empty: a 300 mA head differential and a 30 mA one below it.
+    /// A new document is never empty: a 300 mA head differential and a 30 mA one below it, and one level
+    /// for the position plan.
     pub fn new() -> Self {
-        let mut doc = Document { format: FORMAT_VERSION, next_id: 1, meta: Meta { version: String::from("1"), ..Meta::default() }, network: Network::Tri400N, surge: false, differentials: vec![], circuits: vec![] };
+        let mut doc = Document { format: FORMAT_VERSION, next_id: 1, meta: Meta { version: String::from("1"), ..Meta::default() }, network: Network::Tri400N, surge: false, differentials: vec![], circuits: vec![], floors: vec![] };
         let head = doc.fresh_id();
         doc.differentials.push(Differential { id: head, sensitivity_ma: 300, kind: DifferentialType::A, rating_a: 40, parent: None });
         let child = doc.fresh_id();
         doc.differentials.push(Differential { id: child, sensitivity_ma: 30, kind: DifferentialType::A, rating_a: 40, parent: Some(head) });
+        let floor = doc.fresh_id();
+        doc.floors.push(Floor::new(floor));
         doc
     }
 
@@ -204,6 +305,10 @@ impl Document {
 
     pub fn circuit_mut(&mut self, id: Id) -> Option<&mut Circuit> {
         self.circuits.iter_mut().find(|c| c.id == id)
+    }
+
+    pub fn point(&self, id: Id) -> Option<&Point> {
+        self.circuits.iter().flat_map(|c| c.points.iter()).find(|p| p.id == id)
     }
 
     pub fn point_mut(&mut self, id: Id) -> Option<&mut Point> {

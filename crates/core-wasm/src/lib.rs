@@ -11,11 +11,11 @@ pub struct WasmEngine {
 
 #[wasm_bindgen]
 impl WasmEngine {
-    /// `entitlements_json` describes the offer (free, student...). Invalid JSON falls back to the most restrictive default.
+    /// `entitlements_json` describes the offer (`docs/adr/0008-licence.md`). Invalid JSON falls back to the free offer.
     #[wasm_bindgen(constructor)]
     pub fn new(entitlements_json: &str) -> WasmEngine {
         let entitlements = serde_json::from_str::<Entitlements>(entitlements_json)
-            .unwrap_or(Entitlements { max_circuits: Some(5), watermark: true });
+            .unwrap_or(Entitlements { watermark: true, holder: None });
         WasmEngine { inner: Engine::new(entitlements) }
     }
 

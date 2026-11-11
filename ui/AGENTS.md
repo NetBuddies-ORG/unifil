@@ -6,17 +6,25 @@ Lire [../AGENTS.md](../AGENTS.md) et [../docs/04-ux.md](../docs/04-ux.md). Ce gu
 
 - Svelte 5.57 (runes : `$state`, `$derived`, `$props`, `$effect`), TypeScript 7, Vite 8, `@sveltejs/vite-plugin-svelte` 7.
 - `@tauri-apps/api` 2.12, utilisé uniquement dans `src/lib/bridge.ts`.
+- Police Inter (`@fontsource-variable/inter`, sous-ensemble latin déclaré dans `src/app.css`), livrée avec l'application.
 - Node 24, pnpm 11.
 
 ## Frontières
 
-- `src/lib/bridge.ts` : seul endroit où desktop et web diffèrent, et seul fichier qui parle au cœur (`invoke` côté Tauri, module WebAssembly et `localStorage` côté web). Il porte aussi le fichier `.unifil` : démarrer, nouveau, ouvrir, enregistrer, enregistrer une copie ou télécharger (`docs/adr/0003-fichier-unifil.md`).
+- `src/lib/bridge.ts` : seul endroit où desktop et web diffèrent, et seul fichier qui parle au cœur (`invoke` côté Tauri, module WebAssembly et `localStorage` côté web). Il porte aussi le fichier `.unifil` : démarrer, nouveau, ouvrir, enregistrer, enregistrer une copie ou télécharger (`docs/adr/0003-fichier-unifil.md`), et les modèles personnels (dossier de configuration sur desktop, `localStorage` `unifil-templates` sur le web ; `docs/adr/0007-modeles-personnels.md`).
 - Enregistrement automatique (desktop) : `App.svelte` demande l'écriture 400 ms après chaque réponse `dirty` ; aucune question « enregistrer ? » (`docs/04-ux.md`).
 - `src/lib/types.ts` : miroir des types du cœur (`Command`, `View`, `Scene`).
 - `src/lib/i18n.ts` : tous les textes, envoyés aussi au cœur au démarrage pour écrire le dossier imprimé (`dictionary()`).
 - `src/lib/symbols.svelte.ts` : retrouve par nom les dessins des symboles reçus du cœur (`View.symbols`). Aucun dessin ici : un symbole se dessine dans `crates/core-model/src/symbols.rs`.
 - `src/lib/Dossier.svelte` : dessine les feuilles composées par le cœur (`View.sheets`), sans rien calculer ; « Enregistrer le PDF » demande le PDF au cœur par la passerelle.
-- `src/App.svelte` : étapes Projet, Installation, Dossier. Composants dans `src/lib/*.svelte`.
+- `src/App.svelte` : écran d'accueil puis étapes Projet, Installation, Plan, Dossier ; glisser-déposer, visite guidée (`src/lib/Tour.svelte`), rappel de téléchargement (web). Composants dans `src/lib/*.svelte`.
+- `src/lib/Home.svelte` : l'accueil, une barre latérale fine et la section choisie, dans `src/lib/home/` (`Projects`, `Templates`, `Learn`, `Rgie`, `Settings`) ; tout ce qui ouvre ou crée un projet passe par `HomeActions`, fourni par `App.svelte` (`docs/adr/0005-accueil.md`).
+- `src/lib/Unifilaire.svelte` : dessine la `Scene` (écran et feuilles du dossier). `src/lib/AddSlots.svelte` : à l'écran seulement, les boutons d'ajout posés par-dessus aux points `Scene.plus`, à taille fixe ; leur position suit la vue (`cam`), jamais recalculée.
+- `src/lib/Plan.svelte` : l'étape « Plan » (`docs/adr/0009-plan-de-position.md`). Elle dessine `View.plans` (murs avec leur mesure, noms de pièces, symboles, repères, liste « À placer ») et ne garde que la vue et le geste en cours ; chaque geste terminé envoie une commande. Coordonnées en centimètres ; l'aimantation (coins, horizontale et verticale, grille de 10 cm) est le seul calcul fait ici.
+- `src/lib/prefs.ts` : préférences de confort propres à l'appareil (taille du texte, vue de la liste, tri, bibliothèque repliée, symboles récents), dans `localStorage`. Le profil « Mes informations » passe par la passerelle.
+- Modèles personnels : enregistrés depuis l'étape Projet (`Project.svelte`), listés, renommés et supprimés dans `home/Templates.svelte`. Leur nom est un texte saisi, affiché comme texte. Leur carte dit qu'ils ne sont pas relus par Unifil et montre les constats des règles.
+- Licence (desktop, `docs/adr/0008-licence.md`) : « Ma licence » en tête de `home/Settings.svelte`. L'interface transmet la clé collée (`bridge.setLicence`) et affiche l'état renvoyé ; elle ne vérifie rien et ne choisit jamais l'offre, puis redemande la vue (`HomeActions.offerChanged`). L'offre affichée vient de `View.entitlements` ; le titulaire s'affiche comme texte.
+- Miniatures de schéma : SVG venus du cœur, affichés en `<img src="data:…">`, jamais par `{@html}`.
 - `src/lib/core-wasm/` : généré par `pnpm wasm`, ignoré par git, jamais modifié à la main.
 
 ## Règles
@@ -25,7 +33,9 @@ Lire [../AGENTS.md](../AGENTS.md) et [../docs/04-ux.md](../docs/04-ux.md). Ce gu
 - Aucun texte en dur : passer par `t(clé, paramètres)`. Les codes du cœur se traduisent ici (`finding.*`, `kind.*`, `laying.*`).
 - Aucune position recalculée : le schéma se dessine à partir de la `Scene` du cœur.
 - `{@html …}` uniquement pour les dessins de symboles venus du cœur (`View.symbols`), choisis par une clé du catalogue ; jamais pour un texte saisi par l'utilisateur ou lu dans un document. Les textes des feuilles du dossier s'écrivent comme texte, jamais comme HTML.
+- Aucun appel réseau (`fetch`, WebSocket, ressource d'un autre site) : la politique de sécurité de contenu les refuse (`vite.config.ts` pour le site construit, `src-tauri/tauri.conf.json` pour le desktop ; `docs/adr/0006-sans-reseau.md`). Toute ressource est livrée avec l'application ; pas de script en ligne dans `index.html`.
 - Style sobre : blanc, texte noir, bleu pour l'information (`docs/04-ux.md`).
+- Système visuel de toute l'application (`src/app.css`, `docs/adr/0005-accueil.md`) : variables `--font`, `--line`, `--radius`, `--bar` ; espacements multiples de 4 px ; filets de 1 px ; rayon de 6 px ; pas d'ombre décorative, pas de pastille colorée (un état = un point et un texte) ; classe `.topbar` pour l'en-tête d'une page.
 
 ## Commandes
 
@@ -39,4 +49,5 @@ pnpm build:web       # site statique dans ui/dist
 ## Pièges connus
 
 - **Erreurs « reading 'hits' » ou « reading 'map' » dans la console** : relancer `pnpm wasm` après tout changement de `View` ou `Scene` dans le cœur. Sinon l'interface rechargée à chaud lit un module WebAssembly périmé (vu sur l'étape Installation, 10 novembre 2026).
+- **Le projet du navigateur écrasé au démarrage (web)** : `bridge.ts` ne réécrit `localStorage` qu'après une requête qui change le document (`apply`, `undo`, `redo`, `new`, `import`), et `App.svelte` appelle `init` avant toute autre requête. Sinon une requête du démarrage (les traductions) enregistrait le document vide avant la reprise et effaçait le travail gardé (vu à l'écran d'accueil, 11 novembre 2026).
 - **Une règle CSS l'emporte sur un attribut SVG** : pour déroger à `.sy { stroke-linecap: round }`, écrire `style="stroke-linecap:butt"` sur l'élément, pas l'attribut `stroke-linecap`. Sinon le trait garde ses bouts ronds (vu sur le dessin des prises, 10 novembre 2026).

@@ -53,4 +53,7 @@ Ces informations viennent des sites des éditeurs, de comparatifs publiés par d
 
 ## Modèle économique
 
-Non décidé. Voir `docs/05-roadmap.md`, questions ouvertes.
+Décidé le 11 novembre 2026 (`docs/adr/0008-licence.md`), prix non fixé :
+
+- **Offre gratuite**, sur le web et le desktop : toutes les fonctions, mention « Non valable pour le contrôle » sur le PDF. Étudiants et écoles l'utilisent.
+- **Offre pro** : abonnement annuel, clé reçue par e-mail et vérifiée sans réseau, non liée à l'ordinateur. Les versions sorties pendant l'abonnement restent acquises.

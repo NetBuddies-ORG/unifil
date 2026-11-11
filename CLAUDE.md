@@ -6,6 +6,7 @@
 
 ## Sous-agents (`.claude/agents/`)
 
+- `analyste` — avant de développer : clarifie la demande et prépare les questions à poser à l'utilisateur, en lecture seule.
 - `expert-rgie` — toute question réglementaire, symboles, règles de validation.
 - `architecte-coeur` — cœur Rust, modèle de données, commandes, format de fichier.
 - `concepteur-ux` — parcours, libellés, accessibilité, simplicité.
@@ -14,6 +15,16 @@
 - `securite` — revue de sécurité du diff (OWASP Top 10:2025, configuration des agents), en lecture seule.
 
 Skills du dépôt : `/new-adr` (nouvelle décision dans `docs/adr/`), `/known-pitfall` (noter un piège après un bug).
+
+## Analyser avant de développer
+
+Demandé par l'utilisateur le 11 novembre 2026 : on pose les questions avant de coder, pas après.
+
+- **Quand :** avant toute nouvelle fonction ou tout changement de comportement (un écran, une règle, un format, une commande). Pas pour une correction de bug évidente, une retouche de style, de la documentation, ni une demande déjà précise au mot près.
+- **Comment :** lancer l'agent `analyste` avec la demande telle que l'utilisateur l'a écrite. Il rend une note : faits déjà décidés, questions (cinq au plus, chacune avec une réponse proposée), hypothèses, périmètre, critères d'acceptation.
+- **Ensuite :** poser ses questions à l'utilisateur, en une fois, et attendre ses réponses. Ne rien développer tant qu'une question marquée bloquante est sans réponse. Annoncer les hypothèses retenues en une ligne, pour qu'il puisse les corriger.
+- **Si l'analyste rend « prêt à développer » :** commencer directement, en rappelant le périmètre et les critères d'acceptation retenus.
+- L'utilisateur peut dire « sans analyse » pour passer outre sur une demande.
 
 ## Ni déploiement ni publication
 

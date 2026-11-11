@@ -12,22 +12,29 @@ pub struct Kind {
     /// Socket outlet: counts towards the eight per circuit, drawn in line with the wire.
     pub socket: bool,
     pub light: bool,
-    /// Must be alone on its circuit (5.2.1.2).
+    /// Must be alone on its circuit (5.2.1.2): named in the text, whatever its power.
     pub dedicated: bool,
+    /// Fixed electric heating: its circuits carry heating only, one or several heaters (5.2.1.2).
+    pub heating: bool,
+    /// Often 2600 W or more: then it needs a circuit of its own (5.2.1.2). The power is not in the model,
+    /// so sharing a circuit is only a warning.
+    pub high_power: bool,
     /// Water-using machine: needs a 30 mA differential (4.2.4.3 b).
     pub water: bool,
     pub fixed: bool,
     /// Vehicle charging point (7.22.4.1 b).
     pub charger: bool,
+    /// Not an appliance (junction box, data outlet): never counted on a circuit.
+    pub passive: bool,
 }
 
 const fn k(key: &'static str, category: &'static str, official: Option<&'static str>) -> Kind {
-    Kind { key, category, official, socket: false, light: false, dedicated: false, water: false, fixed: false, charger: false }
+    Kind { key, category, official, socket: false, light: false, dedicated: false, heating: false, high_power: false, water: false, fixed: false, charger: false, passive: false }
 }
 
 pub const KINDS: &[Kind] = &[
     Kind { socket: true, ..k("socket", "sockets", Some("F6")) },
-    k("data_socket", "sockets", Some("F10")),
+    Kind { passive: true, ..k("data_socket", "sockets", Some("F10")) },
     Kind { light: true, ..k("light", "lighting", Some("G1")) },
     Kind { light: true, ..k("wall_light", "lighting", Some("G2")) },
     Kind { light: true, ..k("fluorescent", "lighting", Some("G3")) },
@@ -39,17 +46,18 @@ pub const KINDS: &[Kind] = &[
     Kind { fixed: true, ..k("hood", "kitchen", None) },
     Kind { fixed: true, ..k("fridge", "kitchen", Some("G32")) },
     Kind { fixed: true, ..k("microwave", "kitchen", Some("G27")) },
-    Kind { fixed: true, ..k("boiler", "heating", Some("G24")) },
-    Kind { fixed: true, ..k("water_heater", "heating", Some("G23")) },
-    Kind { fixed: true, ..k("heater", "heating", Some("G20")) },
-    Kind { fixed: true, ..k("heat_pump", "heating", None) },
+    Kind { fixed: true, high_power: true, ..k("boiler", "heating", Some("G24")) },
+    Kind { fixed: true, high_power: true, ..k("water_heater", "heating", Some("G23")) },
+    Kind { fixed: true, heating: true, ..k("heater", "heating", Some("G20")) },
+    // Whether a heat pump is "fixed electric heating" in the sense of 5.2.1.2 is not settled (docs/01 §7).
+    Kind { fixed: true, high_power: true, ..k("heat_pump", "heating", None) },
     Kind { dedicated: true, charger: true, ..k("charger", "energy", Some("G35")) },
     k("solar_panels", "energy", Some("H2")),
     k("inverter", "energy", Some("H4")),
     Kind { fixed: true, ..k("fan", "other", Some("G19")) },
-    Kind { fixed: true, ..k("motor", "other", Some("G34")) },
-    k("junction_box", "other", Some("B4")),
-    Kind { fixed: true, ..k("appliance", "other", Some("G25")) },
+    Kind { fixed: true, high_power: true, ..k("motor", "other", Some("G34")) },
+    Kind { passive: true, ..k("junction_box", "other", Some("B4")) },
+    Kind { fixed: true, high_power: true, ..k("appliance", "other", Some("G25")) },
 ];
 
 /// What switches a light (family E). `symbols` = how many switch symbols it puts on the position plan.
@@ -135,6 +143,14 @@ mod tests {
     fn keys_are_unique() {
         for (i, a) in KINDS.iter().enumerate() {
             assert!(KINDS.iter().skip(i + 1).all(|b| b.key != a.key), "duplicate key {}", a.key);
+        }
+    }
+
+    #[test]
+    fn each_kind_has_one_dedicated_circuit_rule_at_most() {
+        for k in KINDS {
+            assert!([k.dedicated, k.heating, k.high_power].iter().filter(|&&b| b).count() <= 1, "{}", k.key);
+            assert!(!k.passive || !(k.socket || k.light || k.fixed || k.dedicated || k.heating || k.high_power), "{}", k.key);
         }
     }
 }

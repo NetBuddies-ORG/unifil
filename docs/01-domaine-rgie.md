@@ -6,18 +6,39 @@
 |---|---|
 | **Texte lu** | *Règlement général sur les installations électriques – Livre 1 – Installations à basse tension et à très basse tension*, **version 07 du 15.09.2026**, texte coordonné publié par le SPF Économie |
 | **Où le trouver** | https://economie.fgov.be/fr/publications/reglement-general-sur-les (fichier `RGIE-Annexe-Livre-1-…-2026.pdf`) |
-| **Date de lecture** | 10 novembre 2026 |
-| **Méthode** | Extraction du texte du PDF, lecture des passages cités ci-dessous. Les numéros de page sont ceux imprimés en pied de page du document |
+| **Date de lecture** | 10 novembre 2026 ; relecture à l'œil le 11 novembre 2026 des pages rendues en image pour 4.2.3.4 b.3 (p. 92), 4.2.4.3 b (p. 100-101), 5.2.1.2 et tableau 5.1 (p. 129-130), 5.3.5.2 b (p. 167), 6.4.6.4 b.6 (p. 203), 6.5.7.2 b.6 (p. 206-207), 7.22.4.1 (p. 250-251) |
+| **Méthode** | Extraction du texte du PDF, lecture des passages cités ci-dessous. Les numéros de page sont ceux imprimés en pied de page du document (page du PDF = page imprimée + 12 dans la version FR 07) |
 
 **Ce qui n'a pas été vérifié :**
 
 - **Les dessins** ont été relevés à l'œil sur les pages rendues en image : voir `docs/06-symboles-rgie.md` et `docs/reference/rgie-livre1-v07/`. Quelques détails fins y restent marqués incertains.
-- **La version néerlandaise** (AREI) n'a pas été comparée.
+- **La version néerlandaise** (AREI, *Boek 1*, versie 07 du 15.09.2026) n'a été comparée que pour 5.2.1.2 (p. 133 NL) et 5.3.5.2 b (p. 171 NL), le 11 novembre 2026 : concordante avec le français sur ces passages.
 - **La Partie 8** (installations existantes) n'a été lue que pour les passages sur les schémas.
 - **L'interprétation.** Ce document cite le texte ; il ne remplace pas l'avis d'un agent d'organisme agréé sur la pratique du contrôle.
-- Le règlement est modifié souvent (2022, 2023, 2024, 2025, deux fois en 2026). Toute règle codée doit porter la version du texte dont elle vient.
+- Le règlement est modifié souvent : un arrêté royal par an depuis 2022 (voir le tableau ci-dessous). Toute règle codée doit porter la version du texte dont elle vient.
 
 Statuts : ✅ lu dans le texte officiel, référence donnée · 🟡 concordant entre sources secondaires seulement · ❓ non trouvé ou non vérifié.
+
+### Versions du Livre 1
+
+Relevé le 11 novembre 2026 sur l'« Aperçu des versions » imprimé en p. 3 du PDF FR de la version 07 (et « Overzicht van de versies », p. 3 du PDF NL) ✅.
+
+| Version | Date de la version | Acte | Référence Moniteur belge | D'application à partir du |
+|---|---|---|---|---|
+| 01 | 28/10/2019 | Arrêté royal du 08/09/2019 | C-2019/14633 | 01/06/2020 |
+| 02 | 28/04/2020 | Erratum et errata du 28/04/2020 | C-2020/30795 + C-2020/30794 | — |
+| 03 | 16/08/2022 | Arrêté royal du 10/07/2022 (insère le chapitre 7.22, bornes de charge) | C-2022/15445 | 01/11/2022 |
+| 04 | 28/03/2023 | Arrêté royal du 05/03/2023 + erratum du 05/04/2023 | C-2023/41114 ; 2023/30811 | 01/06/2023 |
+| 05 | 28/10/2024 | Arrêté royal du 03/10/2024 | C-2024/009613 | 01/03/2025 |
+| 06 | 29/10/2025 | Arrêté royal du 06/10/2025 (courant continu) | C-2025/007676 | 01/04/2026 |
+| 07 | 15/09/2026 | Arrêté royal du 13/08/2026 (fin du scellement des différentiels, voir §7) | C-2026/006432 | 01/11/2026 |
+
+En 2026, en plus de la version 07, la version 06 a reçu des corrections, **différentes selon la langue** :
+
+- FR : « 04/2026: correction p. 89 (titre sous-section 4.2.3.4.) » ;
+- NL : « 01/2026: verbetering p. 183 (onderafdeling 5.4.3.1. – laatste alinea) » et « 04/2026: verbetering p. 111 (onderafdeling 4.2.5.3. e) klasse -> klasse I) ».
+
+Écart FR / NL signalé, non expliqué ❓ (à demander au SPF Économie, Direction générale de l'Énergie).
 
 ## 1. Documents exigés
 
@@ -42,7 +63,8 @@ Statuts : ✅ lu dans le texte officiel, référence donnée · 🟡 concordant 
 | Numéro, version et date de version du document | 3.1.2, p. 61 | ✅ |
 | Tension et nature du courant, sur le schéma unifilaire | 3.1.2.1 a, p. 61 | ✅ |
 | **Signature et date du responsable des travaux et de l'organisme agréé**, en cas de conformité, « pour réception et pour approbation » | 3.1.2.1 a, p. 61 | ✅ |
-| Le rapport certifie que l'agent-visiteur a visé les schémas et plans | 6.4.6.4, b.6 | ✅ |
+| Le rapport certifie que l'agent-visiteur a visé les schémas et plans : « Si l'installation est conforme, le rapport de contrôle de conformité certifie que l'agent-visiteur a visé le ou les schémas unifilaires et le ou les plans de position. » Rédaction de l'AR du 13 août 2026, en vigueur le 1er novembre 2026 (voir §7) | 6.4.6.4, b.6, p. 203 | ✅ relu le 11 novembre 2026 |
+| À la visite de contrôle (installation existante), le rapport mentionne en plus que schémas et plans « ont été à nouveau visés par l'organisme agréé » | 6.5.7.2, b.6, alinéa 2, p. 207 | ✅ relu le 11 novembre 2026 |
 | Nom ou signature du propriétaire | Absent de 3.1.2.1 a dans cette version. La section 8.2.2 point 7 évoque encore la signature du propriétaire, comme tolérance pour des installations existantes | ✅ non exigé pour le neuf |
 | Schéma de liaison à la terre | Exigé pour le non-domestique (3.1.2.2 b), pas pour le domestique | ✅ non exigé |
 | Pouvoir de coupure, courant de court-circuit présumé | Exigés pour le non-domestique seulement (3.1.2.2 b) | ✅ non exigé |
@@ -111,6 +133,21 @@ Aucun symbole de **batterie** ne figure dans le tableau (confirmé sur les pages
 
 Le relevé complet des formes, symbole par symbole, et l'analyse des figures 3.1, 3.2, 4.10 et 4.11 sont dans `docs/06-symboles-rgie.md`. Deux conventions tirées des figures officielles complètent le §5 ✅ : un numéro de point lumineux peut couvrir plusieurs luminaires (mention « x5 ») ; un circuit qui n'alimente qu'un appareil porte la lettre seule.
 
+**Différentiel de la borne dans la figure 3.1** (p. 62, relevé visuel du 11 novembre 2026).
+
+*État vérifié (lecture de la figure)* : DIFF 3 (« 40/0.03A Type B ») est branché sur la ligne d'arrivée qui vient du compteur, la même que celle qui alimente DIFF 1 (« 40/0.3A Type A »). Il n'est **pas** sur la barre de sortie de DIFF 1 : cette barre porte A, I, J et DIFF 2, et s'arrête avant le niveau de DIFF 3. DIFF 3 est donc **en tête, en parallèle de DIFF 1**, et protège le seul circuit K (borne, C16, XVB 3G2,5). Le sectionneur de terre et la prise de terre sont dessinés sur cette même ligne d'arrivée : convention simplifiée de la figure, qui ne sépare pas conducteur de protection et conducteurs actifs ⚠.
+
+*Ce que dit le texte* ✅ :
+
+- 4.2.4.3 b, alinéa 1, p. 100 : « Au moins un dispositif […] dont le courant différentiel de fonctionnement est au maximum 300 mA, est placé à l'origine de l'installation électrique. **Ce ou ces** dispositif(s) […] assure(nt) la fonction de sectionnement ». Plusieurs différentiels en tête sont donc prévus, chacun d'au plus 300 mA, chacun assurant le sectionnement. DIFF 3 (30 mA) en fait partie.
+- 4.2.4.3 b, p. 101 : les prescriptions sur le différentiel à haute sensibilité « ne sont pas d'application aux éventuels dispositifs de protection à courant différentiel-résiduel supplémentaires placés à l'origine de l'installation électrique auxquels peuvent être raccordés par circuit ou par groupe de circuits : […] 3. tout autre circuit non visé » par ces prescriptions.
+- 5.3.5.3 a, p. 168 : les différentiels « placés en tête de l'installation électrique ont une intensité nominale au moins égale à 40 A ». DIFF 3 (40 A) respecte cette règle.
+- 7.22.4.1 b, p. 250-251 : « Chaque circuit dédié en courant alternatif est protégé individuellement par un dispositif de protection à courant différentiel-résiduel avec un courant différentiel de fonctionnement de maximum 30mA. » Le texte n'impose pas la **position** de ce différentiel (en tête ou en aval du 300 mA), ni la sélectivité entre les deux.
+
+*Conséquence (décision proposée)* : la figure est un exemple. Unifil accepte les deux montages : différentiel de borne en tête (comme DIFF 3) ou en aval d'un 300 mA. La règle R13 vérifie seulement que le circuit de borne est seul sur un différentiel d'au plus 30 mA. Un différentiel de borne en tête compte comme un différentiel d'origine pour R1 et R1b (au plus 300 mA, au moins type A, au moins 40 A).
+
+*Question ouverte* ❓ : la sélectivité entre un 300 mA de tête et un 30 mA de borne placé en aval n'est pas traitée dans les passages lus. Ne pas coder de règle de sélectivité.
+
 ## 7. Règles pour l'aide à la conformité
 
 Toutes concernent les installations domestiques nouvelles. Chaque règle codée cite la référence et la version 07.
@@ -125,13 +162,14 @@ Toutes concernent les installations domestiques nouvelles. Chaque règle codée 
 | R5 | Si la résistance de terre **dépasse 30 ohms** : au moins **deux** différentiels à haute sensibilité ; chacun reprend au maximum **16 socles** (un appareil fixe compte pour un socle) ; les circuits de R4 reçoivent en plus un différentiel de **100 mA au maximum** par circuit ou groupe | 4.2.4.3 b, p. 101 | ✅ |
 | R6 | Chauffage par résistances noyées dans une paroi : différentiel séparé de 100 mA au maximum | 4.2.4.3 b, p. 101 | ✅ |
 | R7 | **8 socles** de prise simples ou multiples au maximum **par circuit terminal** | 5.3.5.2 b, p. 167 | ✅ |
-| R8 | Au moins **deux circuits d'éclairage** distincts si le logement comprend plus de deux locaux | 5.3.5.2 b, p. 167 | ✅ |
-| R9 | Circuits mixtes autorisés (prises, éclairage, autres appareils fixes non dédiés) ; ils suivent les règles des circuits de prises, un appareil fixe comptant pour un socle | 5.3.5.2 b, p. 167 | ✅ |
+| R8 | Au moins **deux circuits d'éclairage** distincts « pour les unités d'habitation qui comprennent plus de deux locaux et/ou emplacements » | 5.3.5.2 b, p. 167 | ✅ (codage : voir « R8, R9, R12 dans Unifil ») |
+| R9 | Circuits mixtes autorisés (prises, éclairage, autres appareils fixes non dédiés) ; ils suivent les règles des circuits de prises, « un appareil fixe ou un ensemble d'appareils fixes commandé par un appareil de manœuvre commun étant assimilé à un socle de prise de courant » | 5.3.5.2 b, p. 167 | ✅ texte ; 🟡 décompte des points lumineux (voir « R8, R9, R12 dans Unifil ») |
 | R10 | Calibre maximal selon la section : voir tableau ci-dessous | 4.4.1.4, tableau 4.11, p. 117 | ✅ |
-| R11 | Section inférieure à **2,5 mm² interdite**, sauf exceptions du tableau 5.1, dont les circuits **sans socle de prise** | 5.2.1.2, p. 129 | ✅ (valeurs du tableau 5.1 à relire sur le PDF, voir note) |
-| R12 | **Circuit dédié** pour tout appareil à poste fixe de 2600 W ou plus, et pour lave-linge, lave-vaisselle, sèche-linge, cuisinière, taque de cuisson, four ; chauffage électrique fixe sur un ou plusieurs circuits dédiés | 5.2.1.2, p. 129-130 | ✅ |
-| R13 | Borne de recharge : chaque circuit dédié en alternatif est protégé **individuellement** par un différentiel de **30 mA au maximum**, avec tenue à une composante continue (soit par construction du différentiel, soit avec un dispositif de détection de courant continu), dans l'installation fixe ou dans la borne | 7.22.4.1 b, p. 251 | ✅ |
-| R14 | Tous les socles ont un contact de terre, sauf TBTS ou transformateur de séparation | 5.3.5.2 b, p. 167 | ✅ |
+| R11 | Section inférieure à **2,5 mm² interdite**, sauf exceptions du tableau 5.1 : 1,5 mm² pour les circuits « ne comportant pas de socle de prise de courant, à l'exception de socle de prise de courant unique d'une intensité nominale de 2,5 A intégré dans des luminaires » ; 0,75 mm² pour les circuits intégrés dans des tableaux et alimentant un socle simple ; 0,5 mm² pour les circuits de commande, contrôle, signalisation et mesure | 5.2.1.2 et tableau 5.1, p. 129 | ✅ (tableau 5.1 relu à l'œil le 11 novembre 2026) |
+| R12 | **Circuit dédié** : « chaque appareil ou machine (mobile) à poste fixe d'une puissance nominale supérieure ou égale à 2600 W est alimenté séparément par un circuit dédié. Le lave-linge, le lave-vaisselle, le sèche-linge, la cuisinière électrique, la taque de cuisson électrique et le four électrique sont aussi alimentés séparément par un circuit dédié. Les appareils d'un chauffage électrique à poste fixe sont alimentés par un ou plusieurs circuits dédiés. » | 5.2.1.2, p. 129-130 | ✅ texte ; codage : voir « R8, R9, R12 dans Unifil » |
+| R13 | Borne de recharge : chaque circuit dédié en alternatif est protégé **individuellement** par un différentiel de **30 mA au maximum**, avec tenue à une composante continue (soit par construction du différentiel, soit avec un dispositif de détection de courant continu), dans l'installation fixe ou dans la borne. S'applique quand la protection choisie est la coupure automatique (point b) ; le point a (séparation de sécurité par transformateur) est une alternative. Le schéma TN-C est interdit pour ce circuit | 7.22.4.1 a et b, p. 250-251 | ✅ |
+| R14 | Tous les socles ont un contact de terre relié au conducteur de protection, sauf les socles à TBTS et ceux alimentés par un transformateur de séparation **individuel** conforme à 4.2.3.3 c (texte relu le 11 novembre 2026 ; 4.2.3.3 c non lu). Codée en avertissement : le modèle ne connaît aucune des deux exceptions | 5.3.5.2 b, al. 1, p. 167 | ✅ |
+| R14b | Degré de protection des socles : IPXX-B au moins ; IPXX-D au moins jusqu'à 16 A / 250 V (dérogations : usage spécifique, tableaux, campings, marinas, installations temporaires, lieux du service électrique, verrouillage). Le lien entre IPXX-D et le symbole « protection enfant » (F5) n'est pas écrit dans les passages lus : **aucune règle codée** quand on décoche « sécurité enfant » | 5.3.5.2 a, p. 167 | ✅ pour le texte, 🟡 pour le lien avec F5 |
 | R15 | Tout élément listé en §3 figure sur l'unifilaire ; tout élément listé en §4 figure sur le plan avec le même repère | 3.1.2.1 a, 3.1.2.2 a, 3.1.2.3 a | ✅ |
 | R16 | Mentions du §2 renseignées | 3.1.2, 3.1.2.1 a | ✅ |
 
@@ -151,7 +189,74 @@ Toutes concernent les installations domestiques nouvelles. Chaque règle codée 
 | 25 | 80 A | 100 A |
 | 35 | 100 A | 125 A |
 
-Note sur R11 : dans le tableau 5.1, l'extraction du texte ne permet pas d'associer avec certitude chaque section minimale (1,5 ; 0,75 ; 0,5 mm²) à sa ligne. La lecture probable est 1,5 mm² pour les circuits sans socle de prise ; à confirmer à l'œil.
+Note sur R11 : le tableau 5.1 a été relu à l'œil le 11 novembre 2026 (p. 129, version 07) ; l'association section / ligne donnée dans R11 est confirmée ✅.
+
+### R8, R9, R12 dans Unifil (11 novembre 2026)
+
+Le modèle connaît, par circuit, ses points (`kind` du catalogue, `quantity`). Il ne connaît **ni la puissance** des appareils, **ni le nombre de locaux**, **ni le type de logement**. Ce qui dépend de ces données ne peut pas être une erreur.
+
+Notations, par circuit : **S** = somme des `quantity` des points `socket` ; **F** = nombre de points d'appareils fixes non dédiés (`fixed`, ni `dedicated` ni chauffage) ; **L** = nombre de points lumineux (`light`), quelle que soit leur `quantity` ; les points `junction_box` et `data_socket` ne sont **pas** des appareils et ne comptent nulle part.
+
+**R8 — deux circuits d'éclairage**
+
+- *État vérifié* ✅ : 5.3.5.2 b, p. 167 : « Les circuits alimentant les appareils d'éclairage sont au moins au nombre de deux circuits distincts pour les unités d'habitation qui comprennent plus de deux locaux et/ou emplacements. » NL p. 171 concordant (« meer dan twee lokalen en/of plaatsen »). Un circuit mixte qui alimente des luminaires est un circuit « alimentant les appareils d'éclairage ».
+- *Décision* : avertissement (à vérifier), pas erreur, quand exactement un circuit du document porte au moins un point lumineux. Aucun constat à zéro circuit d'éclairage (borne seule, extension). Le message rappelle la condition « plus de deux pièces ».
+- *Question ouverte* ❓ : sens de « emplacements » ; le texte ne le définit pas dans les passages lus.
+
+**R9 — circuits mixtes**
+
+- *État vérifié* ✅ : 5.3.5.2 b, p. 167 : « Les socles de prise de courant, les appareils d'éclairage et d'autres appareils fixes, à l'exception des appareils fixes des circuits dédiés et visés dans la sous-section 5.2.1.2., peuvent être alimentés par un même circuit terminal. Les prescriptions applicables à ce circuit sont celles relatives aux circuits alimentant des socles de prise de courant, un appareil fixe ou un ensemble d'appareils fixes commandé par un appareil de manœuvre commun étant assimilé à un socle de prise de courant. » NL p. 171 concordant.
+- *Décision, partie sûre (erreur)* : si S ≥ 1 et S + F > 8, erreur `too_many_sockets`. Un appareil fixe compte pour un socle ; on le compte par point (un point = un appareil, ou un ensemble commandé en commun), ce qui ne crée jamais d'erreur à tort.
+- *Décision, partie interprétée (avertissement)* : « d'autres appareils fixes » laisse entendre que les luminaires sont des appareils fixes ; un point lumineux (ses luminaires commandés ensemble) compterait alors pour un socle. Si le circuit mêle au moins deux des trois familles (S, F, L non nuls) et que S + F + L > 8 sans que l'erreur ne s'applique : avertissement. Statut 🟡 : lecture grammaticale, concordante avec des sources secondaires (fiche de contrôle communale, sites commerciaux), jamais confirmée par un organisme agréé.
+- Un circuit d'éclairage seul n'a pas de limite de points dans le texte lu.
+- *Section (R11)* : la règle des 2,5 mm² reste liée à la présence d'un socle (S ≥ 1). Le tableau 5.1 admet 1,5 mm² pour un circuit « ne comportant pas de socle de prise de courant » ; savoir si l'assimilation « appareil fixe = socle » impose 2,5 mm² à un circuit éclairage + appareil fixe sans socle n'est pas tranché par le texte ❓. Ne rien coder.
+
+**R12 — circuits dédiés**
+
+- *État vérifié* ✅ : voir R12 ci-dessus (5.2.1.2, p. 129-130) ; NL p. 133 concordant (« toegekende stroombaan »). Sont nommés : lave-linge, lave-vaisselle, sèche-linge, cuisinière, taque, four, et les appareils du chauffage électrique à poste fixe. **Ne sont pas nommés** : chauffe-eau, chauffe-eau à accumulation, pompe à chaleur, micro-ondes, frigo, hotte, ventilateur, moteur. Ils ne sont dédiés que par le seuil de 2600 W, que le modèle ne connaît pas.
+- *Décision* :
+  - « Seul sur son circuit » (erreur `dedicated_not_alone`) : `washing_machine`, `dryer`, `dishwasher`, `cooker`, `oven`, `charger` (7.22, « circuit dédié »). Seul = un unique point d'appareil, de `quantity` 1 ; une boîte de connexion sur le circuit est admise (la cuisinière de la figure 3.1 passe par une boîte).
+  - « Réservé à sa famille » (erreur, nouvelle notion) : `heater`. Un circuit qui porte un point `heater` ne porte que des points `heater`, en nombre quelconque : le texte dit « les appareils […] sont alimentés par un ou plusieurs circuits dédiés », donc un circuit dédié au chauffage, pas à un radiateur.
+  - « Dédié à partir de 2600 W » (avertissement, à vérifier) : `boiler`, `water_heater`, `heat_pump`, `appliance`, `motor`, quand le point partage son circuit avec un autre appareil.
+  - Rien : `hood`, `fridge`, `fan`, `microwave` (puissances usuelles bien inférieures à 2600 W ; un four à micro-ondes combiné est un four électrique et doit être saisi comme `oven`).
+- *Questions ouvertes* ❓ : une pompe à chaleur est-elle un « appareil d'un chauffage électrique à poste fixe » ? Le texte ne le dit pas. Un sèche-serviettes électrique fixe relève du chauffage dans la lecture retenue ; à confirmer par un organisme agréé.
+
+**Codé le 11 novembre 2026** (`crates/core-model/src/rules.rs`, indicateurs `dedicated`, `heating`, `high_power`, `passive` de `catalog.rs`) :
+
+| Code | Gravité | Référence | `verified` | Condition codée |
+|---|---|---|---|---|
+| `too_many_sockets` | erreur | 5.3.5.2 b | oui | S ≥ 1 et S + F > 8 |
+| `mixed_too_many_points` | avertissement | 5.3.5.2 b | **non** (🟡) | au moins deux familles parmi S, F, L, S + F + L > 8, et pas d'erreur `too_many_sockets` |
+| `one_lighting_circuit` | avertissement | 5.3.5.2 b | oui | exactement un circuit porte un point lumineux |
+| `points_to_place` | avertissement | 3.1.2.3 a | oui | l'installation a au moins un point et il reste des symboles à placer sur le plan de position (tableau, éléments de chaque point, interrupteurs) ; valeur = nombre de symboles ; le dossier reste imprimable (`docs/adr/0009-plan-de-position.md`) |
+| `socket_without_earth` | avertissement | 5.3.5.2 b | oui | au moins une prise (`socket`, pas `data_socket`) dessinée sans contact de terre ; un constat par circuit, valeur = nombre de socles |
+| `dedicated_not_alone` | erreur | 5.2.1.2 | oui | un appareil `dedicated` et plus d'un appareil sur le circuit (somme des `quantity`, boîtes de connexion et prises data exclues) |
+| `heating_not_dedicated` | erreur | 5.2.1.2 | oui | un `heater` et au moins un point qui n'est pas du chauffage (boîtes exclues) |
+| `may_need_dedicated` | avertissement | 5.2.1.2 | oui (texte) ; puissance inconnue | un appareil `high_power` (`boiler`, `water_heater`, `heat_pump`, `appliance`, `motor`) et plus d'un appareil sur le circuit, sauf si l'une des deux erreurs précédentes s'applique déjà |
+
+`verified` dit si l'article a été lu dans le texte officiel ; l'avertissement dit que le modèle ne connaît pas la donnée (pièces, puissance) ou que la lecture n'est pas confirmée. Les modèles de départ (`templates.rs`) ne déclenchent ni erreur ni avertissement ; le moteur de la porte de garage du modèle « annexe » a son propre circuit.
+
+Rien de ce qui précède ne garantit la conformité : l'organisme agréé décide.
+
+### Arrêté royal du 13 août 2026 (version 07)
+
+*État vérifié* ✅ (Moniteur belge lu le 11 novembre 2026 sur ejustice ; texte coordonné version 07 relu aux pages citées) :
+
+- **Intitulé** : « Arrêté royal modifiant certaines dispositions des parties 4 et 6 du Livre 1 introduit par l'arrêté royal du 8 septembre 2019 établissant le Livre 1 sur les installations électriques à basse tension et à très basse tension, le Livre 2 sur les installations électriques à haute tension et le Livre 3 sur les installations pour le transport et la distribution de l'énergie électrique ».
+- **Date** : 13 août 2026. **Publication** : Moniteur belge du 15 septembre 2026, numac 2026006432. **Entrée en vigueur** : « le premier jour du deuxième mois qui suit sa publication » (article 4), soit le **1er novembre 2026** ; concordant avec l'aperçu des versions.
+- **Source** : https://www.ejustice.just.fgov.be/cgi/article.pl?language=fr&sum_date=2026-09-15&lg_txt=f&numac_search=2026006432
+- **Article 1** : abroge l'alinéa 3 de 4.2.4.3 b (obligation de sceller le différentiel d'origine d'une installation domestique conforme). Constaté dans la version 07 : le passage n'y figure plus (p. 100-101).
+- **Article 2** : remplace 6.4.6.4 b.6 (conclusions du rapport de contrôle de conformité, p. 203, voir §2).
+- **Article 3** : remplace l'alinéa 2 de 6.5.7.2 b.6 (conclusions du rapport de visite de contrôle, p. 207, voir §2).
+- Le rapport au Roi précise que la suppression du scellement « ne diminuera pas le niveau de sécurité des installations électriques domestiques ».
+
+*Décision* : aucune règle à coder ; rien ne change dans le contenu des schémas et plans, qui restent visés par l'organisme agréé. Une entrée « Nouveautés » de type RGIE se justifie (information).
+
+*Observation à signaler* ❓ : après l'abrogation de l'alinéa 3, les renvois internes « 5ème alinéa » et « 8ème alinéa » de 4.2.4.3 b (p. 101), ainsi que « 5ème », « 6ème » et « 10ème alinéa » de 6.5.8.1 point 1 (p. 207), semblent compter les alinéas d'avant l'abrogation (décalage d'un rang). Unifil cite donc 4.2.4.3 b par son contenu, jamais par un numéro d'alinéa. Point à soumettre au SPF Économie, sans trancher.
+
+### Propositions de règles futures (non codées)
+
+- **TN-C interdit** ✅ texte : 4.2.3.4 b.3, p. 92 : « Le schéma TN-C est interdit : […] 2. dans les installations domestiques, les parties communes d'un ensemble résidentiel […] ; 4. pour le circuit dédié d'une borne de charge pour véhicules électriques » ; repris en 7.22.4.1 b, p. 250 : « L'application d'un schéma TN-C pour le circuit dédié est interdit. » Le modèle n'a pas de champ « schéma de liaison à la terre » : proposition seulement, à reprendre si ce champ est ajouté.
 
 ### Corrections par rapport au premier brouillon
 
@@ -159,7 +264,7 @@ Note sur R11 : dans le tableau 5.1, l'extraction du texte ne permet pas d'associ
 |---|---|
 | Différentiel 30 mA pour la salle de bain et les machines à eau seulement | Faux pour le neuf : il couvre aussi **toutes les prises ordinaires et l'éclairage** |
 | Pas de limite connue de circuits par différentiel | **8 circuits terminaux** par différentiel à haute sensibilité |
-| Borne de recharge : « type A + 6 mA DC ou type B » | Le texte exige 30 mA et une tenue à la composante continue, sans nommer ces types ni la valeur de 6 mA |
+| Borne de recharge : « type A + 6 mA DC ou type B » | Le texte exige 30 mA et une tenue à la composante continue, sans nommer ces types ni la valeur de 6 mA (7.22.4.1 b, relu le 11 novembre 2026). Le rapport au Roi de l'AR du 10 juillet 2022 (Moniteur belge du 16 août 2022, numac 2022015445) les cite **comme exemples** : « comme par exemple un dispositif type B », ou « un dispositif type A associé à un dispositif de détection à courant différentiel-résiduel continu de 6mA ». Un rapport au Roi éclaire le texte, il ne l'ajoute pas ✅ (lu sur ejustice le 11 novembre 2026) |
 | Refus au-delà de 100 Ω de résistance de terre | **Non trouvé** dans le texte lu ; seul le seuil de 30 ohms apparaît en 4.2.4.3 ❓ |
 | Section minimale 1,5 mm² éclairage, 2,5 mm² prises | Formulé autrement : 2,5 mm² partout, sauf exceptions du tableau 5.1 |
 | Signature du propriétaire supprimée en 2023 | Cohérent : seuls le responsable des travaux et l'organisme signent |
@@ -176,15 +281,15 @@ Le champ d'application exact de chaque section (dates charnières) reste à lire
 ## 9. Reste à faire
 
 1. ~~Relever la forme des symboles et les figures 3.1 et 3.2~~ — fait, `docs/06-symboles-rgie.md`.
-2. ~~Lire les figures 4.10 et 4.11~~ — fait, même document. Relire à l'œil le tableau 5.1 (sections inférieures à 2,5 mm²).
+2. ~~Lire les figures 4.10 et 4.11~~ — fait, même document. ~~Relire à l'œil le tableau 5.1~~ — fait le 11 novembre 2026.
 3. Lire en entier : chapitre 7.1 (salles de bain), 5.3.5.1 (tableaux), 5.4 (terre et équipotentielles), 7.22 (bornes), les passages sur le photovoltaïque et les batteries, la Partie 8.
-4. Comparer avec la version néerlandaise.
-5. Faire relire les règles R1 à R16 par un agent d'organisme agréé, avec trois à cinq dossiers réels acceptés.
-6. Mettre en place une veille : la page du SPF annonce chaque arrêté modificatif.
+4. Comparer avec la version néerlandaise (fait pour 5.2.1.2 et 5.3.5.2 b seulement).
+5. Faire relire les règles R1 à R16 par un agent d'organisme agréé, avec trois à cinq dossiers réels acceptés. Questions à lui poser en priorité : décompte des points lumineux dans un circuit mixte (R9), section d'un circuit éclairage + appareil fixe sans socle, pompe à chaleur et sèche-serviettes dans le chauffage (R12), sélectivité d'un 30 mA de borne en aval du 300 mA.
+6. Veille : la page du SPF annonce chaque arrêté modificatif. **Dernière veille : 11 novembre 2026** — page FR du SPF mise à jour le 30 octobre 2026 ; Livre 1 FR et NL en version 07 du 15.09.2026 ; aucune version plus récente. Dernier arrêté : AR du 13 août 2026 (voir §7).
 
 ## 10. Glossaire FR / NL
 
-Les termes français sont ceux du texte officiel. Les équivalents néerlandais ne sont pas vérifiés sur l'AREI ❓.
+Les termes français sont ceux du texte officiel. Les équivalents néerlandais ne sont pas vérifiés sur l'AREI ❓, sauf ceux marqués ✅ (lus le 11 novembre 2026 dans l'AREI version 07, 5.2.1.2 et 5.3.5.2 b) : *eindstroombaan*, *contactdoos*, *verlichtingstoestellen* (appareils d'éclairage), *vaste toestellen* (appareils fixes), *toegekende stroombaan* (circuit dédié).
 
 | Français (texte officiel) | Nederlands |
 |---|---|

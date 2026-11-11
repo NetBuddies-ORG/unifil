@@ -4,10 +4,33 @@ export type Id = number;
 export type Network = 'mono230' | 'tri230' | 'tri400_n';
 
 export interface Differential { id: Id; sensitivity_ma: number; kind: 'A' | 'B'; rating_a: number; parent: Id | null }
-export interface Point { id: Id; kind: string; quantity: number; side_by_side: boolean; per_box: number; control: string | null; buttons: number; device: string | null }
+export interface Point { id: Id; kind: string; quantity: number; side_by_side: boolean; per_box: number; control: string | null; buttons: number; device: string | null; earth: boolean; child_safe: boolean; waterproof: boolean; switched: boolean }
+export type SocketOption = 'earth' | 'child_safe' | 'waterproof' | 'switched';
 export interface Circuit { id: Id; name: string; differential: Id; breaker_a: number; section_x10: number; three_phase: boolean; cable: string; laying: string; points: Point[] }
 export interface Meta { address: string; client: string; responsible: string; quality: string; vat: string; organism: string; number: string; version: string; date: string; a3: boolean }
-export interface Document { format: number; next_id: Id; meta: Meta; network: Network; surge: boolean; differentials: Differential[]; circuits: Circuit[] }
+// Plan de position : tout est en centimètres entiers, de 0 à 10 000 (plan.rs, model.rs).
+export interface Wall { id: Id; x1: number; y1: number; x2: number; y2: number }
+export interface Room { id: Id; name: string; x: number; y: number }
+/** Ce qu'un symbole du plan représente : le tableau, un des éléments d'un point, un des interrupteurs d'une lampe. */
+export type Placed = { t: 'board' } | { t: 'point'; point: Id } | { t: 'control'; point: Id };
+export interface Placement { id: Id; what: Placed; x: number; y: number }
+export interface Floor { id: Id; name: string; walls: Wall[]; rooms: Room[]; placements: Placement[] }
+export interface Document { format: number; next_id: Id; meta: Meta; network: Network; surge: boolean; differentials: Differential[]; circuits: Circuit[]; floors: Floor[] }
+
+/** Un niveau du plan prêt à dessiner (plan.rs) : l'écran et la feuille imprimée partent des mêmes données. */
+export interface PlanItem { id: Id; what: Placed; x: number; y: number; drawing: string; label: string; name: string }
+export interface ToPlace { what: Placed; drawing: string; label: string; name: string; remaining: number; total: number }
+export interface PlanScene {
+  floor: Id;
+  walls: (Wall & { length_cm: number })[];
+  rooms: Room[];
+  items: PlanItem[];
+  to_place: ToPlace[];
+  remaining: number;
+  bounds: { x: number; y: number; w: number; h: number };
+  symbol_cm: number;
+  wall_cm: number;
+}
 
 export interface Kind {
   key: string;
@@ -16,9 +39,12 @@ export interface Kind {
   socket: boolean;
   light: boolean;
   dedicated: boolean;
+  heating: boolean;
+  high_power: boolean;
   water: boolean;
   fixed: boolean;
   charger: boolean;
+  passive: boolean;
 }
 
 export interface Finding {
@@ -45,9 +71,11 @@ export interface Scene {
   contacts: { x: number; y: number }[];
   masks: { x: number; y: number; w: number; h: number }[];
   texts: { x: number; y: number; text: string; anchor: 'start' | 'middle' | 'end'; vertical: boolean; bold: boolean; page_ref?: { to: boolean; page: number; detail: string } }[];
-  symbols: { x: number; y: number; scale: number; kind: string; inline: boolean; per_box: number; vertical: boolean }[];
+  symbols: { x: number; y: number; scale: number; kind: string; inline: boolean; per_box: number; vertical: boolean; opts: string }[];
   hits: { x: number; y: number; w: number; h: number; target: Target }[];
   plus: { x: number; y: number; r: number; target: Target }[];
+  /** Places between two points of a circuit (`insert_point`), while editing only. */
+  inserts: { x: number; y: number; circuit: Id; at: number }[];
   legend: string[];
   breaks: { x: number; page: number }[];
   page: number;
@@ -57,14 +85,38 @@ export interface Scene {
 // Une ligne de la liste des circuits imprimée dans le dossier.
 export interface Row { letter: string; name: string; sensitivity_ma: number; differential_type: 'A' | 'B'; breaker_a: number; poles: number; cable: string; laying: string; content: [string, number][] }
 
-export interface Entitlements { max_circuits: number | null; watermark: boolean }
+/** Ce que donne l'offre (docs/adr/0008-licence.md) : la mention « non valable pour le contrôle » (gratuite) ou le
+ * titulaire de la licence en pied de page (pro). Aucune limite de ce qu'on dessine, ouvre ou enregistre. */
+export interface Entitlements { watermark: boolean; holder: string | null }
+
+/** « Ma licence » (desktop) : `none` = offre gratuite ; `too_old` = vraie licence dont les mises à jour se sont
+ * arrêtées avant cette version (offre gratuite). Dates `AAAA-MM-JJ` ; `release` : date de sortie de cette version. */
+export interface LicenceInfo { state: 'none' | 'pro' | 'too_old'; holder: string | null; issued: string | null; updates_until: string | null; release: string }
+
+/** « Mes informations » : ce que le responsable des travaux écrit dans chaque cartouche. */
+export interface Profile { responsible: string; quality: string; vat: string }
+
+/** Le référentiel des règles appliquées et le journal des nouveautés (rules.rs). */
+export interface Change { key: string; kind: 'rgie' | 'unifil'; date: string; in_force: string | null; reference: string; source: string; url: string; verified: boolean; rule: string | null }
+export interface Reference { book: string; version: string; date: string; url: string; pdf_page_offset: number; rules: { code: string; reference: string; verified: boolean; since: string; page: number }[]; changes: Change[] }
+
+/** Un modèle de départ (templates.rs), avec la miniature de son schéma. `personal` : un modèle enregistré par
+ * l'utilisateur (« Mes modèles »), `key` étant alors son identifiant dans l'enveloppe. */
+export interface TemplateInfo { key: string; to_verify: boolean; circuits: number; points: number; thumbnail: string; personal?: PersonalTemplate }
+/** Ce que le cœur dit d'un modèle personnel : son nom, les constats des règles sur son installation, et
+ * `error` s'il n'a pas pu être lu (il ne peut alors qu'être supprimé). */
+export interface PersonalTemplate { name: string; errors: number; warnings: number; error: CoreErrorInfo | null }
+/** Un modèle personnel tel que l'enveloppe le garde. */
+export interface StoredTemplate { id: string; file: string }
 
 // Feuilles du dossier composées par le cœur (dossier.rs) : l'aperçu et le PDF dessinent les mêmes.
 export type SheetItem =
   | { t: 'rect'; x: number; y: number; w: number; h: number; stroke: string | null; fill: string | null; width: number }
   | { t: 'line'; x1: number; y1: number; x2: number; y2: number; color: string; width: number }
   | { t: 'text'; x: number; y: number; text: string; size: number; bold: boolean; anchor: 'start' | 'middle' | 'end'; color: string; rotate: number; alpha: number }
-  | { t: 'symbol'; x: number; y: number; scale: number; key: string };
+  | { t: 'symbol'; x: number; y: number; scale: number; key: string }
+  /** Mosaïque de l'offre gratuite, en traits (mark.rs). */
+  | { t: 'strokes'; lines: [number, number][][]; color: string; width: number };
 export interface Sheet { width: number; height: number; diagram?: { page: number; x: number; y: number; w: number; h: number }; items: SheetItem[] }
 
 export interface View {
@@ -74,6 +126,8 @@ export interface View {
   pages: Scene[];
   rows: Row[];
   sheets: Sheet[];
+  /** Le plan de position, une scène par niveau (même ordre que `document.floors`). */
+  plans: PlanScene[];
   /** Dessins des symboles par nom : source unique de l'écran et du PDF. */
   symbols: Record<string, string>;
   catalog: Kind[];
@@ -81,6 +135,7 @@ export interface View {
   devices: Device[];
   cables: string[];
   layings: Laying[];
+  reference: Reference;
   findings: Finding[];
   can_undo: boolean;
   can_redo: boolean;
@@ -101,9 +156,11 @@ export type Command =
   | { type: 'set_three_phase'; circuit: Id; on: boolean }
   | { type: 'remove_circuit'; circuit: Id }
   | { type: 'add_point'; circuit: Id; kind: string }
+  | { type: 'insert_point'; circuit: Id; kind: string; at: number }
   | { type: 'set_quantity'; point: Id; quantity: number }
   | { type: 'set_side_by_side'; point: Id; on: boolean }
   | { type: 'set_per_box'; point: Id; per_box: number }
+  | { type: 'set_socket_option'; point: Id; option: SocketOption; on: boolean }
   | { type: 'set_cable'; circuit: Id; cable: string }
   | { type: 'set_laying'; circuit: Id; laying: string }
   | { type: 'set_control'; point: Id; control: string | null }
@@ -112,7 +169,18 @@ export type Command =
   | { type: 'set_surge'; on: boolean }
   | { type: 'set_meta'; field: string; value: string }
   | { type: 'set_paper'; a3: boolean }
-  | { type: 'remove_point'; point: Id };
+  | { type: 'remove_point'; point: Id }
+  | { type: 'add_wall'; floor: Id; x1: number; y1: number; x2: number; y2: number }
+  | { type: 'set_wall_length'; wall: Id; length_cm: number }
+  | { type: 'move_corner'; floor: Id; x: number; y: number; to_x: number; to_y: number }
+  | { type: 'remove_wall'; wall: Id }
+  | { type: 'add_room'; floor: Id; name: string; x: number; y: number }
+  | { type: 'rename_room'; room: Id; name: string }
+  | { type: 'move_room'; room: Id; x: number; y: number }
+  | { type: 'remove_room'; room: Id }
+  | { type: 'place'; floor: Id; what: Placed; x: number; y: number }
+  | { type: 'move_placement'; placement: Id; x: number; y: number }
+  | { type: 'remove_placement'; placement: Id };
 
 export type Request =
   | { op: 'get' }
@@ -120,7 +188,12 @@ export type Request =
   | { op: 'undo' }
   | { op: 'redo' }
   | { op: 'load'; document: Document }
-  | { op: 'new'; date: string }
+  | { op: 'new'; date: string; template?: string | null; template_file?: string | null; profile?: Profile | null }
+  | { op: 'duplicate'; file: string; mode: 'version' | 'client'; date: string }
+  | { op: 'thumbnail' }
+  | { op: 'templates'; personal?: StoredTemplate[] }
+  | { op: 'save_template'; name: string }
+  | { op: 'rename_template'; file: string; name: string }
   | { op: 'open'; file: string }
   | { op: 'import'; file: string }
   | { op: 'save' }
@@ -128,5 +201,5 @@ export type Request =
   | { op: 'texts'; texts: Record<string, string> }
   | { op: 'pdf' };
 
-export interface CoreErrorInfo { code: string; max?: number }
-export interface Reply { ok: boolean; error: CoreErrorInfo | null; view: View; /** Contenu `.unifil` en réponse à `save`, PDF en réponse à `pdf`. */ file?: string }
+export interface CoreErrorInfo { code: string }
+export interface Reply { ok: boolean; error: CoreErrorInfo | null; view: View; /** Contenu `.unifil` en réponse à `save`, PDF à `pdf`, miniature à `thumbnail`. */ file?: string; templates?: TemplateInfo[] }

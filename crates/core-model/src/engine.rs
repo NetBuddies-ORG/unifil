@@ -11,20 +11,44 @@ use crate::catalog::{self, Control, Device, Kind, Laying};
 use crate::dossier::{self, Sheet, Texts};
 use crate::file;
 use crate::pdf;
+use crate::rules::REFERENCE;
 use crate::symbols;
+use crate::templates;
+use crate::thumbnail;
 use crate::labels::{self, Labels};
 use crate::layout::{self, Scene};
 use crate::listing::{self, Row};
 use crate::model::Document;
 use crate::rules::{self, Finding};
 
-/// What the current offer allows. The shell decides the values; the core only enforces them.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// What the person responsible for the work writes in every title block, kept by the shell
+/// ("Mes informations") and given to each new project.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Profile {
+    #[serde(default)]
+    pub responsible: String,
+    #[serde(default)]
+    pub quality: String,
+    #[serde(default)]
+    pub vat: String,
+}
+
+/// What the current offer gives (`docs/adr/0008-licence.md`). The shell decides the values; the core only applies
+/// them and never limits what can be drawn, opened or saved.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Entitlements {
-    /// `None` = no limit.
-    pub max_circuits: Option<u32>,
-    /// Print "not valid for inspection" on every exported page.
+    /// Print "not valid for inspection" on every sheet of the dossier (free offer).
     pub watermark: bool,
+    /// The licence holder, printed at the foot of every sheet (pro offer).
+    #[serde(default)]
+    pub holder: Option<String>,
+}
+
+impl Entitlements {
+    /// The holder bounded like a title block field; an empty name is no name.
+    fn cleaned(self) -> Self {
+        Entitlements { holder: self.holder.map(|h| clean(&h)).filter(|h| !h.is_empty()), ..self }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -34,10 +58,27 @@ pub enum Request {
     Apply { command: Command },
     Undo,
     Redo,
-    /// Replace the document with one kept by the shell (browser storage). Checked, undoable.
+    /// Start from a document kept by the shell (browser storage): checked, no history. It still counts
+    /// as unsaved (`dirty`) until it is written to a file, since the browser may lose it.
     Load { document: Document },
-    /// Start an empty project. `date` comes from the shell (the core has no clock). Clears the history.
-    New { date: String },
+    /// Start a project. `date` comes from the shell (the core has no clock). Clears the history.
+    /// `template`: a key of `templates::TEMPLATES` or `templates::EXAMPLE`; `template_file`: a personal template
+    /// kept by the shell (`file::read_template`), never both; `profile`: the title block of the person
+    /// responsible. All are part of the starting point: the new project is not `dirty`.
+    New {
+        date: String,
+        #[serde(default)]
+        template: Option<String>,
+        #[serde(default)]
+        template_file: Option<String>,
+        #[serde(default)]
+        profile: Option<Profile>,
+    },
+    /// Switch to a copy of a `.unifil` file: `mode` "version" (next version of the same dossier) or
+    /// "client" (same installation drawing, title block emptied for another client). Clears the history.
+    Duplicate { file: String, mode: String, date: String },
+    /// Answer a small picture of the diagram in `Reply::file` (`thumbnail::svg`). Changes nothing.
+    Thumbnail,
     /// Switch to the project read from a `.unifil` file. Clears the history: undoing must never bring
     /// back the content of another file into this one.
     Open { file: String },
@@ -51,6 +92,17 @@ pub enum Request {
     Texts { texts: Texts },
     /// Answer the dossier as a PDF file (ASCII text) in `Reply::file`. Changes nothing.
     Pdf,
+    /// Answer the templates with their pictures in `Reply::templates`: the built-in ones, then the personal
+    /// ones the shell keeps (`personal`), each read and checked. Changes nothing.
+    Templates {
+        #[serde(default)]
+        personal: Vec<templates::Stored>,
+    },
+    /// Answer in `Reply::file` a personal template made from the current installation (`file::write_template`).
+    /// Changes nothing.
+    SaveTemplate { name: String },
+    /// Answer in `Reply::file` the same personal template under another name. Changes nothing.
+    RenameTemplate { file: String, name: String },
 }
 
 /// Everything a view needs to draw itself; derived data is computed here, never in the UI.
@@ -66,13 +118,18 @@ pub struct View {
     pub rows: Vec<Row>,
     /// The printed dossier, sheet by sheet: what the preview shows and the PDF contains.
     pub sheets: Vec<Sheet>,
-    /// Every symbol drawing, by name (`symbols::all`): the single source for the screen and the PDF.
+    /// The position plan, one scene per level (`document.floors`, same order).
+    pub plans: Vec<crate::plan::PlanScene>,
+    /// Every symbol drawing the document needs, by name (`symbols::for_document`): the single source for the
+    /// screen and the PDF.
     pub symbols: BTreeMap<String, String>,
     pub catalog: &'static [Kind],
     pub controls: &'static [Control],
     pub devices: &'static [Device],
     pub cables: &'static [&'static str],
     pub layings: &'static [Laying],
+    /// The RGIE version and the rules applied, shown on the home screen.
+    pub reference: crate::rules::Reference,
     pub findings: Vec<Finding>,
     pub can_undo: bool,
     pub can_redo: bool,
@@ -86,12 +143,20 @@ pub struct Reply {
     pub ok: bool,
     pub error: Option<CoreError>,
     pub view: View,
-    /// The `.unifil` content in the reply to `Save`, the PDF in the reply to `Pdf`.
+    /// The `.unifil` content in the reply to `Save`, the PDF to `Pdf`, the picture to `Thumbnail`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub file: Option<String>,
+    /// Only in the reply to `Templates`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub templates: Option<Vec<templates::Info>>,
 }
 
 const UNDO_DEPTH: usize = 100;
+
+/// A short text from the shell, bounded like the title block fields.
+fn clean(s: &str) -> String {
+    s.trim().chars().take(120).collect()
+}
 
 pub struct Engine {
     doc: Document,
@@ -105,7 +170,13 @@ pub struct Engine {
 
 impl Engine {
     pub fn new(entitlements: Entitlements) -> Self {
-        Engine { doc: Document::new(), undo: Vec::new(), redo: Vec::new(), saved: Document::new(), texts: Texts::new(), entitlements }
+        Engine { doc: Document::new(), undo: Vec::new(), redo: Vec::new(), saved: Document::new(), texts: Texts::new(), entitlements: entitlements.cleaned() }
+    }
+
+    /// Another offer, at once (a licence key pasted, then checked by the shell). The document and its history
+    /// stay as they are. Not a `Request`: the interface cannot choose its own offer.
+    pub fn set_entitlements(&mut self, entitlements: Entitlements) {
+        self.entitlements = entitlements.cleaned();
     }
 
     pub fn document(&self) -> &Document {
@@ -119,8 +190,9 @@ impl Engine {
         View {
             document: self.doc.clone(),
             scene: layout::unifilaire(&self.doc, &labels),
-            sheets: dossier::sheets(&self.doc, &pages, &rows, self.entitlements.watermark, &self.texts),
-            symbols: symbols::all(),
+            sheets: dossier::sheets(&self.doc, &pages, &rows, &self.entitlements, &self.texts),
+            symbols: symbols::for_document(&self.doc),
+            plans: crate::plan::scenes(&self.doc, &labels),
             pages,
             rows,
             catalog: catalog::KINDS,
@@ -128,12 +200,13 @@ impl Engine {
             devices: catalog::DEVICES,
             cables: catalog::CABLES,
             layings: catalog::LAYINGS,
+            reference: REFERENCE,
             labels,
             findings: rules::check(&self.doc),
             can_undo: !self.undo.is_empty(),
             can_redo: !self.redo.is_empty(),
             dirty: self.doc != self.saved,
-            entitlements: self.entitlements,
+            entitlements: self.entitlements.clone(),
         }
     }
 
@@ -144,7 +217,7 @@ impl Engine {
             Request::Apply { command } => {
                 // Snapshot-based undo keeps the prototype simple; inverse commands can replace it later.
                 let mut next = self.doc.clone();
-                apply(&mut next, &command, self.entitlements.max_circuits)?;
+                apply(&mut next, &command)?;
                 if next != self.doc {
                     self.push_undo();
                     self.doc = next;
@@ -161,14 +234,57 @@ impl Engine {
                     self.undo.push(std::mem::replace(&mut self.doc, next));
                 }
             }
-            Request::Load { document } => {
+            Request::Load { mut document } => {
+                file::upgrade(&mut document)?;
                 file::validate(&document)?;
-                self.replace(document);
+                self.undo.clear();
+                self.redo.clear();
+                self.doc = document;
             }
-            Request::New { date } => {
-                let mut doc = Document::new();
-                doc.meta.date = date.trim().chars().take(120).collect();
+            Request::New { date, template, template_file, profile } => {
+                let mut doc = match (&template, template_file) {
+                    (Some(_), Some(_)) => return Err(CoreError::InvalidValue),
+                    // Read and checked like a file; its title block is already empty.
+                    (None, Some(file)) => file::read_template(&file)?.1,
+                    _ => Document::new(),
+                };
+                doc.meta.date = clean(&date);
+                if let Some(p) = profile {
+                    doc.meta.responsible = clean(&p.responsible);
+                    doc.meta.quality = clean(&p.quality);
+                    doc.meta.vat = clean(&p.vat);
+                }
+                if let Some(key) = template {
+                    templates::build(&mut doc, &key, &self.texts)?;
+                }
                 self.switch_to(doc);
+            }
+            Request::Duplicate { file, mode, date } => {
+                let mut doc = file::read(&file)?;
+                match mode.as_str() {
+                    // "1" becomes "2"; a version that is not a number is left for the user to change.
+                    "version" => {
+                        if let Ok(v) = doc.meta.version.trim().parse::<u32>() {
+                            doc.meta.version = (v + 1).to_string();
+                        }
+                    }
+                    "client" => {
+                        doc.meta.address.clear();
+                        doc.meta.client.clear();
+                        doc.meta.number.clear();
+                        doc.meta.version = String::from("1");
+                    }
+                    _ => return Err(CoreError::InvalidValue),
+                }
+                doc.meta.date = clean(&date);
+                self.switch_to(doc);
+            }
+            Request::Thumbnail => return Ok(Some(thumbnail::svg(&self.doc))),
+            Request::Templates { .. } => return Ok(None),
+            Request::SaveTemplate { name } => return file::write_template(&self.doc, &name).map(Some),
+            Request::RenameTemplate { file, name } => {
+                let (_, doc) = file::read_template(&file)?;
+                return file::write_template(&doc, &name).map(Some);
             }
             Request::Open { file } => self.switch_to(file::read(&file)?),
             Request::Import { file } => {
@@ -183,7 +299,7 @@ impl Engine {
                 let labels = labels::compute(&self.doc);
                 let pages = layout::printed(&self.doc, &labels);
                 let rows = listing::rows(&self.doc, &labels);
-                let sheets = dossier::sheets(&self.doc, &pages, &rows, self.entitlements.watermark, &self.texts);
+                let sheets = dossier::sheets(&self.doc, &pages, &rows, &self.entitlements, &self.texts);
                 return Ok(Some(pdf::document(&sheets, &pages, &self.texts, self.doc.meta.a3, &self.doc.meta.address)));
             }
         }
@@ -214,14 +330,20 @@ impl Engine {
 
     /// JSON in, JSON out. Never panics on bad input: it answers `bad_request`.
     pub fn dispatch(&mut self, request_json: &str) -> String {
-        let (error, file) = match serde_json::from_str::<Request>(request_json) {
-            Ok(request) => match self.handle(request) {
-                Ok(file) => (None, file),
-                Err(e) => (Some(e), None),
-            },
-            Err(_) => (Some(CoreError::BadRequest), None),
+        let (error, file, templates) = match serde_json::from_str::<Request>(request_json) {
+            Ok(request) => {
+                let personal = match &request {
+                    Request::Templates { personal } => Some(personal.clone()),
+                    _ => None,
+                };
+                match self.handle(request) {
+                    Ok(file) => (None, file, personal.map(|p| templates::infos(&p))),
+                    Err(e) => (Some(e), None, None),
+                }
+            }
+            Err(_) => (Some(CoreError::BadRequest), None, None),
         };
-        let reply = Reply { ok: error.is_none(), error, view: self.view(), file };
+        let reply = Reply { ok: error.is_none(), error, view: self.view(), file, templates };
         serde_json::to_string(&reply).unwrap_or_else(|_| String::from("{\"ok\":false}"))
     }
 }
@@ -237,7 +359,7 @@ mod tests {
 
     /// Findings about the installation, leaving aside the title block (a new document has none filled in).
     fn findings(e: &Engine) -> Vec<crate::rules::Finding> {
-        e.view().findings.into_iter().filter(|f| !f.code.starts_with("missing_")).collect()
+        e.view().findings.into_iter().filter(|f| !crate::rules::of_the_dossier(f.code)).collect()
     }
 
     fn child(e: &Engine) -> Id {
@@ -251,6 +373,25 @@ mod tests {
     }
 
     #[test]
+    fn removing_a_point_takes_it_off_the_plan_and_undo_puts_both_back() {
+        let mut e = engine();
+        let c = add_circuit(&mut e);
+        e.handle(Request::Apply { command: Command::AddPoint { circuit: c, kind: "socket".into() } }).unwrap();
+        let (floor, point) = (e.document().floors[0].id, e.document().circuits[0].points[0].id);
+        assert_eq!(e.view().plans[0].remaining, 2, "the socket and the board");
+        e.handle(Request::Apply { command: Command::Place { floor, what: Placed::Point { point }, x: 120, y: 80 } }).unwrap();
+        let plan = &e.view().plans[0];
+        assert_eq!((plan.items.len(), plan.items[0].label.as_str(), plan.items[0].drawing.as_str(), plan.remaining), (1, "A", "socket", 1));
+        // The plan request travels as JSON like any other command.
+        let reply = e.dispatch(r#"{"op":"apply","command":{"type":"place","floor":3,"what":{"t":"board"},"x":300,"y":80}}"#);
+        assert!(reply.contains("\"ok\":true") && e.view().plans[0].remaining == 0, "{floor}");
+        e.handle(Request::Apply { command: Command::RemovePoint { point } }).unwrap();
+        assert_eq!(e.view().plans[0].items.len(), 1, "only the board is left");
+        e.handle(Request::Undo).unwrap();
+        assert_eq!((e.document().circuits[0].points.len(), e.view().plans[0].items.len()), (1, 2));
+    }
+
+    #[test]
     fn a_single_point_takes_the_letter_alone() {
         let mut e = engine();
         let c = add_circuit(&mut e);
@@ -259,6 +400,26 @@ mod tests {
         assert_eq!(e.view().labels.points[&p], "A");
         e.handle(Request::Apply { command: Command::AddPoint { circuit: c, kind: "socket".into() } }).unwrap();
         assert_eq!(e.view().labels.points[&p], "A1");
+    }
+
+    #[test]
+    fn a_point_inserted_between_two_others_takes_their_place_in_the_numbering() {
+        let mut e = engine();
+        let c = add_circuit(&mut e);
+        for kind in ["socket", "socket"] {
+            e.handle(Request::Apply { command: Command::AddPoint { circuit: c, kind: kind.into() } }).unwrap();
+        }
+        let second = e.document().circuits[0].points[1].id;
+        e.handle(Request::Apply { command: Command::InsertPoint { circuit: c, kind: "light".into(), at: 1 } }).unwrap();
+        let kinds: Vec<&str> = e.document().circuits[0].points.iter().map(|p| p.kind.as_str()).collect();
+        assert_eq!(kinds, ["socket", "light", "socket"]);
+        assert_eq!(e.document().circuits[0].points[1].control.as_deref(), Some("switch"), "a light comes with its switch");
+        assert_eq!(e.view().labels.points[&second], "A3");
+        // Past the end: refused, nothing changes.
+        let err = e.handle(Request::Apply { command: Command::InsertPoint { circuit: c, kind: "socket".into(), at: 4 } }).unwrap_err();
+        assert_eq!(err, CoreError::InvalidValue);
+        e.handle(Request::Undo).unwrap();
+        assert_eq!(e.view().labels.points[&second], "A2");
     }
 
     #[test]
@@ -283,15 +444,48 @@ mod tests {
         assert_eq!((f[0].code, f[0].value, f[0].limit), ("breaker_too_high", 32, 20));
     }
 
+    fn sheet_texts(e: &Engine) -> Vec<String> {
+        e.view().sheets.iter().flat_map(|s| s.items.iter()).filter_map(|i| match i {
+            dossier::Item::Text { text, .. } => Some(text.clone()),
+            _ => None,
+        }).collect()
+    }
+
     #[test]
-    fn the_free_offer_caps_the_number_of_circuits() {
-        let mut e = Engine::new(Entitlements { max_circuits: Some(2), watermark: true });
+    fn the_free_offer_draws_without_limit_and_marks_every_sheet() {
+        let mut e = Engine::new(Entitlements { watermark: true, holder: None });
+        for _ in 0..30 {
+            add_circuit(&mut e);
+        }
+        assert_eq!(e.document().circuits.len(), 30);
+        let sheets = e.view().sheets.len();
+        assert_eq!(sheet_texts(&e).iter().filter(|t| *t == "NON VALABLE POUR LE CONTRÔLE").count(), sheets);
+    }
+
+    #[test]
+    fn another_offer_applies_at_once_and_keeps_the_project() {
+        let mut e = Engine::new(Entitlements { watermark: true, holder: None });
         add_circuit(&mut e);
-        add_circuit(&mut e);
-        let d = child(&e);
-        let err = e.handle(Request::Apply { command: Command::AddCircuit { differential: d } }).unwrap_err();
-        assert_eq!(err, CoreError::CircuitLimit { max: 2 });
-        assert_eq!(e.document().circuits.len(), 2);
+        let doc = e.document().clone();
+        e.set_entitlements(Entitlements { watermark: false, holder: Some("  Électricité Dupont SRL  ".into()) });
+        assert_eq!(e.document(), &doc);
+        assert!(e.view().can_undo, "the history stays");
+        assert_eq!(e.view().entitlements.holder.as_deref(), Some("Électricité Dupont SRL"));
+        let texts = sheet_texts(&e);
+        assert!(!texts.iter().any(|t| t == "NON VALABLE POUR LE CONTRÔLE"));
+        assert_eq!(texts.iter().filter(|t| *t == "block.licensed").count(), e.view().sheets.len());
+        // A blank name prints nothing.
+        e.set_entitlements(Entitlements { watermark: false, holder: Some("   ".into()) });
+        assert_eq!(e.view().entitlements.holder, None);
+        assert!(!sheet_texts(&e).iter().any(|t| t == "block.licensed"));
+    }
+
+    #[test]
+    fn the_interface_cannot_choose_its_offer() {
+        let mut e = Engine::new(Entitlements { watermark: true, holder: None });
+        let reply = e.dispatch(r#"{"op":"entitlements","entitlements":{"watermark":false}}"#);
+        assert!(reply.contains("\"bad_request\""));
+        assert!(e.view().entitlements.watermark);
     }
 
     #[test]
@@ -397,7 +591,7 @@ mod tests {
         assert!(!e.view().dirty);
         let saved = e.document().clone();
 
-        e.handle(Request::New { date: "2026-11-11".into() }).unwrap();
+        e.handle(Request::New { date: "2026-11-11".into(), template: None, template_file: None, profile: None }).unwrap();
         assert_eq!(e.document().meta.date, "2026-11-11");
         assert!(!e.view().dirty && !e.view().can_undo);
 
@@ -439,6 +633,11 @@ mod tests {
         bad.differentials.clear();
         assert_eq!(e.handle(Request::Load { document: bad }).unwrap_err(), CoreError::FileDamaged);
         assert!(!e.view().can_undo);
+        let mut kept = Document::new();
+        kept.meta.address = "Rue de l'Exemple 12".into();
+        e.handle(Request::Load { document: kept.clone() }).unwrap();
+        assert_eq!(e.document(), &kept);
+        assert!(!e.view().can_undo && e.view().dirty, "restored, not yet in a file");
     }
 
     #[test]
@@ -459,6 +658,139 @@ mod tests {
         assert!(pdf.starts_with("%PDF-") && pdf.contains("(Eendraadsschema)"));
         assert_eq!(e.document(), &before);
         assert!(!e.view().can_undo, "neither texts nor the PDF are steps of the document");
+    }
+
+    #[test]
+    fn a_new_project_starts_from_a_template_and_the_profile_without_being_dirty() {
+        let mut e = engine();
+        let profile = Profile { responsible: "Jean Électricien".into(), quality: "Installateur".into(), vat: "BE0123456789".into() };
+        e.handle(Request::New { date: "2026-11-11".into(), template: Some("house".into()), template_file: None, profile: Some(profile) }).unwrap();
+        assert_eq!(e.document().meta.responsible, "Jean Électricien");
+        assert!(!e.document().circuits.is_empty());
+        assert!(!e.view().dirty && !e.view().can_undo);
+        let err = e.handle(Request::New { date: "x".into(), template: Some("castle".into()), template_file: None, profile: None }).unwrap_err();
+        assert_eq!(err, CoreError::InvalidValue);
+    }
+
+    #[test]
+    fn a_duplicate_is_the_next_version_or_a_blank_title_block() {
+        let mut e = engine();
+        e.handle(Request::Apply { command: Command::SetMeta { field: "address".into(), value: "Rue A 1".into() } }).unwrap();
+        add_circuit(&mut e);
+        let file = e.handle(Request::Save).unwrap().unwrap();
+        e.handle(Request::Duplicate { file: file.clone(), mode: "version".into(), date: "2026-12-01".into() }).unwrap();
+        assert_eq!((e.document().meta.version.as_str(), e.document().meta.address.as_str(), e.document().meta.date.as_str()), ("2", "Rue A 1", "2026-12-01"));
+        e.handle(Request::Duplicate { file, mode: "client".into(), date: "2026-12-01".into() }).unwrap();
+        assert_eq!((e.document().meta.version.as_str(), e.document().meta.address.as_str()), ("1", ""));
+        assert_eq!(e.document().circuits.len(), 1, "the drawing is kept");
+    }
+
+    #[test]
+    fn templates_and_thumbnails_come_only_when_asked() {
+        let mut e = engine();
+        assert!(!e.dispatch(r#"{"op":"get"}"#).contains("\"templates\""));
+        let reply: serde_json::Value = serde_json::from_str(&e.dispatch(r#"{"op":"templates"}"#)).unwrap();
+        assert!(reply["templates"].as_array().is_some_and(|t| !t.is_empty()));
+        let thumb: serde_json::Value = serde_json::from_str(&e.dispatch(r#"{"op":"thumbnail"}"#)).unwrap();
+        assert!(thumb["file"].as_str().unwrap().starts_with("<svg"));
+    }
+
+    /// A personal template saved from a project of the house template, its title block filled in.
+    fn saved_template(e: &mut Engine, name: &str) -> String {
+        e.handle(Request::New { date: "2026-11-11".into(), template: Some("example".into()), template_file: None, profile: None }).unwrap();
+        e.handle(Request::Apply { command: Command::SetMeta { field: "client".into(), value: "M. Dupont".into() } }).unwrap();
+        e.handle(Request::SaveTemplate { name: name.into() }).unwrap().unwrap()
+    }
+
+    #[test]
+    fn a_project_saved_as_a_template_starts_a_new_project_without_its_title_block() {
+        let mut e = engine();
+        let template = saved_template(&mut e, "Maison type");
+        assert!(e.view().dirty && e.view().can_undo, "saving a template changes nothing in the project");
+        let circuits = e.document().circuits.clone();
+        let profile = Profile { responsible: "Jean Électricien".into(), quality: "Installateur".into(), vat: String::new() };
+        let new = Request::New { date: "2026-12-01".into(), template: None, template_file: Some(template.clone()), profile: Some(profile) };
+        e.handle(new).unwrap();
+        let doc = e.document();
+        assert_eq!(doc.circuits, circuits);
+        assert_eq!((doc.meta.client.as_str(), doc.meta.address.as_str(), doc.meta.number.as_str()), ("", "", ""));
+        assert_eq!((doc.meta.responsible.as_str(), doc.meta.date.as_str(), doc.meta.version.as_str()), ("Jean Électricien", "2026-12-01", "1"));
+        assert!(!e.view().dirty && !e.view().can_undo);
+        // Not both kinds of template at once.
+        let both = Request::New { date: "x".into(), template: Some("house".into()), template_file: Some(template), profile: None };
+        assert_eq!(e.handle(both).unwrap_err(), CoreError::InvalidValue);
+    }
+
+    #[test]
+    fn a_personal_template_is_renamed_and_listed_with_its_thumbnail() {
+        let mut e = engine();
+        let template = saved_template(&mut e, "Maison type");
+        let renamed = e.handle(Request::RenameTemplate { file: template, name: "Maison 4 façades".into() }).unwrap().unwrap();
+        let request = serde_json::json!({ "op": "templates", "personal": [{ "id": "t1", "file": renamed }] }).to_string();
+        let reply: serde_json::Value = serde_json::from_str(&e.dispatch(&request)).unwrap();
+        let mine = reply["templates"].as_array().unwrap().iter().find(|t| t["key"] == "t1").unwrap().clone();
+        assert_eq!(mine["personal"]["name"], "Maison 4 façades");
+        assert!(mine["thumbnail"].as_str().unwrap().starts_with("<svg"));
+        let err = e.handle(Request::RenameTemplate { file: String::from("{}"), name: "x".into() }).unwrap_err();
+        assert_eq!(err, CoreError::NotAProject);
+    }
+
+    #[test]
+    fn the_free_offer_keeps_templates_and_starts_from_any_of_them() {
+        let mut free = Engine::new(Entitlements { watermark: true, holder: None });
+        let house = saved_template(&mut free, "Maison type");
+        let circuits = free.document().circuits.len();
+        // A former shell may still send how many templates it keeps: ignored.
+        assert!(free.dispatch(r#"{"op":"save_template","name":"Encore","stored":99}"#).contains("\"ok\":true"));
+        free.handle(Request::New { date: "x".into(), template: None, template_file: Some(house), profile: None }).unwrap();
+        assert_eq!(free.document().circuits.len(), circuits);
+        free.handle(Request::New { date: "x".into(), template: Some("house".into()), template_file: None, profile: None }).unwrap();
+    }
+
+    #[test]
+    fn an_empty_project_is_no_template() {
+        let mut e = engine();
+        assert_eq!(e.handle(Request::SaveTemplate { name: "Vide".into() }).unwrap_err(), CoreError::EmptyTemplate);
+    }
+
+    #[test]
+    fn socket_options_are_set_by_command_and_only_on_sockets() {
+        let mut e = engine();
+        let c = add_circuit(&mut e);
+        e.handle(Request::Apply { command: Command::AddPoint { circuit: c, kind: "socket".into() } }).unwrap();
+        e.handle(Request::Apply { command: Command::AddPoint { circuit: c, kind: "fridge".into() } }).unwrap();
+        let (socket, fridge) = (e.document().circuits[0].points[0].id, e.document().circuits[0].points[1].id);
+        // A new socket is drawn as before: earth contact and child protection.
+        assert_eq!(e.document().circuits[0].points[0].socket_flags(), "ec");
+        let plain = e.view().scene.symbols.iter().find(|s| s.kind == "socket").unwrap().opts.clone();
+        assert_eq!(plain, "ec");
+
+        let set = |option: &str, on: bool| Request::Apply { command: Command::SetSocketOption { point: socket, option: option.into(), on } };
+        e.handle(set("waterproof", true)).unwrap();
+        e.handle(set("earth", false)).unwrap();
+        assert_eq!(e.document().circuits[0].points[0].socket_flags(), "cw");
+        let view = e.view();
+        assert_eq!(view.scene.symbols.iter().find(|s| s.kind == "socket").unwrap().opts, "cw");
+        assert!(view.symbols.contains_key("inline:socket/1:cw"), "the drawing of the variant is sent");
+        e.handle(Request::Undo).unwrap();
+        assert_eq!(e.document().circuits[0].points[0].socket_flags(), "ecw");
+        e.handle(Request::Redo).unwrap();
+        assert_eq!(e.document().circuits[0].points[0].socket_flags(), "cw");
+
+        let before = e.document().clone();
+        let on_fridge = Request::Apply { command: Command::SetSocketOption { point: fridge, option: "waterproof".into(), on: true } };
+        assert_eq!(e.handle(on_fridge).unwrap_err(), CoreError::InvalidValue);
+        assert_eq!(e.handle(set("gold_plated", true)).unwrap_err(), CoreError::InvalidValue);
+        let unknown = Request::Apply { command: Command::SetSocketOption { point: 9999, option: "earth".into(), on: true } };
+        assert_eq!(e.handle(unknown).unwrap_err(), CoreError::UnknownPoint);
+        assert_eq!(e.document(), &before);
+
+        // The file keeps the options, and the PDF draws the same variant.
+        let file = e.handle(Request::Save).unwrap().unwrap();
+        let pdf = e.handle(Request::Pdf).unwrap().unwrap();
+        assert!(pdf.contains("(h) Tj"), "the watertight letter is in the PDF");
+        e.handle(Request::Open { file }).unwrap();
+        assert_eq!(e.document(), &before);
     }
 
     #[test]

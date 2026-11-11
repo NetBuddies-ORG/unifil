@@ -63,18 +63,29 @@ const RY: f64 = 7.0;
 const TICK: f64 = 2.5;
 const PITCH: f64 = 10.0;
 
-fn socket_path(per_box: u8) -> String {
+/// Options of a new socket: earth contact and child protection (symbol F6).
+pub const DEFAULT_SOCKET: &str = "ec";
+
+/// The socket for `per_box` outlets and the options in `opts` (`Point::socket_flags`): `e` draws the earth
+/// bar (F4), `c` the child-protection ticks (F5), `s` the lever of a built-in two-pole switch (F7).
+/// The watertight letter (F3) is text and is added by the callers, so that it is never rotated.
+fn socket_path(per_box: u8, opts: &str) -> String {
+    let (earth, child, switch) = (opts.contains('e'), opts.contains('c'), opts.contains('s'));
     let mut d = format!("M20 {} V{}", n(STEM), n(BAR));
     for k in 0..per_box.clamp(1, 4) {
         let b = BAR + PITCH * k as f64;
         let e = b + RY;
-        d += &format!(
-            " M{} {} H{} M{} {} A{} {} 0 0 1 {} {} M{} {} H{} M{} {} H{}",
-            n(20.0 - HALF), n(b), n(20.0 + HALF),
-            n(20.0 - RX), n(e), n(RX), n(RY), n(20.0 + RX), n(e),
-            n(20.0 - RX - TICK), n(e), n(20.0 - RX),
-            n(20.0 + RX), n(e), n(20.0 + RX + TICK)
-        );
+        if earth {
+            d += &format!(" M{} {} H{}", n(20.0 - HALF), n(b), n(20.0 + HALF));
+        }
+        d += &format!(" M{} {} A{} {} 0 0 1 {} {}", n(20.0 - RX), n(e), n(RX), n(RY), n(20.0 + RX), n(e));
+        if child {
+            d += &format!(" M{} {} H{} M{} {} H{}", n(20.0 - RX - TICK), n(e), n(20.0 - RX), n(20.0 + RX), n(e), n(20.0 + RX + TICK));
+        }
+    }
+    if switch {
+        // Lever from the top of the socket, with its two barbs (geometry of the validated mock-up).
+        d += &format!(" M20 {} L30 6 M30 6 l3.7 2.5 M28.3 8.5 l3.7 2.5", n(BAR));
     }
     format!(r#"<path d="{d}" style="stroke-linecap:butt"/>"#)
 }
@@ -116,6 +127,8 @@ fn fixed(key: &str) -> Option<String> {
         "motor" => format!(r#"<circle cx="20" cy="20" r="13"/>{}"#, txt("M", 20.0, 25.0, 14.0)),
         "junction_box" => format!(r#"<circle cx="20" cy="20" r="12"/>{}"#, dot(20.0, 20.0, 3.5)),
         "appliance" => BOX.into(),
+        // Distribution board (B1): an elongated empty rectangle. Only the position plan draws it.
+        "board" => r#"<rect x="4" y="12" width="32" height="16"/>"#.into(),
         // Switches and controls (family E), board devices, surge arrester.
         "control_switch" => INTER.into(),
         "control_bipolar" => format!(r#"{INTER}<path d="M29 8 L34 11 M27 11 L32 14"/>"#),
@@ -147,21 +160,28 @@ fn fixed(key: &str) -> Option<String> {
 
 /// An upright symbol centred in its box (library, legend). A socket shrinks to fit its outlets.
 pub fn upright(kind: &str, per_box: u8) -> String {
+    upright_with(kind, per_box, DEFAULT_SOCKET)
+}
+
+/// `upright`, with the socket options of a point.
+pub fn upright_with(kind: &str, per_box: u8, opts: &str) -> String {
     if kind != "socket" {
         return fixed(kind).or_else(|| fixed("appliance")).unwrap_or_default();
     }
     let h = BAR + RY + PITCH * (per_box.clamp(1, 4) - 1) as f64 - STEM;
     let f = (30.0 / h).min(1.0);
-    format!(r#"<g transform="translate({:.2} {:.2}) scale({:.3})">{}</g>"#, 20.0 * (1.0 - f), (40.0 - h * f) / 2.0 - STEM * f, f, socket_path(per_box))
+    let letter = if opts.contains('w') { txt("h", 33.0, 16.0, 10.0) } else { String::new() };
+    format!(r#"<g transform="translate({:.2} {:.2}) scale({:.3})">{}</g>{letter}"#, 20.0 * (1.0 - f), (40.0 - h * f) / 2.0 - STEM * f, f, socket_path(per_box, opts))
 }
 
-/// A symbol on the single-line diagram: a socket follows the wire, turned a quarter turn.
-pub fn on_diagram(kind: &str, inline: bool, per_box: u8) -> String {
-    if inline {
-        format!(r#"<g transform="rotate(-90 20 20)">{}</g>"#, socket_path(per_box))
-    } else {
-        upright(kind, per_box)
+/// A symbol on the single-line diagram: a socket follows the wire, turned a quarter turn. Its watertight
+/// letter stays upright, above the stem, or below it when the switch lever is in the way.
+pub fn on_diagram(kind: &str, inline: bool, per_box: u8, opts: &str) -> String {
+    if !inline {
+        return upright_with(kind, per_box, opts);
     }
+    let letter = if opts.contains('w') { txt("h", 13.0, if opts.contains('s') { 35.0 } else { 13.0 }, 10.0) } else { String::new() };
+    format!(r#"<g transform="rotate(-90 20 20)">{}</g>{letter}"#, socket_path(per_box, opts))
 }
 
 /// Icon of a laying mode: its marks on a horizontal stroke.
@@ -169,11 +189,54 @@ pub fn laying_icon(key: &str) -> String {
     format!(r#"<path d="M4 26 H36"/>{}"#, fixed(&format!("laying_{key}")).unwrap_or_default())
 }
 
-/// Every drawing the interface needs, by name: `kind`, `kind/2`…`kind/4` (sockets with several outlets),
-/// `inline:socket/n` (socket along the wire), `icon:laying` (laying buttons).
+/// The socket symbols of table 2.23: general (F1), earth contact (F4), child protection (F5), both (F6),
+/// watertight (F3) and two-pole switch (F7), each drawn alone. The table has no remark on combining them, so
+/// any other combination is a symbol of ours and must be explained in the legend (3.1.2.1 a).
+pub fn official_socket(opts: &str) -> bool {
+    matches!(opts, "" | "e" | "c" | "ec" | "w" | "s")
+}
+
+/// The legend key of a socket whose combination of options is not in the table: the name of its upright drawing.
+pub fn socket_legend_key(opts: &str) -> String {
+    name("socket", false, 1, opts)
+}
+
+/// The options behind a `socket_legend_key`, if `key` is one.
+pub fn socket_legend_opts(key: &str) -> Option<&str> {
+    key.strip_prefix("socket/1:")
+}
+
+/// The upright drawing behind a name (`name` with `inline` false): a symbol of the catalogue, or a socket with
+/// its outlets and its options (`socket/2`, `socket/1:ecw`). Used by the legend and by the position plan.
+pub fn for_legend(key: &str) -> String {
+    match key.strip_prefix("socket/") {
+        Some(rest) => {
+            let (outlets, opts) = rest.split_once(':').unwrap_or((rest, DEFAULT_SOCKET));
+            upright_with("socket", outlets.parse().unwrap_or(1), opts)
+        }
+        None => upright(key, 1),
+    }
+}
+
+/// The name of a drawing in the table sent to the interface: `kind`; for a socket `socket/2`…`socket/4` and
+/// `inline:socket/n` (along the wire); with `:flags` appended when its options are not the default ones.
+pub fn name(kind: &str, inline: bool, per_box: u8, opts: &str) -> String {
+    if kind != "socket" {
+        return kind.to_string();
+    }
+    let n = per_box.clamp(1, 4);
+    let variant = if opts == DEFAULT_SOCKET { String::new() } else { format!(":{opts}") };
+    match (inline, n, variant.is_empty()) {
+        (true, _, _) => format!("inline:socket/{n}{variant}"),
+        (false, 1, true) => String::from("socket"),
+        (false, _, _) => format!("socket/{n}{variant}"),
+    }
+}
+
+/// Every drawing the interface needs whatever the document, by `name`; plus `icon:laying` (laying buttons).
 pub fn all() -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
-    let mut keys: Vec<String> = ["meter", "earth", "differential", "circuit", "surge_arrester"].iter().map(|k| k.to_string()).collect();
+    let mut keys: Vec<String> = ["meter", "earth", "differential", "circuit", "surge_arrester", "board"].iter().map(|k| k.to_string()).collect();
     keys.extend(catalog::KINDS.iter().map(|k| k.key.to_string()));
     keys.extend(catalog::CONTROLS.iter().map(|c| format!("control_{}", c.key)));
     keys.extend(catalog::DEVICES.iter().map(|d| format!("device_{}", d.key)));
@@ -182,13 +245,24 @@ pub fn all() -> BTreeMap<String, String> {
         out.insert(key.clone(), upright(&key, 1));
     }
     for per_box in 1..=4u8 {
-        if per_box > 1 {
-            out.insert(format!("socket/{per_box}"), upright("socket", per_box));
-        }
-        out.insert(format!("inline:socket/{per_box}"), on_diagram("socket", true, per_box));
+        out.insert(name("socket", false, per_box, DEFAULT_SOCKET), upright("socket", per_box));
+        out.insert(name("socket", true, per_box, DEFAULT_SOCKET), on_diagram("socket", true, per_box, DEFAULT_SOCKET));
     }
     for l in catalog::LAYINGS {
         out.insert(format!("icon:{}", l.key), laying_icon(l.key));
+    }
+    out
+}
+
+/// `all`, plus the sockets of this document whose options are not the default ones: the table stays small,
+/// whatever the number of possible combinations.
+pub fn for_document(doc: &crate::model::Document) -> BTreeMap<String, String> {
+    let mut out = all();
+    for p in doc.circuits.iter().flat_map(|c| c.points.iter()).filter(|p| p.kind == "socket" && !p.default_socket_options()) {
+        let opts = p.socket_flags();
+        out.entry(name("socket", true, p.per_box, &opts)).or_insert_with(|| on_diagram("socket", true, p.per_box, &opts));
+        out.entry(name("socket", false, p.per_box, &opts)).or_insert_with(|| upright_with("socket", p.per_box, &opts));
+        out.entry(socket_legend_key(&opts)).or_insert_with(|| upright_with("socket", 1, &opts));
     }
     out
 }
@@ -217,8 +291,54 @@ mod tests {
     fn drawings_match_the_former_interface_output() {
         // Same strings as ui/src/lib/symbols.ts produced, so the screen does not change.
         assert_eq!(fixed("hood").unwrap(), r#"<rect x="7" y="7" width="26" height="26"/><text x="20" y="24" font-size="11" font-weight="700" text-anchor="middle">HO</text>"#);
-        assert_eq!(socket_path(1), r#"<path d="M20 6 V21 M11 21 H29 M12.5 28 A7.5 7 0 0 1 27.5 28 M10 28 H12.5 M27.5 28 H30" style="stroke-linecap:butt"/>"#);
-        assert_eq!(upright("socket", 1), format!(r#"<g transform="translate(0.00 3.00) scale(1.000)">{}</g>"#, socket_path(1)));
+        assert_eq!(socket_path(1, DEFAULT_SOCKET), r#"<path d="M20 6 V21 M11 21 H29 M12.5 28 A7.5 7 0 0 1 27.5 28 M10 28 H12.5 M27.5 28 H30" style="stroke-linecap:butt"/>"#);
+        assert_eq!(upright("socket", 1), format!(r#"<g transform="translate(0.00 3.00) scale(1.000)">{}</g>"#, socket_path(1, DEFAULT_SOCKET)));
         assert_eq!(upright("toaster", 1), BOX);
+    }
+
+    #[test]
+    fn each_socket_option_changes_the_drawing() {
+        let base = socket_path(2, DEFAULT_SOCKET);
+        // No earth: no bar; no child protection: no ticks; on every outlet of the box.
+        assert_eq!(socket_path(2, "c").matches(" H29").count(), 0);
+        assert_eq!(base.matches(" H29").count(), 2);
+        assert_eq!(socket_path(2, "e").matches("H30").count(), 0);
+        assert_eq!(base.matches("H30").count(), 2);
+        assert!(socket_path(1, "ecs").contains("L30 6") && !base.contains("L30 6"));
+        // The watertight letter is text outside the rotated group: it stays upright on the diagram.
+        let wet = on_diagram("socket", true, 1, "ecw");
+        assert!(wet.ends_with(r#"text-anchor="middle">h</text>"#) && wet.contains(r#"</g><text x="13" y="13""#));
+        assert!(on_diagram("socket", true, 1, "ecws").contains(r#"</g><text x="13" y="35""#));
+        assert!(!on_diagram("socket", true, 1, DEFAULT_SOCKET).contains("<text"));
+    }
+
+    #[test]
+    fn drawings_are_named_and_only_the_variants_in_use_are_sent() {
+        assert_eq!(name("socket", false, 1, "ec"), "socket");
+        assert_eq!(name("socket", false, 2, "ec"), "socket/2");
+        assert_eq!(name("socket", true, 1, "ec"), "inline:socket/1");
+        assert_eq!(name("socket", true, 3, "ew"), "inline:socket/3:ew");
+        assert_eq!(name("socket", false, 1, ""), "socket/1:");
+        assert_eq!(name("light", false, 1, ""), "light");
+        let mut doc = crate::model::Document::new();
+        let base = for_document(&doc).len();
+        let child = doc.differentials[1].id;
+        let mut c = crate::model::Circuit::new(10, child);
+        c.points.push(crate::model::Point { waterproof: true, ..crate::model::Point::new(11, "socket") });
+        c.points.push(crate::model::Point { waterproof: true, ..crate::model::Point::new(12, "socket") });
+        c.points.push(crate::model::Point::new(13, "socket"));
+        doc.circuits.push(c);
+        let table = for_document(&doc);
+        assert_eq!(table.len(), base + 2, "one variant, upright (also its legend drawing) and along the wire");
+        assert!(official_socket("ec") && official_socket("w") && official_socket("s") && !official_socket("ecw") && !official_socket("es"));
+        assert_eq!(socket_legend_opts(&socket_legend_key("ecw")), Some("ecw"));
+        assert_eq!(for_legend("socket/1:ecw"), upright_with("socket", 1, "ecw"));
+        assert_eq!(for_legend("hood"), upright("hood", 1));
+        // The position plan names its drawings the same way, whatever the outlets and the options.
+        assert_eq!(for_legend("socket/3"), upright("socket", 3));
+        assert_eq!(for_legend("socket/2:ew"), upright_with("socket", 2, "ew"));
+        assert_eq!(for_legend("socket/1:"), upright_with("socket", 1, ""));
+        assert!(all().contains_key("board"));
+        assert!(table.contains_key("inline:socket/1:ecw") && table.contains_key("socket/1:ecw"));
     }
 }

@@ -1,11 +1,45 @@
 // Passerelle vers le cœur : le seul endroit où le desktop et le web diffèrent (docs/adr/0002-cible-web.md).
 // L'interface n'appelle jamais Tauri ni le module WebAssembly directement.
-// Fichier `.unifil` : docs/adr/0003-fichier-unifil.md.
+// Fichier `.unifil` : docs/adr/0003-fichier-unifil.md. Écran d'accueil : docs/adr/0005-accueil.md.
 
-import type { Entitlements, Reply, Request } from './types';
+import type { Entitlements, LicenceInfo, Profile, Reply, Request, StoredTemplate, TemplateInfo } from './types';
 
 /** Le projet ouvert : la réponse du cœur et le nom de son fichier (`null` sur le web). */
 export interface Project { reply: Reply; name: string | null }
+
+/** Un projet récent de l'écran d'accueil (desktop). */
+export interface Recent {
+  path: string;
+  /** Nom du fichier sans extension. */
+  name: string;
+  /** Dossier, avec `~` pour le dossier personnel. */
+  folder: string;
+  address: string;
+  client: string;
+  number: string;
+  version: string;
+  circuits: number;
+  /** Points à corriger à la dernière sauvegarde : 0 = prêt pour le contrôle. */
+  errors: number;
+  pinned: boolean;
+  /** Dernière modification du fichier, en secondes depuis 1970. */
+  modified: number | null;
+  exists: boolean;
+  /** Miniature du schéma (SVG autonome, affiché comme une image). */
+  thumbnail: string | null;
+}
+
+/** Ce que l'interface apprend au lancement. */
+export interface Startup {
+  /** Projet que le système a demandé d'ouvrir (double-clic sur un fichier). */
+  opened: Project | null;
+  /** Projet ouvert quand Unifil s'est arrêté sans se fermer normalement. */
+  unclean: string | null;
+  unclean_name: string | null;
+}
+
+/** Projet ouvert depuis l'extérieur (glissé sur la fenêtre, ouvert par le système). */
+export interface External { opened: Project | null; error: string | null }
 
 /** Échec d'accès au fichier ; `code` se traduit par `error.<code>`. */
 export class FileError extends Error {
@@ -15,12 +49,44 @@ export class FileError extends Error {
 export interface CoreBridge {
   readonly target: 'desktop' | 'web';
   send(request: Request): Promise<Reply>;
-  /** Au lancement. Desktop : rouvre le dernier projet, sinon en commence un. Web : reprend le travail gardé par le navigateur. */
-  start(date: string, stem: string): Promise<Project>;
-  /** Desktop seulement : un projet vide dans un nouveau fichier. Le projet en cours est déjà enregistré. */
-  newProject?(date: string, stem: string): Promise<Project>;
+  /** Au lancement, avant l'écran d'accueil. Desktop : aucun projet ouvert. Web : reprend le travail gardé par le navigateur. */
+  init(date: string): Promise<Reply>;
+  /** Juste après `init` : un projet demandé par le système, une fermeture anormale à signaler. */
+  startup(): Promise<Startup>;
+  /** Retour à l'accueil : le projet est enregistré et refermé. */
+  home(): Promise<void>;
+  /** Projets récents, épinglés d'abord. Web : aucun (un seul projet, celui du navigateur). */
+  recent(): Promise<Recent[]>;
+  openRecent?(path: string): Promise<Project>;
+  forgetRecent?(path: string): Promise<void>;
+  pinRecent?(path: string, pinned: boolean): Promise<void>;
+  renameRecent?(path: string, stem: string): Promise<void>;
+  /** Une copie à côté du projet : nouvelle version du dossier, ou même schéma pour un autre client. */
+  duplicateRecent?(path: string, mode: 'version' | 'client', date: string, stem: string): Promise<Project>;
+  revealRecent?(path: string): Promise<void>;
+  /** Un fichier déplacé : l'utilisateur montre où il est. `false` s'il annule. */
+  locateRecent?(path: string): Promise<boolean>;
+  /** Desktop : appelé à chaque projet ouvert depuis l'extérieur (glisser-déposer, double-clic). */
+  onExternalOpen?(handler: (e: External) => void): Promise<void>;
+  getProfile(): Promise<Profile>;
+  setProfile(profile: Profile): Promise<void>;
+  /** Les modèles de départ, avec leur miniature : les intégrés, puis les modèles personnels (les plus récents d'abord). */
+  templates(): Promise<TemplateInfo[]>;
+  /** Garde l'installation du projet ouvert comme modèle personnel, sans son cartouche (docs/adr/0007-modeles-personnels.md).
+   * Renvoie la réponse du cœur : un refus (`empty_template`, `template_too_large`) n'écrit rien. */
+  saveTemplate(name: string): Promise<Reply>;
+  /** Renomme un modèle personnel ; le cœur réécrit son contenu. */
+  renameTemplate(id: string, name: string): Promise<Reply>;
+  /** Supprime un modèle personnel. Les projets commencés à partir de lui ne changent pas. */
+  deleteTemplate(id: string): Promise<void>;
+  /** Un projet, vide ou à partir d'un modèle (intégré : `template` ; personnel : son identifiant `personal`), avec
+   * « Mes informations » dans le cartouche. Desktop : dans un nouveau fichier ; le projet en cours est déjà enregistré.
+   * Web : remplace celui du navigateur. */
+  newProject(date: string, stem: string, template?: string | null, personal?: string | null): Promise<Project>;
   /** Ouvre un fichier choisi par l'utilisateur ; `null` s'il annule. */
   open(): Promise<Project | null>;
+  /** Web : ouvre un fichier glissé sur la page. */
+  openFile?(file: File): Promise<Project>;
   /** Desktop : écrit le projet dans son fichier (appelé peu après chaque changement). Web : rien à faire. */
   save(): Promise<Project>;
   /** Desktop : enregistre une copie ailleurs, qui devient le projet ouvert. Web : télécharge le fichier. `null` si annulé. */
@@ -28,12 +94,28 @@ export interface CoreBridge {
   /** Produit le PDF du dossier. Desktop : l'enregistre où l'utilisateur choisit et renvoie le nom du fichier
    * (`null` s'il annule). Web : le télécharge et renvoie `null`. */
   exportPdf(stem: string): Promise<string | null>;
+  /** Web : miniature du schéma du projet du navigateur. */
+  thumbnail(): Promise<string>;
+  /** Taille de toute l'interface, de 1 à 1,5. */
+  setZoom(scale: number): Promise<void>;
+  /** Ouvre une source officielle du RGIE (`rules::SOURCE_SITES`) dans le navigateur. Desktop : refusée par Rust
+   * si l'adresse n'est pas sur un site officiel. */
+  openSource(url: string): Promise<void>;
+  /** Desktop : la licence de cet ordinateur (docs/adr/0008-licence.md). La clé est vérifiée par Rust, qui donne
+   * l'offre au cœur ; l'interface ne fait que la transmettre, puis redemande la vue. */
+  licence?(): Promise<LicenceInfo>;
+  /** Refusée (`licence_not_recognised`) si ce n'est pas une licence d'Unifil : la licence déjà là reste. */
+  setLicence?(key: string): Promise<LicenceInfo>;
+  removeLicence?(): Promise<LicenceInfo>;
 }
 
-// Offre gratuite du web. Valeurs provisoires : les limites de chaque palier restent à décider.
-const FREE_WEB: Entitlements = { max_circuits: 5, watermark: true };
+// Offre gratuite du web : toutes les fonctions, la mention sur chaque feuille du dossier (docs/adr/0008-licence.md).
+const FREE_WEB: Entitlements = { watermark: true, holder: null };
 
 const WEB_STORE = 'unifil-web-document';
+const WEB_PROFILE = 'unifil-profile';
+// Modèles personnels du web : `StoredTemplate[]`, les plus récents d'abord. Le cœur relit chacun avant de s'en servir.
+const WEB_TEMPLATES = 'unifil-templates';
 // Même limite que `file::MAX_FILE_BYTES` dans le cœur, vérifiée avant de lire le fichier en mémoire.
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
 
@@ -54,11 +136,36 @@ async function desktop(): Promise<CoreBridge> {
       throw new FileError(typeof e === 'string' ? e : 'generic');
     }
   }
+  const send = async (request: Request) => JSON.parse(await call<string>('dispatch', { request: JSON.stringify(request) })) as Reply;
   return {
     target: 'desktop',
-    send: async (request) => JSON.parse(await call<string>('dispatch', { request: JSON.stringify(request) })) as Reply,
-    start: async (date, stem) => project(await call<Opened>('start', { date, stem })),
-    newProject: async (date, stem) => project(await call<Opened>('new_project', { date, stem })),
+    send,
+    init: () => send({ op: 'get' }),
+    startup: async () => {
+      const s = await call<{ opened: Opened | null; unclean: string | null; unclean_name: string | null }>('startup');
+      return { ...s, opened: s.opened && project(s.opened) };
+    },
+    home: () => call<void>('home'),
+    recent: () => call<Recent[]>('recent_projects'),
+    openRecent: async (path) => project(await call<Opened>('open_recent', { path })),
+    forgetRecent: (path) => call<void>('forget_recent', { path }),
+    pinRecent: (path, pinned) => call<void>('pin_recent', { path, pinned }),
+    renameRecent: (path, stem) => call<void>('rename_recent', { path, stem }),
+    duplicateRecent: async (path, mode, date, stem) => project(await call<Opened>('duplicate_recent', { path, mode, date, stem })),
+    revealRecent: (path) => call<void>('reveal_recent', { path }),
+    locateRecent: (path) => call<boolean>('locate_recent', { path }),
+    onExternalOpen: async (handler) => {
+      const { listen } = await import('@tauri-apps/api/event');
+      await listen<{ opened: Opened | null; error: string | null }>('external-open', (e) =>
+        handler({ opened: e.payload.opened && project(e.payload.opened), error: e.payload.error }));
+    },
+    getProfile: () => call<Profile>('get_profile'),
+    setProfile: (profile) => call<void>('set_profile', { profile }),
+    templates: async () => (JSON.parse(await call<string>('list_templates')) as Reply).templates ?? [],
+    saveTemplate: async (name) => JSON.parse(await call<string>('save_template', { name })) as Reply,
+    renameTemplate: async (id, name) => JSON.parse(await call<string>('rename_template', { id, name })) as Reply,
+    deleteTemplate: (id) => call<void>('delete_template', { id }),
+    newProject: async (date, stem, template = null, personal = null) => project(await call<Opened>('new_project', { date, stem, template, personal })),
     open: async () => {
       const o = await call<Opened | null>('open_project');
       return o && project(o);
@@ -69,6 +176,12 @@ async function desktop(): Promise<CoreBridge> {
       return o && project(o);
     },
     exportPdf: (stem) => call<string | null>('export_pdf', { stem }),
+    thumbnail: async () => (await send({ op: 'thumbnail' })).file ?? '',
+    setZoom: (scale) => call<void>('set_zoom', { scale }),
+    openSource: (url) => call<void>('open_source', { url }),
+    licence: () => call<LicenceInfo>('licence'),
+    setLicence: (key) => call<LicenceInfo>('set_licence', { key }),
+    removeLicence: () => call<LicenceInfo>('remove_licence'),
   };
 }
 
@@ -79,36 +192,109 @@ async function web(): Promise<CoreBridge> {
   const call = (request: Request) => JSON.parse(engine.dispatch(JSON.stringify(request))) as Reply;
 
   // Sur le web, le travail est gardé dans le navigateur ; le fichier `.unifil` se télécharge et s'ouvre à la demande.
+  // On ne réécrit le stockage qu'après une requête qui change le document : une lecture, les traductions ou le PDF
+  // ne doivent jamais écraser le projet gardé (ils arrivent parfois avant sa reprise).
+  const CHANGES: Request['op'][] = ['apply', 'undo', 'redo', 'new', 'import'];
   const send = async (request: Request) => {
     const reply = call(request);
-    try {
-      localStorage.setItem(WEB_STORE, JSON.stringify(reply.view.document));
-    } catch {
-      /* stockage indisponible */
+    if (reply.ok && CHANGES.includes(request.op)) {
+      try {
+        localStorage.setItem(WEB_STORE, JSON.stringify(reply.view.document));
+      } catch {
+        /* stockage indisponible */
+      }
     }
     return reply;
+  };
+  const importFile = async (file: File): Promise<Project> => {
+    if (file.size > MAX_FILE_BYTES) throw new FileError('file_too_large');
+    // Importé comme une étape annulable : le projet du navigateur reste à un « Annuler » près.
+    return { reply: await send({ op: 'import', file: await file.text() }), name: null };
+  };
+  const storedTemplates = (): StoredTemplate[] => {
+    try {
+      const list: unknown = JSON.parse(localStorage.getItem(WEB_TEMPLATES) ?? '[]');
+      if (!Array.isArray(list)) return [];
+      // Une liste modifiée à la main : on garde chaque identifiant une fois, le contenu est relu par le cœur.
+      const ids = new Set<string>();
+      return list.filter((x): x is StoredTemplate => typeof x?.id === 'string' && typeof x?.file === 'string' && !ids.has(x.id) && !!ids.add(x.id));
+    } catch {
+      return [];
+    }
+  };
+  const storeTemplates = (list: StoredTemplate[]) => {
+    try {
+      localStorage.setItem(WEB_TEMPLATES, JSON.stringify(list));
+    } catch {
+      throw new FileError('template_write_failed'); // stockage plein ou indisponible
+    }
+  };
+  // Même forme que sur le desktop : l'heure en millisecondes, sur 16 chiffres.
+  const newTemplateId = (list: StoredTemplate[]) => {
+    const base = String(Date.now()).padStart(16, '0');
+    let id = base;
+    for (let n = 2; list.some((x) => x.id === id); n++) id = `${base}-${String(n).padStart(3, '0')}`;
+    return id;
+  };
+  const getProfile = (): Profile => {
+    try {
+      return { responsible: '', quality: '', vat: '', ...JSON.parse(localStorage.getItem(WEB_PROFILE) ?? '{}') };
+    } catch {
+      return { responsible: '', quality: '', vat: '' };
+    }
   };
 
   return {
     target: 'web',
     send,
-    start: async () => {
+    init: async (date) => {
       try {
         const saved = localStorage.getItem(WEB_STORE);
         // Un document refusé par le cœur laisse le document neuf en place.
-        if (saved) call({ op: 'load', document: JSON.parse(saved) });
+        if (saved && call({ op: 'load', document: JSON.parse(saved) }).ok) return call({ op: 'get' });
       } catch {
         /* stockage indisponible ou document illisible : on repart d'un document neuf */
       }
-      return { reply: call({ op: 'get' }), name: null };
+      return call({ op: 'new', date, profile: getProfile() });
+    },
+    startup: async () => ({ opened: null, unclean: null, unclean_name: null }),
+    home: async () => {},
+    recent: async () => [],
+    getProfile: async () => getProfile(),
+    setProfile: async (profile) => {
+      try {
+        localStorage.setItem(WEB_PROFILE, JSON.stringify(profile));
+      } catch {
+        throw new FileError('file_write_failed');
+      }
+    },
+    templates: async () => call({ op: 'templates', personal: storedTemplates() }).templates ?? [],
+    saveTemplate: async (name) => {
+      const list = storedTemplates();
+      const reply = call({ op: 'save_template', name });
+      if (reply.ok && reply.file !== undefined) storeTemplates([{ id: newTemplateId(list), file: reply.file }, ...list]);
+      return reply;
+    },
+    renameTemplate: async (id, name) => {
+      const list = storedTemplates();
+      const stored = list.find((x) => x.id === id);
+      if (!stored) throw new FileError('template_read_failed');
+      const reply = call({ op: 'rename_template', file: stored.file, name });
+      if (reply.ok && reply.file !== undefined) storeTemplates(list.map((x) => (x.id === id ? { id, file: reply.file! } : x)));
+      return reply;
+    },
+    deleteTemplate: async (id) => storeTemplates(storedTemplates().filter((x) => x.id !== id)),
+    // Un nouveau projet remplace celui du navigateur : l'écran d'accueil ne le propose que s'il est dans un fichier ou vide.
+    newProject: async (date, _stem, template = null, personal = null) => {
+      const file = personal === null ? null : storedTemplates().find((x) => x.id === personal)?.file;
+      if (file === undefined) throw new FileError('template_read_failed');
+      return { reply: await send({ op: 'new', date, template, template_file: file, profile: getProfile() }), name: null };
     },
     open: async () => {
       const file = await pickFile();
-      if (!file) return null;
-      if (file.size > MAX_FILE_BYTES) throw new FileError('file_too_large');
-      // Importé comme une étape annulable : le projet du navigateur reste à un « Annuler » près.
-      return { reply: await send({ op: 'import', file: await file.text() }), name: null };
+      return file ? importFile(file) : null;
     },
+    openFile: importFile,
     save: async () => ({ reply: call({ op: 'get' }), name: null }),
     saveAs: async (stem) => {
       const text = call({ op: 'save' }).file;
@@ -122,6 +308,11 @@ async function web(): Promise<CoreBridge> {
       download(pdf, stem + '.pdf', 'application/pdf');
       return null;
     },
+    thumbnail: async () => call({ op: 'thumbnail' }).file ?? '',
+    // Le zoom CSS agrandit toute la page ; les navigateurs actuels le reportent sur les coordonnées des clics.
+    setZoom: async (scale) => { document.documentElement.style.zoom = String(Math.min(1.5, Math.max(1, scale))); },
+    // Nouvel onglet, sans accès à cette page (`noopener`) ni adresse d'origine transmise (`noreferrer`).
+    openSource: async (url) => { window.open(url, '_blank', 'noopener,noreferrer'); },
   };
 }
 

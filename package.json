@@ -11,7 +11,8 @@
     "dev:desktop": "pnpm wasm && tauri dev",
     "build:desktop": "pnpm wasm && tauri build",
     "test": "cargo test -p core-model",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "icons": "node src-tauri/icons/source/build-icons.mjs"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.12.4",

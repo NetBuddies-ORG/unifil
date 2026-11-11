@@ -2,6 +2,8 @@
 //! The core only turns a document into text and back; reading and writing the disk is the shell's job.
 //! Everything read here is untrusted: it is checked against the same limits as the commands
 //! before the engine accepts it. Format and decisions: `docs/adr/0003-fichier-unifil.md`.
+//! A personal template ("modèle personnel") uses the same envelope with `kind` and `name`, and no title
+//! block: `docs/adr/0007-modeles-personnels.md`.
 
 use std::collections::HashSet;
 
@@ -9,13 +11,23 @@ use serde::{Deserialize, Serialize};
 
 use crate::catalog;
 use crate::command::{CoreError, BREAKERS_A, DIFF_RATINGS_A, SECTIONS_X10, SENSITIVITIES_MA};
-use crate::model::{Document, Id, FORMAT_VERSION, META_FIELDS};
+use crate::model::{Document, Floor, Id, Meta, FORMAT_VERSION, META_FIELDS};
+use crate::plan;
 
 /// Marks a Unifil file, so that another JSON file is refused with a clear message.
 pub const APP: &str = "unifil";
 /// Largest file the core accepts. The reference project (400 points) weighs about 150 kB.
 pub const MAX_FILE_BYTES: usize = 10 * 1024 * 1024;
+/// `kind` of a personal template file. A project file has no `kind`.
+pub const TEMPLATE_KIND: &str = "template";
+/// Largest personal template. A template is read at every listing of the home screen, so it is bounded far below
+/// a project file; the reference project (400 points) weighs about 150 kB.
+pub const MAX_TEMPLATE_BYTES: usize = 1024 * 1024;
+/// Longest name of a personal template, like a circuit name.
+pub const MAX_TEMPLATE_NAME: usize = 60;
 /// Oldest format that can be read. Formats 1 to 3 only ever lived in the prototype's browser storage.
+/// Format 4 lacks the socket options: `serde` gives them their defaults, so no rewriting is needed.
+/// Formats 4 and 5 have no position plan: `upgrade` gives them one empty level.
 pub const OLDEST_FORMAT: u32 = 4;
 
 // Bounds far above a real house (reference project: 3 boards, 40 circuits, 400 points),
@@ -29,6 +41,10 @@ const MAX_ID: Id = 1_000_000_000;
 struct FileOut<'a> {
     app: &'static str,
     format: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    kind: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    name: Option<&'a str>,
     document: &'a Document,
 }
 
@@ -36,17 +52,96 @@ struct FileOut<'a> {
 struct FileIn {
     app: String,
     format: u32,
+    #[serde(default)]
+    kind: Option<String>,
+    #[serde(default)]
+    name: Option<String>,
     document: serde_json::Value,
 }
 
 /// The file content for `doc`. Indented so that a file stays readable and diffable.
 pub fn write(doc: &Document) -> String {
-    let out = FileOut { app: APP, format: FORMAT_VERSION, document: doc };
+    let out = FileOut { app: APP, format: FORMAT_VERSION, kind: None, name: None, document: doc };
     serde_json::to_string_pretty(&out).expect("a document always serialises")
 }
 
 /// Reads a file written by `write` (this version or an older readable one) and checks it.
+/// A personal template is not a project: it is refused here and read by `read_template`.
 pub fn read(text: &str) -> Result<Document, CoreError> {
+    let file = envelope(text)?;
+    if file.kind.is_some() {
+        return Err(CoreError::NotAProject);
+    }
+    document(file)
+}
+
+/// The content of a personal template made from `doc`: its installation (network, surge arrester,
+/// differentials, circuits and points) without its title block (`blank_title_block`), under `name`.
+/// An installation without any circuit is no starting point: refused.
+pub fn write_template(doc: &Document, name: &str) -> Result<String, CoreError> {
+    let name = template_name(name).ok_or(CoreError::InvalidValue)?;
+    if doc.circuits.is_empty() {
+        return Err(CoreError::EmptyTemplate);
+    }
+    let mut doc = doc.clone();
+    blank_title_block(&mut doc);
+    blank_plan(&mut doc);
+    let out = FileOut { app: APP, format: FORMAT_VERSION, kind: Some(TEMPLATE_KIND), name: Some(&name), document: &doc };
+    let text = serde_json::to_string_pretty(&out).expect("a document always serialises");
+    if text.len() > MAX_TEMPLATE_BYTES {
+        return Err(CoreError::TemplateTooLarge);
+    }
+    Ok(text)
+}
+
+/// Reads a personal template kept by the shell (configuration folder, browser storage): the same checks
+/// as a project file, then the title block is emptied again, whatever the file says.
+pub fn read_template(text: &str) -> Result<(String, Document), CoreError> {
+    if text.len() > MAX_TEMPLATE_BYTES {
+        return Err(CoreError::FileTooLarge);
+    }
+    let file = envelope(text)?;
+    if file.kind.as_deref() != Some(TEMPLATE_KIND) {
+        return Err(CoreError::NotAProject);
+    }
+    let name = file.name.as_deref().and_then(template_name).ok_or(CoreError::FileDamaged)?;
+    let mut doc = document(file)?;
+    if doc.circuits.is_empty() {
+        return Err(CoreError::FileDamaged);
+    }
+    blank_title_block(&mut doc);
+    blank_plan(&mut doc);
+    Ok((name, doc))
+}
+
+/// A template keeps nothing of the client nor of the person who drew it: every title block field is
+/// emptied, the version goes back to "1". Only the paper size stays, a habit rather than a fact.
+pub fn blank_title_block(doc: &mut Document) {
+    doc.meta = Meta { version: String::from("1"), a3: doc.meta.a3, ..Meta::default() };
+}
+
+/// A template keeps nothing of the dwelling either: its walls, its room names and where each point is
+/// belong to one house. The plan of a project started from a template is empty, everything is to place.
+pub fn blank_plan(doc: &mut Document) {
+    doc.floors.truncate(1);
+    for f in &mut doc.floors {
+        f.name.clear();
+        f.walls.clear();
+        f.rooms.clear();
+        f.placements.clear();
+    }
+}
+
+/// A template name as typed: trimmed, without control characters, at most `MAX_TEMPLATE_NAME`
+/// characters. `None` if nothing is left.
+pub fn template_name(name: &str) -> Option<String> {
+    let name: String = name.chars().filter(|c| !c.is_control()).collect::<String>().trim().chars().take(MAX_TEMPLATE_NAME).collect();
+    let name = name.trim_end().to_string();
+    (!name.is_empty()).then_some(name)
+}
+
+/// The envelope shared by project and template files: size, application and format checked.
+fn envelope(text: &str) -> Result<FileIn, CoreError> {
     if text.len() > MAX_FILE_BYTES {
         return Err(CoreError::FileTooLarge);
     }
@@ -60,11 +155,34 @@ pub fn read(text: &str) -> Result<Document, CoreError> {
     if file.format < OLDEST_FORMAT {
         return Err(CoreError::FileDamaged);
     }
+    Ok(file)
+}
+
+/// The document of a checked envelope, brought to the current format and checked.
+fn document(file: FileIn) -> Result<Document, CoreError> {
     // Migrations from an older format go here, one step per version, before parsing.
     let mut doc: Document = serde_json::from_value(file.document).map_err(|_| CoreError::FileDamaged)?;
-    doc.format = FORMAT_VERSION;
+    doc.format = file.format;
+    upgrade(&mut doc)?;
     validate(&doc)?;
     Ok(doc)
+}
+
+/// Brings a document of an older readable format (a file, or the browser's stored project) to the current one.
+pub fn upgrade(doc: &mut Document) -> Result<(), CoreError> {
+    if doc.format > FORMAT_VERSION {
+        return Err(CoreError::FileTooNew);
+    }
+    if doc.format < OLDEST_FORMAT {
+        return Err(CoreError::FileDamaged);
+    }
+    // Before format 6 there was no position plan: one empty level, every point still to place.
+    if doc.floors.is_empty() {
+        let id = doc.fresh_id();
+        doc.floors.push(Floor::new(id));
+    }
+    doc.format = FORMAT_VERSION;
+    Ok(())
 }
 
 /// Checks that a document coming from outside (file, browser storage) respects every invariant the
@@ -85,8 +203,11 @@ pub fn validate(doc: &Document) -> Result<(), CoreError> {
     let ids_ok = doc.differentials.iter().map(|d| d.id)
         .chain(doc.circuits.iter().map(|c| c.id))
         .chain(doc.circuits.iter().flat_map(|c| c.points.iter().map(|p| p.id)))
+        .chain(doc.floors.iter().flat_map(|f| {
+            std::iter::once(f.id).chain(f.walls.iter().map(|w| w.id)).chain(f.rooms.iter().map(|r| r.id)).chain(f.placements.iter().map(|p| p.id))
+        }))
         .all(|id| id < doc.next_id && ids.insert(id));
-    if !ids_ok {
+    if !ids_ok || !plan::valid(doc) {
         return bad;
     }
 
@@ -131,6 +252,7 @@ pub fn validate(doc: &Document) -> Result<(), CoreError> {
             let point_ok = (1..=8).contains(&p.quantity)
                 && (1..=4).contains(&p.per_box)
                 && (p.per_box == 1 || kind.socket)
+                && (kind.socket || p.default_socket_options())
                 && (1..=6).contains(&p.buttons)
                 && control_ok
                 && device_ok;
@@ -173,7 +295,7 @@ mod tests {
     fn a_written_file_reads_back_identical() {
         let doc = sample();
         let text = write(&doc);
-        assert!(text.starts_with("{\n  \"app\": \"unifil\",\n  \"format\": 4,"));
+        assert!(text.starts_with("{\n  \"app\": \"unifil\",\n  \"format\": 6,"));
         assert_eq!(read(&text).unwrap(), doc);
     }
 
@@ -217,6 +339,172 @@ mod tests {
             let text = tamper(&doc, |f| edit(f));
             assert_eq!(read(&text).unwrap_err(), CoreError::FileDamaged, "case {i}");
         }
+    }
+
+    fn filled() -> Document {
+        let mut doc = sample();
+        doc.meta.client = String::from("M. Dupont");
+        doc.meta.responsible = String::from("Jean Électricien");
+        doc.meta.vat = String::from("BE0123456789");
+        doc.meta.number = String::from("2026-042");
+        doc.meta.version = String::from("3");
+        doc.meta.date = String::from("2026-11-11");
+        doc.meta.a3 = true;
+        doc
+    }
+
+    #[test]
+    fn a_template_keeps_the_installation_and_drops_the_title_block() {
+        let doc = filled();
+        let text = write_template(&doc, "  Maison 3 façades\n ").unwrap();
+        for private in ["Liège", "Dupont", "Électricien", "BE0123456789", "2026-042", "2026-11-11"] {
+            assert!(!text.contains(private), "{private}");
+        }
+        let (name, back) = read_template(&text).unwrap();
+        assert_eq!(name, "Maison 3 façades");
+        assert_eq!((back.circuits.clone(), back.differentials.clone(), back.network), (doc.circuits.clone(), doc.differentials.clone(), doc.network));
+        assert_eq!((back.meta.version.as_str(), back.meta.a3, back.meta.address.as_str()), ("1", true, ""));
+    }
+
+    #[test]
+    fn a_template_needs_a_name_and_a_circuit() {
+        assert_eq!(write_template(&sample(), " \t ").unwrap_err(), CoreError::InvalidValue);
+        assert_eq!(write_template(&Document::new(), "Vide").unwrap_err(), CoreError::EmptyTemplate);
+        assert_eq!(template_name(&"x".repeat(80)).map(|n| n.chars().count()), Some(MAX_TEMPLATE_NAME));
+    }
+
+    #[test]
+    fn a_template_and_a_project_are_not_mistaken_for_each_other() {
+        let template = write_template(&sample(), "Cuisine").unwrap();
+        assert_eq!(read(&template).unwrap_err(), CoreError::NotAProject);
+        assert_eq!(read_template(&write(&sample())).unwrap_err(), CoreError::NotAProject);
+    }
+
+    #[test]
+    fn a_crafted_template_is_checked_and_loses_its_title_block() {
+        let template = write_template(&sample(), "Cuisine").unwrap();
+        let edit = |f: &mut dyn FnMut(&mut serde_json::Value)| {
+            let mut v: serde_json::Value = serde_json::from_str(&template).unwrap();
+            f(&mut v);
+            v.to_string()
+        };
+        // Same invariants as a project file.
+        let bad = edit(&mut |v| v["document"]["circuits"][0]["breaker_a"] = 63.into());
+        assert_eq!(read_template(&bad).unwrap_err(), CoreError::FileDamaged);
+        let nameless = edit(&mut |v| v["name"] = "   ".into());
+        assert_eq!(read_template(&nameless).unwrap_err(), CoreError::FileDamaged);
+        let empty = edit(&mut |v| v["document"]["circuits"] = serde_json::json!([]));
+        assert_eq!(read_template(&empty).unwrap_err(), CoreError::FileDamaged);
+        let huge = edit(&mut |v| v["padding"] = " ".repeat(MAX_TEMPLATE_BYTES).into());
+        assert_eq!(read_template(&huge).unwrap_err(), CoreError::FileTooLarge);
+        let newer = edit(&mut |v| v["format"] = (FORMAT_VERSION + 1).into());
+        assert_eq!(read_template(&newer).unwrap_err(), CoreError::FileTooNew);
+        // A title block slipped into the file is dropped.
+        let (_, doc) = read_template(&edit(&mut |v| v["document"]["meta"]["client"] = "M. Dupont".into())).unwrap();
+        assert!(doc.meta.client.is_empty());
+    }
+
+    #[test]
+    fn a_format_4_file_opens_with_the_sockets_as_they_were_drawn() {
+        // What format 4 wrote: no socket options at all.
+        let mut doc = sample();
+        let child = doc.differentials[1].id;
+        let id = doc.fresh_id();
+        let mut c = Circuit::new(id, child);
+        c.points.push(Point::new(doc.next_id, "socket"));
+        doc.next_id += 1;
+        doc.circuits.push(c);
+        let old = tamper(&doc, |f| {
+            f["format"] = 4.into();
+            f["document"]["format"] = 4.into();
+            for circuit in f["document"]["circuits"].as_array_mut().unwrap() {
+                for p in circuit["points"].as_array_mut().unwrap() {
+                    for key in ["earth", "child_safe", "waterproof", "switched"] {
+                        p.as_object_mut().unwrap().remove(key);
+                    }
+                }
+            }
+        });
+        assert!(!old.contains("child_safe"));
+        assert_eq!(read(&old).unwrap(), doc);
+    }
+
+    #[test]
+    fn socket_options_on_another_point_are_a_damaged_file() {
+        let doc = sample();
+        let text = tamper(&doc, |f| f["document"]["circuits"][0]["points"][0]["waterproof"] = true.into());
+        assert_eq!(read(&text).unwrap_err(), CoreError::FileDamaged);
+    }
+
+    #[test]
+    fn a_format_5_file_opens_with_an_empty_plan() {
+        // What format 5 wrote: no position plan at all.
+        let mut doc = Document::new();
+        doc.floors.clear();
+        doc.next_id = 3;
+        let old = tamper(&doc, |f| {
+            f["format"] = 5.into();
+            f["document"]["format"] = 5.into();
+            f["document"].as_object_mut().unwrap().remove("floors");
+        });
+        let back = read(&old).unwrap();
+        assert_eq!(back.format, FORMAT_VERSION);
+        assert_eq!(back.floors, vec![Floor::new(3)]);
+        assert_eq!(back.next_id, 4, "the level took a fresh identifier");
+        assert_eq!((back.differentials, back.circuits), (doc.differentials, doc.circuits));
+    }
+
+    #[test]
+    fn a_plan_no_command_would_produce_is_a_damaged_file() {
+        use crate::command::{apply, Command};
+        use crate::model::Placed;
+        let mut doc = sample();
+        let (floor, point) = (doc.floors[0].id, doc.circuits[0].points[0].id);
+        apply(&mut doc, &Command::AddWall { floor, x1: 0, y1: 0, x2: 400, y2: 0 }).unwrap();
+        apply(&mut doc, &Command::AddRoom { floor, name: "Cuisine".into(), x: 200, y: 150 }).unwrap();
+        apply(&mut doc, &Command::Place { floor, what: Placed::Point { point }, x: 200, y: 200 }).unwrap();
+        assert_eq!(read(&write(&doc)).unwrap(), doc);
+        let cases: Vec<Box<dyn Fn(&mut serde_json::Value)>> = vec![
+            // The same light twice while it exists once.
+            Box::new(|f| {
+                let mut twin = f["document"]["floors"][0]["placements"][0].clone();
+                twin["id"] = 900.into();
+                f["document"]["next_id"] = 901.into();
+                f["document"]["floors"][0]["placements"].as_array_mut().unwrap().push(twin);
+            }),
+            Box::new(|f| f["document"]["floors"][0]["placements"][0]["what"]["point"] = 999.into()),
+            Box::new(|f| f["document"]["floors"][0]["placements"][0]["x"] = (-5).into()),
+            Box::new(|f| f["document"]["floors"][0]["placements"][0]["id"] = 1.into()),
+            Box::new(|f| f["document"]["floors"][0]["walls"][0]["x2"] = 100_000.into()),
+            Box::new(|f| f["document"]["floors"][0]["walls"][0]["x2"] = 3.into()),
+            Box::new(|f| f["document"]["floors"][0]["rooms"][0]["name"] = "".into()),
+            Box::new(|f| f["document"]["floors"][0]["rooms"][0]["name"] = "x".repeat(61).into()),
+            Box::new(|f| f["document"]["floors"] = serde_json::json!([])),
+        ];
+        for (i, edit) in cases.iter().enumerate() {
+            let text = tamper(&doc, |f| edit(f));
+            // An empty list of levels is repaired like an older file, not refused.
+            if i == cases.len() - 1 {
+                assert_eq!(read(&text).unwrap().floors.len(), 1);
+            } else {
+                assert_eq!(read(&text).unwrap_err(), CoreError::FileDamaged, "case {i}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_template_keeps_nothing_of_the_dwelling() {
+        use crate::command::{apply, Command};
+        use crate::model::Placed;
+        let mut doc = sample();
+        let floor = doc.floors[0].id;
+        apply(&mut doc, &Command::AddWall { floor, x1: 0, y1: 0, x2: 400, y2: 0 }).unwrap();
+        apply(&mut doc, &Command::AddRoom { floor, name: "Chambre de Zoé".into(), x: 200, y: 150 }).unwrap();
+        apply(&mut doc, &Command::Place { floor, what: Placed::Board, x: 50, y: 50 }).unwrap();
+        let text = write_template(&doc, "Maison").unwrap();
+        assert!(!text.contains("Zoé"));
+        let (_, back) = read_template(&text).unwrap();
+        assert_eq!(back.floors, vec![Floor::new(floor)]);
     }
 
     #[test]

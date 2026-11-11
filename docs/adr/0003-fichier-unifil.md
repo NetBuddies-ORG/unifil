@@ -24,13 +24,13 @@ Trois contraintes s'appliquent :
 ```json
 {
   "app": "unifil",
-  "format": 4,
+  "format": 6,
   "document": { "…": "le Document du cœur, tel quel" }
 }
 ```
 
 - `app` distingue un projet de n'importe quel autre JSON (`not_a_project`).
-- `format` vaut `FORMAT_VERSION` (`crates/core-model/src/model.rs`). Plus récent que l'application : refusé avec `file_too_new`. Les formats 1 à 3 n'ont existé que dans le navigateur pendant le prototype : refusés comme `file_damaged`. Les migrations futures se placent dans `file::read`, une étape par version.
+- `format` vaut `FORMAT_VERSION` (`crates/core-model/src/model.rs`). Plus récent que l'application : refusé avec `file_too_new`. Les formats 1 à 3 n'ont existé que dans le navigateur pendant le prototype : refusés comme `file_damaged`. Les migrations futures se placent dans `file::read`, une étape par version. Format 5 (11 novembre 2026) : options de prise sur un point ; un fichier de format 4 s'ouvre tel qu'il était dessiné (terre et sécurité enfant par défaut), y compris le projet gardé par le navigateur (`file::upgrade`). Format 6 (11 novembre 2026) : plan de position (`floors`, `docs/adr/0009-plan-de-position.md`) ; un fichier de format 4 ou 5 s'ouvre tel quel, avec un niveau vide où tout est à placer.
 - Taille maximale : 10 Mo (`file::MAX_FILE_BYTES`), contrôlée par l'enveloppe avant lecture puis par le cœur.
 
 **Validation.** `file::validate` vérifie tout ce que les commandes garantissent : identifiants uniques et inférieurs à `next_id`, différentiels sur deux niveaux au plus, valeurs dans les listes (calibres, sections, câbles, poses, types de points, commandes, appareils), longueur des textes, bornes de taille (64 différentiels, 500 circuits, 5 000 points). Un fichier qui viole une règle RGIE s'ouvre : c'est le panneau de vérification qui le signale. La même validation s'applique au document repris du navigateur (`load`).
@@ -49,12 +49,14 @@ Trois contraintes s'appliquent :
 
 - Un nouveau projet réserve `Documents/Unifil/Projet AAAA-MM-JJ.unifil` (suffixe ` (2)`… si le nom est pris ; un fichier existant n'est jamais écrasé). Le fichier apparaît à la première modification.
 - L'interface demande l'écriture 400 ms après chaque modification ; la fermeture de la fenêtre écrit ce qui reste. Écriture atomique : fichier temporaire caché dans le même dossier, `sync_all`, puis renommage.
-- Au lancement, le dernier projet ouvert ou enregistré est rouvert (`session.json` dans le dossier de configuration de l'application) ; s'il a disparu, un nouveau projet commence.
-- Actions dans l'étape « Projet » : « Commencer un nouveau projet », « Ouvrir un projet… », « Enregistrer une copie… » (la copie devient le projet ouvert). Ctrl/Cmd + S et Ctrl/Cmd + O existent mais ne sont jamais nécessaires. Changer de projet ne pose aucune question : le projet en cours est déjà enregistré.
-- Cinq commandes Tauri s'ajoutent à `dispatch` : `start`, `new_project`, `open_project`, `save_project`, `save_project_as`. Elles ne contiennent aucune règle métier : elles lisent ou écrivent le disque et passent le texte au cœur.
+- Au lancement, l'écran d'accueil (révision du 11 novembre 2026, voir plus bas) : « Commencer un nouveau projet », « Ouvrir un projet… » et la liste des projets récents (`recent.json` dans le dossier de configuration de l'application, 12 au plus, avec l'adresse et le client pour les reconnaître). Un fichier disparu reste dans la liste, signalé, et peut en être retiré. « Mes projets » ramène à l'accueil depuis un projet, après l'avoir enregistré.
+- Dans l'étape « Projet » : où le projet est enregistré, et « Enregistrer une copie… » (la copie devient le projet ouvert). Ctrl/Cmd + S et Ctrl/Cmd + O existent mais ne sont jamais nécessaires. Changer de projet ne pose aucune question : le projet en cours est déjà enregistré.
+- Commandes Tauri ajoutées à `dispatch` (complétées par l'ADR 0005) : `recent_projects`, `open_recent`, `forget_recent`, `new_project`, `open_project`, `save_project`, `save_project_as`. Elles ne contiennent aucune règle métier : elles lisent ou écrivent le disque et passent le texte au cœur. `open_recent` n'accepte qu'un chemin de la liste des récents : l'interface ne peut pas faire lire un autre fichier.
 - Les fenêtres « Ouvrir » et « Enregistrer sous » viennent de `tauri-plugin-dialog`, appelé **depuis Rust uniquement**. `capabilities/default.json` ne change pas : la webview n'a aucun droit sur les fichiers ni sur les dialogues ; elle ne peut écrire que le projet ouvert, au chemin choisi par l'utilisateur.
 
-**Web.** Le navigateur garde toujours le travail (`localStorage`). « Télécharger le fichier » produit le même `.unifil` ; « Ouvrir un projet… » l'importe comme une étape annulable.
+**Web.** Le navigateur garde toujours le travail (`localStorage`), repris au lancement sans historique (`load`) et compté comme non enregistré tant qu'il n'est pas téléchargé. L'accueil montre ce projet. « Télécharger le fichier » produit le même `.unifil` ; « Ouvrir un projet… » l'importe comme une étape annulable. « Commencer un nouveau projet » n'est possible que si le projet du navigateur est téléchargé ou vide, puisque le navigateur n'en garde qu'un.
+
+**Révision du 11 novembre 2026 : écran d'accueil.** La première version rouvrait le dernier projet au lancement. Elle laissait l'utilisateur dans un projet sans lui montrer les autres ni où ils sont. Le lancement passe par un écran d'accueil, comme dans les logiciels de bureau habituels.
 
 ## Alternatives écartées
 
@@ -74,7 +76,9 @@ Vérifié en local le 11 novembre 2026, sur macOS :
 - Web, dans le navigateur : téléchargement, réouverture, « Annuler » après ouverture, refus d'un fichier étranger et d'un fichier abîmé sans toucher au projet, reprise après rechargement.
 - Desktop : démarrage (titre de fenêtre « Projet 2026-11-11 — Unifil », aucun fichier écrit avant la première modification).
 
-Non vérifié : sur desktop, l'enregistrement automatique, les fenêtres « Ouvrir » et « Enregistrer sous », la réouverture au lancement, l'écriture à la fermeture. Windows et Linux non essayés.
+- Accueil, version web dans le navigateur : projet du navigateur repris après rechargement, nouveau projet bloqué tant qu'il n'est pas téléchargé puis possible, retour par « Mes projets ». `cargo test -p unifil-desktop` : liste des récents (le dernier en tête, sans doublon, 12 au plus).
+
+Non vérifié : sur desktop, l'écran d'accueil et la liste des récents à l'écran, l'enregistrement automatique, les fenêtres « Ouvrir » et « Enregistrer sous », l'écriture à la fermeture. Windows et Linux non essayés.
 
 ## Conséquences
 

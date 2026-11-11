@@ -102,15 +102,17 @@ Base commune : un trait horizontal qui descend à angle droit sur un **demi-cerc
 |---|---|---|---|---|---|
 | F1 | Socle (général) | Trait coudé et demi-cercle | ● | ● | ● |
 | F2 | Socle multiple (figuré pour trois) | Deux écritures : trois demi-cercles empilés, ou F1 avec le chiffre « 3 » | ● | ● | ● |
-| F3 | Semi-étanche, étanche ou hermétique | F1 avec la lettre « h » | ● | ● | ● |
+| F3 | Semi-étanche, étanche ou hermétique | F1 avec un « h » minuscule gras, détaché, au-dessus et à droite du demi-cercle, du côté opposé à l'arrivée du trait | ● | ● | ● |
 | F4 | Avec contact de protection | F1 avec une barre horizontale au-dessus du demi-cercle | ● | ● | ● |
 | F5 | Avec protection « enfant » | F1, demi-cercle prolongé par deux petits pieds horizontaux | ● | ● | ● |
 | F6 | Contact de protection et protection « enfant » | F4 et F5 combinés | ● | ● | ● |
-| F7 | Avec interrupteur bipolaire | F1 avec un trait oblique à deux barbes | ● | ● | |
+| F7 | Avec interrupteur bipolaire | F1 avec un trait oblique partant du sommet de l'arc, du côté opposé à l'arrivée, terminé par deux barbes parallèles (l'interrupteur E4 sans son cercle) | ● | ● | ● |
 | F8 | Avec interrupteur bipolaire de verrouillage | F7 avec un point plein à la jonction | ● | ● | |
 | F9 | Avec transformateur de séparation (rasoir) | Trait coudé sur deux cercles entrelacés, verticaux | ● | ● | ● |
 | F10 | Prise data | Trait horizontal aboutissant à un crochet carré « [ » | ● | ● | ● |
 | F11 | Avec interrupteur unipolaire, installé dans un tableau | Prise et interrupteur dans un carré à double trait en bas | ● | | |
+
+**Combinaisons** (relevé du 11 novembre 2026). Le tableau 2.23 ne contient aucune remarque sur la combinaison des symboles de socle ; les seules combinaisons qu'il dessine sont F6 et F11. Unifil superpose les marques officielles (barre, pieds, « h », oblique) selon les options de la prise ; toute combinaison autre que F1, F3, F4, F5, F6 ou F7 seul est expliquée dans la légende de la feuille (3.1.2.1 a) : `symbols::official_socket`. Détails fins des dessins (largeur de la barre, angle de l'oblique) relevés sur des images de basse définition : à confirmer.
 
 ## G. Appareils d'utilisation — [p. 54](reference/rgie-livre1-v07/p54-symboles-F-G.png), [p. 55](reference/rgie-livre1-v07/p55-symboles-G.png), [p. 56](reference/rgie-livre1-v07/p56-symboles-G-H.png)
 
@@ -199,7 +201,7 @@ C'est le modèle de mise en page à reproduire.
 3. Sectionneur de terre et prise de terre, raccordés en amont.
 4. **DIFF 1** : « 40/0.3A Type A ». Sur sa barre : les circuits d'appareils fixes (A cuisinière, I four, J).
 5. **DIFF 2** : « 40/0.03A Type A », en aval de DIFF 1. Sur sa barre : les circuits B à H (prises, éclairage, lave-vaisselle, lave-linge, sèche-linge, circuit mixte), soit 7 circuits.
-6. **DIFF 3** : « 40/0.03A Type B », en parallèle, dédié à la borne de charge (circuit K).
+6. **DIFF 3** : « 40/0.03A Type B », dédié à la borne de charge (circuit K, C16, « XVB 3G2.5 Cca »). Précision du relevé du 11 novembre 2026 : DIFF 3 est branché sur la **ligne d'arrivée qui vient du compteur**, celle qui alimente aussi DIFF 1. Il n'est pas sur la barre de sortie de DIFF 1 (cette barre porte A, I, J et DIFF 2 et s'arrête avant le niveau de DIFF 3). DIFF 3 est donc **en tête, en parallèle de DIFF 1**, et non en aval. Le sectionneur de terre et la prise de terre sont dessinés sur cette même ligne d'arrivée : convention simplifiée de la figure, qui ne distingue pas conducteur de protection et conducteurs actifs ⚠. Lecture réglementaire et conséquences pour les règles : `docs/01-domaine-rgie.md` §6.
 
 **Conventions observées**
 

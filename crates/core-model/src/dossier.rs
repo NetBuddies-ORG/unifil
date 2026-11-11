@@ -9,10 +9,12 @@ use std::collections::BTreeMap;
 
 use serde::Serialize;
 
+use crate::engine::Entitlements;
 use crate::layout::Scene;
 use crate::listing::Row;
 use crate::model::Document;
 use crate::pdf::{self, Style};
+use crate::plan;
 
 pub type Texts = BTreeMap<String, String>;
 
@@ -32,6 +34,8 @@ const SIGN_LINE: &str = "#9aa3af";
 const HEAD_FILL: &str = "#eef1f5";
 const ROW_LINE: &str = "#c9ced6";
 const WATERMARK: &str = "#b3261e";
+/// The mosaic of the free offer: light enough to read the diagram through, dark enough to survive a photocopy.
+const MOSAIC: &str = "#e7a9a4";
 
 /// One printed sheet.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -63,6 +67,8 @@ pub enum Item {
     Text { x: f32, y: f32, text: String, size: f32, bold: bool, anchor: &'static str, color: &'static str, rotate: f32, alpha: f32 },
     /// A drawing of `symbols::upright`, its 40 x 40 box placed at (x, y).
     Symbol { x: f32, y: f32, scale: f32, key: String },
+    /// Polylines drawn with one pen: the mark of the free offer (`mark::mosaic`).
+    Strokes { lines: Vec<Vec<[f32; 2]>>, color: &'static str, width: f32 },
 }
 
 /// The translation of `key` with `{name}` replaced, or the key itself when the interface did not give it.
@@ -110,10 +116,13 @@ impl Page<'_> {
     }
 }
 
-/// All the sheets of the dossier: the diagram sheets, then the list of circuits.
-pub fn sheets(doc: &Document, pages: &[Scene], rows: &[Row], watermark: bool, texts: &Texts) -> Vec<Sheet> {
+/// All the sheets of the dossier: the diagram sheets, the list of circuits, then the position plan of each
+/// level that has something placed (an installation whose plan is not started prints as before).
+pub fn sheets(doc: &Document, pages: &[Scene], rows: &[Row], offer: &Entitlements, texts: &Texts) -> Vec<Sheet> {
     let lists: Vec<&[Row]> = if rows.is_empty() { vec![&[]] } else { rows.chunks(ROWS_PER_PAGE).collect() };
-    let total = pages.len() + lists.len();
+    let labels = crate::labels::compute(doc);
+    let plans: Vec<(&crate::model::Floor, plan::PlanScene)> = doc.floors.iter().filter(|f| !f.placements.is_empty()).map(|f| (f, plan::scene(doc, &labels, f))).collect();
+    let total = pages.len() + lists.len() + plans.len();
     let mut out = Vec::with_capacity(total);
 
     for (i, scene) in pages.iter().enumerate() {
@@ -121,24 +130,12 @@ pub fn sheets(doc: &Document, pages: &[Scene], rows: &[Row], watermark: bool, te
         let title = if pages.len() > 1 { p.t("dossier.diagramN", &[("n", (i + 1).to_string()), ("total", pages.len().to_string())]) } else { p.t("dossier.diagram", &[]) };
         p.text(34.0, 46.0, title, 17.0, true, INK);
         let legend = legend_rows(&scene.legend, texts);
-        let lh = if legend.is_empty() { 0.0 } else { legend.len() as f32 * 24.0 + 8.0 };
-        if !legend.is_empty() {
-            let y0 = CY - lh;
-            let head = p.t("dossier.legend", &[]);
-            p.text(34.0, y0 + 15.0, head, 13.0, true, INK);
-            for (r, row) in legend.iter().enumerate() {
-                for (key, name, x) in row {
-                    let y = y0 + r as f32 * 24.0;
-                    p.items.push(Item::Symbol { x: *x, y, scale: 0.55, key: key.clone() });
-                    p.text(x + 27.0, y + 15.0, name.clone(), 11.5, false, INK);
-                }
-            }
-        }
+        let lh = legend_block(&mut p, &legend);
         // The diagram fills the space between the title and the legend, never enlarged more than 1.25 times.
         let area_h = CY - 80.0 - lh;
         let k = (AREA_W / scene.width).min(area_h / scene.height).min(1.25);
         let diagram = Placement { page: i, x: 30.0 + (AREA_W - scene.width * k) / 2.0, y: 62.0 + (area_h - scene.height * k) / 2.0, w: scene.width * k, h: scene.height * k };
-        title_block(&mut p, doc, i + 1, total, watermark);
+        title_block(&mut p, doc, i + 1, total, offer);
         out.push(Sheet { width: W, height: H, diagram: Some(diagram), items: p.items });
     }
 
@@ -162,10 +159,89 @@ pub fn sheets(doc: &Document, pages: &[Scene], rows: &[Row], watermark: bool, te
             }
         }
         p.rect(x0, y0, AREA_W, ROW_H * (rows.len() + 1) as f32, Some(INK), None, 1.0);
-        title_block(&mut p, doc, pages.len() + i + 1, total, watermark);
+        title_block(&mut p, doc, pages.len() + i + 1, total, offer);
+        out.push(Sheet { width: W, height: H, diagram: None, items: p.items });
+    }
+
+    for (i, (floor, scene)) in plans.iter().enumerate() {
+        let mut p = Page { items: Vec::new(), texts };
+        let title = if floor.name.is_empty() { p.t("dossier.plan", &[]) } else { format!("{} · {}", p.t("dossier.plan", &[]), floor.name) };
+        p.text(34.0, 46.0, title, 17.0, true, INK);
+        let legend = legend_rows(&plan::legend(doc, floor), texts);
+        let lh = legend_block(&mut p, &legend);
+        plan_drawing(&mut p, floor, scene, doc.meta.a3, CY - 80.0 - lh);
+        title_block(&mut p, doc, pages.len() + lists.len() + i + 1, total, offer);
         out.push(Sheet { width: W, height: H, diagram: None, items: p.items });
     }
     out
+}
+
+/// Writes the legend rows above the title block and answers the height they take.
+fn legend_block(p: &mut Page, legend: &[Vec<(String, String, f32)>]) -> f32 {
+    if legend.is_empty() {
+        return 0.0;
+    }
+    let lh = legend.len() as f32 * 24.0 + 8.0;
+    let y0 = CY - lh;
+    let head = p.t("dossier.legend", &[]);
+    p.text(34.0, y0 + 15.0, head, 13.0, true, INK);
+    for (r, row) in legend.iter().enumerate() {
+        for (key, name, x) in row {
+            let y = y0 + r as f32 * 24.0;
+            p.items.push(Item::Symbol { x: *x, y, scale: 0.55, key: key.clone() });
+            p.text(x + 27.0, y + 15.0, name.clone(), 11.5, false, INK);
+        }
+    }
+    lh
+}
+
+/// Scales a plan may be printed at: the largest drawing that fits is chosen, so the sheet can state its scale
+/// (a plan is drawn "à l'échelle", chapter 2.12; the text fixes none).
+const SCALES: [u32; 12] = [20, 25, 50, 75, 100, 125, 150, 200, 250, 300, 400, 500];
+/// A symbol keeps a readable size on paper, whatever the scale: between these two, in sheet units.
+const PLAN_SYMBOL: (f32, f32) = (20.0, 34.0);
+const PLAN_MARGIN_CM: i32 = 40;
+
+/// The walls, the room names, the symbols and their labels of one level, centred in the space between the
+/// title and the legend, with the scale written under the title.
+fn plan_drawing(p: &mut Page, floor: &crate::model::Floor, scene: &plan::PlanScene, a3: bool, area_h: f32) {
+    let b = plan::bounds_with(floor, PLAN_MARGIN_CM);
+    let (bw, bh) = (b.w as f32, b.h as f32);
+    // Sheet units per centimetre of paper: the sheet is 29.7 cm wide on A4, 42 cm on A3.
+    let per_cm = W / if a3 { 42.0 } else { 29.7 };
+    let fits = |k: f32| bw * k <= AREA_W && bh * k <= area_h;
+    let (k, scale) = match SCALES.iter().find(|n| fits(per_cm / **n as f32)) {
+        Some(n) => (per_cm / *n as f32, Some(*n)),
+        // Larger than 1 : 500 would allow: fitted, without a round scale to state.
+        None => ((AREA_W / bw).min(area_h / bh), None),
+    };
+    if let Some(n) = scale {
+        let text = p.t("dossier.scale", &[("n", n.to_string())]);
+        p.items.push(Item::Text { x: W - 34.0, y: 46.0, text, size: 11.5, bold: false, anchor: "end", color: CAPTION, rotate: 0.0, alpha: 1.0 });
+    }
+    let (ox, oy) = (30.0 + (AREA_W - bw * k) / 2.0 - b.x as f32 * k, 62.0 + (area_h - bh * k) / 2.0 - b.y as f32 * k);
+    let at = |x: i32, y: i32| (ox + x as f32 * k, oy + y as f32 * k);
+
+    // A wall is lengthened by half its thickness at both ends, so that two walls meeting at a corner close it.
+    let thick = (scene.wall_cm as f32 * k).max(2.0);
+    for w in &scene.walls {
+        let ((x1, y1), (x2, y2)) = (at(w.x1, w.y1), at(w.x2, w.y2));
+        let len = (x2 - x1).hypot(y2 - y1).max(0.001);
+        let (ux, uy) = ((x2 - x1) / len * thick / 2.0, (y2 - y1) / len * thick / 2.0);
+        p.items.push(Item::Line { x1: x1 - ux, y1: y1 - uy, x2: x2 + ux, y2: y2 + uy, color: INK, width: thick });
+    }
+    for r in &scene.rooms {
+        let (x, y) = at(r.x, r.y);
+        p.items.push(Item::Text { x, y: y + 4.0, text: r.name.clone(), size: 11.5, bold: false, anchor: "middle", color: CAPTION, rotate: 0.0, alpha: 1.0 });
+    }
+    let size = (scene.symbol_cm as f32 * k).clamp(PLAN_SYMBOL.0, PLAN_SYMBOL.1);
+    for item in &scene.items {
+        let (x, y) = at(item.x, item.y);
+        p.items.push(Item::Symbol { x: x - size / 2.0, y: y - size / 2.0, scale: size / 40.0, key: item.drawing.clone() });
+        if !item.label.is_empty() {
+            p.text(x + size / 2.0 + 1.0, y + size / 2.0, item.label.clone(), 9.5, true, INK);
+        }
+    }
 }
 
 /// Room for the text of column `j` of the list.
@@ -193,12 +269,24 @@ fn cells(row: &Row, texts: &Texts) -> Vec<String> {
     ]
 }
 
+/// What a legend entry says: the name of the symbol, or for a socket combining options « Prise : » followed by
+/// the options that are on (texts `socket.*` of the interface, in lower case).
+fn legend_name(key: &str, texts: &Texts) -> String {
+    let Some(opts) = crate::symbols::socket_legend_opts(key) else { return tr(texts, &format!("kind.{key}"), &[]) };
+    let options: Vec<String> = [('e', "earth"), ('c', "child_safe"), ('w', "waterproof"), ('s', "switched")]
+        .iter()
+        .filter(|(letter, _)| opts.contains(*letter))
+        .map(|(_, option)| tr(texts, &format!("legend.socket.{option}"), &[]))
+        .collect();
+    format!("{} : {}", tr(texts, "kind.socket", &[]), options.join(", "))
+}
+
 /// Legend items `(key, name, x)` in rows above the title block, for the symbols outside the official table.
 fn legend_rows(keys: &[String], texts: &Texts) -> Vec<Vec<(String, String, f32)>> {
     let mut rows: Vec<Vec<(String, String, f32)>> = Vec::new();
     let mut x = 100.0;
     for key in keys {
-        let name = tr(texts, &format!("kind.{key}"), &[]);
+        let name = legend_name(key, texts);
         let w = 46.0 + pdf::text_width(&name, 11.5, Style::Regular);
         let room = W - 34.0;
         match rows.last_mut() {
@@ -214,8 +302,8 @@ fn legend_rows(keys: &[String], texts: &Texts) -> Vec<Vec<(String, String, f32)>
 }
 
 /// The frame and the title block of every sheet (RGIE 3.1.2.1 a): installation, person responsible,
-/// approved body, document; with the watermark of the free offer.
-fn title_block(p: &mut Page, doc: &Document, n: usize, total: usize, watermark: bool) {
+/// approved body, document; with the watermark of the free offer and the licence holder of the pro offer.
+fn title_block(p: &mut Page, doc: &Document, n: usize, total: usize, offer: &Entitlements) {
     let meta = &doc.meta;
     p.rect(20.0, 20.0, W - 40.0, H - 40.0, Some(INK), None, 1.5);
     let date = meta.date.split('-').rev().collect::<Vec<_>>().join("/");
@@ -229,15 +317,30 @@ fn title_block(p: &mut Page, doc: &Document, n: usize, total: usize, watermark: 
     cell(p, 20.0, 290.0, installation, vec![meta.address.clone(), voltage, client]);
     cell(p, 310.0, 290.0, responsible, vec![meta.responsible.clone(), meta.quality.clone(), vat]);
     sign(p, 310.0, 290.0);
-    cell(p, 600.0, 290.0, organism, vec![meta.organism.clone()]);
-    sign(p, 600.0, 290.0);
     let version = format!("{} {}", p.t("meta.version", &[]), meta.version);
     let dated = format!("{} : {date}", p.t("meta.date", &[]));
     let page = p.t("block.page", &[("n", n.to_string()), ("total", total.to_string())]);
-    cell(p, 890.0, 213.0, document, vec![format!("N° {}", meta.number), version, dated, page]);
-    if watermark {
-        let text = p.t("block.watermark", &[]);
-        p.items.push(Item::Text { x: W / 2.0, y: H / 2.0, text, size: 54.0, bold: true, anchor: "middle", color: WATERMARK, rotate: -24.0, alpha: 0.13 });
+    if offer.watermark {
+        // Free offer (docs/adr/0008-licence.md): the box of the approved body holds the mention instead of a
+        // signature, and the mention covers the sheet in strokes. Its text comes from the core, never from the
+        // interface. Erasing it leaves a title block with no place for the inspection.
+        let (mention, free) = crate::mark::mention(p.texts);
+        cell(p, 600.0, 290.0, organism, vec![]);
+        p.text(608.0, CY + 40.0, fit(&mention.to_uppercase(), 13.0, Style::Bold, 274.0), 13.0, true, WATERMARK);
+        p.text(608.0, CY + 60.0, fit(free, 11.5, Style::Regular, 274.0), 11.5, false, WATERMARK);
+        cell(p, 890.0, 213.0, document, vec![format!("N° {}", meta.number), version, dated, page]);
+        for lines in crate::mark::mosaic(mention, 24.0, 24.0, W - 24.0, CY - 6.0) {
+            p.items.push(Item::Strokes { lines, color: MOSAIC, width: 1.3 });
+        }
+    } else {
+        cell(p, 600.0, 290.0, organism, vec![meta.organism.clone()]);
+        sign(p, 600.0, 290.0);
+        cell(p, 890.0, 213.0, document, vec![format!("N° {}", meta.number), version, dated, page]);
+    }
+    // Under the frame, right-aligned: discreet, but on every sheet (a shared key shows another name).
+    if let Some(holder) = &offer.holder {
+        let text = fit(&p.t("block.licensed", &[("holder", holder.clone())]), 8.5, Style::Regular, W - 40.0);
+        p.items.push(Item::Text { x: W - 20.0, y: H - 7.0, text, size: 8.5, bold: false, anchor: "end", color: CAPTION, rotate: 0.0, alpha: 1.0 });
     }
 }
 
@@ -273,7 +376,8 @@ mod tests {
     use super::*;
 
     fn texts() -> Texts {
-        [("dossier.diagram", "Schéma unifilaire"), ("block.page", "Page {n} / {total}"), ("kind.hood", "Hotte"), ("block.watermark", "Non valable")]
+        // `block.watermark` blank: what an interface trying to hide the mention would send. The core ignores it.
+        [("dossier.diagram", "Schéma unifilaire"), ("block.page", "Page {n} / {total}"), ("kind.hood", "Hotte"), ("block.watermark", " ")]
             .into_iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
     }
 
@@ -297,13 +401,121 @@ mod tests {
         let labels = crate::labels::compute(&doc);
         let pages = crate::layout::printed(&doc, &labels);
         let rows = crate::listing::rows(&doc, &labels);
-        let sheets = sheets(&doc, &pages, &rows, true, &texts());
+        let sheets = sheets(&doc, &pages, &rows, &Entitlements { watermark: true, holder: None }, &texts());
         assert_eq!(sheets.len(), pages.len() + 1);
         assert!(sheets[0].diagram.is_some() && sheets.last().unwrap().diagram.is_none());
         let has = |s: &Sheet, text: &str| s.items.iter().any(|i| matches!(i, Item::Text { text: t, .. } if t == text));
         assert!(has(&sheets[0], "Schéma unifilaire"));
         assert!(has(&sheets[0], &format!("Page 1 / {}", sheets.len())));
-        assert!(has(&sheets[0], "Non valable"), "the free offer prints its watermark");
+        assert!(!sheets[0].items.iter().any(|i| matches!(i, Item::Text { text, .. } if text.starts_with("Licence"))));
+    }
+
+    #[test]
+    fn the_free_offer_marks_every_sheet_whatever_the_interface_sends() {
+        let doc = Document::new();
+        let labels = crate::labels::compute(&doc);
+        let pages = crate::layout::printed(&doc, &labels);
+        let free = Entitlements { watermark: true, holder: None };
+        let sheets = sheets(&doc, &pages, &crate::listing::rows(&doc, &labels), &free, &texts());
+        for sheet in &sheets {
+            let has = |text: &str| sheet.items.iter().any(|i| matches!(i, Item::Text { text: t, .. } if t == text));
+            assert!(has("NON VALABLE POUR LE CONTRÔLE") && has("Version gratuite"), "in the box of the approved body");
+            assert!(sheet.items.iter().filter(|i| matches!(i, Item::Strokes { .. })).count() >= 4, "the mosaic");
+            assert!(!sheet.items.iter().any(|i| matches!(i, Item::Text { alpha, .. } if *alpha < 1.0)), "no layer of its own");
+        }
+        // In the language of the dossier.
+        let mut nl = texts();
+        nl.insert("app.locale".into(), "nl-BE".into());
+        let sheets = super::sheets(&doc, &pages, &crate::listing::rows(&doc, &labels), &free, &nl);
+        assert!(sheets[0].items.iter().any(|i| matches!(i, Item::Text { text, .. } if text == "NIET GELDIG VOOR DE KEURING")));
+    }
+
+    #[test]
+    fn the_pro_offer_prints_its_holder_under_every_frame_and_no_watermark() {
+        let doc = Document::new();
+        let labels = crate::labels::compute(&doc);
+        let pages = crate::layout::printed(&doc, &labels);
+        let mut texts = texts();
+        texts.insert("block.licensed".into(), "Licence : {holder}".into());
+        let pro = Entitlements { watermark: false, holder: Some("Électricité Dupont SRL".into()) };
+        let sheets = sheets(&doc, &pages, &crate::listing::rows(&doc, &labels), &pro, &texts);
+        for sheet in &sheets {
+            let foot = sheet.items.iter().find_map(|i| match i {
+                Item::Text { text, x, y, anchor, .. } if text == "Licence : Électricité Dupont SRL" => Some((*x, *y, *anchor)),
+                _ => None,
+            });
+            let (x, y, anchor) = foot.expect("the holder on every sheet");
+            assert!(y > H - 20.0 && y < H && x <= W - 20.0 && anchor == "end", "under the frame, inside the sheet");
+            assert!(!sheet.items.iter().any(|i| matches!(i, Item::Strokes { .. } | Item::Text { color: WATERMARK, .. })));
+        }
+    }
+
+    #[test]
+    fn a_socket_combining_options_is_explained_in_the_legend() {
+        let mut doc = Document::new();
+        let child = doc.differentials[1].id;
+        let mut c = crate::model::Circuit::new(10, child);
+        c.points.push(crate::model::Point::new(11, "socket")); // F6: official, no legend
+        c.points.push(crate::model::Point { earth: false, child_safe: false, waterproof: true, ..crate::model::Point::new(12, "socket") }); // F3 alone
+        c.points.push(crate::model::Point { waterproof: true, ..crate::model::Point::new(13, "socket") }); // earth + child + h: ours
+        doc.circuits.push(c);
+        let labels = crate::labels::compute(&doc);
+        let pages = crate::layout::printed(&doc, &labels);
+        assert_eq!(pages[0].legend, vec![String::from("socket/1:ecw")]);
+        let mut texts = texts();
+        for (k, v) in [("kind.socket", "Prise"), ("legend.socket.earth", "contact de terre"), ("legend.socket.child_safe", "sécurité enfant"), ("legend.socket.waterproof", "étanche")] {
+            texts.insert(k.into(), v.into());
+        }
+        let sheets = sheets(&doc, &pages, &crate::listing::rows(&doc, &labels), &Entitlements::default(), &texts);
+        assert!(sheets[0].items.iter().any(|i| matches!(i, Item::Text { text, .. } if text == "Prise : contact de terre, sécurité enfant, étanche")));
+        assert!(sheets[0].items.iter().any(|i| matches!(i, Item::Symbol { key, .. } if key == "socket/1:ecw")));
+    }
+
+    #[test]
+    fn the_plan_gets_its_sheet_once_something_is_placed_at_a_round_scale() {
+        use crate::command::{apply, Command};
+        use crate::model::Placed;
+        let mut doc = Document::new();
+        let child = doc.differentials[1].id;
+        apply(&mut doc, &Command::AddCircuit { differential: child }).unwrap();
+        let c = doc.circuits[0].id;
+        apply(&mut doc, &Command::AddPoint { circuit: c, kind: "hood".into() }).unwrap();
+        let (floor, point) = (doc.floors[0].id, doc.circuits[0].points[0].id);
+        // A room of 10 m by 8 m.
+        for (x1, y1, x2, y2) in [(0, 0, 1000, 0), (1000, 0, 1000, 800), (1000, 800, 0, 800), (0, 800, 0, 0)] {
+            apply(&mut doc, &Command::AddWall { floor, x1, y1, x2, y2 }).unwrap();
+        }
+        apply(&mut doc, &Command::AddRoom { floor, name: "Cuisine".into(), x: 500, y: 400 }).unwrap();
+        let build = |doc: &Document| {
+            let labels = crate::labels::compute(doc);
+            let pages = crate::layout::printed(doc, &labels);
+            let mut texts = texts();
+            texts.insert("dossier.plan".into(), "Plan de position".into());
+            texts.insert("dossier.scale".into(), "Échelle 1 : {n}".into());
+            sheets(doc, &pages, &crate::listing::rows(doc, &labels), &Entitlements::default(), &texts)
+        };
+        let has = |s: &Sheet, text: &str| s.items.iter().any(|i| matches!(i, Item::Text { text: t, .. } if t == text));
+        let before = build(&doc);
+        assert!(!before.iter().any(|s| has(s, "Plan de position")), "walls alone print no plan");
+        apply(&mut doc, &Command::Place { floor, what: Placed::Point { point }, x: 500, y: 60 }).unwrap();
+        let after = build(&doc);
+        assert_eq!(after.len(), before.len() + 1);
+        let plan = after.last().unwrap();
+        assert!(has(plan, "Plan de position") && has(plan, "Cuisine") && has(plan, "A"));
+        assert!(has(plan, &format!("Page {n} / {n}", n = after.len())) && has(&after[0], &format!("Page 1 / {}", after.len())));
+        // 10.8 m by 8.8 m with the margin: 1 : 50 is too large for an A4 sheet, 1 : 75 fits.
+        assert!(has(plan, "Échelle 1 : 75"));
+        // The hood is not in the official table: explained on this sheet too.
+        assert_eq!(plan.items.iter().filter(|i| matches!(i, Item::Symbol { key, .. } if key == "hood")).count(), 2);
+        assert!(has(plan, "Hotte"));
+        // The walls stay inside the frame, above the title block.
+        for item in &plan.items {
+            if let Item::Line { x1, y1, x2, y2, color: INK, .. } = item {
+                assert!([*x1, *x2].iter().all(|x| (30.0..=W - 30.0).contains(x)) && [*y1, *y2].iter().all(|y| (62.0..=CY).contains(y)), "{item:?}");
+            }
+        }
+        doc.meta.a3 = true;
+        assert!(has(build(&doc).last().unwrap(), "Échelle 1 : 50"), "a larger sheet takes a larger scale");
     }
 
     #[test]
@@ -315,7 +527,7 @@ mod tests {
         doc.circuits.push(c);
         let labels = crate::labels::compute(&doc);
         let pages = crate::layout::printed(&doc, &labels);
-        let sheets = sheets(&doc, &pages, &crate::listing::rows(&doc, &labels), false, &texts());
+        let sheets = sheets(&doc, &pages, &crate::listing::rows(&doc, &labels), &Entitlements::default(), &texts());
         assert!(sheets[0].items.iter().any(|i| matches!(i, Item::Symbol { key, .. } if key == "hood")));
         assert!(sheets[0].items.iter().any(|i| matches!(i, Item::Text { text, .. } if text == "Hotte")));
     }

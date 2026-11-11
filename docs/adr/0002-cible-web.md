@@ -3,6 +3,7 @@
 - **Statut :** proposé (à confirmer par le prototype de la phase 0)
 - **Date :** 2026-11-10
 - **Complète :** ADR 0001
+- **Section « Offres et limites » remplacée par :** [ADR 0008](0008-licence.md) (11 novembre 2026)
 
 ## Contexte
 
@@ -32,6 +33,8 @@ L'interface ne parle jamais directement à Tauri ni au module WebAssembly : elle
 5. **Hors-ligne d'abord reste vrai sur le web** : le site est une application installable (PWA) qui fonctionne sans réseau après le premier chargement. Aucun serveur n'est nécessaire pour dessiner ni pour exporter.
 
 ## Offres et limites
+
+> **Remplacé le 11 novembre 2026 par l'[ADR 0008](0008-licence.md)** : deux offres seulement (gratuite sans limite de circuits avec la mention « Non valable pour le contrôle », et pro par licence signée), plus d'offre étudiante distincte. Le principe des droits transmis par l'enveloppe et la limite assumée ci-dessous restent valables. Le texte d'origine est gardé pour l'historique.
 
 Les paliers sont décrits par des **droits** (`Entitlements`) transmis au cœur par l'enveloppe : nombre maximal de circuits, filigrane sur le PDF, mention « non valable pour le contrôle », fonctions réservées. Le cœur applique ces droits ; il ne sait pas d'où ils viennent.
 
@@ -64,7 +67,9 @@ Ces chiffres sont des objectifs de départ, à mesurer sur le prototype.
 
 ## Questions ouvertes
 
-- Limites exactes de chaque palier (nombre de circuits, fonctions réservées).
-- Faut-il un compte pour le palier gratuit ? Sans compte, aucune donnée personnelle n'est collectée, ce qui simplifie le RGPD.
-- Vérification du statut étudiant.
-- L'offre professionnelle existe-t-elle aussi sur le web ?
+Tranchées le 11 novembre 2026 par l'[ADR 0008](0008-licence.md), sauf la dernière :
+
+- ~~Limites exactes de chaque palier~~ : aucune limite de circuits ; la mention sur le PDF sépare les offres.
+- ~~Faut-il un compte pour le palier gratuit ?~~ Non, ni pour le gratuit ni pour le pro.
+- ~~Vérification du statut étudiant~~ : sans objet, étudiants et écoles utilisent l'offre gratuite.
+- L'offre professionnelle existe-t-elle aussi sur le web ? Pas au lancement ; question toujours ouverte.

@@ -26,7 +26,7 @@ Lire [README.md](README.md), [docs/03-architecture.md](docs/03-architecture.md) 
 
 ## Produit
 
-Application pour dessiner le **schéma unifilaire** et le **plan de position** d'une installation électrique belge (RGIE / AREI, Livre 1) et exporter un **dossier PDF** prêt pour le contrôle. Deux cibles sur une seule base de code (`docs/adr/0002-cible-web.md`) : application desktop Tauri (Windows, macOS, Linux) et version web en WebAssembly (palier gratuit et offre étudiante). Utilisateurs peu à l'aise avec l'informatique : la simplicité prime.
+Application pour dessiner le **schéma unifilaire** et le **plan de position** d'une installation électrique belge (RGIE / AREI, Livre 1) et exporter un **dossier PDF** prêt pour le contrôle. Deux cibles sur une seule base de code (`docs/adr/0002-cible-web.md`) : application desktop Tauri (Windows, macOS, Linux) et version web en WebAssembly (offre gratuite). Deux offres, gratuite et pro, la pro par une licence signée vérifiée sans réseau (`docs/adr/0008-licence.md`). Utilisateurs peu à l'aise avec l'informatique : la simplicité prime.
 
 ## Direction
 
@@ -64,7 +64,8 @@ Documentation, instructions et interface en français. Code, identifiants et mes
 
 ## Sécurité
 
-- Aucun compte, aucun serveur, aucune authentification à ce jour : le document vit sur la machine (desktop) ou dans le navigateur (web, `localStorage`). Les limites d'offre sont appliquées par le cœur ; côté web elles restent contournables, limite assumée dans `docs/adr/0002-cible-web.md`.
+- Aucun compte, aucun serveur, aucune authentification à ce jour : le document vit sur la machine (desktop) ou dans le navigateur (web, `localStorage`). L'offre (mention sur le PDF) est appliquée par le cœur ; côté web elle reste contournable, limite assumée dans `docs/adr/0002-cible-web.md` et `docs/adr/0008-licence.md`.
+- La clé privée qui signe les licences ne vit jamais dans le dépôt, un journal ou un exemple ; seules les clés publiques sont embarquées (`docs/adr/0008-licence.md`).
 - Un document chargé (fichier, `localStorage`) est une donnée non fiable : le cœur le valide, l'interface n'injecte jamais son contenu comme HTML.
 - Aucun secret dans le code, les exemples, les journaux ou la documentation. Ne jamais lire ni afficher `.env`, `.env.local`, `secrets.json`, certificats de signature (`*.pfx`, `*.p12`, `*.pem`, `*.key`).
 - Pas de publication (crates.io, npm, release, tag) dans le cadre d'une simple vérification.
@@ -78,8 +79,9 @@ Depuis la racine. Aucune CI à ce jour : ces commandes sont la seule vérificati
 | Zone | Commandes |
 | --- | --- |
 | Cœur | `pnpm test` (= `cargo test -p core-model`) |
+| Licence (brique et outil) | `cargo test -p core-license -p license-tool` |
 | Cible web (cœur en WebAssembly + interface) | `pnpm build:web` |
-| Cible desktop | `cargo build -p unifil-desktop` |
+| Cible desktop | `cargo build -p unifil-desktop`, `cargo test -p unifil-desktop` (dont l'absence d'accès réseau, `docs/adr/0006-sans-reseau.md`) |
 
 Un changement d'interface se vérifie aussi à l'écran (`pnpm dev:web`, `pnpm dev:desktop`). Ce qui n'a pas pu être vérifié (outil absent, autre système) est écrit comme tel, jamais présenté comme vérifié.
 

@@ -1,0 +1,164 @@
+<script lang="ts" module>
+  import type { Recent } from './bridge';
+
+  /** Ce que l'accueil demande à l'application : tout ce qui ouvre ou crée un projet passe par elle. */
+  export interface HomeActions {
+    create(template: string | null): void;
+    /** Un projet à partir d'un modèle personnel (son identifiant dans l'enveloppe, son nom). */
+    createPersonal(id: string, name: string): void;
+    open(): void;
+    openRecent(path: string): void;
+    duplicate(r: Recent, mode: 'version' | 'client'): void;
+    pdf(r: Recent): void;
+    resume(): void;
+    download(): void;
+    tour(): void;
+    refresh(): Promise<void>;
+    dismissUnclean(): void;
+    /** La licence a changé (desktop) : redemander la vue, dont l'offre, au cœur. */
+    offerChanged(): Promise<void>;
+  }
+</script>
+
+<script lang="ts">
+  // Écran d'accueil, au lancement et par « Mes projets ». Une barre latérale fine : le travail (Projets, Modèles),
+  // puis la connaissance (Apprendre, RGIE), Réglages tout en bas ; et la page de la section choisie
+  // (docs/adr/0005-accueil.md).
+  import { t } from './i18n';
+  import type { CoreBridge } from './bridge';
+  import type { View } from './types';
+  import Projects from './home/Projects.svelte';
+  import Templates from './home/Templates.svelte';
+  import Learn from './home/Learn.svelte';
+  import Rgie from './home/Rgie.svelte';
+  import Settings from './home/Settings.svelte';
+  import { seenNews, setSeenNews } from './prefs';
+
+  let { bridge, view, recents, canNew, message, unclean, start = 'projects', actions }: {
+    bridge: CoreBridge;
+    view: View;
+    recents: Recent[];
+    /** Web : faux tant que le projet du navigateur a du travail qui n'est pas dans un fichier. */
+    canNew: boolean;
+    message: string;
+    /** Projet ouvert quand Unifil s'est arrêté sans se fermer normalement. */
+    unclean: { path: string; name: string } | null;
+    /** Section ouverte à l'arrivée (les modèles, depuis la carte d'un projet vide ; les réglages, pour saisir sa licence). */
+    start?: 'projects' | 'templates' | 'settings';
+    actions: HomeActions;
+  } = $props();
+
+  type Section = 'projects' | 'templates' | 'learn' | 'rgie' | 'settings';
+  // L'accueil est recréé à chaque retour : `start` ne compte qu'à l'arrivée.
+  // svelte-ignore state_referenced_locally
+  let section = $state<Section>(start);
+  let learnTab = $state<'prepare' | 'symbols' | 'glossary'>('prepare');
+  let rgieTab = $state<'news' | 'rules'>('news');
+
+  // Une pastille discrète sur « RGIE » tant que la dernière nouveauté n'a pas été lue.
+  const newest = $derived(view.reference.changes[0] ?? null);
+  let seen = $state(seenNews());
+  const unseen = $derived(!!newest && newest.date > seen);
+  $effect(() => {
+    if (section === 'rgie' && rgieTab === 'news' && newest && newest.date > seen) {
+      seen = newest.date;
+      setSeenNews(newest.date);
+    }
+  });
+
+  const ICON: Record<Section, string> = {
+    projects: 'M4 6.5h6l1.5 2H20v9.75H4z',
+    templates: 'M4.5 4.5h6.5v6.5H4.5zM13 4.5h6.5v6.5H13zM4.5 13h6.5v6.5H4.5zM13 13h6.5v6.5H13z',
+    learn: 'M3.5 6.5 12 3l8.5 3.5L12 10zM6.5 8v5c0 1.6 2.5 3 5.5 3s5.5-1.4 5.5-3V8M20.5 6.5V12',
+    rgie: 'M6 3.5h9l3 3v14H6zM9 9h6M9 12.5h6M9 16h4',
+    settings: 'M12 9.25a2.75 2.75 0 1 0 0 5.5 2.75 2.75 0 0 0 0-5.5zM12 3.5v2.25M12 18.25v2.25M3.5 12h2.25M18.25 12h2.25M6 6l1.6 1.6M16.4 16.4 18 18M6 18l1.6-1.6M16.4 7.6 18 6',
+  };
+  const TITLE: Record<Section, string> = { projects: 'home.projects', templates: 'templates.title', learn: 'learn.title', rgie: 'home.nav.rgie', settings: 'settings.title' };
+  // Deux groupes séparés par un filet : le travail, puis la connaissance. Réglages tout en bas.
+  const GROUPS: Section[][] = [['projects', 'templates'], ['learn', 'rgie']];
+
+  function go(s: Section, tab?: 'news' | 'rules') {
+    if (tab) rgieTab = tab;
+    section = s;
+  }
+</script>
+
+<div class="home">
+  <aside class="side">
+    <div class="brand">
+      <svg class="logo" viewBox="0 0 32 32" aria-hidden="true">
+        <!-- Même dessin que l'icône de l'application (src-tauri/icons/source/icon.svg). -->
+        <rect width="32" height="32" rx="3.75" />
+        <path d="M16 4.6V10.3M20.6 16H26.2M9.4 10.3L16 21.6V27.5" />
+        <circle cx="9.4" cy="10.3" r="2.3" />
+      </svg>
+      <span class="name">Unifil</span>
+      <span class="ver">{__APP_VERSION__}</span>
+    </div>
+
+    {#snippet item(key: Section)}
+      <button class="nav" class:on={section === key} aria-current={section === key ? 'page' : undefined}
+        onclick={() => go(key, key === 'rgie' && unseen ? 'news' : undefined)}>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d={ICON[key]} /></svg>
+        <span>{t('home.nav.' + key)}</span>
+        {#if key === 'rgie' && unseen}<span class="dot" title={t('news.unseen')} aria-label={t('news.unseen')}></span>{/if}
+      </button>
+    {/snippet}
+
+    <nav>
+      {#each GROUPS as group, g}
+        {#if g > 0}<hr />{/if}
+        {#each group as key}{@render item(key)}{/each}
+      {/each}
+    </nav>
+
+    <nav class="bottom">{@render item('settings')}</nav>
+  </aside>
+
+  <main class="body">
+    {#if section === 'projects'}
+      <Projects {bridge} {view} {recents} {canNew} {message} {unclean} {actions} />
+    {:else}
+      <header class="topbar">
+        <h1>{t(TITLE[section])}</h1>
+        {#if section === 'learn'}<button class="quiet" onclick={actions.tour}>{t('home.tour')}</button>{/if}
+        {#if section === 'rgie'}<span class="aside">{t('rgie.book', { book: view.reference.book, version: view.reference.version, date: view.reference.date.split('-').reverse().join('/') })}</span>{/if}
+      </header>
+      <div class="scroll">
+        {#if section === 'templates'}
+          <Templates {bridge} {canNew} {message} {actions} />
+        {:else if section === 'learn'}
+          <Learn {view} bind:tab={learnTab} />
+        {:else if section === 'rgie'}
+          <Rgie {view} bind:tab={rgieTab} openSource={(url) => bridge.openSource(url)} />
+        {:else}
+          <Settings {bridge} {view} onoffer={actions.offerChanged} />
+        {/if}
+      </div>
+    {/if}
+  </main>
+</div>
+
+<style>
+  /* Deux colonnes séparées par un filet : la navigation et la page. */
+  .home { display: grid; grid-template-columns: 224px minmax(0, 1fr); min-height: 0; background: var(--panel); }
+  .side { display: flex; flex-direction: column; min-height: 0; background: var(--paper); border-right: 1px solid var(--line); }
+  .brand { flex: none; display: flex; align-items: center; gap: 10px; height: var(--bar); padding: 0 16px; border-bottom: 1px solid var(--line); }
+  .logo { width: 28px; height: 28px; flex: none; }
+  .logo rect { fill: var(--accent); }
+  .logo path { fill: none; stroke: #fff; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+  .logo circle { fill: #fff; }
+  .name { font-size: 16px; font-weight: 650; letter-spacing: -0.015em; }
+  .ver { margin-left: auto; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  nav { display: grid; gap: 2px; padding: 8px; }
+  .nav { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 0 8px; border: 0; border-radius: var(--radius); background: transparent; color: var(--text-2); font-weight: 500; text-align: left; }
+  .nav svg { width: 18px; height: 18px; flex: none; fill: none; stroke: var(--muted); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+  .nav:hover { background: #eceff3; }
+  .nav.on { background: #e4e8ee; color: var(--text); font-weight: 600; }
+  .nav.on svg { stroke: var(--text); }
+  nav hr { border: 0; border-top: 1px solid var(--line); margin: 6px 8px; }
+  .bottom { margin-top: auto; border-top: 1px solid var(--line); }
+  .dot { width: 6px; height: 6px; margin-left: auto; margin-right: 4px; border-radius: 50%; background: var(--accent); }
+  .body { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  .scroll { flex: 1; min-height: 0; overflow: auto; }
+</style>

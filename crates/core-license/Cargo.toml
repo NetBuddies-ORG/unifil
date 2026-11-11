@@ -1,0 +1,12 @@
+[package]
+name = "core-license"
+description = "Licence d'Unifil : lit et vérifie une clé signée, sans fichier, réseau ni horloge (docs/adr/0008-licence.md)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+core-model = { path = "../core-model" }
+# Vérification Ed25519 seule : pur Rust, sans dépendance ni hasard (options par défaut retirées), licence MIT,
+# compile pour WebAssembly. Préférée à `ed25519-dalek`, qui tire une dizaine de paquets.
+ed25519-compact = { version = "2.6", default-features = false }
