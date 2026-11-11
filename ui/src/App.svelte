@@ -381,7 +381,15 @@
     return { left: Math.max(8, Math.min(x, window.innerWidth - W - 8)), top: Math.max(8, Math.min(y - 28, window.innerHeight - H - 8)) };
   });
   const grid = $derived(cam ? 24 * cam.k * (cam.k < 0.6 ? 2 : 1) : 24);
-  const worst = $derived(view?.findings.some((f) => f.severity !== 'warning') ? 'bad' : view?.findings.length ? 'warn' : 'ok');
+  // Un seul compte partout (accueil, onglet, barre d'état, dossier) : « à corriger » ne compte que ce qui bloque
+  // le contrôle ; ce qui est seulement à vérifier se dit à part.
+  const toFix = $derived(view?.findings.filter((f) => f.severity !== 'warning').length ?? 0);
+  const toCheck = $derived((view?.findings.length ?? 0) - toFix);
+  const worst = $derived(toFix ? 'bad' : toCheck ? 'warn' : 'ok');
+  const findingsText = $derived([
+    toFix ? t(toFix > 1 ? 'home.toFixN' : 'home.toFix', { n: toFix }) : '',
+    toCheck ? t(toFix ? 'status.toCheckShort' : toCheck > 1 ? 'status.toCheckN' : 'status.toCheck', { n: toCheck }) : '',
+  ].filter(Boolean).join(' · ') || t('findings.none'));
   const focusIn = (node: HTMLElement) => { node.focus({ preventScroll: true }); };
   const kindOf = (key: string): Kind | undefined => view?.catalog.find((k) => k.key === key);
   const letterOf = (id: number | null) => (view && id !== null ? view.labels.circuits[String(id)] ?? '' : '');
@@ -1168,7 +1176,7 @@
   <nav class="steps">
     {#each STEPS as name, i}
       <button class:on={step === name} aria-current={step === name ? 'step' : undefined} onclick={() => (step = name)}>
-        <span class="n">{i + 1}</span>{t('step.' + name)}{#if name === 'installation' && view?.findings.length}<span class="badge">{view.findings.length}</span>{/if}
+        <span class="n">{i + 1}</span>{t('step.' + name)}{#if name === 'installation' && (toFix || toCheck)}<span class="badge" class:warn={!toFix} title={findingsText}>{toFix || toCheck}</span>{/if}
       </button>
     {/each}
   </nav>
@@ -1594,7 +1602,7 @@
       <footer class="status">
         <div class="pin">
           <button class="checks {worst}" aria-expanded={findingsOpen} title={t('status.findings')} onclick={() => { findingsOpen = !findingsOpen; helpOpen = false; }}>
-            <i></i>{view.findings.length ? t(view.findings.length > 1 ? 'home.toFixN' : 'home.toFix', { n: view.findings.length }) : t('findings.none')}
+            <i></i>{findingsText}
             <svg class="chev" class:open={findingsOpen} viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6" /></svg>
           </button>
           {#if findingsOpen}
@@ -1726,6 +1734,8 @@
   .steps .n { font-size: 13px; font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; }
   .steps .badge { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; font-weight: 600; color: var(--err); font-variant-numeric: tabular-nums; }
   .steps .badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--err); }
+  .steps .badge.warn { color: var(--warn); }
+  .steps .badge.warn::before { background: #d97706; }
   .remindwrap { position: relative; z-index: 25; height: 0; }
   .remind { position: absolute; z-index: 7; top: 8px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; padding: 4px 4px 4px 14px; border: 1px solid #ecd9a8; border-radius: var(--radius); background: #fdf6e3; color: #5c3d00; font-size: 13px; width: max-content; max-width: min(640px, calc(100vw - 32px)); animation: remind-in .2s ease-out; }
   @keyframes remind-in { from { opacity: 0; transform: translate(-50%, -6px); } }
