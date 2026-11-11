@@ -22,6 +22,8 @@ Modèle, commandes, annuler/rétablir, format de fichier, enregistrement automat
 
 Niveaux, fond de plan importé, pièces simples, liste « à placer », ajout depuis le plan, sélection croisée, légende automatique. Dossier PDF complet.
 
+État au 11 novembre 2026 : lot 1 réalisé (`docs/adr/0009-plan-de-position.md`) — un niveau, murs tracés, noms de pièces, liste « à placer », feuille du dossier avec légende. Restent : plusieurs niveaux, portes et fenêtres, fond de plan importé, ajout depuis le plan, sélection croisée.
+
 **Terminé quand** un dossier complet est soumis à un contrôle réel.
 
 ## Phase 3 — Assistant et aide à la conformité

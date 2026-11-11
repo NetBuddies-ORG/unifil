@@ -1,9 +1,9 @@
 //! The position plan: the second view of the single model (docs/adr/0009-plan-de-position.md).
 //! A point exists once; the plan shows it through placements. Walls and room names only describe the
-//! dwelling. Everything is in centimetres, as integers: the plan is proportioned without imposing a scale
-//! (the RGIE asks for a plan "to scale" and fixes none, 3.1.2.3 a).
+//! dwelling. Everything is in centimetres, as integers: the plan is proportioned, and printed at a round scale
+//! (the RGIE defines a plan as drawn "à l'échelle", chapter 2.12, and fixes no scale).
 //!
-//! What has to be placed is derived, never stored: the board, each identical item of a point (a light "x3"
+//! What has to be placed is derived, never stored: each board, each identical item of a point (a light "x3"
 //! is placed three times), and each switch symbol of a light. Board devices stay in the board.
 
 use std::collections::HashMap;
@@ -40,7 +40,7 @@ pub fn length_cm(x1: i32, y1: i32, x2: i32, y2: i32) -> u32 {
 /// How many symbols `what` puts on the plan; 0 when it is not (or no longer) something to place.
 pub fn wanted(doc: &Document, what: Placed) -> u32 {
     match what {
-        Placed::Board => 1,
+        Placed::Board { board } => u32::from(doc.board(board).is_some()),
         Placed::Point { point } => doc.point(point).filter(|p| catalog::kind(&p.kind).is_some()).map_or(0, |p| p.quantity),
         Placed::Control { point } => doc
             .point(point)
@@ -162,7 +162,7 @@ pub struct PlanScene {
 
 fn drawing(doc: &Document, what: Placed) -> (String, String) {
     match what {
-        Placed::Board => (String::from("board"), String::from("plan.board")),
+        Placed::Board { .. } => (String::from("board"), String::from("plan.board")),
         Placed::Point { point } => match doc.point(point) {
             Some(p) => {
                 let flags = p.socket_flags();
@@ -180,14 +180,14 @@ fn drawing(doc: &Document, what: Placed) -> (String, String) {
 
 fn label(labels: &Labels, what: Placed) -> String {
     match what {
-        Placed::Board => String::new(),
+        Placed::Board { board } => labels.boards.get(&board).cloned().unwrap_or_default(),
         Placed::Point { point } | Placed::Control { point } => labels.points.get(&point).cloned().unwrap_or_default(),
     }
 }
 
-/// Everything the installation puts on the plan, in the order of the single-line diagram, the board first.
+/// Everything the installation puts on the plan, in the order of the single-line diagram, the boards first.
 pub fn everything(doc: &Document) -> Vec<Placed> {
-    let mut out = vec![Placed::Board];
+    let mut out: Vec<Placed> = doc.ordered_boards().iter().map(|b| Placed::Board { board: b.id }).collect();
     for c in doc.ordered_circuits() {
         for p in &c.points {
             out.push(Placed::Point { point: p.id });

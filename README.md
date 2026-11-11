@@ -61,6 +61,7 @@ Ce que le prototype fait, sur les deux cibles avec le même cœur et la même in
 - plan de position (`docs/adr/0009-plan-de-position.md`) : un niveau, murs tracés segment par segment avec leur mesure, noms de pièces, liste « À placer » tenue par le cœur (tableau, points, interrupteurs), mêmes repères que l'unifilaire, signalement de ce qui reste à placer ;
 - dossier paginé (A4 ou A3) : feuilles du schéma, légende, liste des circuits, plan de position à une échelle ronde, cartouche ; composé par le cœur et exporté en PDF vectoriel par le cœur, identique à l'aperçu (`docs/adr/0004-pdf-vectoriel.md`) ;
 - offre appliquée par le cœur (`docs/adr/0008-licence.md`) : version web gratuite, sans limite, avec la mention « Non valable pour le contrôle » sur chaque feuille ; desktop en offre gratuite tant qu'aucune licence n'est collée dans Réglages > « Ma licence » (clé signée, vérifiée sans réseau ; les clés s'émettent avec l'outil `unifil-license`, aucune clé de signature de production n'existe encore) ;
+- sous-tableaux alimentés par un circuit d'un autre tableau, sur trois niveaux, une feuille par tableau dans le dossier, et câble d'arrivée du compteur au tableau principal (`docs/adr/0010-tableaux.md`) ;
 - fichier `.unifil` (`docs/adr/0003-fichier-unifil.md`) : sur desktop, chaque projet est un fichier enregistré automatiquement (par défaut dans `Documents/Unifil`) ; au lancement, un écran d'accueil (`docs/adr/0005-accueil.md`) : projets récents avec miniature et état du contrôle, modèles de départ (intégrés, et modèles personnels enregistrés depuis un projet, `docs/adr/0007-modeles-personnels.md`), section « Apprendre » (préparer le contrôle, symboles, règles, glossaire), « Mes informations » pour le cadre, visite guidée ; sur le web, le navigateur garde le travail, et le même fichier se télécharge et s'ouvre.
 
 Vérifié : version web manipulée dans le navigateur ; version desktop compilée et lancée sous Windows, sans manipulation complète de la fenêtre. Le 11 novembre 2026, sous macOS : version web, PDF produit par le cœur et rendu par l'aperçu de macOS, démarrage du desktop. Non vérifié : Linux, impression sur papier, enregistrement du PDF et du projet depuis la fenêtre desktop.
@@ -73,5 +74,5 @@ Ce qui reste à porter depuis la maquette :
 - circuits tout faits et réglages rapides ;
 - prise commandée par un interrupteur séparé, raccourcis de bibliothèque (« Prise étanche »…), texte libre ;
 - signatures, version automatique, saut de page manuel ;
-- bibliothèque élargie (alarme, parlophonie, domotique), plusieurs tableaux ;
+- bibliothèque élargie (alarme, parlophonie, domotique) ;
 - traductions NL et DE.

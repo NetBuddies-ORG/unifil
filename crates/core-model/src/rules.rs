@@ -91,9 +91,10 @@ pub const REFERENCE: Reference = Reference {
     rules: &[
         Rule { code: "title_block", reference: "3.1.2.1 a", verified: true, since: "2026-11-10", page: 61 },
         Rule { code: "points_to_place", reference: "3.1.2.3 a", verified: true, since: "2026-11-11", page: 65 },
-        Rule { code: "needs_30ma", reference: "4.2.4.3 b", verified: true, since: "2026-11-10", page: 101 },
-        Rule { code: "too_many_circuits", reference: "4.2.4.3 b", verified: true, since: "2026-11-10", page: 101 },
-        Rule { code: "breaker_too_high", reference: "4.4.1.4, tableau 4.11", verified: true, since: "2026-11-10", page: 117 },
+        Rule { code: "needs_30ma", reference: "4.2.4.3 b", verified: true, since: "2026-11-11", page: 101 },
+        Rule { code: "too_many_circuits", reference: "4.2.4.3 b", verified: true, since: "2026-11-11", page: 101 },
+        Rule { code: "too_many_circuits_downstream", reference: "4.2.4.3 b", verified: false, since: "2026-11-11", page: 101 },
+        Rule { code: "breaker_too_high", reference: "4.4.1.4, tableau 4.11", verified: true, since: "2026-11-11", page: 117 },
         Rule { code: "socket_section_too_small", reference: "5.2.1.2", verified: true, since: "2026-11-10", page: 129 },
         Rule { code: "dedicated_not_alone", reference: "5.2.1.2", verified: true, since: "2026-11-11", page: 129 },
         Rule { code: "heating_not_dedicated", reference: "5.2.1.2", verified: true, since: "2026-11-11", page: 129 },
@@ -104,7 +105,7 @@ pub const REFERENCE: Reference = Reference {
         Rule { code: "one_lighting_circuit", reference: "5.3.5.2 b", verified: true, since: "2026-11-11", page: 167 },
         Rule { code: "socket_without_earth", reference: "5.3.5.2 b", verified: true, since: "2026-11-11", page: 167 },
         Rule { code: "head_rating_too_low", reference: "5.3.5.3 a", verified: true, since: "2026-11-10", page: 168 },
-        Rule { code: "charger_own_differential", reference: "7.22.4.1 b", verified: true, since: "2026-11-10", page: 250 },
+        Rule { code: "charger_own_differential", reference: "7.22.4.1 b", verified: true, since: "2026-11-11", page: 250 },
     ],
     changes: CHANGES,
 };
@@ -114,6 +115,7 @@ pub const REFERENCE: Reference = Reference {
 /// An entry that was not read in the official text stays `verified: false` and says so on screen; the summaries
 /// (`change.*` texts) only say what was read.
 pub const CHANGES: &[Change] = &[
+    Change { key: "unifil_boards", kind: "unifil", date: "2026-11-11", in_force: None, reference: "2.6.1, 3.1.2.1 a, 4.2.4.3 b, 4.4.1.4", source: "Unifil", url: "", verified: true, rule: Some("too_many_circuits") },
     Change { key: "unifil_position_plan", kind: "unifil", date: "2026-11-11", in_force: None, reference: "3.1.2.3 a", source: "Unifil", url: "", verified: true, rule: Some("points_to_place") },
     Change { key: "unifil_socket_options", kind: "unifil", date: "2026-11-11", in_force: None, reference: "5.3.5.2 b, tableau 2.23", source: "Unifil", url: "", verified: true, rule: Some("socket_without_earth") },
     Change { key: "unifil_rules_review", kind: "unifil", date: "2026-11-11", in_force: None, reference: "5.2.1.2, 5.3.5.2 b", source: "Unifil", url: "", verified: true, rule: None },
@@ -170,8 +172,21 @@ pub fn max_breaker_a(section_x10: u32) -> Option<u32> {
         40 => Some(25),
         60 => Some(40),
         100 => Some(63),
+        160 => Some(80),
+        250 => Some(100),
+        350 => Some(125),
         _ => None,
     }
+}
+
+/// A final circuit: one that feeds no sub-board.
+fn terminal(doc: &Document, c: &Circuit) -> bool {
+    doc.fed_board(c.id).is_none()
+}
+
+/// The differential of 30 mA or less nearest upstream of a circuit, across boards.
+fn nearest_30ma<'a>(doc: &'a Document, c: &Circuit) -> Option<&'a Differential> {
+    doc.upstream(c).into_iter().find(|d| d.sensitivity_ma <= 30)
 }
 
 /// Findings about the dossier of one dwelling (title block, position plan), not about the installation drawn:
@@ -217,10 +232,12 @@ pub fn check(doc: &Document) -> Vec<Finding> {
         if sockets > 0 && c.section_x10 < 25 {
             on_circuit("socket_section_too_small", "5.2.1.2", c, c.section_x10, 25);
         }
-        let diff = doc.differential(c.differential);
-        // 4.2.4.3 b: sockets, lighting and water-using machines behind 30 mA at most.
-        if kinds(c).any(|k| k.socket || k.light || k.water) && diff.is_some_and(|d| d.sensitivity_ma > 30) {
-            on_circuit("needs_30ma", "4.2.4.3 b", c, diff.map_or(0, |d| d.sensitivity_ma), 30);
+        let near = nearest_30ma(doc, c);
+        // 4.2.4.3 b: sockets, lighting and water-using machines behind 30 mA at most, in their board or in a
+        // board upstream (a sub-board needs no differential of its own).
+        if kinds(c).any(|k| k.socket || k.light || k.water) && near.is_none() {
+            let nearest = doc.upstream(c).first().map_or(0, |d| d.sensitivity_ma);
+            on_circuit("needs_30ma", "4.2.4.3 b", c, nearest, 30);
         }
         // 5.2.1.2: dedicated circuits. A machine named in the text (and a charging point, 7.22) is alone on its
         // circuit; a junction box on the way is allowed (the cooker of figure 3.1 goes through one).
@@ -240,25 +257,37 @@ pub fn check(doc: &Document) -> Vec<Finding> {
         if appliances > 1 && !alone_broken && !heating_broken && kinds(c).any(|k| k.high_power) {
             warnings.push(Finding { severity: Severity::Warning, code: "may_need_dedicated", reference: "5.2.1.2", verified: true, circuit: Some(c.id), differential: None, value: appliances, limit: 1 });
         }
-        // 7.22.4.1 b: a charging point has its own differential of 30 mA at most.
+        // 7.22.4.1 b: a charging point has its own differential of 30 mA at most: the nearest one upstream protects
+        // no other final circuit, sub-boards included.
         if kinds(c).any(|k| k.charger) {
-            let shared = doc.circuits.iter().filter(|x| x.differential == c.differential).count() as u32;
-            if shared > 1 || diff.is_some_and(|d| d.sensitivity_ma > 30) {
-                on_circuit("charger_own_differential", "7.22.4.1 b", c, shared, 1);
+            let shared = near.map_or(0, |d| doc.circuits.iter().filter(|x| terminal(doc, x) && nearest_30ma(doc, x).is_some_and(|n| n.id == d.id)).count() as u32);
+            if near.is_none() || shared > 1 {
+                on_circuit("charger_own_differential", "7.22.4.1 b", c, shared.max(1), 1);
             }
         }
     }
+    let main = doc.main_board();
     for d in &doc.differentials {
         let mut on_diff = |code: &'static str, reference: &'static str, value: u32, limit: u32| {
             out.push(Finding { severity: Severity::Error, code, reference, verified: true, circuit: None, differential: Some(d.id), value, limit });
         };
-        // 4.2.4.3 b: at most eight final circuits behind a differential of 30 mA or less.
-        let n = doc.circuits.iter().filter(|c| c.differential == d.id).count() as u32;
-        if d.sensitivity_ma <= 30 && n > 8 {
-            on_diff("too_many_circuits", "4.2.4.3 b", n, 8);
+        // 4.2.4.3 b: at most eight final circuits behind a differential of 30 mA or less: those for which it is the
+        // nearest one upstream, sub-boards included. A feed is not a final circuit.
+        if d.sensitivity_ma <= 30 {
+            let n = doc.circuits.iter().filter(|c| terminal(doc, c) && nearest_30ma(doc, c).is_some_and(|x| x.id == d.id)).count() as u32;
+            if n > 8 {
+                on_diff("too_many_circuits", "4.2.4.3 b", n, 8);
+            } else {
+                // Whether the circuits of a sub-board with its own 30 mA count too is an open question: a warning.
+                let all = doc.circuits.iter().filter(|c| terminal(doc, c) && doc.upstream(c).iter().any(|x| x.id == d.id)).count() as u32;
+                if all > 8 {
+                    warnings.push(Finding { severity: Severity::Warning, code: "too_many_circuits_downstream", reference: "4.2.4.3 b", verified: false, circuit: None, differential: Some(d.id), value: all, limit: 8 });
+                }
+            }
         }
-        // 5.3.5.3 a: the head differential carries at least 40 A.
-        if d.parent.is_none() && d.rating_a < 40 {
+        // 5.3.5.3 a: the head differential carries at least 40 A. Only the one with nothing of the installation
+        // upstream: the head of the main board, not that of a sub-board.
+        if d.parent.is_none() && d.board == main && d.rating_a < 40 {
             on_diff("head_rating_too_low", "5.3.5.3 a", d.rating_a, 40);
         }
     }
@@ -280,6 +309,12 @@ pub fn check(doc: &Document) -> Vec<Finding> {
         }
         if c.cable == "VOB" && !catalog::laying(&c.laying).is_some_and(|l| l.conduit) {
             out.push(warn("wires_need_conduit"));
+        }
+        // A breaker of a sub-board stronger than the one feeding the board: no article forbids it, it is most often
+        // a typing mistake.
+        let feed = doc.board_of(c).and_then(|b| doc.board(b)).and_then(|b| b.feed).and_then(|f| doc.circuit(f));
+        if let Some(f) = feed.filter(|f| c.breaker_a > f.breaker_a) {
+            out.push(Finding { value: c.breaker_a, limit: f.breaker_a, ..warn("breaker_above_feed") });
         }
     }
     // 3.1.2.1 a: what every sheet must state. The VAT number only applies to those who have one: a warning.
@@ -332,7 +367,8 @@ mod tests {
         assert_eq!(to_place(&d), Some((Severity::Warning, 2, "3.1.2.3 a")));
         let (floor, point) = (d.floors[0].id, d.circuits[0].points[0].id);
         apply(&mut d, &Command::Place { floor, what: Placed::Point { point }, x: 100, y: 100 }).unwrap();
-        apply(&mut d, &Command::Place { floor, what: Placed::Board, x: 300, y: 100 }).unwrap();
+        let board = d.main_board();
+        apply(&mut d, &Command::Place { floor, what: Placed::Board { board }, x: 300, y: 100 }).unwrap();
         assert_eq!(to_place(&d), None);
     }
 

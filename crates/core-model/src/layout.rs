@@ -30,7 +30,7 @@ const DEVICE_W: f32 = 28.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub struct Target {
-    /// "meter", "differential", "circuit", "point" or "surge".
+    /// "meter", "board", "differential", "circuit", "point" or "surge".
     pub t: &'static str,
     pub id: Id,
 }
@@ -68,11 +68,15 @@ pub struct Text {
 }
 
 /// "Continued on sheet n" (`to`) or "continued from sheet n"; `detail` names what continues (a differential).
+/// `key` replaces the usual sentence: "ref.board" (this feed goes to board `detail`, sheet n) or "ref.feed"
+/// (this board is fed by circuit `detail`, sheet n).
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct PageRef {
     pub to: bool,
     pub page: u32,
     pub detail: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub key: Option<&'static str>,
 }
 
 /// Where a sheet ends, shown as a dashed line while editing.
@@ -155,42 +159,72 @@ pub struct Scene {
     /// Sheet number and count, starting at 1.
     pub page: u32,
     pub pages: u32,
+    /// Name of the sub-board drawn on this printed sheet; empty for the main board and while editing.
+    pub board: String,
 }
 
 enum Col<'a> {
     Circuit(&'a Circuit),
-    /// Placeholder under a differential that has no circuit yet.
+    /// Placeholder under a differential that has no circuit yet, or in a sub-board that has nothing yet.
     Empty(Id),
 }
 
+/// A bus and the columns hanging on it: a differential, or (`diff == None`) the feed of a sub-board for the
+/// circuits that sit right on it.
 struct Span<'a> {
-    diff: &'a Differential,
+    diff: Option<&'a Differential>,
+    /// The differential, or the sub-board: what a "+" on this bus adds a circuit to.
+    holder: Id,
     first: usize,
     last: usize,
     children: Vec<Span<'a>>,
 }
 
-fn columns(doc: &Document) -> (Vec<Col<'_>>, Vec<Span<'_>>) {
+/// One board: its columns `first..=last`, drawn after its own supply line. Boards never share a printed sheet.
+struct Block<'a> {
+    board: &'a Board,
+    first: usize,
+    last: usize,
+    heads: Vec<Span<'a>>,
+}
+
+fn columns(doc: &Document) -> (Vec<Col<'_>>, Vec<Block<'_>>) {
     let mut cols = Vec::new();
-    let mut heads = Vec::new();
-    for head in doc.differentials.iter().filter(|d| d.parent.is_none()) {
-        let first = cols.len();
-        cols.extend(doc.circuits.iter().filter(|c| c.differential == head.id).map(Col::Circuit));
-        let mut children = Vec::new();
-        for child in doc.differentials.iter().filter(|d| d.parent == Some(head.id)) {
-            let c_first = cols.len();
-            cols.extend(doc.circuits.iter().filter(|c| c.differential == child.id).map(Col::Circuit));
-            if cols.len() == c_first {
-                cols.push(Col::Empty(child.id));
+    let mut blocks = Vec::new();
+    for board in doc.ordered_boards() {
+        let block_first = cols.len();
+        let mut heads = Vec::new();
+        let heads_here: Vec<&Differential> = doc.differentials.iter().filter(|d| d.parent.is_none() && d.board == board.id).collect();
+        // Circuits right on a sub-board's feed come first. An empty sub-board shows one place, below.
+        let direct: Vec<&Circuit> = doc.circuits.iter().filter(|c| c.differential == board.id).collect();
+        if !direct.is_empty() {
+            let first = cols.len();
+            cols.extend(direct.into_iter().map(Col::Circuit));
+            heads.push(Span { diff: None, holder: board.id, first, last: cols.len() - 1, children: vec![] });
+        }
+        for head in heads_here {
+            let first = cols.len();
+            cols.extend(doc.circuits.iter().filter(|c| c.differential == head.id).map(Col::Circuit));
+            let mut children = Vec::new();
+            for child in doc.differentials.iter().filter(|d| d.parent == Some(head.id)) {
+                let c_first = cols.len();
+                cols.extend(doc.circuits.iter().filter(|c| c.differential == child.id).map(Col::Circuit));
+                if cols.len() == c_first {
+                    cols.push(Col::Empty(child.id));
+                }
+                children.push(Span { diff: Some(child), holder: child.id, first: c_first, last: cols.len() - 1, children: vec![] });
             }
-            children.push(Span { diff: child, first: c_first, last: cols.len() - 1, children: vec![] });
+            if cols.len() == first {
+                cols.push(Col::Empty(head.id));
+            }
+            heads.push(Span { diff: Some(head), holder: head.id, first, last: cols.len() - 1, children });
         }
-        if cols.len() == first {
-            cols.push(Col::Empty(head.id));
+        if cols.len() == block_first {
+            cols.push(Col::Empty(board.id));
         }
-        heads.push(Span { diff: head, first, last: cols.len() - 1, children });
+        blocks.push(Block { board, first: block_first, last: cols.len() - 1, heads });
     }
-    (cols, heads)
+    (cols, blocks)
 }
 
 /// Symbols drawn for this point on its row, and the advance between them.
@@ -225,9 +259,23 @@ fn fr(value: f32) -> String {
     s.trim_end_matches('0').trim_end_matches('.').replace('.', ",")
 }
 
+/// Conductors of a circuit's cable, earth included.
+pub fn conductors(doc: &Document, c: &Circuit) -> u8 {
+    if c.three_phase { doc.network.three_phase_conductors() } else { 3 }
+}
+
 pub fn cable_text(doc: &Document, c: &Circuit) -> String {
-    let conductors = if c.three_phase { doc.network.three_phase_conductors() } else { 3 };
-    format!("{} {}G{}", c.cable, conductors, fr(c.section_x10 as f32 / 10.0))
+    format!("{} {}G{}", c.cable, conductors(doc, c), fr(c.section_x10 as f32 / 10.0))
+}
+
+/// The cable from the meter to the main board, without its earth conductor ("X", as in figure 3.1: "XVB 4X10").
+pub fn supply_text(doc: &Document) -> String {
+    let conductors = match doc.network {
+        Network::Mono230 => 2,
+        Network::Tri230 => 3,
+        Network::Tri400N => 4,
+    };
+    format!("{} {}X{}", doc.supply.cable, conductors, fr(doc.supply.section_x10 as f32 / 10.0))
 }
 
 /// One printed sheet of the diagram: columns `first..=last`.
@@ -241,15 +289,15 @@ pub struct Sheet {
 const PAGE_W: f32 = 1063.0;
 const MIN_SCALE: f32 = 0.75;
 
-/// Splits the diagram into sheets: a head differential stays whole if it fits, otherwise the cut falls
-/// between its child differentials, and between two circuits only as a last resort.
+/// Splits the diagram into sheets. Each board starts on a sheet of its own. Within a board, a head differential
+/// stays whole if it fits, otherwise the cut falls between its child differentials, and between two circuits
+/// only as a last resort.
 pub fn sheets(doc: &Document) -> Vec<Sheet> {
-    let (cols, heads) = columns(doc);
+    let (cols, blocks) = columns(doc);
     let w: Vec<f32> = cols.iter().map(col_width).collect();
     let min_scale = if doc.meta.a3 { MIN_SCALE / 1.414 } else { MIN_SCALE };
     let max_w = PAGE_W / min_scale - X0 - 40.0;
     let width = |a: usize, b: usize| w[a..=b].iter().sum::<f32>();
-    let mut units: Vec<(usize, usize)> = Vec::new();
     let split = |units: &mut Vec<(usize, usize)>, a: usize, b: usize| {
         let mut start = a;
         for i in a..=b {
@@ -260,24 +308,32 @@ pub fn sheets(doc: &Document) -> Vec<Sheet> {
         }
         units.push((start, b));
     };
-    for h in &heads {
-        if width(h.first, h.last) <= max_w {
-            units.push((h.first, h.last));
-            continue;
-        }
-        let first_child = h.children.first().map_or(h.last + 1, |c| c.first);
-        if first_child > h.first {
-            split(&mut units, h.first, first_child - 1);
-        }
-        for c in &h.children {
-            split(&mut units, c.first, c.last);
-        }
-    }
     let mut out: Vec<Sheet> = Vec::new();
-    for (a, b) in units {
-        match out.last_mut() {
-            Some(last) if width(last.first, b) <= max_w => last.last = b,
-            _ => out.push(Sheet { first: a, last: b }),
+    for block in &blocks {
+        let mut units: Vec<(usize, usize)> = Vec::new();
+        for h in &block.heads {
+            if width(h.first, h.last) <= max_w {
+                units.push((h.first, h.last));
+                continue;
+            }
+            let first_child = h.children.first().map_or(h.last + 1, |c| c.first);
+            if first_child > h.first {
+                split(&mut units, h.first, first_child - 1);
+            }
+            for c in &h.children {
+                split(&mut units, c.first, c.last);
+            }
+        }
+        if units.is_empty() {
+            units.push((block.first, block.last));
+        }
+        let start = out.len();
+        for (a, b) in units {
+            let fresh = out.len() == start;
+            match out.last_mut() {
+                Some(last) if !fresh && width(last.first, b) <= max_w => last.last = b,
+                _ => out.push(Sheet { first: a, last: b }),
+            }
         }
     }
     out
@@ -294,24 +350,41 @@ pub fn printed(doc: &Document, labels: &Labels) -> Vec<Scene> {
     (0..all.len()).map(|i| build(doc, labels, Some((i, &all)))).collect()
 }
 
+/// Room between two boards while editing.
+const BOARD_GAP: f32 = 60.0;
+
 fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Scene {
-    let (cols, heads) = columns(doc);
+    let (cols, blocks) = columns(doc);
     let interactive = page.is_none();
     let (a, b) = match page {
         Some((i, all)) => (all[i].first, all[i].last),
         None => (0, cols.len().saturating_sub(1)),
     };
     let index = page.map_or(0, |(i, _)| i);
-    let first_sheet = index == 0;
     let in_range = |i: usize| i >= a && i <= b;
-    // Only the columns of this sheet take room.
+    let block_here = |bl: &Block| bl.last >= a && bl.first <= b;
+    // Only the columns of this sheet take room; each board drawn here is preceded by its supply (meter, or feed).
     let mut xs = Vec::with_capacity(cols.len() + 1);
+    // Right edge of each column, before the room left for the next board.
+    let mut ends = Vec::with_capacity(cols.len());
+    let mut starts: Vec<f32> = vec![0.0; blocks.len()];
     let mut acc = X0;
+    let mut drawn = 0;
     for (i, col) in cols.iter().enumerate() {
+        if let Some(k) = blocks.iter().position(|bl| bl.first == i) {
+            if block_here(&blocks[k]) {
+                if drawn > 0 {
+                    acc += BOARD_GAP + X0;
+                }
+                starts[k] = acc - X0;
+                drawn += 1;
+            }
+        }
         xs.push(acc);
         if in_range(i) {
             acc += col_width(col);
         }
+        ends.push(acc);
     }
     xs.push(acc);
     let x_right = acc;
@@ -326,102 +399,155 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
 
     let wire = |s: &mut Scene, x1: f32, y1: f32, x2: f32, y2: f32, class: &'static str| s.lines.push(Line { x1, y1, x2, y2, class });
     let text = |s: &mut Scene, x: f32, y: f32, t: String, anchor: &'static str, vertical: bool, bold: bool| s.texts.push(Text { x, y, text: t, anchor, vertical, bold, page_ref: None });
-    let page_ref = |s: &mut Scene, x: f32, y: f32, to: bool, page: u32, detail: String, anchor: &'static str| {
-        s.texts.push(Text { x, y, text: String::new(), anchor, vertical: false, bold: false, page_ref: Some(PageRef { to, page, detail }) })
+    let page_ref = |s: &mut Scene, x: f32, y: f32, to: bool, page: u32, detail: String, anchor: &'static str, key: Option<&'static str>| {
+        s.texts.push(Text { x, y, text: String::new(), anchor, vertical: false, bold: false, page_ref: Some(PageRef { to, page, detail, key }) })
     };
+    let symbol = |s: &mut Scene, x: f32, y: f32, scale: f32, kind: &str| s.symbols.push(Symbol { x, y, scale, kind: kind.into(), inline: false, per_box: 1, vertical: false, opts: String::new() });
     let poles = doc.network.poles();
-
-    // Supply: meter, earth and surge arrester on the first sheet; a cross-reference on the others.
-    let meter = Target { t: "meter", id: 0 };
-    let heads_here: Vec<&Span> = heads.iter().filter(|h| in_range(h.first)).collect();
-    let more_heads = heads.iter().any(|h| h.first > b);
-    if first_sheet {
-        s.symbols.push(Symbol { x: 16.0, y: Y_SUPPLY - 20.0, scale: 1.0, kind: "meter".into(), inline: false, per_box: 1, vertical: false, opts: String::new() });
-        s.symbols.push(Symbol { x: 76.0, y: Y_SUPPLY + 36.0, scale: 1.0, kind: "earth".into(), inline: false, per_box: 1, vertical: false, opts: String::new() });
-        if doc.surge {
-            // Surge arrester: between the supply line and the earth.
-            wire(&mut s, 128.0, Y_SUPPLY, 128.0, Y_SUPPLY + 13.6, "wire");
-            wire(&mut s, 128.0, Y_SUPPLY + 30.4, 128.0, Y_SUPPLY + 46.0, "wire");
-            wire(&mut s, 128.0, Y_SUPPLY + 46.0, 96.0, Y_SUPPLY + 46.0, "wire");
-            s.symbols.push(Symbol { x: 116.0, y: Y_SUPPLY + 10.0, scale: 0.6, kind: "surge_arrester".into(), inline: false, per_box: 1, vertical: false, opts: String::new() });
-            s.hits.push(Hit { x: 112.0, y: Y_SUPPLY + 6.0, w: 32.0, h: 46.0, target: Target { t: "surge", id: 0 } });
-        }
-        text(&mut s, 36.0, Y_SUPPLY + 32.0, doc.network.text().to_string(), "middle", false, false);
-        s.hits.push(Hit { x: 4.0, y: Y_SUPPLY - 24.0, w: 64.0, h: 66.0, target: meter });
-    } else if !heads_here.is_empty() {
-        page_ref(&mut s, 20.0, Y_SUPPLY - 8.0, false, index as u32, String::new(), "start");
-    }
-    if let Some(last) = heads_here.last() {
-        let x_end = if more_heads { x_right + 10.0 } else { xs[last.first] };
-        wire(&mut s, if first_sheet { 49.0 } else { 20.0 }, Y_SUPPLY, x_end, Y_SUPPLY, "wire");
-        if more_heads {
-            page_ref(&mut s, x_right + 10.0, Y_SUPPLY - 8.0, true, index as u32 + 2, String::new(), "end");
-        }
-    }
-    if interactive {
-        let last_head_x = heads.last().map_or(X0, |h| xs[h.first]);
-        wire(&mut s, last_head_x, Y_SUPPLY, x_right - 26.0, Y_SUPPLY, "ghost");
-        s.plus.push(Plus { x: x_right - 14.0, y: Y_SUPPLY, r: 12.0, target: meter });
-    }
-
     let sheet_of = |col: usize| page.map_or(0, |(_, all)| all.iter().position(|sh| col >= sh.first && col <= sh.last).unwrap_or(0));
-    let differential = |s: &mut Scene, span: &Span, y_top: f32, y_bus: f32| {
-        if span.last.min(b) < span.first.max(a) {
-            return; // nothing of this differential on this sheet
+    let col_of = |id: Id| cols.iter().position(|c| matches!(c, Col::Circuit(c) if c.id == id));
+    let main = doc.main_board();
+
+    for (k, block) in blocks.iter().enumerate() {
+        if !block_here(block) {
+            continue;
         }
-        let (d, x, here) = (span.diff, xs[span.first], in_range(span.first));
-        let target = Target { t: "differential", id: d.id };
-        let rating = format!("{}/{}A", d.rating_a, fr(d.sensitivity_ma as f32 / 1000.0));
+        let x0 = starts[k];
+        if !interactive {
+            s.board = block.board.name.clone();
+        }
+        let block_start = in_range(block.first);
+        let heads_here: Vec<&Span> = block.heads.iter().filter(|h| in_range(h.first)).collect();
+        let more_heads = block.heads.iter().any(|h| h.first > b);
+        let supply_target = if block.board.id == main { Target { t: "meter", id: 0 } } else { Target { t: "board", id: block.board.id } };
+        if block_start && block.board.id == main {
+            // Supply: meter, its cable to the board, earth and surge arrester.
+            symbol(&mut s, x0 + 16.0, Y_SUPPLY - 20.0, 1.0, "meter");
+            symbol(&mut s, x0 + 76.0, Y_SUPPLY + 36.0, 1.0, "earth");
+            if doc.surge {
+                // Surge arrester: between the supply line and the earth.
+                wire(&mut s, x0 + 128.0, Y_SUPPLY, x0 + 128.0, Y_SUPPLY + 13.6, "wire");
+                wire(&mut s, x0 + 128.0, Y_SUPPLY + 30.4, x0 + 128.0, Y_SUPPLY + 46.0, "wire");
+                wire(&mut s, x0 + 128.0, Y_SUPPLY + 46.0, x0 + 96.0, Y_SUPPLY + 46.0, "wire");
+                symbol(&mut s, x0 + 116.0, Y_SUPPLY + 10.0, 0.6, "surge_arrester");
+                s.hits.push(Hit { x: x0 + 112.0, y: Y_SUPPLY + 6.0, w: 32.0, h: 46.0, target: Target { t: "surge", id: 0 } });
+            }
+            text(&mut s, x0 + 36.0, Y_SUPPLY + 32.0, doc.network.text().to_string(), "middle", false, false);
+            if let Some(amps) = doc.supply.meter_a {
+                text(&mut s, x0 + 36.0, Y_SUPPLY + 45.0, format!("In={amps}A"), "middle", false, false);
+            }
+            // The cable from the meter to the board (3.1.2.2 a), written over the supply line.
+            text(&mut s, x0 + 56.0, Y_SUPPLY - 6.0, supply_text(doc), "start", false, false);
+            s.hits.push(Hit { x: x0 + 4.0, y: Y_SUPPLY - 24.0, w: 64.0, h: 66.0, target: supply_target });
+        } else if block_start {
+            // A sub-board: its symbol and name, and the circuit that feeds it.
+            let feed = block.board.feed.and_then(|f| doc.circuit(f));
+            symbol(&mut s, x0 + 16.0, Y_SUPPLY - 20.0, 1.0, "board");
+            // Written from the left edge: a board name is longer than the voltage under the meter.
+            text(&mut s, x0 + 4.0, Y_SUPPLY + 26.0, block.board.name.clone(), "start", false, true);
+            if let Some(f) = feed {
+                let letter = labels.circuits.get(&f.id).cloned().unwrap_or_default();
+                if interactive {
+                    text(&mut s, x0 + 4.0, Y_SUPPLY + 40.0, format!("<- {letter}"), "start", false, false);
+                } else {
+                    page_ref(&mut s, x0 + 4.0, Y_SUPPLY + 42.0, false, col_of(f.id).map_or(0, sheet_of) as u32 + 1, letter, "start", Some("ref.feed"));
+                }
+            }
+            s.hits.push(Hit { x: x0 + 4.0, y: Y_SUPPLY - 24.0, w: 64.0, h: 70.0, target: supply_target });
+        } else if !heads_here.is_empty() {
+            page_ref(&mut s, x0 + 20.0, Y_SUPPLY - 8.0, false, index as u32, String::new(), "start", None);
+        }
+        if let Some(last) = heads_here.last() {
+            let x_end = if more_heads { x_right + 10.0 } else { xs[last.first] };
+            wire(&mut s, x0 + if block_start { 49.0 } else { 20.0 }, Y_SUPPLY, x_end, Y_SUPPLY, "wire");
+            if more_heads {
+                page_ref(&mut s, x_right + 10.0, Y_SUPPLY - 8.0, true, index as u32 + 2, String::new(), "end", None);
+            }
+        }
+        if interactive && !block.heads.is_empty() {
+            let block_end = ends[block.last];
+            let last_head_x = block.heads.last().map_or(xs[block.first], |h| xs[h.first]);
+            wire(&mut s, last_head_x, Y_SUPPLY, block_end - 26.0, Y_SUPPLY, "ghost");
+            s.plus.push(Plus { x: block_end - 14.0, y: Y_SUPPLY, r: 12.0, target: supply_target });
+        }
+    }
+
+    let span_bus = |s: &mut Scene, span: &Span, y_top: f32, y_bus: f32| {
+        if span.last.min(b) < span.first.max(a) {
+            return; // nothing of this bus on this sheet
+        }
+        let (x, here) = (xs[span.first], in_range(span.first));
+        let target = match span.diff {
+            Some(d) => Target { t: "differential", id: d.id },
+            None => Target { t: "board", id: span.holder },
+        };
+        let rating = span.diff.map_or(String::new(), |d| format!("{}/{}A", d.rating_a, fr(d.sensitivity_ma as f32 / 1000.0)));
         if here {
-            wire(s, x, y_top, x, y_top + 8.0, "wire");
-            s.contacts.push(Contact { x, y: y_top + 8.0 });
-            wire(s, x, y_top + 38.0, x, y_bus, "wire");
-            text(s, x + 8.0, y_top + 20.0, rating.clone(), "start", false, false);
-            text(s, x + 8.0, y_top + 33.0, format!("Type {:?} · {}P", d.kind, poles), "start", false, false);
+            match span.diff {
+                Some(d) => {
+                    wire(s, x, y_top, x, y_top + 8.0, "wire");
+                    s.contacts.push(Contact { x, y: y_top + 8.0 });
+                    wire(s, x, y_top + 38.0, x, y_bus, "wire");
+                    text(s, x + 8.0, y_top + 20.0, rating.clone(), "start", false, false);
+                    text(s, x + 8.0, y_top + 33.0, format!("Type {:?} · {}P", d.kind, poles), "start", false, false);
+                }
+                // Right on the feed of a sub-board: no device of its own.
+                None => wire(s, x, y_top, x, y_bus, "wire"),
+            }
         }
         let continues = span.last > b;
-        let x_left = if here { x - 8.0 } else { X0 - 60.0 };
+        let x_left = if here { x - 8.0 } else { xs[span.first.max(a)] - 60.0 };
         let x_bus_end = if continues { x_right + 10.0 } else { xs[span.last] + 8.0 };
         wire(s, x_left, y_bus, x_bus_end, y_bus, "bus");
         if here {
             s.hits.push(Hit { x: x - 26.0, y: y_top - 2.0, w: 150.0, h: y_bus - y_top + 2.0, target });
         } else {
-            page_ref(s, x_left, y_bus - 6.0, false, sheet_of(span.first) as u32 + 1, rating, "start");
+            page_ref(s, x_left, y_bus - 6.0, false, sheet_of(span.first) as u32 + 1, rating, "start", None);
         }
         if continues {
-            page_ref(s, x_bus_end, y_bus - 6.0, true, index as u32 + 2, String::new(), "end");
+            page_ref(s, x_bus_end, y_bus - 6.0, true, index as u32 + 2, String::new(), "end", None);
         } else if interactive {
             s.plus.push(Plus { x: xs[span.last] + 24.0, y: y_bus, r: 11.0, target });
         }
     };
-    for head in &heads {
-        differential(&mut s, head, Y_SUPPLY, Y_BUS_HEAD);
-        for child in &head.children {
-            differential(&mut s, child, Y_BUS_HEAD, Y_BUS_CHILD);
+    for block in &blocks {
+        for head in &block.heads {
+            span_bus(&mut s, head, Y_SUPPLY, Y_BUS_HEAD);
+            for child in &head.children {
+                span_bus(&mut s, child, Y_BUS_HEAD, Y_BUS_CHILD);
+            }
         }
     }
 
+    let y_bus_of = |holder: Id| if doc.differential(holder).is_some_and(|d| d.parent.is_some()) { Y_BUS_CHILD } else { Y_BUS_HEAD };
     for (i, col) in cols.iter().enumerate() {
         if !in_range(i) {
             continue;
         }
         let (x, cw) = (xs[i], xs[i + 1] - xs[i]);
         let c = match col {
-            Col::Empty(diff) => {
-                let y_bus = if doc.differential(*diff).is_some_and(|d| d.parent.is_some()) { Y_BUS_CHILD } else { Y_BUS_HEAD };
+            Col::Empty(holder) => {
                 if interactive {
-                    wire(&mut s, x, y_bus, x, Y_BREAKER + 16.0, "ghost");
-                    s.plus.push(Plus { x, y: Y_BREAKER + 30.0, r: 14.0, target: Target { t: "differential", id: *diff } });
+                    let is_diff = doc.differential(*holder).is_some();
+                    let target = if is_diff { Target { t: "differential", id: *holder } } else { Target { t: "board", id: *holder } };
+                    // An empty sub-board: its feed line leads to the only place offered.
+                    let y_from = if is_diff { y_bus_of(*holder) } else { Y_SUPPLY };
+                    if !is_diff {
+                        wire(&mut s, x - X0 + 49.0, Y_SUPPLY, x, Y_SUPPLY, "ghost");
+                    }
+                    wire(&mut s, x, y_from, x, Y_BREAKER + 16.0, "ghost");
+                    s.plus.push(Plus { x, y: Y_BREAKER + 30.0, r: 14.0, target });
                 }
                 continue;
             }
             Col::Circuit(c) => *c,
         };
         let target = Target { t: "circuit", id: c.id };
-        let y_bus = if doc.differential(c.differential).is_some_and(|d| d.parent.is_some()) { Y_BUS_CHILD } else { Y_BUS_HEAD };
-        // An empty circuit still runs past its laying marks and cable name; its "+" then sits where the first point will go.
-        let y_end = if c.points.is_empty() { Y_POINTS - 34.0 } else { Y_POINTS + (c.points.len() - 1) as f32 * ROW_H };
-        wire(&mut s, x, y_bus, x, Y_BREAKER, "wire");
+        let fed = doc.fed_board(c.id);
+        // An empty circuit still runs past its laying marks and cable name; its "+" then sits where the first point
+        // will go. A feed runs down to the board it feeds.
+        let y_end = if fed.is_some() { Y_POINTS - 20.0 } else if c.points.is_empty() { Y_POINTS - 34.0 } else { Y_POINTS + (c.points.len() - 1) as f32 * ROW_H };
+        wire(&mut s, x, y_bus_of(c.differential), x, Y_BREAKER, "wire");
         s.contacts.push(Contact { x, y: Y_BREAKER });
         wire(&mut s, x, Y_BREAKER + 30.0, x, y_end, "wire");
         text(&mut s, x - 14.0, Y_BREAKER + 44.0, labels.circuits.get(&c.id).cloned().unwrap_or_default(), "end", false, true);
@@ -429,8 +555,7 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
         text(&mut s, x + 6.0, Y_BREAKER + 26.0, format!("{}P", if c.three_phase { poles } else { 2 }), "start", false, false);
         // Number of conductors (C12): an oblique stroke across the wire with the count.
         wire(&mut s, x - 5.0, Y_BREAKER + 62.0, x + 5.0, Y_BREAKER + 54.0, "wire");
-        let conductors = if c.three_phase { doc.network.three_phase_conductors() } else { 3 };
-        text(&mut s, x + 8.0, Y_BREAKER + 57.0, conductors.to_string(), "start", false, false);
+        text(&mut s, x + 8.0, Y_BREAKER + 57.0, conductors(doc, c).to_string(), "start", false, false);
         // Laying marks (family C) on one side of the wire, cable name on the other.
         let laying = catalog::laying(&c.laying);
         if let Some(l) = laying {
@@ -439,6 +564,18 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
         let below = laying.is_some_and(|l| l.below);
         text(&mut s, if below { x - 6.0 } else { x + 14.0 }, Y_POINTS - 34.0, cable_text(doc, c), "start", true, false);
         s.hits.push(Hit { x: x - 30.0, y: Y_BREAKER - 6.0, w: cw - 8.0, h: Y_POINTS - Y_BREAKER - 22.0, target });
+
+        if let Some(board) = fed {
+            // The feed ends on the board it feeds; the board itself is drawn on its own sheet.
+            symbol(&mut s, x - 20.0, y_end - 12.0, 1.0, "board");
+            text(&mut s, x, y_end + 30.0, board.name.clone(), "middle", false, true);
+            let first = blocks.iter().find(|bl| bl.board.id == board.id).map_or(0, |bl| bl.first);
+            if !interactive {
+                page_ref(&mut s, x, y_end + 44.0, true, sheet_of(first) as u32 + 1, board.name.clone(), "middle", Some("ref.board"));
+            }
+            s.hits.push(Hit { x: x - 26.0, y: y_end - 14.0, w: 52.0, h: 52.0, target: Target { t: "board", id: board.id } });
+            continue;
+        }
 
         for (j, p) in c.points.iter().enumerate() {
             let y = Y_POINTS + j as f32 * ROW_H;
@@ -487,7 +624,7 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
             legend.push(key);
         }
     };
-    if first_sheet && doc.surge {
+    if a == 0 && doc.surge {
         note(String::from("surge_arrester"));
     }
     for (i, col) in cols.iter().enumerate() {
@@ -512,7 +649,7 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
     if interactive {
         let all = sheets(doc);
         for (j, sheet) in all.iter().enumerate().take(all.len().saturating_sub(1)) {
-            s.breaks.push(Break { x: xs[sheet.last + 1] - 40.0, page: j as u32 + 1 });
+            s.breaks.push(Break { x: ends[sheet.last] - 40.0, page: j as u32 + 1 });
         }
     }
     s
@@ -545,7 +682,7 @@ mod tests {
     fn a_wide_diagram_is_cut_between_differentials_with_cross_references() {
         let mut doc = Document::new();
         let (head, child) = (doc.differentials[0].id, doc.differentials[1].id);
-        doc.differentials.push(Differential { id: 50, sensitivity_ma: 30, kind: DifferentialType::A, rating_a: 40, parent: Some(head) });
+        doc.differentials.push(Differential { id: 50, sensitivity_ma: 30, kind: DifferentialType::A, rating_a: 40, parent: Some(head), board: doc.main_board() });
         for i in 0..8 {
             doc.circuits.push(Circuit::new(100 + i, child));
             doc.circuits.push(Circuit::new(200 + i, 50));

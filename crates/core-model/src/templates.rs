@@ -167,7 +167,7 @@ pub fn build(doc: &mut Document, key: &str, texts: &Texts) -> Result<(), CoreErr
     match t.diffs {
         Diffs::Standard => {}
         Diffs::TwoBelow => {
-            run(doc, Command::AddDifferential { parent: Some(head) })?;
+            run(doc, Command::AddDifferential { parent: Some(head), board: None })?;
             diffs.push(doc.differentials.last().map(|d| d.id).ok_or(CoreError::UnknownDifferential)?);
         }
         Diffs::HeadOnly | Diffs::ChargerHead => {

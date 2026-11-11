@@ -156,7 +156,7 @@ fn parse_key_file(text: &str) -> Option<(u16, KeyPair)> {
     if parts.next().is_some() {
         return None;
     }
-    Some((id, KeyPair::from_seed(Seed::from_slice(&seed).ok()?)))
+    Some((id, KeyPair::try_from_seed(Seed::from_slice(&seed).ok()?).ok()?))
 }
 
 fn issue_command(args: &[String]) -> Result<(), String> {
@@ -251,7 +251,7 @@ mod tests {
         let text = format!("{KEY_FILE_TAG} 2 {}\n", hex(&pair.sk.seed()[..]));
         let (id, read_back) = parse_key_file(&text).unwrap();
         assert_eq!((id, *read_back.pk), (2, *pair.pk));
-        for bad in ["", "UNIFIL-SIGNING-KEY 2", "OTHER 2 00", &format!("{KEY_FILE_TAG} 2 zz"), &format!("{text} extra")] {
+        for bad in ["", "UNIFIL-SIGNING-KEY 2", "OTHER 2 00", &format!("{KEY_FILE_TAG} 2 zz"), &format!("{text} extra"), &format!("{KEY_FILE_TAG} 2 {}", "00".repeat(32))] {
             assert!(parse_key_file(bad).is_none(), "{bad:.30}");
         }
     }

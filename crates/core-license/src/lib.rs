@@ -274,8 +274,9 @@ mod tests {
 
     #[test]
     fn no_version_trusts_a_test_key() {
-        // Every key made from a uniform seed, the kind tests use (here and in `license-tool`).
-        for seed in 0..=255 {
+        // Every key made from a uniform seed, the kind tests use (here and in `license-tool`); an all-zero seed
+        // makes no key.
+        for seed in 1..=255 {
             let (_, key) = test_pair(seed);
             assert!(!PRODUCTION_KEYS.iter().any(|k| k.public == key.public), "seed {seed}");
         }

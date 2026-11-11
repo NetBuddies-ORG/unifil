@@ -127,7 +127,10 @@ pub fn sheets(doc: &Document, pages: &[Scene], rows: &[Row], offer: &Entitlement
 
     for (i, scene) in pages.iter().enumerate() {
         let mut p = Page { items: Vec::new(), texts };
-        let title = if pages.len() > 1 { p.t("dossier.diagramN", &[("n", (i + 1).to_string()), ("total", pages.len().to_string())]) } else { p.t("dossier.diagram", &[]) };
+        let mut title = if pages.len() > 1 { p.t("dossier.diagramN", &[("n", (i + 1).to_string()), ("total", pages.len().to_string())]) } else { p.t("dossier.diagram", &[]) };
+        if !pages[i].board.is_empty() {
+            title = format!("{title} · {}", pages[i].board);
+        }
         p.text(34.0, 46.0, title, 17.0, true, INK);
         let legend = legend_rows(&scene.legend, texts);
         let lh = legend_block(&mut p, &legend);
@@ -265,7 +268,7 @@ fn cells(row: &Row, texts: &Texts) -> Vec<String> {
         format!("{} A · {}P", row.breaker_a, row.poles),
         row.cable.clone(),
         tr(texts, &format!("laying.{}", row.laying), &[]),
-        if content.is_empty() { tr(texts, "list.empty", &[]) } else { content },
+        if !row.feeds.is_empty() { tr(texts, "list.feeds", &[("board", row.feeds.clone())]) } else if content.is_empty() { tr(texts, "list.empty", &[]) } else { content },
     ]
 }
 

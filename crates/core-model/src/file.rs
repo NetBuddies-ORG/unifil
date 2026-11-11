@@ -10,8 +10,8 @@ use std::collections::HashSet;
 use serde::{Deserialize, Serialize};
 
 use crate::catalog;
-use crate::command::{CoreError, BREAKERS_A, DIFF_RATINGS_A, SECTIONS_X10, SENSITIVITIES_MA};
-use crate::model::{Document, Floor, Id, Meta, FORMAT_VERSION, META_FIELDS};
+use crate::command::{CoreError, BREAKERS_A, DIFF_RATINGS_A, MAX_BOARDS, MAX_BOARD_DEPTH, METER_A, SECTIONS_X10, SENSITIVITIES_MA, SUPPLY_SECTIONS_X10};
+use crate::model::{Board, Document, Floor, Id, Meta, Placed, Upstream, FORMAT_VERSION, MAX_BOARD_NAME, META_FIELDS};
 use crate::plan;
 
 /// Marks a Unifil file, so that another JSON file is refused with a clear message.
@@ -28,6 +28,7 @@ pub const MAX_TEMPLATE_NAME: usize = 60;
 /// Oldest format that can be read. Formats 1 to 3 only ever lived in the prototype's browser storage.
 /// Format 4 lacks the socket options: `serde` gives them their defaults, so no rewriting is needed.
 /// Formats 4 and 5 have no position plan: `upgrade` gives them one empty level.
+/// Formats 4 to 6 have one board, not written: `upgrade` writes it and puts everything in it.
 pub const OLDEST_FORMAT: u32 = 4;
 
 // Bounds far above a real house (reference project: 3 boards, 40 circuits, 400 points),
@@ -181,6 +182,20 @@ pub fn upgrade(doc: &mut Document) -> Result<(), CoreError> {
         let id = doc.fresh_id();
         doc.floors.push(Floor::new(id));
     }
+    // Before format 7 there was one board, not written: it becomes the main board and holds everything, the
+    // symbol of the board on the plan included. The supply cable takes its default (`Supply::default`).
+    if doc.boards.is_empty() {
+        let main = doc.fresh_id();
+        doc.boards.push(Board { id: main, name: String::new(), feed: None });
+        for d in &mut doc.differentials {
+            d.board = main;
+        }
+        for p in doc.floors.iter_mut().flat_map(|f| f.placements.iter_mut()) {
+            if let Placed::Board { board } = &mut p.what {
+                *board = main;
+            }
+        }
+    }
     doc.format = FORMAT_VERSION;
     Ok(())
 }
@@ -200,7 +215,8 @@ pub fn validate(doc: &Document) -> Result<(), CoreError> {
 
     // Identifiers are unique across the document and below `next_id`, so `fresh_id` never collides.
     let mut ids = HashSet::new();
-    let ids_ok = doc.differentials.iter().map(|d| d.id)
+    let ids_ok = doc.boards.iter().map(|b| b.id)
+        .chain(doc.differentials.iter().map(|d| d.id))
         .chain(doc.circuits.iter().map(|c| c.id))
         .chain(doc.circuits.iter().flat_map(|c| c.points.iter().map(|p| p.id)))
         .chain(doc.floors.iter().flat_map(|f| {
@@ -216,20 +232,52 @@ pub fn validate(doc: &Document) -> Result<(), CoreError> {
         return bad;
     }
 
-    for d in &doc.differentials {
-        if !SENSITIVITIES_MA.contains(&d.sensitivity_ma) || !DIFF_RATINGS_A.contains(&d.rating_a) {
+    let s = &doc.supply;
+    let supply_ok = catalog::CABLES.contains(&s.cable.as_str())
+        && SUPPLY_SECTIONS_X10.contains(&s.section_x10)
+        && catalog::laying(&s.laying).is_some()
+        && s.meter_a.is_none_or(|a| METER_A.contains(&a));
+    if !supply_ok {
+        return bad;
+    }
+
+    // Boards: the main one first and only it without a feed; each feed is an existing circuit without points
+    // that feeds this board alone; no board feeds itself, through any number of others.
+    if doc.boards.is_empty() || doc.boards.len() > MAX_BOARDS || doc.boards[0].feed.is_some() || !doc.boards[0].name.is_empty() && doc.boards[0].name.chars().count() > MAX_BOARD_NAME {
+        return bad;
+    }
+    let mut names = HashSet::new();
+    for b in &doc.boards[1..] {
+        let Some(feed) = b.feed.and_then(|f| doc.circuit(f)) else { return bad };
+        let name_ok = !b.name.trim().is_empty() && b.name.chars().count() <= MAX_BOARD_NAME && names.insert(b.name.to_lowercase());
+        let alone = doc.boards.iter().filter(|o| o.feed == b.feed).count() == 1;
+        if !name_ok || !alone || !feed.points.is_empty() {
             return bad;
         }
-        // Two levels at most: a child hangs under a head differential.
+    }
+    if doc.ordered_boards().len() != doc.boards.len() || doc.boards.iter().any(|b| doc.board_depth(b.id) > MAX_BOARD_DEPTH) {
+        return bad;
+    }
+
+    let main = doc.main_board();
+    for d in &doc.differentials {
+        if !SENSITIVITIES_MA.contains(&d.sensitivity_ma) || !DIFF_RATINGS_A.contains(&d.rating_a) || doc.board(d.board).is_none() {
+            return bad;
+        }
+        // Two levels at most: a child hangs under a head differential of the same board.
         if let Some(parent) = d.parent {
-            if parent == d.id || doc.differential(parent).is_none_or(|p| p.parent.is_some()) {
+            if parent == d.id || doc.differential(parent).is_none_or(|p| p.parent.is_some() || p.board != d.board) {
                 return bad;
             }
         }
     }
+    // Nothing comes before the general differential on the main board.
+    if !doc.differentials.iter().any(|d| d.board == main) {
+        return bad;
+    }
 
     for c in &doc.circuits {
-        let circuit_ok = doc.differential(c.differential).is_some()
+        let circuit_ok = matches!(doc.holder(c.differential), Some(Upstream::Differential(_)) | Some(Upstream::Board(_)))
             && BREAKERS_A.contains(&c.breaker_a)
             && SECTIONS_X10.contains(&c.section_x10)
             && (!c.three_phase || doc.network.is_three_phase())
@@ -267,7 +315,7 @@ pub fn validate(doc: &Document) -> Result<(), CoreError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{Circuit, Point};
+    use crate::model::{Circuit, Differential, Point};
 
     fn sample() -> Document {
         let mut doc = Document::new();
@@ -295,7 +343,7 @@ mod tests {
     fn a_written_file_reads_back_identical() {
         let doc = sample();
         let text = write(&doc);
-        assert!(text.starts_with("{\n  \"app\": \"unifil\",\n  \"format\": 6,"));
+        assert!(text.starts_with("{\n  \"app\": \"unifil\",\n  \"format\": 7,"));
         assert_eq!(read(&text).unwrap(), doc);
     }
 
@@ -324,7 +372,7 @@ mod tests {
         let doc = sample();
         let cases: Vec<Box<dyn Fn(&mut serde_json::Value)>> = vec![
             Box::new(|f| f["document"]["circuits"][0]["points"][0]["kind"] = "toaster".into()),
-            Box::new(|f| f["document"]["circuits"][0]["breaker_a"] = 63.into()),
+            Box::new(|f| f["document"]["circuits"][0]["breaker_a"] = 64.into()),
             Box::new(|f| f["document"]["circuits"][0]["differential"] = 999.into()),
             Box::new(|f| f["document"]["circuits"][0]["points"][0]["quantity"] = 0.into()),
             Box::new(|f| f["document"]["circuits"][0]["points"][0]["per_box"] = 2.into()),
@@ -389,7 +437,7 @@ mod tests {
             v.to_string()
         };
         // Same invariants as a project file.
-        let bad = edit(&mut |v| v["document"]["circuits"][0]["breaker_a"] = 63.into());
+        let bad = edit(&mut |v| v["document"]["circuits"][0]["breaker_a"] = 64.into());
         assert_eq!(read_template(&bad).unwrap_err(), CoreError::FileDamaged);
         let nameless = edit(&mut |v| v["name"] = "   ".into());
         assert_eq!(read_template(&nameless).unwrap_err(), CoreError::FileDamaged);
@@ -436,22 +484,56 @@ mod tests {
         assert_eq!(read(&text).unwrap_err(), CoreError::FileDamaged);
     }
 
+    /// What format 6 and older wrote: no board, no supply, differentials without their board.
+    fn before_boards(f: &mut serde_json::Value) {
+        let d = f["document"].as_object_mut().unwrap();
+        d.remove("boards");
+        d.remove("supply");
+        for diff in f["document"]["differentials"].as_array_mut().unwrap() {
+            diff.as_object_mut().unwrap().remove("board");
+        }
+    }
+
     #[test]
     fn a_format_5_file_opens_with_an_empty_plan() {
-        // What format 5 wrote: no position plan at all.
+        // What format 5 wrote: no position plan and no board. Its differentials were numbered 2 and 3.
         let mut doc = Document::new();
         doc.floors.clear();
-        doc.next_id = 3;
+        doc.next_id = 4;
         let old = tamper(&doc, |f| {
             f["format"] = 5.into();
             f["document"]["format"] = 5.into();
             f["document"].as_object_mut().unwrap().remove("floors");
+            before_boards(f);
         });
         let back = read(&old).unwrap();
         assert_eq!(back.format, FORMAT_VERSION);
-        assert_eq!(back.floors, vec![Floor::new(3)]);
-        assert_eq!(back.next_id, 4, "the level took a fresh identifier");
-        assert_eq!((back.differentials, back.circuits), (doc.differentials, doc.circuits));
+        assert_eq!(back.floors, vec![Floor::new(4)]);
+        assert_eq!(back.boards, vec![Board { id: 5, name: String::new(), feed: None }], "the main board took a fresh identifier");
+        assert_eq!(back.next_id, 6);
+        assert_eq!((back.differentials, back.circuits), (doc.differentials.iter().map(|d| Differential { board: 5, ..d.clone() }).collect::<Vec<_>>(), doc.circuits));
+    }
+
+    #[test]
+    fn a_format_6_file_puts_everything_in_one_main_board() {
+        use crate::command::{apply, Command};
+        let mut doc = sample();
+        let floor = doc.floors[0].id;
+        let board = doc.main_board();
+        apply(&mut doc, &Command::Place { floor, what: Placed::Board { board }, x: 50, y: 50 }).unwrap();
+        let old = tamper(&doc, |f| {
+            f["format"] = 6.into();
+            f["document"]["format"] = 6.into();
+            before_boards(f);
+            f["document"]["floors"][0]["placements"][0]["what"] = serde_json::json!({ "t": "board" });
+        });
+        let back = read(&old).unwrap();
+        let main = back.main_board();
+        assert_eq!(back.boards.len(), 1);
+        assert!(back.differentials.iter().all(|d| d.board == main));
+        assert_eq!(back.floors[0].placements[0].what, Placed::Board { board: main }, "the board symbol stays on the plan");
+        assert_eq!(back.supply, crate::model::Supply::default());
+        assert_eq!(plan::wanted(&back, Placed::Board { board: main }), plan::placed(&back, Placed::Board { board: main }));
     }
 
     #[test]
@@ -500,7 +582,8 @@ mod tests {
         let floor = doc.floors[0].id;
         apply(&mut doc, &Command::AddWall { floor, x1: 0, y1: 0, x2: 400, y2: 0 }).unwrap();
         apply(&mut doc, &Command::AddRoom { floor, name: "Chambre de Zoé".into(), x: 200, y: 150 }).unwrap();
-        apply(&mut doc, &Command::Place { floor, what: Placed::Board, x: 50, y: 50 }).unwrap();
+        let board = doc.main_board();
+        apply(&mut doc, &Command::Place { floor, what: Placed::Board { board }, x: 50, y: 50 }).unwrap();
         let text = write_template(&doc, "Maison").unwrap();
         assert!(!text.contains("Zoé"));
         let (_, back) = read_template(&text).unwrap();

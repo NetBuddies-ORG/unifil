@@ -1,0 +1,84 @@
+# ADR 0010 — Un sous-tableau est alimenté par un circuit d'un autre tableau, et les lettres se suivent dans toute l'installation
+
+- Date : 11 novembre 2026.
+- Statut : réalisé et vérifié en local (cœur, version web dans le navigateur sous macOS). La fenêtre desktop n'a pas été vérifiée à l'écran.
+- Remplace : rien.
+- Complète : [ADR 0003](0003-fichier-unifil.md) (format 7 du fichier), [ADR 0004](0004-pdf-vectoriel.md) (une feuille par tableau).
+
+## Contexte
+
+Le relevé de Trikker sur un plan réel (`docs/07-releve-trikker.md`, § 8) montre une maison en 3 × 230 V avec un tableau principal et quatre sous-tableaux sur trois niveaux. C'est le premier des dix écarts relevés. Jusqu'ici, Unifil n'avait qu'un seul tableau, implicite : des différentiels sur deux niveaux, des circuits à plat, et un compteur sans câble d'arrivée.
+
+Avis de l'agent `expert-rgie` du 11 novembre 2026, détaillé dans `docs/01-domaine-rgie.md`, § 7 « Arrivée et sous-tableaux » :
+
+- le départ d'un sous-tableau est un circuit élémentaire (2.6.1) : il prend une lettre ;
+- une seule suite de lettres pour toute l'installation (3.1.2.1 a) ; c'est une déduction, à vérifier ;
+- un sous-tableau est couvert par les différentiels en amont : il n'a pas besoin du sien (4.2.4.3 b) ;
+- le câble du compteur au tableau principal est exigé (3.1.2.2 a) ; le compteur et son disjoncteur sont hors Livre 1 (1.2.2).
+
+## Décision
+
+**Modèle (format 7).**
+
+- `Document.boards` : le tableau principal en premier, sans `feed`. Chaque sous-tableau a un `feed`, le circuit d'un autre tableau qui l'alimente. Ce circuit, le départ, n'a aucun point.
+- `Differential.board` : le tableau où il se trouve. `parent == None` veut dire « en tête de son tableau ».
+- `Circuit.differential` désigne ce sur quoi le circuit est branché : un différentiel, ou un sous-tableau quand le circuit est directement sur son arrivée. Jamais le tableau principal : rien ne passe avant le différentiel général.
+- `Document.supply` : le câble du compteur au tableau principal (type, section, pose) et, facultatif, le calibre du disjoncteur du compteur.
+- `Placed::Board { board }` : chaque tableau se place sur le plan (3.1.2.3 a, « des tableaux »).
+- Limites : 10 tableaux, trois niveaux de sous-tableaux. Un nom de sous-tableau est obligatoire, unique sans tenir compte des majuscules, et fait 40 caractères au plus.
+
+**Commandes.** `AddBoard` (un circuit vide devient un départ), `RenameBoard`, `RemoveBoard` (seulement un tableau vide ; son départ reste, vide), `SetSupply`. `AddDifferential` reçoit `board` pour la tête d'un sous-tableau. Un départ refuse les points, et on ne le supprime pas tant qu'il alimente un tableau.
+
+**Repérage.** Les tableaux se lisent en profondeur : le principal, puis chaque sous-tableau juste après celui qui l'alimente, dans l'ordre de son départ (`Document::ordered_boards`). Les lettres suivent cet ordre et ne se répètent jamais d'un tableau à l'autre. L'arrivée ne prend pas de lettre.
+
+**Règles.**
+
+- On cherche « le plus proche en amont » en remontant les tableaux (`Document::upstream`).
+- `needs_30ma` : il faut au moins un 30 mA en amont.
+- `too_many_circuits` : 8 circuits terminaux au plus par 30 mA, en comptant ceux dont il est le 30 mA le plus proche.
+- `too_many_circuits_downstream` est un avertissement à vérifier : il compte tous les circuits en aval, y compris ceux d'un sous-tableau qui a son propre 30 mA.
+- `head_rating_too_low` ne vise que la tête du tableau principal.
+- Le départ d'un sous-tableau est vérifié comme tout circuit par `breaker_too_high`. Le tableau 4.11 va maintenant jusqu'à 35 mm², soit 125 A.
+- `breaker_above_feed` est un conseil de cohérence, sans article : il signale un disjoncteur plus fort que celui qui alimente son tableau.
+
+**Dessin.**
+
+- À l'écran, chaque tableau forme un bloc qui suit le précédent.
+- Le départ se termine sur le symbole du tableau qu'il alimente.
+- Un sous-tableau commence par son symbole, son nom et la lettre de son départ.
+- À l'impression, chaque tableau commence une nouvelle feuille, dont le titre porte son nom. Des renvois relient le départ et le tableau (« Tableau « … » : page n », « Alimenté par le circuit X, page n »).
+- La liste des circuits écrit « Alimente « … » » pour un départ.
+
+## Alternatives écartées
+
+- **Préfixer les lettres par le tableau (« TD1-A »)** : ce n'est plus « une lettre majuscule » (3.1.2.1 a), et le plan deviendrait ambigu.
+- **Un arbre générique de nœuds (comme le format de Trikker)** : il aurait fallu réécrire tout le modèle, les règles, les modèles de départ et la migration d'un coup. Le tableau alimenté par un circuit couvre le plan réel étudié avec un changement ciblé.
+- **Obliger un sous-tableau à avoir son différentiel** : le RGIE ne l'exige pas, et cela fausserait le comptage des 30 mA.
+- **Dessiner le sous-tableau sous son départ, sur la même feuille** : les colonnes s'allongent sans limite et la feuille ne tient plus. Une feuille par tableau suit l'usage des dossiers papier.
+
+## Vérification
+
+- `pnpm test` : 110 tests du cœur. Ils couvrent :
+  - les commandes et refus des départs et sous-tableaux ;
+  - les trois niveaux au plus ;
+  - la suite unique de lettres ;
+  - la structure du plan réel (quatre sous-tableaux, trois niveaux, cinq feuilles) ;
+  - les cas de test de l'expert pour les 30 mA, les 8 circuits, la borne, le calibre du départ et le conseil de cohérence ;
+  - les renvois entre feuilles ;
+  - le câble d'arrivée ;
+  - les fichiers abîmés ;
+  - la migration des formats 5 et 6.
+- `pnpm build:web`, `cargo build -p unifil-desktop`, `cargo test -p unifil-desktop` : passent. Module WebAssembly : 666 Ko, pour un budget de 1,5 Mo.
+- À l'écran (version web, 11 novembre 2026) :
+  - un projet de format 6 gardé par le navigateur s'ouvre ;
+  - on transforme un circuit vide en sous-tableau, puis on y ajoute un circuit, qui prend la lettre E ;
+  - le volet du compteur règle l'arrivée ;
+  - l'aperçu du dossier montre la feuille du sous-tableau et ses renvois.
+
+## Conséquences
+
+- `ui/src/lib/types.ts` suit le contrat : `Board`, `Supply`, `Placed` avec `board`, les nouvelles commandes, `Scene.board`, `Row.feeds`.
+- Le comptage des 30 mA en aval, la lettre des départs et la convention au-delà de 26 lettres sont à confirmer par un organisme agréé (`docs/01-domaine-rgie.md`, § 9).
+- On ne déplace pas encore un circuit d'un tableau à l'autre : il faut le refaire.
+- On ne choisit pas l'endroit de la tête d'un sous-tableau : un différentiel s'ajoute après les circuits branchés directement.
+- Un modèle personnel garde ses tableaux : ils font partie de l'installation. Les modèles intégrés n'en ont pas encore.

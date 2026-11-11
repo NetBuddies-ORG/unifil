@@ -504,7 +504,7 @@ fn scene(c: &mut Canvas, scene: &Scene, texts: &Texts) {
     for t in &scene.texts {
         let (text, style) = match &t.page_ref {
             Some(r) => {
-                let key = if r.to { "ref.to" } else if r.detail.is_empty() { "ref.from" } else { "ref.fromDetail" };
+                let key = r.key.unwrap_or(if r.to { "ref.to" } else if r.detail.is_empty() { "ref.from" } else { "ref.fromDetail" });
                 (dossier::tr(texts, key, &[("page", r.page.to_string()), ("detail", r.detail.clone())]), Style::Oblique)
             }
             None => (t.text.clone(), if t.bold { Style::Bold } else { Style::Regular }),

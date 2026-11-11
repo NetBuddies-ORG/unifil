@@ -17,8 +17,11 @@
   import AddSlots from './lib/AddSlots.svelte';
   import type { Command, Kind, Network, Reply, Target, View, SocketOption } from './lib/types';
 
-  const BREAKERS = [10, 16, 20, 25, 32, 40];
-  const SECTIONS = [15, 25, 40, 60, 100];
+  const BREAKERS = [10, 16, 20, 25, 32, 40, 50, 63, 80, 100];
+  const SECTIONS = [15, 25, 40, 60, 100, 160, 250, 350];
+  // Arrivée : câble du compteur au tableau principal et disjoncteur du gestionnaire de réseau (command.rs).
+  const SUPPLY_SECTIONS = [60, 100, 160, 250, 350];
+  const METER_A = [25, 32, 40, 50, 63];
   const SENSITIVITIES = [30, 100, 300];
   const RATINGS = [25, 40, 63];
   const NETWORKS: Network[] = ['mono230', 'tri230', 'tri400_n'];
@@ -311,13 +314,18 @@
   const doc = $derived(view?.document ?? null);
   const selCircuit = $derived(selected?.t === 'circuit' && doc ? doc.circuits.find((c) => c.id === selected!.id) ?? null : null);
   const selDiff = $derived(selected?.t === 'differential' && doc ? doc.differentials.find((d) => d.id === selected!.id) ?? null : null);
+  const selBoard = $derived(selected?.t === 'board' && doc ? doc.boards.find((b) => b.id === selected!.id) ?? null : null);
+  /** Le nom d'un tableau tel qu'on l'affiche : le principal sans nom garde son nom par défaut. */
+  const boardName = (id: number) => { const b = doc?.boards.find((x) => x.id === id); return b?.name || t('board.main'); };
+  const isBoard = (id: number) => !!doc?.boards.some((b) => b.id === id);
+  const fedBoard = (circuit: number) => doc?.boards.find((b) => b.feed === circuit) ?? null;
   const selPoint = $derived.by(() => {
     if (selected?.t !== 'point' || !doc) return null;
     for (const c of doc.circuits) { const p = c.points.find((x) => x.id === selected!.id); if (p) return { c, p }; }
     return null;
   });
   /** Le volet de réglages ne s'ouvre que pour un élément choisi : sinon, tout l'écran va au schéma. */
-  const panelOpen = $derived(!!selected && (selected.t === 'meter' || (selected.t === 'surge' && !!doc?.surge) || !!selDiff || !!selCircuit || !!selPoint));
+  const panelOpen = $derived(!!selected && (selected.t === 'meter' || (selected.t === 'surge' && !!doc?.surge) || !!selDiff || !!selBoard || !!selCircuit || !!selPoint));
   const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   const popHits = $derived(popQuery.trim() && view ? view.catalog.map((k) => k.key).filter((key) => norm(t('kind.' + key)).includes(norm(popQuery.trim()))) : []);
   const popRecent = $derived(view ? recent.filter((key) => view!.catalog.some((k) => k.key === key)) : []);
@@ -349,8 +357,9 @@
   // un circuit sous un différentiel, tout le reste dans un circuit.
   function accepts(target: Target, key: string): boolean {
     if (!doc) return false;
-    if (key === 'differential') return target.t === 'meter' || (target.t === 'differential' && doc.differentials.find((d) => d.id === target.id)?.parent === null);
-    if (key === 'circuit') return target.t === 'differential';
+    if (key === 'differential') return target.t === 'meter' || target.t === 'board' || (target.t === 'differential' && doc.differentials.find((d) => d.id === target.id)?.parent === null);
+    if (key === 'circuit') return target.t === 'differential' || target.t === 'board';
+    if (key === 'board') return target.t === 'circuit' && !fedBoard(target.id) && !!doc.circuits.find((c) => c.id === target.id && c.points.length === 0);
     if (key === 'surge_arrester') return target.t === 'meter';
     if (key.startsWith('control_') || key.startsWith('device_')) {
       if (target.t !== 'point') return false;
@@ -372,11 +381,12 @@
     }
     const circuit = chain.find((x) => x.t === 'circuit');
     const owner = circuit ? doc.circuits.find((x) => x.id === circuit.id) : undefined;
-    if (owner) chain.push({ t: 'differential', id: owner.differential });
+    if (owner) chain.push({ t: isBoard(owner.differential) ? 'board' : 'differential', id: owner.differential });
     return chain.find((x) => accepts(x, key)) ?? null;
   }
   function where(key: string) {
     if (key === 'differential' || key === 'circuit') return t('where.' + key);
+    if (key === 'board') return t('board.addHelp');
     if (key.startsWith('control_')) return t('where.control');
     if (key.startsWith('device_')) return t(view?.devices.find((d) => 'device_' + d.key === key)?.light_only ? 'where.deviceLight' : 'where.device');
     return t('where.point');
@@ -390,7 +400,7 @@
     if (!keepOpen) popover = null;
     if (key === 'differential') {
       const before = new Set(doc.differentials.map((d) => d.id));
-      if (await run({ type: 'add_differential', parent: target.t === 'differential' ? target.id : null })) {
+      if (await run({ type: 'add_differential', parent: target.t === 'differential' ? target.id : null, board: target.t === 'board' ? target.id : null })) {
         const added = view!.document.differentials.find((d) => !before.has(d.id));
         if (added) { selected = { t: 'differential', id: added.id }; flashOn(selected); }
       }
@@ -400,6 +410,8 @@
         const added = view!.document.circuits.find((c) => !before.has(c.id));
         if (added) { selected = { t: 'circuit', id: added.id }; flashOn(selected); }
       }
+    } else if (key === 'board') {
+      await addBoard(target.id);
     } else if (key === 'surge_arrester') {
       if (await run({ type: 'set_surge', on: true })) { selected = { t: 'surge', id: 0 }; flashOn(selected); }
     } else if (key.startsWith('control_')) {
@@ -423,6 +435,18 @@
           if (!autoFit) ensureVisible({ t: 'point', id: added.id });
         }
       }
+    }
+  }
+  /** Fait d'un circuit vide le départ d'un nouveau sous-tableau, nommé « Sous-tableau n » (à renommer). */
+  async function addBoard(circuit: number) {
+    if (!doc) return;
+    popover = null;
+    const taken = new Set(doc.boards.map((b) => b.name.toLowerCase()));
+    let n = doc.boards.length;
+    while (taken.has(t('board.defaultName', { n }).toLowerCase())) n++;
+    if (await run({ type: 'add_board', circuit, name: t('board.defaultName', { n }) })) {
+      const added = view!.document.boards.find((b) => b.feed === circuit);
+      if (added) { selected = { t: 'board', id: added.id }; flashOn(selected); }
     }
   }
   const addHere = (key: string) => { if (popover) addTo(popover.target, key, popover.target.t === 'circuit', popover.at); };
@@ -454,10 +478,11 @@
     // Une branche encore vide garde son bouton ouvert : c'est la suite évidente.
     if (slot.t === 'meter') return doc.differentials.length === 0;
     if (slot.t === 'differential') return !doc.circuits.some((c) => c.differential === slot.id) && !doc.differentials.some((d) => d.parent === slot.id);
+    if (slot.t === 'board') return !doc.circuits.some((c) => c.differential === slot.id) && !doc.differentials.some((d) => d.board === slot.id);
     return slot.t === 'circuit' && doc.circuits.some((c) => c.id === slot.id && c.points.length === 0);
   }
   const slotLabel = (slot: Target) =>
-    slot.t === 'meter' ? t('add.differential') : slot.t === 'differential' ? t('add.circuit') : t('add.toCircuit', { letter: letterOf(slot.id) });
+    slot.t === 'meter' ? t('add.differential') : slot.t === 'board' ? t('add.inBoard', { name: boardName(slot.id) }) : slot.t === 'differential' ? t('add.circuit') : t('add.toCircuit', { letter: letterOf(slot.id) });
   // Projet sans circuit : le tableau de départ est en place, il manque le premier circuit.
   const startDiff = $derived(doc && doc.circuits.length === 0 ? (doc.differentials.find((d) => d.parent !== null) ?? doc.differentials[0] ?? null) : null);
   /** Ajoute le premier circuit, puis ouvre tout de suite son menu d'ajout. */
@@ -764,6 +789,30 @@
               </select>
             </label>
             <label class="chk"><input type="checkbox" checked={doc.surge} onchange={(e) => run({ type: 'set_surge', on: e.currentTarget.checked })} /> {t('surge.add')}</label>
+            {@const sp = doc.supply}
+            <h3>{t('supply.title')}</h3>
+            <label class="f">{t('supply.cable')}
+              <select value={sp.cable} onchange={(e) => run({ type: 'set_supply', cable: e.currentTarget.value, section_x10: sp.section_x10, laying: sp.laying, meter_a: sp.meter_a })}>
+                {#each view.cables as cable}<option value={cable}>{t('cable.' + cable)}</option>{/each}
+              </select>
+            </label>
+            <label class="f">{t('supply.section')}
+              <select value={sp.section_x10} onchange={(e) => run({ type: 'set_supply', cable: sp.cable, section_x10: +e.currentTarget.value, laying: sp.laying, meter_a: sp.meter_a })}>
+                {#each SUPPLY_SECTIONS as x}<option value={x}>{section(x)}</option>{/each}
+              </select>
+            </label>
+            <label class="f">{t('supply.laying')}
+              <select value={sp.laying} onchange={(e) => run({ type: 'set_supply', cable: sp.cable, section_x10: sp.section_x10, laying: e.currentTarget.value, meter_a: sp.meter_a })}>
+                {#each view.layings as l (l.key)}<option value={l.key}>{t('laying.' + l.key)}</option>{/each}
+              </select>
+            </label>
+            <label class="f">{t('supply.meter')}
+              <select value={sp.meter_a ?? ''} onchange={(e) => run({ type: 'set_supply', cable: sp.cable, section_x10: sp.section_x10, laying: sp.laying, meter_a: e.currentTarget.value ? +e.currentTarget.value : null })}>
+                <option value="">{t('supply.meterUnknown')}</option>
+                {#each METER_A as a}<option value={a}>{a} A</option>{/each}
+              </select>
+            </label>
+            <p class="muted">{t('supply.help')}</p>
           {:else if selected?.t === 'surge' && doc.surge}
             <h2>{t('target.surge')}</h2>
             <p class="muted">{t('surge.where')}</p>
@@ -772,7 +821,7 @@
           {:else if selDiff}
             {@const d = selDiff}
             <h2>{t('target.differential')}</h2>
-            <p class="muted">{d.parent === null ? t('differential.head') : t('differential.child')}</p>
+            <p class="muted">{d.parent === null ? t('differential.head') : t('differential.child')}{#if d.board !== doc.boards[0]?.id} · {boardName(d.board)}{/if}</p>
             <label class="f">{t('differential.sensitivity')}
               <select value={d.sensitivity_ma} onchange={(e) => run({ type: 'set_differential', differential: d.id, sensitivity_ma: +e.currentTarget.value, kind: d.kind, rating_a: d.rating_a })}>
                 {#each SENSITIVITIES as s}<option value={s}>{s} mA</option>{/each}
@@ -789,6 +838,24 @@
               </select>
             </label>
             <button class="danger" onclick={() => remove({ type: 'remove_differential', differential: d.id })}>{t('action.remove')}</button>
+          {:else if selBoard}
+            {@const b = selBoard}
+            <h2>{t('target.board')}</h2>
+            <label class="f">{t('board.name')}
+              <input value={b.name} placeholder={b.feed === null ? t('board.main') : ''} maxlength="40" onchange={(e) => run({ type: 'rename_board', board: b.id, name: e.currentTarget.value })} />
+            </label>
+            {#if b.feed !== null}
+              {@const feed = b.feed}
+              <p class="muted">{t('board.fedBy', { letter: letterOf(feed) })}</p>
+              <button onclick={() => { selected = { t: 'circuit', id: feed }; }}>{t('board.openFeed', { letter: letterOf(feed) })}</button>
+              <p class="muted">{t('board.covered')}</p>
+              <button onclick={() => addTo({ t: 'board', id: b.id }, 'differential')}>{t('board.differential')}</button>
+              {#if doc.circuits.some((c) => c.differential === b.id) || doc.differentials.some((d) => d.board === b.id)}
+                <p class="muted">{t('board.removeHelp')}</p>
+              {:else}
+                <button class="danger" onclick={() => remove({ type: 'remove_board', board: b.id })}>{t('action.remove')}</button>
+              {/if}
+            {/if}
           {:else if selCircuit}
             {@const c = selCircuit}
             <h2>{t('circuit.title', { letter: letterOf(c.id) })}</h2>
@@ -822,7 +889,17 @@
             {#if doc.network !== 'mono230'}
               <label class="chk"><input type="checkbox" checked={c.three_phase} onchange={(e) => run({ type: 'set_three_phase', circuit: c.id, on: e.currentTarget.checked })} /> {t('circuit.threePhase')}</label>
             {/if}
-            <button class="danger" onclick={() => remove({ type: 'remove_circuit', circuit: c.id })}>{t('action.remove')}</button>
+            {@const fed = fedBoard(c.id)}
+            {#if fed}
+              <p class="muted">{t('board.feeds', { name: fed.name })}</p>
+              <button onclick={() => { selected = { t: 'board', id: fed.id }; }}>{t('board.open')}</button>
+            {:else}
+              {#if c.points.length === 0}
+                <p class="muted">{t('board.addHelp')}</p>
+                <button onclick={() => addBoard(c.id)}>{t('board.add')}</button>
+              {/if}
+              <button class="danger" onclick={() => remove({ type: 'remove_circuit', circuit: c.id })}>{t('action.remove')}</button>
+            {/if}
           {:else if selPoint}
             {@const p = selPoint.p}
             <h2>{view.labels.points[String(p.id)]} · {t('kind.' + p.kind)}</h2>
@@ -929,14 +1006,17 @@
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
     <div class="pop" role="dialog" tabindex="-1" aria-label={t('action.addHere')} bind:clientHeight={popH} style="left: {popPos.left}px; top: {popPos.top}px" onclick={(e) => e.stopPropagation()}>
       <div class="pophead">
-        <b>{popover.target.t === 'meter' ? t('pop.meter') : popover.target.t === 'differential' ? t('pop.differential') : popover.at !== undefined ? t('pop.insert', { a: popover.at, b: popover.at + 1, letter: letterOf(popover.target.id) }) : t('pop.circuit', { letter: letterOf(popover.target.id) })}</b>
+        <b>{popover.target.t === 'meter' ? t('pop.meter') : popover.target.t === 'board' ? t('pop.board', { name: boardName(popover.target.id) }) : popover.target.t === 'differential' ? t('pop.differential') : popover.at !== undefined ? t('pop.insert', { a: popover.at, b: popover.at + 1, letter: letterOf(popover.target.id) }) : t('pop.circuit', { letter: letterOf(popover.target.id) })}</b>
         <button class="quiet" aria-label={t('action.close')} onclick={() => (popover = null)}>✕</button>
       </div>
       {#if popover.target.t === 'meter'}
         <div class="tiles">{@render tile('differential')}{#if !doc.surge}{@render tile('surge_arrester')}{/if}</div>
       {:else if popover.target.t === 'differential'}
         <div class="tiles">{@render tile('circuit')}{#if popDiff?.parent === null}{@render tile('differential')}{/if}</div>
+      {:else if popover.target.t === 'board'}
+        <div class="tiles">{@render tile('circuit')}{@render tile('differential')}</div>
       {:else}
+        {#if popover.at === undefined && accepts(popover.target, 'board')}<div class="tiles">{@render tile('board')}</div>{/if}
         <input class="popsearch" type="search" bind:value={popQuery} use:focusIn placeholder={t('pop.search')} aria-label={t('pop.search')}
           onkeydown={(e) => { if (e.key === 'Enter' && popHits.length) { e.preventDefault(); addHere(popHits[0]); popQuery = ''; } }} />
         {#if popAdded}<p class="added" role="status"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg><span>{popAdded}<small>{t('pop.keepHint')}</small></span></p>{/if}
@@ -979,10 +1059,11 @@
   .right svg { width: 16px; height: 16px; margin-right: 6px; vertical-align: -3px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
   .back { color: var(--text-2); }
   .sepv { flex: none; width: 1px; height: 20px; margin: 0 4px; background: var(--line); }
-  .file { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  /* Quatre étapes au centre : sur une fenêtre étroite, le nom et l'état du fichier se coupent au lieu de passer dessous. */
+  .file { flex: 0 1 auto; display: flex; align-items: center; gap: 10px; min-width: 0; overflow: hidden; }
   .fname { font-size: 15px; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .fstate { flex: none; display: inline-flex; align-items: center; gap: 6px; color: var(--muted); white-space: nowrap; }
-  .fstate i { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); }
+  .fstate { flex: 0 1 auto; min-width: 0; display: inline-flex; align-items: center; gap: 6px; color: var(--muted); white-space: nowrap; overflow: hidden; }
+  .fstate i { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--ok); }
   .fstate.busy i { background: #9aa3af; }
   .fstate.failed { color: var(--err); font-weight: 600; }
   .fstate.failed i { background: var(--err); }

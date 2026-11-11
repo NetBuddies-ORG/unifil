@@ -52,7 +52,7 @@ Ce que paie un professionnel, c'est un dossier remis tel quel au contrôle. La m
 ### Où vit la vérification
 
 - Une brique séparée, sans accès fichier, sans réseau ni horloge, compilable en WebAssembly. Elle transforme (clé, date de sortie de la version) en droits. `core-model` continue d'ignorer d'où viennent les droits. Nom et découpage à préciser avec l'agent `architecte-coeur` (proposition : `crates/core-license`).
-- Une seule dépendance de vérification de signature, justifiée et mesurée contre le budget WebAssembly de 1,5 Mo (candidate : `ed25519-dalek`, non mesurée).
+- Une seule dépendance de vérification de signature, justifiée et mesurée contre le budget WebAssembly de 1,5 Mo (retenue au lot 2 : `ed25519-compact`, sans dépendance ; module web de 229 Ko compressé le 11 novembre 2026, sans la brique de licence, qui n'y entre qu'au lot 3).
 - Desktop : la clé est rangée dans le dossier de configuration de l'application, jamais dans un fichier `.unifil`.
 
 ### Règles de comportement
@@ -67,6 +67,17 @@ Ce que paie un professionnel, c'est un dossier remis tel quel au contrôle. La m
 - Elle ne vit **jamais** dans le dépôt, ni dans un journal, ni sur une machine partagée. Le fichier porte l'extension `.key`, que les garde-fous du dépôt refusent déjà de lire.
 - L'outil qui fabrique les clés est hors de l'application. Il peut vivre dans le dépôt, puisqu'il ne contient aucun secret : il lit la clé privée depuis un chemin donné au lancement.
 - Si elle fuit : nouvelle paire de clés, nouvel identifiant, la clé publique compromise est retirée de la version suivante, et les clés en cours sont réémises.
+- Elle ne signe que des licences : chaque signature porte le contexte `unifil-licence-v1` avant le contenu, pour qu'aucune signature ne passe d'un format ou d'un usage à l'autre.
+- `keygen` refuse un dossier dans une copie de travail git, dans un dossier synchronisé avec un nuage (iCloud, OneDrive, Dropbox, Google Drive) ou modifiable par tous, et avertit pour Documents et Bureau ; `issue` refuse une clé lisible par d'autres utilisateurs. Sous Windows, il rappelle de restreindre le fichier (`icacls`).
+
+### La mention de l'offre gratuite (décidé le 11 novembre 2026)
+
+Un PDF produit sur l'ordinateur de l'utilisateur peut toujours être retouché, à la main ou par une IA. Le but n'est pas de l'empêcher, mais d'en faire une corvée, et que la mention ne repose jamais sur l'interface.
+
+- **Le texte vient du cœur** (`core-model/src/mark.rs`), dans la langue du dossier (`app.locale`), jamais de `Request::Texts` : une interface modifiée ne peut pas le vider. Exception documentée à « aucun texte dans le cœur ». Textes NL et DE à valider avec `docs/04-ux.md`.
+- **Le cadre de l'organisme agréé porte la mention** à la place de la signature, avec « Version gratuite ». Effacer la mention laisse un cartouche sans place pour le contrôle.
+- **Une mosaïque en traits** couvre chaque feuille : la mention répétée en diagonale, dessinée en lignes comme le schéma (`Item::Strokes`), sans objet texte ni calque de transparence à supprimer d'un clic.
+- Écarté pour l'instant : le PDF gratuit en image (demande un moteur de rendu dans le cœur), le sceau d'authenticité sur les PDF pro (niveau 2 : clé de signature par licence, page de vérification, accord des organismes à obtenir).
 
 ### Retiré, à ne pas réintroduire sans nouvel ADR
 
@@ -92,6 +103,7 @@ Ce que paie un professionnel, c'est un dossier remis tel quel au contrôle. La m
 
 - Une clé peut être partagée. Parade : le nom du titulaire sur les PDF.
 - Sur le web, tout tourne chez l'utilisateur : la mention peut être retirée par quelqu'un de déterminé (ADR 0002). C'est une raison de ne pas proposer l'offre pro sur le web au lancement.
+- Sur toutes les cibles, un PDF gratuit peut être retouché après coup (éditeur de PDF, IA qui efface une image). La mention en fait une corvée, pas une impossibilité. Seul un sceau vérifiable sur les PDF pro rendrait la retouche détectable (niveau 2, non décidé). Non vérifié : qu'un organisme de contrôle refuse un dossier portant la mention, ou exige un logiciel.
 - Une licence ne peut pas être révoquée à distance. Une version suivante peut seulement refuser des identifiants de licence listés (clé remboursée ou volée).
 
 ## Vérification
@@ -102,6 +114,12 @@ Ce que paie un professionnel, c'est un dossier remis tel quel au contrôle. La m
 - `cargo build -p unifil-desktop` et `cargo test -p unifil-desktop` (dont `no_network.rs`) passent ; le desktop reste en offre pro, sans titulaire.
 - `pnpm build:web` : module WebAssembly de 193 Ko compressé. Dans le navigateur (version web en développement) : la page Modèles n'affiche plus de limite ; le module accepte 23 circuits, enregistre un modèle, met la mention sur les 5 feuilles, refuse la requête `entitlements` et retombe sur l'offre gratuite avec des droits illisibles. Aucune erreur dans la console.
 - Non vérifié : le pied de page à l'écran (aucune offre ne donne encore de titulaire), la fenêtre desktop à l'écran, Windows et Linux.
+
+**Mention de l'offre gratuite et revue de sécurité, vérifiées en local le 11 novembre 2026 (macOS) :**
+
+- `cargo test -p core-model` : chaque feuille gratuite porte la mention dans le cadre de l'organisme et au moins quatre mosaïques, même quand l'interface envoie `block.watermark` vide ; aucun texte semi-transparent ; mention en NL avec `app.locale` `nl-BE` ; toutes les lettres des trois langues sont dessinées ; le PDF gratuit n'a plus de `/GS1`, le PDF pro n'a ni mention ni mosaïque.
+- Revue de sécurité (agent `securite`) : aucun constat critique ni élevé. Corrigés : SEC-1 (texte de la mention venu de l'interface), SEC-2 (contexte signé `unifil-licence-v1`), SEC-3 (dossier de la clé de signature : git, nuage, droits ; clé lisible par d'autres refusée), SEC-4 (caractères invisibles ou de sens d'écriture refusés dans le titulaire), SEC-5 (aucune clé de graine uniforme 1 à 255 en production). Reste SEC-6 : `RELEASE_DATE` à mettre à jour à chaque publication (`src-tauri/AGENTS.md`).
+- Dans le navigateur (version web, développement) : la mosaïque couvre la feuille, le schéma reste lisible, le cadre de l'organisme porte « NON VALABLE POUR LE CONTRÔLE » et « Version gratuite » ; aucune erreur dans la console ; PDF de la maison type : 85 Ko pour 3 feuilles.
 
 **Lot 2, vérifié en local le 11 novembre 2026 (macOS) :**
 

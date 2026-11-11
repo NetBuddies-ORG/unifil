@@ -383,7 +383,8 @@ mod tests {
         let plan = &e.view().plans[0];
         assert_eq!((plan.items.len(), plan.items[0].label.as_str(), plan.items[0].drawing.as_str(), plan.remaining), (1, "A", "socket", 1));
         // The plan request travels as JSON like any other command.
-        let reply = e.dispatch(r#"{"op":"apply","command":{"type":"place","floor":3,"what":{"t":"board"},"x":300,"y":80}}"#);
+        let board = e.document().main_board();
+        let reply = e.dispatch(&format!(r#"{{"op":"apply","command":{{"type":"place","floor":{floor},"what":{{"t":"board","board":{board}}},"x":300,"y":80}}}}"#));
         assert!(reply.contains("\"ok\":true") && e.view().plans[0].remaining == 0, "{floor}");
         e.handle(Request::Apply { command: Command::RemovePoint { point } }).unwrap();
         assert_eq!(e.view().plans[0].items.len(), 1, "only the board is left");

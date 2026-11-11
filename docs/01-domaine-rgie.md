@@ -6,13 +6,13 @@
 |---|---|
 | **Texte lu** | *Règlement général sur les installations électriques – Livre 1 – Installations à basse tension et à très basse tension*, **version 07 du 15.09.2026**, texte coordonné publié par le SPF Économie |
 | **Où le trouver** | https://economie.fgov.be/fr/publications/reglement-general-sur-les (fichier `RGIE-Annexe-Livre-1-…-2026.pdf`) |
-| **Date de lecture** | 10 novembre 2026 ; relecture à l'œil le 11 novembre 2026 des pages rendues en image pour 4.2.3.4 b.3 (p. 92), 4.2.4.3 b (p. 100-101), 5.2.1.2 et tableau 5.1 (p. 129-130), 5.3.5.2 b (p. 167), 6.4.6.4 b.6 (p. 203), 6.5.7.2 b.6 (p. 206-207), 7.22.4.1 (p. 250-251) |
+| **Date de lecture** | 10 novembre 2026 ; relecture à l'œil le 11 novembre 2026 des pages rendues en image pour 4.2.3.4 b.3 (p. 92), 4.2.4.3 b (p. 100-101), 5.2.1.2 et tableau 5.1 (p. 129-130), 5.3.5.2 b (p. 167), 6.4.6.4 b.6 (p. 203), 6.5.7.2 b.6 (p. 206-207), 7.22.4.1 (p. 250-251) ; lecture des pages rendues en image le 11 novembre 2026, pour l'arrivée et les sous-tableaux (voir « Arrivée et sous-tableaux », §7) : 1.2.1-1.2.2 (p. 3-4), 2.2.1.1 (p. 9), 2.6.1 (p. 32-34), 3.1.2 à 3.1.3.3 (p. 61-66), 4.2.4.3 b (p. 100-101), 4.4.1 à 4.4.3.4 (p. 116-119), 5.2.1.2 (p. 129), 5.3.5.1 à 5.3.5.3 (p. 166-169) |
 | **Méthode** | Extraction du texte du PDF, lecture des passages cités ci-dessous. Les numéros de page sont ceux imprimés en pied de page du document (page du PDF = page imprimée + 12 dans la version FR 07) |
 
 **Ce qui n'a pas été vérifié :**
 
 - **Les dessins** ont été relevés à l'œil sur les pages rendues en image : voir `docs/06-symboles-rgie.md` et `docs/reference/rgie-livre1-v07/`. Quelques détails fins y restent marqués incertains.
-- **La version néerlandaise** (AREI, *Boek 1*, versie 07 du 15.09.2026) n'a été comparée que pour 5.2.1.2 (p. 133 NL) et 5.3.5.2 b (p. 171 NL), le 11 novembre 2026 : concordante avec le français sur ces passages.
+- **La version néerlandaise** (AREI, *Boek 1*, versie 07 du 15.09.2026) n'a été comparée que pour 5.2.1.2 (p. 133 NL), 5.3.5.2 b (p. 171 NL) et 4.2.4.3 b (p. 104-105 NL), le 11 novembre 2026 : concordante avec le français sur ces passages. Dans le PDF NL, page du PDF = page imprimée + 5.
 - **La Partie 8** (installations existantes) n'a été lue que pour les passages sur les schémas.
 - **L'interprétation.** Ce document cite le texte ; il ne remplace pas l'avis d'un agent d'organisme agréé sur la pratique du contrôle.
 - Le règlement est modifié souvent : un arrêté royal par an depuis 2022 (voir le tableau ci-dessous). Toute règle codée doit porter la version du texte dont elle vient.
@@ -105,6 +105,8 @@ Texte de 3.1.2.1 a, p. 61 ✅ :
 - **Unifilaire.** Chaque circuit élémentaire est identifié par une **lettre majuscule**. Chaque point lumineux, chaque socle de prise et chaque unité de commande reçoit un **numéro** donnant l'ordre dans lequel on les rencontre en partant de la protection contre les surintensités en amont du circuit.
 - **Plan.** Chaque point lumineux, socle et unité de commande porte la lettre du circuit et le numéro attribué sur l'unifilaire.
 - **Interrupteurs sur le plan.** « Chaque interrupteur et chaque unité de commande sont identifiés par la lettre du circuit dans lequel ils se trouvent et le numéro d'ordre du point lumineux ou de l'appareil qu'il commande. » Un interrupteur n'a donc pas son propre numéro : il porte celui de ce qu'il commande.
+
+Plusieurs tableaux : le texte n'en dit rien ; décision proposée et références dans « Arrivée et sous-tableaux » (§7).
 
 Points ouverts ❓ : convention au-delà de 26 circuits ; repérage d'un interrupteur commandant plusieurs points ; numérotation des appareils fixes (le texte ne cite que points lumineux, socles et unités de commande).
 
@@ -238,6 +240,80 @@ Notations, par circuit : **S** = somme des `quantity` des points `socket` ; **F*
 
 Rien de ce qui précède ne garantit la conformité : l'organisme agréé décide.
 
+### Arrivée et sous-tableaux (11 novembre 2026)
+
+Contexte : passage d'un tableau unique à un arbre (arrivée, tableau principal, sous-tableaux alimentés chacun par un disjoncteur et un câble, sur plusieurs niveaux ; voir `docs/07-releve-trikker.md` § 8). Lecture des pages rendues en image, version 07 FR ; 4.2.4.3 b aussi en NL.
+
+**État vérifié (texte lu)** ✅
+
+- 1.2.2, p. 3 : les prescriptions du Livre ne s'appliquent pas « aux installations pour le transport et la distribution de l'énergie électrique gérées par les gestionnaires de réseaux, […] y compris le raccordement à ce réseau et les installations de comptage associées ». Le disjoncteur de branchement et le compteur du gestionnaire de réseau sont donc **hors du Livre 1**.
+- 2.6.1, p. 32 : « Circuit élémentaire : portion d'une installation électrique comprise entre deux dispositifs successifs de protection contre les surintensités (circuit principal ou circuit divisionnaire) ou existant en aval du dernier de ces dispositifs (circuit terminal). » « Circuit : ensemble constitué de un ou plusieurs circuits élémentaires. » Le câble d'alimentation d'un sous-tableau est donc un circuit élémentaire (divisionnaire), **pas un circuit terminal**.
+- 3.1.2.1 a, p. 61 : « Chaque circuit élémentaire est identifié par une lettre majuscule de l'alphabet. » Le texte ne dit rien de plusieurs tableaux, ni du repère d'un tableau sur le schéma. La figure 3.1 n'a qu'un tableau ; son arrivée (compteur → tableau) ne porte pas de lettre.
+- 3.1.2.2 a, p. 64 : la liste du contenu de l'unifilaire (§3) ne cite ni compteur, ni disjoncteur de branchement, ni prise de terre, ni valeur de résistance de terre, ni pouvoir de coupure. Le pouvoir de coupure et les courants de court-circuit « au niveau de chaque tableau » ne sont exigés qu'en non-domestique (3.1.2.2 b, p. 64-65).
+- 3.1.2.3 a, p. 65 : le plan indique la position « des tableaux de répartition et de manœuvre » (pluriel) : chaque sous-tableau est placé sur le plan.
+- 3.1.3.1, p. 65-66 : les dispositifs de commande, de protection et de sectionnement sont repérés sur l'installation ; « Les circuits raccordés en amont de l'interrupteur général du tableau de répartition et de manœuvre se doivent d'être repérés comme tels. »
+- 3.1.3.3 a, p. 66 : les tableaux sont « repérés de manière claire, bien visible et indélébile par des repérages individuels » ; « La tension d'alimentation est indiquée clairement de manière apparente sur chaque tableau ». Il s'agit du repérage **sur l'installation**, pas sur le schéma.
+- 4.2.4.3 b, p. 100-101 (NL p. 104-105 concordant) : différentiel de 300 mA au plus « à l'origine de l'installation électrique » ; « En dérogation au 1er alinéa, le ou les [différentiels] peuvent être placés dans le tableau principal de répartition et de manœuvre, à condition que la canalisation électrique d'alimentation du tableau principal […] soit classée comme canalisation électrique classe II soit comme canalisation électrique avec une isolation suffisante équivalente à celle de la classe II » (NL : « elektrische voedingsleiding van het algemene schakel- en verdeelbord ») ; « Immédiatement en aval » (NL : « Onmiddellijk stroomafwaarts ») du différentiel d'origine, au moins un différentiel à haute sensibilité pour les circuits de R2 ; « au maximum 8 circuits terminaux » (NL : « maximaal 8 eindstroombanen ») par différentiel. Aucune exigence d'un différentiel **par tableau**.
+- 4.4.1.3, p. 116 : dispositifs en série : coordination de l'énergie laissée passer, filiation. Le texte ne parle pas de **sélectivité** et n'impose pas de relation entre calibres amont et aval.
+- 4.4.1.4, p. 117 : « l'intensité nominale maximale […] du disjoncteur qui protègent une canalisation électrique est donnée au tableau 4.11 » : s'applique à toute canalisation, donc au câble d'alimentation d'un sous-tableau.
+- 4.4.1.5, p. 117 : « Les branchements des utilisateurs de réseau sont réalisés selon les règles de l'art. » Rien de plus.
+- 4.4.2.2 a, p. 117 : protection contre les courts-circuits « à l'origine de tout circuit constitué de canalisations électriques ayant des caractéristiques équivalentes » (dispenses en 4.4.2.2 b et 4.4.3.3, p. 118-119).
+- 5.3.5.1 b, p. 166 : « Les tableaux principaux de répartition et de manœuvre sont équipés d'un interrupteur-sectionneur général » ; en domestique, intensité assignée d'au moins 40 A ; cette fonction « peut être assurée par le dispositif de protection contre les surintensités du gestionnaire de réseau de distribution si celui-ci est conçu pour assurer le sectionnement ». Seul le tableau **principal** est visé.
+- 5.3.5.3 a, p. 168 : seuls les différentiels « placés en tête de l'installation électrique » doivent avoir au moins 40 A.
+
+**1. Repérage sur plusieurs tableaux**
+
+- *Décision proposée* (🟡 : déduite de 2.6.1 et 3.1.2.1 a, non confirmée par un organisme agréé) : **une seule suite de lettres pour toute l'installation**, sans lettre répétée d'un tableau à l'autre. Raison : sur le plan, un point porte « la lettre attribuée au circuit élémentaire » et son numéro ; deux « A3 » dans deux tableaux seraient ambigus. Un préfixe (« TD1-A ») ne serait plus « une lettre majuscule ».
+- Ordre proposé (choix de produit, sans texte) : tableau principal d'abord, puis chaque sous-tableau dans l'ordre de ses départs, en profondeur ; dans un tableau, l'ordre de dessin.
+- Le **départ qui alimente un sous-tableau** reçoit une lettre comme un circuit (🟡 : c'est un circuit élémentaire d'après 2.6.1 ; la figure 3.1 ne montre pas ce cas). Il n'a pas de points, donc pas de numéros.
+- L'**arrivée** (compteur → tableau principal) ne reçoit pas de lettre, comme dans la figure 3.1 ✅ (relevé visuel).
+- **Le tableau** : un nom unique, libre, proposé par défaut (« Tableau principal », « Sous-tableau 1 »…), écrit sur l'unifilaire et sur le plan. Le texte n'impose pas de format ✅ ; il exige un repère individuel sur le tableau réel (3.1.3.3 a) et sa position sur le plan (3.1.2.3 a).
+- **Le câble d'alimentation** d'un sous-tableau est annoté comme tout câble : type, section, nombre de conducteurs, mode de pose ✅ (3.1.2.2 a).
+- *Question ouverte* ❓ : au-delà de 26 circuits (plus probable avec des sous-tableaux), aucune convention dans le texte ; le prototype passe à AA, AB.
+
+**2. Contenu de l'arrivée sur l'unifilaire**
+
+| Élément | Statut sur l'unifilaire | Référence |
+|---|---|---|
+| Câble compteur → tableau principal : type, section, nombre de conducteurs, mode de pose | **Exigé** (c'est une canalisation de l'installation) | 3.1.2.2 a ✅ ; figure 3.1 : « XVB 4X10 Cca » |
+| Différentiel général (sensibilité, type, intensité nominale) | **Exigé** | 4.2.4.3 b, 3.1.2.2 a, 5.3.5.3 a ✅ |
+| Tension et nature du courant | **Exigé** (une fois sur le schéma) | 3.1.2.1 a ✅ |
+| Compteur | Facultatif (hors Livre 1), dessiné dans la figure 3.1 : conseillé | 1.2.2 ✅ |
+| Disjoncteur de branchement : calibre | Facultatif (hors Livre 1) ; la figure 3.1 écrit « In=32A » près du compteur | 1.2.2 ✅ |
+| Pouvoir de coupure, courant de court-circuit | Non exigé en domestique | 3.1.2.2 b ✅ |
+| Câble réseau avant le compteur | Facultatif (hors Livre 1) | 1.2.2 ✅ |
+| Prise de terre, sectionneur de terre | Pas dans la liste de 3.1.2.2 a ; dessinés dans la figure 3.1 : conseillé | 3.1.2.2 a ✅ |
+| Valeur de la résistance de terre | Pas dans la liste ; utile à Unifil pour R5 (seuil de 30 ohms) | 3.1.2.2 a, 4.2.4.3 b ✅ |
+| Interrupteur-sectionneur général (≥ 40 A) | Exigé **sur l'installation** du tableau principal ; peut être le dispositif du gestionnaire de réseau. Que le différentiel général puisse tenir ce rôle n'est pas écrit dans les passages lus ❓ | 5.3.5.1 b ✅ |
+
+Si le différentiel général est **dans** le tableau principal (et non entre compteur et tableau), le câble compteur → tableau doit être de classe II ou d'isolation équivalente (4.2.4.3 b ✅). Savoir si un XVB satisfait cette condition n'est pas tranché dans les passages lus (définition de 2.7.1, p. 34, lue mais non appliquée à un type de câble) ❓ : ne pas coder.
+
+**3. Règles existantes sur un arbre**
+
+Notations : un circuit **terminal** porte des points ; un **départ** alimente un sous-tableau. « En amont » = sur le chemin du circuit jusqu'à l'arrivée, à travers les tableaux.
+
+| Règle | Application à l'arbre | Statut |
+|---|---|---|
+| R1 (300 mA à l'origine) | Un sous-tableau derrière un départ du tableau principal est couvert par le différentiel d'origine qui est en amont. Pas de différentiel exigé dans le sous-tableau. Tout circuit terminal doit avoir un différentiel ≤ 300 mA en amont : garder l'invariant du modèle (aucun départ ni circuit en amont du différentiel général) | ✅ texte ; invariant = décision |
+| R1b (≥ 40 A en tête) | Seulement pour les différentiels **en tête** (aucun dispositif de l'installation en amont). Un différentiel de sous-tableau n'est pas en tête | ✅ |
+| R2 (30 mA pour prises, éclairage, salles d'eau, machines à laver) | Le différentiel qui compte est le plus proche en amont, dans le même tableau ou dans un tableau amont. Erreur si aucun différentiel ≤ 30 mA n'est en amont d'un tel circuit | ✅ |
+| R2, « immédiatement en aval » | Un 30 mA placé dans un sous-tableau a un disjoncteur entre lui et le 300 mA. Le texte ne dit pas si cela reste « immédiatement en aval » : **aucun constat** | ❓ |
+| R3 (8 circuits terminaux par différentiel 30 mA) | Compter les circuits **terminaux** dont c'est le différentiel ≤ 30 mA le plus proche en amont, sous-tableaux compris ; un départ ne compte pas. Erreur au-delà de 8. Si un sous-tableau a son propre 30 mA, ses circuits comptent pour lui seul ; le total de tous les circuits en aval > 8 donne un avertissement | ✅ comptage le plus proche ; ❓ total en aval |
+| R5 (16 socles par différentiel si terre > 30 ohms) | Même comptage que R3 (le plus proche en amont) | ✅ texte, non codé |
+| R7, R9, R11, R12 (par circuit) | Inchangées : elles portent sur les circuits terminaux ; un départ n'a pas de points | ✅ |
+| R10 (tableau 4.11) | S'applique aussi au **câble d'alimentation** de chaque sous-tableau, protégé par son disjoncteur de départ. Le tableau 4.11 du code doit couvrir 0,5 à 35 mm² (16 mm² → 80 A, 25 → 100 A, 35 → 125 A) | ✅ |
+| R13 (borne : différentiel individuel) | Le différentiel ≤ 30 mA le plus proche en amont de la borne ne doit protéger **aucun autre circuit terminal**, sous-tableaux compris | ✅ |
+| Sélectivité amont / aval (disjoncteurs ou différentiels) | Aucune exigence dans les passages lus | ❓ ne pas coder |
+
+**4. Règles nouvelles**
+
+- **R10 étendue au départ d'un sous-tableau** ✅ : erreur si le calibre du disjoncteur de départ dépasse le maximum du tableau 4.11 pour la section du câble d'alimentation.
+- **R15 étendue aux tableaux** ✅ : chaque tableau (principal et sous-tableaux) est placé sur le plan (3.1.2.3 a) ; compté dans `points_to_place`.
+- **C1, cohérence sans article** (conseil, `verified: false`, référence vide) : un disjoncteur d'un sous-tableau de calibre **supérieur** à celui du disjoncteur qui alimente ce sous-tableau. Le Livre 1 ne l'interdit pas (4.4.1.3, 4.4.1.4) ; c'est le plus souvent une erreur de saisie. Jamais une erreur.
+- **Non retenues** : « calibre aval ≤ calibre amont » en erreur (aucun texte) ; sélectivité entre différentiels (aucun texte) ; câble d'alimentation du tableau principal de classe II (le modèle ne sait pas où est le différentiel ni la classe du câble) ; interrupteur-sectionneur général ≥ 40 A (porté par le gestionnaire de réseau ou par un appareil que le modèle ne connaît pas).
+
+*Non-domestique* : 3.1.2.2 b et 3.1.3.3 b exigent davantage (numéro de tableau, courant de court-circuit au niveau de chaque tableau, schéma de liaison à la terre). Hors périmètre.
+
 ### Arrêté royal du 13 août 2026 (version 07)
 
 *État vérifié* ✅ (Moniteur belge lu le 11 novembre 2026 sur ejustice ; texte coordonné version 07 relu aux pages citées) :
@@ -282,14 +358,14 @@ Le champ d'application exact de chaque section (dates charnières) reste à lire
 
 1. ~~Relever la forme des symboles et les figures 3.1 et 3.2~~ — fait, `docs/06-symboles-rgie.md`.
 2. ~~Lire les figures 4.10 et 4.11~~ — fait, même document. ~~Relire à l'œil le tableau 5.1~~ — fait le 11 novembre 2026.
-3. Lire en entier : chapitre 7.1 (salles de bain), 5.3.5.1 (tableaux), 5.4 (terre et équipotentielles), 7.22 (bornes), les passages sur le photovoltaïque et les batteries, la Partie 8.
-4. Comparer avec la version néerlandaise (fait pour 5.2.1.2 et 5.3.5.2 b seulement).
-5. Faire relire les règles R1 à R16 par un agent d'organisme agréé, avec trois à cinq dossiers réels acceptés. Questions à lui poser en priorité : décompte des points lumineux dans un circuit mixte (R9), section d'un circuit éclairage + appareil fixe sans socle, pompe à chaleur et sèche-serviettes dans le chauffage (R12), sélectivité d'un 30 mA de borne en aval du 300 mA.
+3. Lire en entier : chapitre 7.1 (salles de bain), ~~5.3.5.1 (tableaux)~~ (lu le 11 novembre 2026, p. 166-167), 5.3.3 (sectionnement), 5.4 (terre et équipotentielles), 7.22 (bornes), les passages sur le photovoltaïque et les batteries, la Partie 8.
+4. Comparer avec la version néerlandaise (fait pour 5.2.1.2, 5.3.5.2 b et 4.2.4.3 b seulement).
+5. Faire relire les règles R1 à R16 par un agent d'organisme agréé, avec trois à cinq dossiers réels acceptés. Questions à lui poser en priorité : décompte des points lumineux dans un circuit mixte (R9), section d'un circuit éclairage + appareil fixe sans socle, pompe à chaleur et sèche-serviettes dans le chauffage (R12), sélectivité d'un 30 mA de borne en aval du 300 mA. Sous-tableaux (§7, « Arrivée et sous-tableaux ») : repérage des circuits d'un sous-tableau (suite unique de lettres ?) et lettre du départ ; un 30 mA placé dans un sous-tableau est-il « immédiatement en aval » du 300 mA ? les 8 circuits d'un 30 mA comptent-ils ceux d'un sous-tableau qui a son propre 30 mA ? un XVB entre compteur et tableau principal satisfait-il la condition « classe II ou équivalente » quand le différentiel général est dans le tableau ?
 6. Veille : la page du SPF annonce chaque arrêté modificatif. **Dernière veille : 11 novembre 2026** — page FR du SPF mise à jour le 30 octobre 2026 ; Livre 1 FR et NL en version 07 du 15.09.2026 ; aucune version plus récente. Dernier arrêté : AR du 13 août 2026 (voir §7).
 
 ## 10. Glossaire FR / NL
 
-Les termes français sont ceux du texte officiel. Les équivalents néerlandais ne sont pas vérifiés sur l'AREI ❓, sauf ceux marqués ✅ (lus le 11 novembre 2026 dans l'AREI version 07, 5.2.1.2 et 5.3.5.2 b) : *eindstroombaan*, *contactdoos*, *verlichtingstoestellen* (appareils d'éclairage), *vaste toestellen* (appareils fixes), *toegekende stroombaan* (circuit dédié).
+Les termes français sont ceux du texte officiel. Les équivalents néerlandais ne sont pas vérifiés sur l'AREI ❓, sauf ceux marqués ✅ (lus le 11 novembre 2026 dans l'AREI version 07, 5.2.1.2 et 5.3.5.2 b) : *eindstroombaan*, *contactdoos*, *verlichtingstoestellen* (appareils d'éclairage), *vaste toestellen* (appareils fixes), *toegekende stroombaan* (circuit dédié) ; et, lus dans 4.2.4.3 b (p. 104-105 NL) : *algemeen schakel- en verdeelbord* (tableau principal de répartition et de manœuvre), *elektrische voedingsleiding* (canalisation électrique d'alimentation), *eindstroombaan* (circuit terminal), *onmiddellijk stroomafwaarts* (immédiatement en aval).
 
 | Français (texte officiel) | Nederlands |
 |---|---|

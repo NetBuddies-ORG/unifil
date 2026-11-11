@@ -3,7 +3,11 @@
 export type Id = number;
 export type Network = 'mono230' | 'tri230' | 'tri400_n';
 
-export interface Differential { id: Id; sensitivity_ma: number; kind: 'A' | 'B'; rating_a: number; parent: Id | null }
+export interface Differential { id: Id; sensitivity_ma: number; kind: 'A' | 'B'; rating_a: number; parent: Id | null; board: Id }
+/** Un tableau (docs/adr/0010-tableaux.md) : le principal (`feed` nul) ou un sous-tableau alimenté par un circuit. */
+export interface Board { id: Id; name: string; feed: Id | null }
+/** Le câble du compteur au tableau principal, et le calibre du disjoncteur du gestionnaire de réseau s'il est connu. */
+export interface Supply { cable: string; section_x10: number; laying: string; meter_a: number | null }
 export interface Point { id: Id; kind: string; quantity: number; side_by_side: boolean; per_box: number; control: string | null; buttons: number; device: string | null; earth: boolean; child_safe: boolean; waterproof: boolean; switched: boolean }
 export type SocketOption = 'earth' | 'child_safe' | 'waterproof' | 'switched';
 export interface Circuit { id: Id; name: string; differential: Id; breaker_a: number; section_x10: number; three_phase: boolean; cable: string; laying: string; points: Point[] }
@@ -11,11 +15,11 @@ export interface Meta { address: string; client: string; responsible: string; qu
 // Plan de position : tout est en centimètres entiers, de 0 à 10 000 (plan.rs, model.rs).
 export interface Wall { id: Id; x1: number; y1: number; x2: number; y2: number }
 export interface Room { id: Id; name: string; x: number; y: number }
-/** Ce qu'un symbole du plan représente : le tableau, un des éléments d'un point, un des interrupteurs d'une lampe. */
-export type Placed = { t: 'board' } | { t: 'point'; point: Id } | { t: 'control'; point: Id };
+/** Ce qu'un symbole du plan représente : un tableau, un des éléments d'un point, un des interrupteurs d'une lampe. */
+export type Placed = { t: 'board'; board: Id } | { t: 'point'; point: Id } | { t: 'control'; point: Id };
 export interface Placement { id: Id; what: Placed; x: number; y: number }
 export interface Floor { id: Id; name: string; walls: Wall[]; rooms: Room[]; placements: Placement[] }
-export interface Document { format: number; next_id: Id; meta: Meta; network: Network; surge: boolean; differentials: Differential[]; circuits: Circuit[]; floors: Floor[] }
+export interface Document { format: number; next_id: Id; meta: Meta; network: Network; supply: Supply; surge: boolean; boards: Board[]; differentials: Differential[]; circuits: Circuit[]; floors: Floor[] }
 
 /** Un niveau du plan prêt à dessiner (plan.rs) : l'écran et la feuille imprimée partent des mêmes données. */
 export interface PlanItem { id: Id; what: Placed; x: number; y: number; drawing: string; label: string; name: string }
@@ -59,7 +63,7 @@ export interface Finding {
 }
 
 // Scène de l'unifilaire calculée par le cœur : l'interface dessine ces primitives telles quelles.
-export type TargetType = 'meter' | 'differential' | 'circuit' | 'point' | 'surge';
+export type TargetType = 'meter' | 'board' | 'differential' | 'circuit' | 'point' | 'surge';
 export interface Control { key: string; official: string | null; symbols: number }
 export interface Device { key: string; official: string | null; light_only: boolean }
 export interface Laying { key: string; official: string; below: boolean; conduit: boolean }
@@ -70,7 +74,7 @@ export interface Scene {
   lines: { x1: number; y1: number; x2: number; y2: number; class: 'wire' | 'bus' | 'ghost' }[];
   contacts: { x: number; y: number }[];
   masks: { x: number; y: number; w: number; h: number }[];
-  texts: { x: number; y: number; text: string; anchor: 'start' | 'middle' | 'end'; vertical: boolean; bold: boolean; page_ref?: { to: boolean; page: number; detail: string } }[];
+  texts: { x: number; y: number; text: string; anchor: 'start' | 'middle' | 'end'; vertical: boolean; bold: boolean; page_ref?: { to: boolean; page: number; detail: string; key?: 'ref.board' | 'ref.feed' } }[];
   symbols: { x: number; y: number; scale: number; kind: string; inline: boolean; per_box: number; vertical: boolean; opts: string }[];
   hits: { x: number; y: number; w: number; h: number; target: Target }[];
   plus: { x: number; y: number; r: number; target: Target }[];
@@ -80,10 +84,12 @@ export interface Scene {
   breaks: { x: number; page: number }[];
   page: number;
   pages: number;
+  /** Nom du sous-tableau dessiné sur cette feuille imprimée ; vide pour le tableau principal et à l'écran. */
+  board: string;
 }
 
 // Une ligne de la liste des circuits imprimée dans le dossier.
-export interface Row { letter: string; name: string; sensitivity_ma: number; differential_type: 'A' | 'B'; breaker_a: number; poles: number; cable: string; laying: string; content: [string, number][] }
+export interface Row { letter: string; name: string; sensitivity_ma: number; differential_type: 'A' | 'B'; breaker_a: number; poles: number; cable: string; laying: string; content: [string, number][]; feeds: string }
 
 /** Ce que donne l'offre (docs/adr/0008-licence.md) : la mention « non valable pour le contrôle » (gratuite) ou le
  * titulaire de la licence en pied de page (pro). Aucune limite de ce qu'on dessine, ouvre ou enregistre. */
@@ -121,7 +127,7 @@ export interface Sheet { width: number; height: number; diagram?: { page: number
 
 export interface View {
   document: Document;
-  labels: { circuits: Record<string, string>; points: Record<string, string> };
+  labels: { circuits: Record<string, string>; points: Record<string, string>; boards: Record<string, string> };
   scene: Scene;
   pages: Scene[];
   rows: Row[];
@@ -146,7 +152,7 @@ export interface View {
 
 export type Command =
   | { type: 'set_network'; network: Network }
-  | { type: 'add_differential'; parent: Id | null }
+  | { type: 'add_differential'; parent: Id | null; board?: Id | null }
   | { type: 'set_differential'; differential: Id; sensitivity_ma: number; kind: 'A' | 'B'; rating_a: number }
   | { type: 'remove_differential'; differential: Id }
   | { type: 'add_circuit'; differential: Id }
@@ -167,6 +173,10 @@ export type Command =
   | { type: 'set_buttons'; point: Id; buttons: number }
   | { type: 'set_device'; point: Id; device: string | null }
   | { type: 'set_surge'; on: boolean }
+  | { type: 'set_supply'; cable: string; section_x10: number; laying: string; meter_a: number | null }
+  | { type: 'add_board'; circuit: Id; name: string }
+  | { type: 'rename_board'; board: Id; name: string }
+  | { type: 'remove_board'; board: Id }
   | { type: 'set_meta'; field: string; value: string }
   | { type: 'set_paper'; a3: boolean }
   | { type: 'remove_point'; point: Id }

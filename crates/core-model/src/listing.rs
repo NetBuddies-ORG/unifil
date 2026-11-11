@@ -19,6 +19,8 @@ pub struct Row {
     pub laying: String,
     /// Kind key and how many, in order of appearance.
     pub content: Vec<(String, u32)>,
+    /// Name of the sub-board this circuit feeds; empty for a final circuit.
+    pub feeds: String,
 }
 
 pub fn rows(doc: &Document, labels: &Labels) -> Vec<Row> {
@@ -30,7 +32,8 @@ pub fn rows(doc: &Document, labels: &Labels) -> Vec<Row> {
                 None => content.push((p.kind.clone(), p.quantity)),
             }
         }
-        let d = doc.differential(c.differential);
+        // The nearest differential upstream: a circuit right on a sub-board's feed is protected by those before it.
+        let d = doc.upstream(c).into_iter().next();
         Row {
             letter: labels.circuits.get(&c.id).cloned().unwrap_or_default(),
             name: c.name.clone(),
@@ -41,6 +44,7 @@ pub fn rows(doc: &Document, labels: &Labels) -> Vec<Row> {
             cable: cable_text(doc, c),
             laying: c.laying.clone(),
             content,
+            feeds: doc.fed_board(c.id).map_or(String::new(), |b| b.name.clone()),
         }
     }).collect()
 }

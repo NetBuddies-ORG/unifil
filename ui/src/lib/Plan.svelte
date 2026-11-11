@@ -17,7 +17,7 @@
   // Un niveau pour l'instant : le premier.
   const plan = $derived(view.plans?.[0]);
   const draw = (name: string) => drawings.map[name] ?? drawings.map.appliance ?? '';
-  const same = (a: Placed, b: Placed | null) => !!b && a.t === b.t && (a.t === 'board' || a.point === (b as { point: number }).point);
+  const same = (a: Placed, b: Placed | null) => !!b && a.t === b.t && (a.t === 'board' ? a.board === (b as { board: number }).board : a.point === (b as { point: number }).point);
   const metres = (cm: number) => (cm / 100).toFixed(2).replace('.', ',');
 
   let stage = $state<HTMLDivElement>();

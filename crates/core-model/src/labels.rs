@@ -1,5 +1,8 @@
 //! Labels are computed, never stored (RGIE Livre 1, 3.1.2.1 a): one letter per circuit,
 //! a rank per point, and the letter alone when the circuit feeds a single point.
+//! One sequence of letters for the whole installation, board after board (`Document::ordered_circuits`): a
+//! letter never repeats from one board to another, and the feed of a sub-board, an elementary circuit (2.6.1),
+//! takes a letter like any other. The supply from the meter takes none (docs/01-domaine-rgie.md).
 
 use std::collections::BTreeMap;
 
@@ -11,6 +14,8 @@ use crate::model::*;
 pub struct Labels {
     pub circuits: BTreeMap<Id, String>,
     pub points: BTreeMap<Id, String>,
+    /// Board names as written; empty for a main board left with its default name (the UI names it).
+    pub boards: BTreeMap<Id, String>,
 }
 
 fn letter(index: usize) -> String {
@@ -31,6 +36,9 @@ pub fn compute(doc: &Document) -> Labels {
             out.points.insert(p.id, label);
         }
         out.circuits.insert(c.id, l);
+    }
+    for b in &doc.boards {
+        out.boards.insert(b.id, b.name.clone());
     }
     out
 }
