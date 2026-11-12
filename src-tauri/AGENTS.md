@@ -5,7 +5,7 @@ Lire [../AGENTS.md](../AGENTS.md) et [../docs/adr/0001-stack-desktop.md](../docs
 ## Stack
 
 - Tauri 2 (`tauri` et `tauri-build` 2, `@tauri-apps/cli` 2.12), paquet Rust `unifil-desktop`.
-- Windows : WebView2 et MSVC Build Tools. macOS et Linux : non vérifiés à ce jour.
+- Windows : WebView2 et MSVC Build Tools. macOS et Linux : compilation et tests passés dans la CI le 12 novembre 2026 (`.github/workflows/ci.yml`) ; jamais lancés ni relus à l'écran.
 
 ## Frontières
 

@@ -1,0 +1,58 @@
+# Caddy sert deux dossiers de fichiers statiques : le site vitrine et la version web d'Unifil.
+# Rien d'autre ne tourne sur le serveur : ni base de données, ni compte, ni code exécuté (docs/adr/0002-cible-web.md).
+#
+# À remplacer avant usage : `unifil.example` et `app.unifil.example` par les vrais noms de domaine.
+# Guide d'installation : deploy/README.md. Vérifier après chaque changement : `caddy validate --config /etc/caddy/Caddyfile`.
+
+(common) {
+	encode zstd gzip
+	header {
+		# Le navigateur ne revient plus en http une fois le site vu en https.
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
+		-Server
+	}
+}
+
+# Site vitrine (site/dist).
+unifil.example {
+	import common
+	root * /srv/unifil/site
+
+	# La politique de la page (site/src/page.mjs), plus `frame-ancestors`, qu'une balise meta
+	# ne peut pas exprimer (docs/adr/0020-site-vitrine.md). Les deux doivent rester identiques.
+	header Content-Security-Policy "default-src 'none'; img-src 'self'; style-src 'self'; script-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+
+	# Les fichiers du site gardent le même nom d'une version à l'autre : le navigateur redemande
+	# toujours au serveur s'ils ont changé (piège connu de site/AGENTS.md).
+	header Cache-Control "no-cache"
+
+	file_server
+}
+
+www.unifil.example {
+	redir https://unifil.example{uri} permanent
+}
+
+# Version web de l'application (ui/dist).
+# Ce nom est définitif dès la mise en ligne : les projets des utilisateurs vivent dans le `localStorage`
+# de cette adresse exacte. En changer leur fait perdre leur travail.
+app.unifil.example {
+	import common
+	root * /srv/unifil/app
+
+	# La politique de ui/vite.config.ts sans `ipc:` (propre au desktop), plus `frame-ancestors`.
+	header Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-src 'none'; frame-ancestors 'none'"
+
+	# Vite met une empreinte dans le nom des fichiers de /assets/ : ils ne changent jamais.
+	@hashed path /assets/*
+	header @hashed Cache-Control "public, max-age=31536000, immutable"
+
+	# La page d'entrée, elle, est redemandée à chaque visite pour pointer vers la dernière version.
+	@entry not path /assets/*
+	header @entry Cache-Control "no-cache"
+
+	file_server
+}
