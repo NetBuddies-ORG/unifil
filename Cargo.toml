@@ -17,3 +17,13 @@ opt-level = "z"
 lto = true
 codegen-units = 1
 strip = "debuginfo" # pas `true` : wasm-bindgen a besoin de la section qui décrit les fonctions WebAssembly utilisées
+
+# Le cœur et sa sérialisation sont optimisés pour la vitesse, le reste pour la taille (docs/adr/0016-coeur-optimise-vitesse.md).
+[profile.release.package.core-model]
+opt-level = 3
+[profile.release.package.core-wasm]
+opt-level = 3
+[profile.release.package.serde]
+opt-level = 3
+[profile.release.package.serde_json]
+opt-level = 3

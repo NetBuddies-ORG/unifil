@@ -15,6 +15,7 @@ Lire [../AGENTS.md](../AGENTS.md) et [../docs/03-architecture.md](../docs/03-arc
 - `core-license` : lit et vérifie une clé de licence, en droits pour le cœur (`docs/adr/0008-licence.md`). Ni fichier, ni réseau, ni horloge ; compile pour WebAssembly. `PRODUCTION_KEYS` ne reçoit que des clés publiques créées par `unifil-license keygen` ; une clé de test n'y entre jamais (un test le vérifie).
 - `license-tool` (binaire `unifil-license`) : outil du vendeur, jamais livré ni appelé par l'application. Il crée la paire de clés de signature hors du dépôt et émet les licences. Ne jamais lancer `keygen` pour une clé de production à la place de l'utilisateur.
 - `core-model` ne connaît ni fichier, ni réseau, ni threads, ni horloge : il doit compiler en WebAssembly. La date vient de l'enveloppe.
+- Compilation `release` (`docs/adr/0016-coeur-optimise-vitesse.md`) : `core-model`, `core-wasm`, `serde` et `serde_json` en `opt-level = 3`, tout le reste en `"z"`. Une brique du cœur sur le chemin d'un clic rejoint la liste ; une dépendance du desktop n'y entre pas sans mesure.
 
 ## Règles
 

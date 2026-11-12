@@ -3,6 +3,7 @@
   // l'unifilaire dessiné par le cœur, les boutons + pour ajouter, un panneau de réglages et la vérification.
   // Même code sur le desktop et sur le web.
   import { onMount, tick, untrack } from 'svelte';
+  import { share } from './lib/share';
   import { createBridge, FileError, type CoreBridge, type Project as OpenProject, type Recent } from './lib/bridge';
   import { dictionary, t } from './lib/i18n';
   import { drawings, layingIcon, symbolSvg } from './lib/symbols.svelte';
@@ -60,6 +61,16 @@
   // profond l'enveloppait de proxies à chaque réponse (430 Ko de JSON), et chaque lecture du schéma passait par eux :
   // la moitié du temps d'un clic (docs/performance/rapport-2026-11-12.md, § 12).
   let view = $state.raw<View | null>(null);
+  // Le schéma de chaque réponse garde les objets du précédent là où rien n'a changé (`share`) : Svelte ne réévalue
+  // que les éléments modifiés au lieu des quelque 2 500 du schéma. Seulement la scène et les pages imprimées :
+  // comparer aussi le document coûtait plus qu'il ne rapportait (docs/performance/rapport-2026-11-12.md, § 13).
+  function keep(next: View): View {
+    if (view) {
+      next.scene = share(view.scene, next.scene);
+      next.pages = share(view.pages, next.pages);
+    }
+    return next;
+  }
   let message = $state('');
   let selected = $state<Target | null>(null);
   // `at` : le menu insère entre deux points du circuit, à cette position.
@@ -141,7 +152,7 @@
     // D'abord reprendre le projet gardé (web), puis seulement le reste.
     await bridge.init(today());
     // Le cœur écrit le dossier imprimé avec nos traductions : il ne contient aucun texte lui-même.
-    view = (await bridge.send({ op: 'texts', texts: dictionary() })).view;
+    view = keep((await bridge.send({ op: 'texts', texts: dictionary() })).view);
     ready = true;
     if (textSize() !== 100) bridge.setZoom(textSize() / 100).catch(() => {});
     if (bridge.target === 'web' && !lastDownload()) setLastDownload(Date.now());
@@ -209,7 +220,7 @@
     if (!ready || !bridge) return;
     const mine = ++sent;
     untrack(() => bridge!.send({ op: 'show', screen: s, ...(floor === null ? {} : { floor }) })).then((reply) => {
-      if (mine === sent) view = reply.view;
+      if (mine === sent) view = keep(reply.view);
     }).catch(() => {});
   });
 
@@ -218,7 +229,7 @@
     notice = null;
     sent++;
     const reply = await bridge.send(request);
-    view = reply.view;
+    view = keep(reply.view);
     message = errorText(reply);
     if (bridge.target === 'desktop' && reply.view.dirty) {
       clearTimeout(saveTimer);
@@ -231,7 +242,7 @@
   const run = (command: Command) => send({ op: 'apply', command });
 
   function show(project: OpenProject) {
-    view = project.reply.view;
+    view = keep(project.reply.view);
     fileName = project.name;
     message = errorText(project.reply);
   }
@@ -243,7 +254,7 @@
     saving = true;
     try {
       const project = await bridge.save();
-      view = project.reply.view;
+      view = keep(project.reply.view);
       fileName = project.name;
       saveFailed = false;
     } catch (e) {
@@ -328,7 +339,7 @@
     refresh: loadRecents,
     dismissUnclean: () => (unclean = null),
     offerChanged: async () => {
-      if (bridge) view = (await bridge.send({ op: 'get' })).view;
+      if (bridge) view = keep((await bridge.send({ op: 'get' })).view);
     },
   };
 
