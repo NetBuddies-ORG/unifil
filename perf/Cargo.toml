@@ -1,0 +1,12 @@
+[package]
+name = "unifil-perf"
+description = "Harnais de mesure d'Unifil : génère le projet de référence et mesure le cœur. Jamais livré avec l'application."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+# Aucune dépendance de plus que le cœur : chronométrage par `std::time::Instant`.
+[dependencies]
+core-model = { path = "../crates/core-model" }
+serde_json.workspace = true

@@ -21,7 +21,7 @@ Contraintes : module WebAssembly sous 1,5 Mo (ADR 0002 ; 332 Ko avant ce changem
 **Une seule source pour l'écran et le PDF.**
 
 - `symbols.rs` : les dessins des symboles, portés tels quels de `symbols.ts` (mêmes fragments SVG). La vue les transmet (`View.symbols`) ; `ui/src/lib/symbols.svelte.ts` ne fait plus que les retrouver par nom.
-- `dossier.rs` : les feuilles du dossier (`View.sheets`) en primitives simples (rectangle, trait, texte, symbole) et l'emplacement du schéma. `Dossier.svelte` les dessine sans rien calculer ; le PDF dessine les mêmes.
+- `dossier.rs` : les feuilles du dossier (`View.sheets`, envoyées seulement sur l'écran Dossier depuis l'[ADR 0013](0013-vue-par-ecran.md)) en primitives simples (rectangle, trait, texte, symbole) et l'emplacement du schéma. `Dossier.svelte` les dessine sans rien calculer ; le PDF dessine les mêmes.
 - Les textes du dossier restent dans `ui/src/lib/i18n.ts`. L'interface envoie ses traductions au démarrage (`Request::Texts`) ; le cœur les place et les mesure pour couper ce qui dépasse, sans en écrire lui-même. Une clé absente s'affiche telle quelle, ce qui la rend visible. La langue du dossier pourra ainsi différer de celle de l'interface (`docs/04-ux.md`).
 
 **Un écrivain PDF maison, sans dépendance** (`pdf.rs`, environ 700 lignes avec les tests).

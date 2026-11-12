@@ -18,7 +18,7 @@ use crate::thumbnail;
 use crate::labels::{self, Labels};
 use crate::layout::{self, Scene};
 use crate::listing::{self, Row};
-use crate::model::Document;
+use crate::model::{Document, Id};
 use crate::rules::{self, Finding};
 
 /// What the person responsible for the work writes in every title block, kept by the shell
@@ -49,6 +49,18 @@ impl Entitlements {
     fn cleaned(self) -> Self {
         Entitlements { holder: self.holder.map(|h| clean(&h)).filter(|h| !h.is_empty()), ..self }
     }
+}
+
+/// The screens of the interface, as `Request::Show` names them. Only the plan and the dossier change the view.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Screen {
+    #[default]
+    Home,
+    Project,
+    Installation,
+    Plan,
+    Dossier,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -90,6 +102,14 @@ pub enum Request {
     Saved,
     /// The interface's translations, by key, used to write the printed dossier. Not part of the document.
     Texts { texts: Texts },
+    /// The screen the interface shows, and on the plan the level it shows (`None` or unknown: the first one).
+    /// The view only carries what that screen draws (`docs/adr/0013-vue-par-ecran.md`). Not part of the
+    /// document: no step, nothing to save.
+    Show {
+        screen: Screen,
+        #[serde(default)]
+        floor: Option<Id>,
+    },
     /// Answer the dossier as a PDF file (ASCII text) in `Reply::file`. Changes nothing.
     Pdf,
     /// Answer the templates with their pictures in `Reply::templates`: the built-in ones, then the personal
@@ -112,13 +132,15 @@ pub struct View {
     pub labels: Labels,
     /// The single-line diagram, laid out: the UI draws these primitives as they are.
     pub scene: Scene,
-    /// The diagram as printed, one scene per sheet.
+    /// The diagram as printed, one scene per sheet. Empty unless the dossier is shown (`Request::Show`).
     pub pages: Vec<Scene>,
     /// The list of circuits printed in the file.
     pub rows: Vec<Row>,
-    /// The printed dossier, sheet by sheet: what the preview shows and the PDF contains.
+    /// The printed dossier, sheet by sheet: what the preview shows and the PDF contains. Empty unless the
+    /// dossier is shown (`Request::Show`).
     pub sheets: Vec<Sheet>,
-    /// The position plan, one scene per level (`document.floors`, same order).
+    /// The position plan of the level shown, alone; empty unless the plan is shown (`Request::Show`).
+    /// Its `remaining` and `to_place` still count every level.
     pub plans: Vec<crate::plan::PlanScene>,
     /// Every symbol drawing the document needs, by name (`symbols::for_document`): the single source for the
     /// screen and the PDF.
@@ -166,11 +188,23 @@ pub struct Engine {
     saved: Document,
     texts: Texts,
     entitlements: Entitlements,
+    /// What the interface shows (`Request::Show`): the view is computed for it alone.
+    screen: Screen,
+    floor: Option<Id>,
 }
 
 impl Engine {
     pub fn new(entitlements: Entitlements) -> Self {
-        Engine { doc: Document::new(), undo: Vec::new(), redo: Vec::new(), saved: Document::new(), texts: Texts::new(), entitlements: entitlements.cleaned() }
+        Engine {
+            doc: Document::new(),
+            undo: Vec::new(),
+            redo: Vec::new(),
+            saved: Document::new(),
+            texts: Texts::new(),
+            entitlements: entitlements.cleaned(),
+            screen: Screen::default(),
+            floor: None,
+        }
     }
 
     /// Another offer, at once (a licence key pasted, then checked by the shell). The document and its history
@@ -185,14 +219,29 @@ impl Engine {
 
     pub fn view(&self) -> View {
         let labels = labels::compute(&self.doc);
-        let pages = layout::printed(&self.doc, &labels);
         let rows = listing::rows(&self.doc, &labels);
+        // The dossier and the plan cost most of the view (`docs/performance/rapport-2026-11-12.md`): only the
+        // screen that draws them gets them.
+        let (pages, sheets) = if self.screen == Screen::Dossier {
+            let pages = layout::printed(&self.doc, &labels);
+            let sheets = dossier::sheets(&self.doc, &pages, &rows, &self.entitlements, &self.texts);
+            (pages, sheets)
+        } else {
+            (Vec::new(), Vec::new())
+        };
+        let plans = match self.screen {
+            Screen::Plan => {
+                let shown = self.floor.and_then(|id| self.doc.floors.iter().find(|f| f.id == id));
+                shown.or(self.doc.floors.first()).map(|f| crate::plan::scene(&self.doc, &labels, f)).into_iter().collect()
+            }
+            _ => Vec::new(),
+        };
         View {
             document: self.doc.clone(),
             scene: layout::unifilaire(&self.doc, &labels),
-            sheets: dossier::sheets(&self.doc, &pages, &rows, &self.entitlements, &self.texts),
+            sheets,
             symbols: symbols::for_document(&self.doc),
-            plans: crate::plan::scenes(&self.doc, &labels),
+            plans,
             pages,
             rows,
             catalog: catalog::KINDS,
@@ -295,6 +344,10 @@ impl Engine {
             Request::Save => return Ok(Some(file::write(&self.doc))),
             Request::Saved => self.saved = self.doc.clone(),
             Request::Texts { texts } => self.texts = texts,
+            Request::Show { screen, floor } => {
+                self.screen = screen;
+                self.floor = floor;
+            }
             Request::Pdf => {
                 let labels = labels::compute(&self.doc);
                 let pages = layout::printed(&self.doc, &labels);
@@ -357,6 +410,10 @@ mod tests {
         Engine::new(Entitlements::default())
     }
 
+    fn show(e: &mut Engine, screen: Screen) {
+        e.handle(Request::Show { screen, floor: None }).unwrap();
+    }
+
     /// Findings about the installation, leaving aside the title block (a new document has none filled in).
     fn findings(e: &Engine) -> Vec<crate::rules::Finding> {
         e.view().findings.into_iter().filter(|f| !crate::rules::of_the_dossier(f.code)).collect()
@@ -375,6 +432,7 @@ mod tests {
     #[test]
     fn removing_a_point_takes_it_off_the_plan_and_undo_puts_both_back() {
         let mut e = engine();
+        show(&mut e, Screen::Plan);
         let c = add_circuit(&mut e);
         e.handle(Request::Apply { command: Command::AddPoint { circuit: c, kind: "socket".into() } }).unwrap();
         let (floor, point) = (e.document().floors[0].id, e.document().circuits[0].points[0].id);
@@ -455,6 +513,7 @@ mod tests {
     #[test]
     fn the_free_offer_draws_without_limit_and_marks_every_sheet() {
         let mut e = Engine::new(Entitlements { watermark: true, holder: None });
+        show(&mut e, Screen::Dossier);
         for _ in 0..30 {
             add_circuit(&mut e);
         }
@@ -466,6 +525,7 @@ mod tests {
     #[test]
     fn another_offer_applies_at_once_and_keeps_the_project() {
         let mut e = Engine::new(Entitlements { watermark: true, holder: None });
+        show(&mut e, Screen::Dossier);
         add_circuit(&mut e);
         let doc = e.document().clone();
         e.set_entitlements(Entitlements { watermark: false, holder: Some("  Électricité Dupont SRL  ".into()) });
@@ -652,6 +712,7 @@ mod tests {
     #[test]
     fn the_pdf_uses_the_translations_given_by_the_interface() {
         let mut e = engine();
+        show(&mut e, Screen::Dossier);
         let texts = r#"{"op":"texts","texts":{"dossier.diagram":"Eendraadsschema"}}"#;
         assert!(e.dispatch(texts).contains("Eendraadsschema"), "the preview sheets are translated");
         let before = e.document().clone();
@@ -803,5 +864,79 @@ mod tests {
         let p = e.document().circuits[0].points[0].id;
         e.handle(Request::Apply { command: Command::SetQuantity { point: p, quantity: 8 } }).unwrap();
         assert!(e.view().findings.iter().any(|f| f.code == "too_many_sockets" && f.value == 9));
+    }
+
+    #[test]
+    fn the_view_carries_the_dossier_only_on_the_dossier_screen() {
+        let mut e = engine();
+        e.handle(Request::New { date: "2026-11-12".into(), template: Some("house".into()), template_file: None, profile: None }).unwrap();
+        let reply = e.dispatch(r#"{"op":"show","screen":"installation"}"#);
+        assert!(reply.contains("\"sheets\":[]") && reply.contains("\"pages\":[]") && reply.contains("\"plans\":[]"), "nothing printed, no plan");
+        assert!(!e.view().can_undo && !e.view().dirty, "showing a screen is no step and nothing to save");
+        show(&mut e, Screen::Dossier);
+        let labels = labels::compute(e.document());
+        let pages = layout::printed(e.document(), &labels);
+        let rows = listing::rows(e.document(), &labels);
+        let expected = dossier::sheets(e.document(), &pages, &rows, &e.entitlements, &e.texts);
+        let view = e.view();
+        assert!(!view.sheets.is_empty() && view.pages == pages);
+        assert_eq!(serde_json::to_string(&view.sheets).unwrap(), serde_json::to_string(&expected).unwrap());
+        // Each change on the dossier screen answers sheets up to date, undo and redo included.
+        let printed = |e: &Engine| serde_json::to_string(&(e.view().sheets, e.view().pages)).unwrap();
+        let a4 = printed(&e);
+        e.handle(Request::Apply { command: Command::SetPaper { a3: true } }).unwrap();
+        let a3 = printed(&e);
+        assert_ne!(a3, a4);
+        e.handle(Request::Undo).unwrap();
+        assert_eq!(printed(&e), a4);
+        e.handle(Request::Redo).unwrap();
+        assert_eq!(printed(&e), a3);
+        e.handle(Request::Apply { command: Command::SetMeta { field: "client".into(), value: "Famille Peeters".into() } }).unwrap();
+        assert!(sheet_texts(&e).iter().any(|t| t.contains("Famille Peeters")));
+    }
+
+    #[test]
+    fn the_pdf_is_the_same_whatever_the_screen() {
+        let mut e = engine();
+        e.handle(Request::New { date: "2026-11-12".into(), template: Some("house".into()), template_file: None, profile: None }).unwrap();
+        let mut pdfs = Vec::new();
+        for screen in [Screen::Home, Screen::Installation, Screen::Plan, Screen::Dossier] {
+            show(&mut e, screen);
+            pdfs.push(e.handle(Request::Pdf).unwrap().unwrap());
+        }
+        assert!(pdfs.windows(2).all(|w| w[0] == w[1]));
+    }
+
+    #[test]
+    fn an_unknown_screen_is_refused_and_changes_nothing() {
+        let mut e = engine();
+        show(&mut e, Screen::Dossier);
+        let reply = e.dispatch(r#"{"op":"show","screen":"cellar"}"#);
+        assert!(reply.contains("\"bad_request\""));
+        assert!(!e.view().sheets.is_empty(), "still on the dossier");
+    }
+
+    #[test]
+    fn the_plan_screen_gets_the_level_shown_alone_and_counts_every_level() {
+        let mut e = engine();
+        let c = add_circuit(&mut e);
+        e.handle(Request::Apply { command: Command::AddPoint { circuit: c, kind: "socket".into() } }).unwrap();
+        let mut doc = e.document().clone();
+        let second = doc.fresh_id();
+        doc.floors.push(crate::model::Floor::new(second));
+        e.handle(Request::Load { document: doc }).unwrap();
+        let first = e.document().floors[0].id;
+        let point = e.document().circuits[0].points[0].id;
+        e.handle(Request::Apply { command: Command::Place { floor: second, what: Placed::Point { point }, x: 120, y: 80 } }).unwrap();
+        e.handle(Request::Show { screen: Screen::Plan, floor: Some(second) }).unwrap();
+        let plans = e.view().plans;
+        assert_eq!((plans.len(), plans[0].items.len()), (1, 1), "the second level, alone");
+        assert_eq!(plans[0].remaining, crate::plan::remaining(e.document()), "what is left counts every level");
+        // No level, or one that does not exist: the first.
+        for floor in [None, Some(9999)] {
+            e.handle(Request::Show { screen: Screen::Plan, floor }).unwrap();
+            let plans = e.view().plans;
+            assert_eq!((plans.len(), plans[0].items.len()), (1, 0), "{first}");
+        }
     }
 }

@@ -19,6 +19,7 @@ Lire [../AGENTS.md](../AGENTS.md) et [../docs/03-architecture.md](../docs/03-arc
 ## Règles
 
 - Une seule porte : `Engine::dispatch(&str) -> String` (JSON dans les deux sens). Pas d'autre fonction publique appelée par les enveloppes.
+- La vue ne porte que ce que l'écran annoncé dessine (`Request::Show`, `docs/adr/0013-vue-par-ecran.md`) : `sheets` et `pages` sur l'écran Dossier, un seul plan sur l'écran Plan, des listes vides ailleurs. Une nouvelle partie coûteuse de la vue suit la même règle ; `Request::Pdf` ne dépend jamais de l'écran.
 - Toute mutation est une variante de `Command` appliquée par `apply` ; elle a un test et reste annulable.
 - Le cœur renvoie des codes (`CoreError`, `Finding.code`, clés du catalogue), jamais de texte destiné à l'utilisateur : la traduction se fait dans `ui/src/lib/i18n.ts`. Seule exception, le dossier imprimé : le cœur y place les traductions que l'interface lui envoie (`Request::Texts`), sans en écrire lui-même (`docs/adr/0004-pdf-vectoriel.md`). Seul texte écrit par le cœur : la mention de l'offre gratuite (`mark.rs`, `docs/adr/0008-licence.md`), pour que l'interface ne puisse pas la vider ; ne jamais la reprendre de `Request::Texts`.
 - Une prise se dessine d'après ses options (`Point::socket_flags`, `symbols::on_diagram`). Une combinaison absente du tableau 2.23 passe en légende (`symbols::official_socket`) ; seules les variantes utilisées par le document sont envoyées à l'interface (`symbols::for_document`).

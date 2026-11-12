@@ -23,5 +23,5 @@ pub mod templates;
 pub mod thumbnail;
 
 pub use command::{Command, CoreError};
-pub use engine::{Engine, Entitlements, Reply, Request, View};
+pub use engine::{Engine, Entitlements, Reply, Request, Screen, View};
 pub use model::*;

@@ -241,6 +241,9 @@ export type Request =
   | { op: 'save' }
   | { op: 'saved' }
   | { op: 'texts'; texts: Record<string, string> }
+  /** L'écran affiché : la vue ne porte le dossier (`sheets`, `pages`) et le plan (`plans`) que sur leur écran
+   * (docs/adr/0013-vue-par-ecran.md). `floor` : le niveau du plan, le premier par défaut. N'est pas une étape. */
+  | { op: 'show'; screen: 'home' | 'project' | 'installation' | 'plan' | 'dossier'; floor?: number }
   | { op: 'pdf' };
 
 export interface CoreErrorInfo { code: string }

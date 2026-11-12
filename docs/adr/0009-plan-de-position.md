@@ -38,7 +38,7 @@ L'analyse a posé quatre questions à l'utilisateur le 11 novembre 2026. Ses ré
 
 **Modèles.** Un modèle personnel ne garde ni murs, ni noms de pièces, ni positions : ils décrivent un logement précis et peuvent nommer ses occupants (`file::blank_plan`).
 
-**Interface.** Étape « Plan » entre Installation et Dossier : liste « À placer » (un clic arme un élément, chaque clic sur le plan en pose un, puis la liste passe au suivant ; le glisser fait la même chose), outils « Sélectionner », « Mur » et « Nom de pièce ». Aimantation : coins existants, horizontale et verticale, grille de 10 cm. L'écran ne calcule ni repère, ni liste, ni mesure : il dessine `View.plans`.
+**Interface.** Étape « Plan » entre Installation et Dossier : liste « À placer » (un clic arme un élément, chaque clic sur le plan en pose un, puis la liste passe au suivant ; le glisser fait la même chose), outils « Sélectionner », « Mur » et « Nom de pièce ». Aimantation : coins existants, horizontale et verticale, grille de 10 cm. L'écran ne calcule ni repère, ni liste, ni mesure : il dessine `View.plans` (depuis l'[ADR 0013](0013-vue-par-ecran.md), le seul niveau affiché, sur l'écran Plan).
 
 ## Écart assumé
 

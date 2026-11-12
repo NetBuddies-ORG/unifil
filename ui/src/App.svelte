@@ -134,6 +134,7 @@
     await bridge.init(today());
     // Le cœur écrit le dossier imprimé avec nos traductions : il ne contient aucun texte lui-même.
     view = (await bridge.send({ op: 'texts', texts: dictionary() })).view;
+    ready = true;
     if (textSize() !== 100) bridge.setZoom(textSize() / 100).catch(() => {});
     if (bridge.target === 'web' && !lastDownload()) setLastDownload(Date.now());
     await bridge.onExternalOpen?.((e) => {
@@ -184,9 +185,26 @@
   const errorText = (reply: Reply) => (reply.ok ? '' : t('error.' + (reply.error?.code ?? 'generic')));
   const fileError = (e: unknown) => t('error.' + (e instanceof FileError ? e.code : 'generic'));
 
+  // Le cœur ne prépare que ce que l'écran affiché dessine (docs/adr/0013-vue-par-ecran.md) : on lui annonce
+  // l'écran à chaque changement, d'un seul endroit, quel que soit le chemin qui a changé `step` ou `screen`.
+  // Seulement après `init` (web : le projet gardé d'abord). Pas par `send` : ce n'est pas une modification.
+  let ready = $state(false);
+  // Numéro de la dernière requête : une réponse à `show` arrivée après une modification plus récente est ignorée.
+  let sent = 0;
+  const shown = $derived(screen === 'home' ? 'home' : step);
+  $effect(() => {
+    const s = shown;
+    if (!ready || !bridge) return;
+    const mine = ++sent;
+    untrack(() => bridge!.send({ op: 'show', screen: s })).then((reply) => {
+      if (mine === sent) view = reply.view;
+    }).catch(() => {});
+  });
+
   async function send(request: Parameters<CoreBridge['send']>[0]) {
     if (!bridge) return false;
     notice = null;
+    sent++;
     const reply = await bridge.send(request);
     view = reply.view;
     message = errorText(reply);

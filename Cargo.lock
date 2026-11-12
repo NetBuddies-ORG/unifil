@@ -3840,6 +3840,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "unifil-perf"
+version = "0.0.1"
+dependencies = [
+ "core-model",
+ "serde_json",
+]
+
+[[package]]
 name = "url"
 version = "2.5.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
