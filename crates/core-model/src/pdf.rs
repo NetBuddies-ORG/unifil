@@ -563,10 +563,15 @@ fn sheet(c: &mut Canvas, sheet: &Sheet, scenes: &[Scene], texts: &Texts) {
                 c.text(*x, *y, text, *size, if *bold { Style::Bold } else { Style::Regular }, anchor, *rotate);
                 c.restore();
             }
-            Item::Symbol { x, y, scale, key } => {
+            Item::Symbol { x, y, scale, key, rotate } => {
                 c.save();
                 c.translate(*x, *y);
                 c.scale(*scale, *scale);
+                if *rotate != 0.0 {
+                    c.translate(20.0, 20.0);
+                    c.rotate(*rotate);
+                    c.translate(-20.0, -20.0);
+                }
                 c.fragment(&symbols::for_legend(key));
                 c.restore();
             }
@@ -681,7 +686,10 @@ mod tests {
     #[test]
     fn the_file_is_a_well_formed_ascii_pdf() {
         let mut doc = crate::model::Document::new();
-        doc.meta.address = String::from("Rue de l'Église 3, Liège");
+        doc.meta.street = String::from("Rue de l'Église");
+        doc.meta.house = String::from("3");
+        doc.meta.postcode = String::from("4000");
+        doc.meta.city = String::from("Liège");
         let child = doc.differentials[1].id;
         let mut circuit = crate::model::Circuit::new(10, child);
         for (id, kind) in [(11, "socket"), (12, "light"), (13, "microwave"), (14, "hood")] {
@@ -693,7 +701,7 @@ mod tests {
         let rows = crate::listing::rows(&doc, &labels);
         let texts = Texts::new();
         let sheets = dossier::sheets(&doc, &scenes, &rows, &crate::engine::Entitlements { watermark: true, holder: None }, &texts);
-        let pdf = document(&sheets, &scenes, &texts, false, &doc.meta.address);
+        let pdf = document(&sheets, &scenes, &texts, false, &doc.meta.address_line());
         assert!(pdf.is_ascii());
         assert!(pdf.starts_with("%PDF-1.4\n") && pdf.ends_with("%%EOF\n"));
         assert_eq!(pdf.matches("/Type /Page ").count(), sheets.len());
@@ -718,7 +726,9 @@ mod tests {
         assert_eq!(pdf.matches("(NON VALABLE POUR LE CONTR\\324LE) Tj").count(), sheets.len());
         assert!(pdf.matches("1 J 1 j").count() >= 4 * sheets.len(), "mosaic");
         assert!(!pdf.contains("/GS1 gs"), "no layer of its own to delete");
-        assert!(pdf.contains("(Rue de l'\\311glise 3, Li\\350ge)"));
+        // The address on two lines in the title block of every sheet.
+        assert_eq!(pdf.matches("(Rue de l'\\311glise 3) Tj").count(), sheets.len());
+        assert_eq!(pdf.matches("(4000 Li\\350ge) Tj").count(), sheets.len());
     }
 
     #[test]
@@ -730,7 +740,7 @@ mod tests {
         let texts: Texts = [("block.licensed".to_string(), "Licence : {holder}".to_string())].into_iter().collect();
         let pro = crate::engine::Entitlements { watermark: false, holder: Some("Dupont SRL".into()) };
         let sheets = dossier::sheets(&doc, &scenes, &rows, &pro, &texts);
-        let pdf = document(&sheets, &scenes, &texts, false, &doc.meta.address);
+        let pdf = document(&sheets, &scenes, &texts, false, &doc.meta.address_line());
         assert_eq!(pdf.matches("(Licence : Dupont SRL) Tj").count(), sheets.len());
         assert!(!pdf.contains("NON VALABLE") && !pdf.contains("Version gratuite"));
     }

@@ -828,7 +828,7 @@ fn remember(app: &AppHandle, project: &mut Project, path: &Path, reply: &str) {
     let text = |key: &str| meta[key].as_str().unwrap_or("").to_string();
     let errors = view["findings"].as_array().map_or(0, |f| f.iter().filter(|x| x["severity"] == "error").count()) as u32;
     let circuits = view["document"]["circuits"].as_array().map_or(0, |c| c.len()) as u32;
-    let entry = Recent { path: path.to_path_buf(), address: text("address"), client: text("client"), number: text("number"), version: text("version"), circuits, errors, pinned: false };
+    let entry = Recent { path: path.to_path_buf(), address: view["address"].as_str().unwrap_or("").to_string(), client: text("client"), number: text("number"), version: text("version"), circuits, errors, pinned: false };
     save_recent(app, &push_recent(recent_list(app), entry));
     let picture = serde_json::from_str::<Value>(&project.engine.dispatch(r#"{"op":"thumbnail"}"#)).ok().and_then(|r| r["file"].as_str().map(str::to_string));
     if let (Some(svg), Some(file)) = (picture, thumb_file(app, path)) {

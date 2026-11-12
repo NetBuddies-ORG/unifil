@@ -31,6 +31,17 @@ pub struct Profile {
     pub quality: String,
     #[serde(default)]
     pub vat: String,
+    /// The person's own address, field by field like `Meta`. Absent from an older profile: empty.
+    #[serde(default)]
+    pub street: String,
+    #[serde(default)]
+    pub house: String,
+    #[serde(default)]
+    pub postcode: String,
+    #[serde(default)]
+    pub city: String,
+    #[serde(default)]
+    pub country: String,
 }
 
 /// What the current offer gives (`docs/adr/0008-licence.md`). The shell decides the values; the core only applies
@@ -103,7 +114,7 @@ pub enum Request {
     /// The interface's translations, by key, used to write the printed dossier. Not part of the document.
     Texts { texts: Texts },
     /// The screen the interface shows, and on the plan the level it shows (`None` or unknown: the first one).
-    /// The view only carries what that screen draws (`docs/adr/0013-vue-par-ecran.md`). Not part of the
+    /// The view only carries what that screen draws (`docs/adr/0015-vue-par-ecran.md`). Not part of the
     /// document: no step, nothing to save.
     Show {
         screen: Screen,
@@ -129,6 +140,8 @@ pub enum Request {
 #[derive(Clone, Debug, Serialize)]
 pub struct View {
     pub document: Document,
+    /// The address of the installation on one line (`Meta::address_line`), to name the project.
+    pub address: String,
     pub labels: Labels,
     /// The single-line diagram, laid out: the UI draws these primitives as they are.
     pub scene: Scene,
@@ -238,6 +251,7 @@ impl Engine {
         };
         View {
             document: self.doc.clone(),
+            address: self.doc.meta.address_line(),
             scene: layout::unifilaire(&self.doc, &labels),
             sheets,
             symbols: symbols::for_document(&self.doc),
@@ -302,6 +316,11 @@ impl Engine {
                     doc.meta.responsible = clean(&p.responsible);
                     doc.meta.quality = clean(&p.quality);
                     doc.meta.vat = clean(&p.vat);
+                    doc.meta.responsible_street = clean(&p.street);
+                    doc.meta.responsible_house = clean(&p.house);
+                    doc.meta.responsible_postcode = clean(&p.postcode);
+                    doc.meta.responsible_city = clean(&p.city);
+                    doc.meta.responsible_country = clean(&p.country);
                 }
                 if let Some(key) = template {
                     templates::build(&mut doc, &key, &self.texts)?;
@@ -318,7 +337,11 @@ impl Engine {
                         }
                     }
                     "client" => {
-                        doc.meta.address.clear();
+                        for field in crate::model::ADDRESS_FIELDS.iter().chain(&crate::model::CLIENT_ADDRESS_FIELDS) {
+                            if let Some(v) = doc.meta.field_mut(field) {
+                                v.clear();
+                            }
+                        }
                         doc.meta.client.clear();
                         doc.meta.number.clear();
                         doc.meta.version = String::from("1");
@@ -353,7 +376,7 @@ impl Engine {
                 let pages = layout::printed(&self.doc, &labels);
                 let rows = listing::rows(&self.doc, &labels);
                 let sheets = dossier::sheets(&self.doc, &pages, &rows, &self.entitlements, &self.texts);
-                return Ok(Some(pdf::document(&sheets, &pages, &self.texts, self.doc.meta.a3, &self.doc.meta.address)));
+                return Ok(Some(pdf::document(&sheets, &pages, &self.texts, self.doc.meta.a3, &self.doc.meta.address_line())));
             }
         }
         Ok(None)
@@ -437,7 +460,7 @@ mod tests {
         e.handle(Request::Apply { command: Command::AddPoint { circuit: c, kind: "socket".into() } }).unwrap();
         let (floor, point) = (e.document().floors[0].id, e.document().circuits[0].points[0].id);
         assert_eq!(e.view().plans[0].remaining, 2, "the socket and the board");
-        e.handle(Request::Apply { command: Command::Place { floor, what: Placed::Point { point }, x: 120, y: 80 } }).unwrap();
+        e.handle(Request::Apply { command: Command::Place { floor, what: Placed::Point { point }, x: 120, y: 80, angle: 0 } }).unwrap();
         let plan = &e.view().plans[0];
         assert_eq!((plan.items.len(), plan.items[0].label.as_str(), plan.items[0].drawing.as_str(), plan.remaining), (1, "A", "socket", 1));
         // The plan request travels as JSON like any other command.
@@ -620,9 +643,40 @@ mod tests {
     fn the_title_block_fields_are_required_and_set_by_command() {
         let mut e = engine();
         assert!(e.view().findings.iter().any(|f| f.code == "missing_address" && f.reference == "3.1.2.1 a"));
-        e.handle(Request::Apply { command: Command::SetMeta { field: "address".into(), value: "  Rue de l'Exemple 12  ".into() } }).unwrap();
-        assert_eq!(e.document().meta.address, "Rue de l'Exemple 12");
-        assert!(!e.view().findings.iter().any(|f| f.code == "missing_address"));
+        let set = |e: &mut Engine, field: &str, value: &str| e.handle(Request::Apply { command: Command::SetMeta { field: field.into(), value: value.into() } }).map(|_| ());
+        set(&mut e, "street", "  Rue de l'Exemple  ").unwrap();
+        assert_eq!(e.document().meta.street, "Rue de l'Exemple");
+        set(&mut e, "postcode", "4000").unwrap();
+        assert!(e.view().findings.iter().any(|f| f.code == "missing_address"), "the locality is still missing");
+        set(&mut e, "city", "Liège").unwrap();
+        assert!(!e.view().findings.iter().any(|f| f.code == "missing_address"), "neither the number nor the country is required");
+        assert_eq!(e.view().address, "Rue de l'Exemple, 4000 Liège");
+        set(&mut e, "house", "12").unwrap();
+        set(&mut e, "country", "Belgique").unwrap();
+        assert_eq!(e.view().address, "Rue de l'Exemple 12, 4000 Liège, Belgique");
+        e.handle(Request::Undo).unwrap();
+        assert_eq!(e.view().address, "Rue de l'Exemple 12, 4000 Liège");
+        // The addresses of the client and of the person responsible are optional: no finding, and they print on
+        // one line each. The client's is left out when it is the address of the installation.
+        // The sheets are only composed on the dossier screen (docs/adr/0015-vue-par-ecran.md).
+        show(&mut e, Screen::Dossier);
+        let before = e.view().findings.len();
+        let printed = |e: &Engine, text: &str| !e.view().sheets.is_empty() && e.view().sheets.iter().all(|s| format!("{s:?}").contains(text));
+        for (field, value) in [("client_street", "Rue de l'Exemple"), ("client_house", "12"), ("client_postcode", "4000"), ("client_city", "Liège")] {
+            set(&mut e, field, value).unwrap();
+        }
+        assert!(!printed(&e, "Rue de l'Exemple 12, 4000 Liège"), "same address: not printed twice");
+        set(&mut e, "client_city", "Herstal").unwrap();
+        set(&mut e, "responsible_street", "Rue du Métier").unwrap();
+        set(&mut e, "responsible_city", "Namur").unwrap();
+        assert!(printed(&e, "Rue de l'Exemple 12, 4000 Herstal") && printed(&e, "Rue du Métier, Namur"));
+        assert_eq!(e.view().findings.len(), before);
+        e.handle(Request::Apply { command: Command::ClearClientAddress }).unwrap();
+        assert_eq!(e.document().meta.client_address_line(), "");
+        e.handle(Request::Undo).unwrap();
+        assert_eq!(e.document().meta.client_city, "Herstal", "emptied and brought back in one step");
+        // The one-line address of the older formats is no field any more.
+        assert_eq!(set(&mut e, "address", "Rue A 1").unwrap_err(), CoreError::InvalidValue);
         let err = e.handle(Request::Apply { command: Command::SetMeta { field: "password".into(), value: "x".into() } }).unwrap_err();
         assert_eq!(err, CoreError::InvalidValue);
     }
@@ -695,10 +749,17 @@ mod tests {
         assert_eq!(e.handle(Request::Load { document: bad }).unwrap_err(), CoreError::FileDamaged);
         assert!(!e.view().can_undo);
         let mut kept = Document::new();
-        kept.meta.address = "Rue de l'Exemple 12".into();
+        kept.meta.street = "Rue de l'Exemple".into();
         e.handle(Request::Load { document: kept.clone() }).unwrap();
         assert_eq!(e.document(), &kept);
         assert!(!e.view().can_undo && e.view().dirty, "restored, not yet in a file");
+        // What the browser kept before format 11: the address on one line, shared out when it is taken back.
+        let mut old = Document::new();
+        old.format = 10;
+        old.meta.address = "Rue de l'Exemple 12, 4000 Liège".into();
+        e.handle(Request::Load { document: old }).unwrap();
+        let m = &e.document().meta;
+        assert_eq!((m.address.as_str(), m.street.as_str(), m.house.as_str(), m.postcode.as_str(), m.city.as_str()), ("", "Rue de l'Exemple", "12", "4000", "Liège"));
     }
 
     #[test]
@@ -725,9 +786,13 @@ mod tests {
     #[test]
     fn a_new_project_starts_from_a_template_and_the_profile_without_being_dirty() {
         let mut e = engine();
-        let profile = Profile { responsible: "Jean Électricien".into(), quality: "Installateur".into(), vat: "BE0123456789".into() };
+        let profile = Profile { responsible: "Jean Électricien".into(), quality: "Installateur".into(), vat: "BE0123456789".into(), street: "Rue du Métier".into(), house: "7".into(), postcode: "5000".into(), city: "Namur".into(), country: String::new() };
         e.handle(Request::New { date: "2026-11-11".into(), template: Some("house".into()), template_file: None, profile: Some(profile) }).unwrap();
         assert_eq!(e.document().meta.responsible, "Jean Électricien");
+        assert_eq!(e.document().meta.responsible_address_line(), "Rue du Métier 7, 5000 Namur");
+        // A profile kept before the address existed still reads, its address empty.
+        let old: Profile = serde_json::from_str(r#"{"responsible":"Jean","quality":"Installateur","vat":""}"#).unwrap();
+        assert_eq!((old.responsible.as_str(), old.street.as_str(), old.city.as_str()), ("Jean", "", ""));
         assert!(!e.document().circuits.is_empty());
         assert!(!e.view().dirty && !e.view().can_undo);
         let err = e.handle(Request::New { date: "x".into(), template: Some("castle".into()), template_file: None, profile: None }).unwrap_err();
@@ -737,13 +802,16 @@ mod tests {
     #[test]
     fn a_duplicate_is_the_next_version_or_a_blank_title_block() {
         let mut e = engine();
-        e.handle(Request::Apply { command: Command::SetMeta { field: "address".into(), value: "Rue A 1".into() } }).unwrap();
+        for (field, value) in [("street", "Rue A"), ("house", "1"), ("postcode", "1000"), ("city", "Bruxelles"), ("country", "Belgique"), ("client_street", "Rue B"), ("client_city", "Gand"), ("responsible_city", "Namur")] {
+            e.handle(Request::Apply { command: Command::SetMeta { field: field.into(), value: value.into() } }).unwrap();
+        }
         add_circuit(&mut e);
         let file = e.handle(Request::Save).unwrap().unwrap();
         e.handle(Request::Duplicate { file: file.clone(), mode: "version".into(), date: "2026-12-01".into() }).unwrap();
-        assert_eq!((e.document().meta.version.as_str(), e.document().meta.address.as_str(), e.document().meta.date.as_str()), ("2", "Rue A 1", "2026-12-01"));
+        assert_eq!((e.document().meta.version.as_str(), e.document().meta.address_line().as_str(), e.document().meta.date.as_str()), ("2", "Rue A 1, 1000 Bruxelles, Belgique", "2026-12-01"));
         e.handle(Request::Duplicate { file, mode: "client".into(), date: "2026-12-01".into() }).unwrap();
-        assert_eq!((e.document().meta.version.as_str(), e.document().meta.address.as_str()), ("1", ""));
+        assert_eq!((e.document().meta.version.as_str(), e.document().meta.address_line().as_str()), ("1", ""));
+        assert_eq!((e.document().meta.client_address_line().as_str(), e.document().meta.responsible_address_line().as_str()), ("", "Namur"), "the client's address goes, the installer's stays");
         assert_eq!(e.document().circuits.len(), 1, "the drawing is kept");
     }
 
@@ -770,12 +838,12 @@ mod tests {
         let template = saved_template(&mut e, "Maison type");
         assert!(e.view().dirty && e.view().can_undo, "saving a template changes nothing in the project");
         let circuits = e.document().circuits.clone();
-        let profile = Profile { responsible: "Jean Électricien".into(), quality: "Installateur".into(), vat: String::new() };
+        let profile = Profile { responsible: "Jean Électricien".into(), quality: "Installateur".into(), vat: String::new(), ..Profile::default() };
         let new = Request::New { date: "2026-12-01".into(), template: None, template_file: Some(template.clone()), profile: Some(profile) };
         e.handle(new).unwrap();
         let doc = e.document();
         assert_eq!(doc.circuits, circuits);
-        assert_eq!((doc.meta.client.as_str(), doc.meta.address.as_str(), doc.meta.number.as_str()), ("", "", ""));
+        assert_eq!((doc.meta.client.as_str(), doc.meta.address_line().as_str(), doc.meta.number.as_str()), ("", "", ""));
         assert_eq!((doc.meta.responsible.as_str(), doc.meta.date.as_str(), doc.meta.version.as_str()), ("Jean Électricien", "2026-12-01", "1"));
         assert!(!e.view().dirty && !e.view().can_undo);
         // Not both kinds of template at once.
@@ -927,7 +995,7 @@ mod tests {
         e.handle(Request::Load { document: doc }).unwrap();
         let first = e.document().floors[0].id;
         let point = e.document().circuits[0].points[0].id;
-        e.handle(Request::Apply { command: Command::Place { floor: second, what: Placed::Point { point }, x: 120, y: 80 } }).unwrap();
+        e.handle(Request::Apply { command: Command::Place { floor: second, what: Placed::Point { point }, x: 120, y: 80, angle: 0 } }).unwrap();
         e.handle(Request::Show { screen: Screen::Plan, floor: Some(second) }).unwrap();
         let plans = e.view().plans;
         assert_eq!((plans.len(), plans[0].items.len()), (1, 1), "the second level, alone");

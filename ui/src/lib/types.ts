@@ -21,23 +21,35 @@ export interface Circuit {
   curve: Curve; breaking_ka_x10: number; rcd: Rcd | null; conductors: number | null; protective: boolean; fire_class: string | null; length_m: number | null;
   points: Point[];
 }
-export interface Meta { address: string; client: string; responsible: string; quality: string; vat: string; organism: string; number: string; version: string; date: string; a3: boolean }
+export interface Meta { street: string; house: string; postcode: string; city: string; country: string; client: string; client_street: string; client_house: string; client_postcode: string; client_city: string; client_country: string; responsible: string; quality: string; vat: string; responsible_street: string; responsible_house: string; responsible_postcode: string; responsible_city: string; responsible_country: string; organism: string; number: string; version: string; date: string; a3: boolean }
 // Plan de position : tout est en centimètres entiers, de 0 à 10 000 (plan.rs, model.rs).
 export interface Wall { id: Id; x1: number; y1: number; x2: number; y2: number }
 export interface Room { id: Id; name: string; x: number; y: number }
 /** Ce qu'un symbole du plan représente : un tableau, un des éléments d'un point, un des interrupteurs d'une lampe. */
 export type Placed = { t: 'board'; board: Id } | { t: 'point'; point: Id } | { t: 'control'; point: Id };
-export interface Placement { id: Id; what: Placed; x: number; y: number }
-export interface Floor { id: Id; name: string; walls: Wall[]; rooms: Room[]; placements: Placement[] }
+export interface Placement { id: Id; what: Placed; x: number; y: number; angle: number }
+export type OpeningKind = 'door' | 'window' | 'garage';
+/** Une ouverture appartient à un mur : `at` est la distance du départ du mur à son bord le plus proche. */
+export interface Opening { id: Id; wall: Id; kind: OpeningKind; at: number; width_cm: number; flip: number }
+export interface Stair { id: Id; x: number; y: number; width_cm: number; length_cm: number; angle: number }
+export interface Floor { id: Id; name: string; walls: Wall[]; rooms: Room[]; placements: Placement[]; openings: Opening[]; stairs: Stair[] }
 export interface Document { format: number; next_id: Id; meta: Meta; network: Network; supply: Supply; surge: boolean; boards: Board[]; differentials: Differential[]; circuits: Circuit[]; floors: Floor[] }
 
 /** Un niveau du plan prêt à dessiner (plan.rs) : l'écran et la feuille imprimée partent des mêmes données. */
-export interface PlanItem { id: Id; what: Placed; x: number; y: number; drawing: string; label: string; name: string }
-export interface ToPlace { what: Placed; drawing: string; label: string; name: string; remaining: number; total: number }
+/** Comment un symbole se colle à un mur : `turn` degrés amènent son côté mur en haut, son centre est à `offset_cm` de l'axe du mur. */
+export interface Mount { turn: number; offset_cm: number }
+export interface PlanItem { id: Id; what: Placed; x: number; y: number; drawing: string; label: string; name: string; angle: number; mount: Mount | null; label_at: [number, number]; label_anchor: 'start' | 'middle' | 'end' }
+export interface ToPlace { what: Placed; drawing: string; label: string; name: string; remaining: number; total: number; mount: Mount | null }
+export type Stroke = [number, number][];
+/** Le mur est effacé de (x1, y1) à (x2, y2), puis `lines` se tracent en trait fin. */
+export interface PlanOpening { id: Id; wall: Id; kind: OpeningKind; at: number; width_cm: number; x1: number; y1: number; x2: number; y2: number; lines: Stroke[] }
+export interface PlanStair { id: Id; x: number; y: number; width_cm: number; length_cm: number; angle: number; outline: Stroke; lines: Stroke[] }
 export interface PlanScene {
   floor: Id;
   walls: (Wall & { length_cm: number })[];
   rooms: Room[];
+  openings: PlanOpening[];
+  stairs: PlanStair[];
   items: PlanItem[];
   to_place: ToPlace[];
   remaining: number;
@@ -104,8 +116,9 @@ export interface Scene {
   board: string;
 }
 
-// Une ligne de la liste des circuits imprimée dans le dossier.
-export interface Row { letter: string; name: string; sensitivity_ma: number; differential_type: DifferentialType; breaker_a: number; curve: Curve; rcbo: boolean; poles: number; cable: string; laying: string; content: [string, number][]; feeds: string }
+// Une ligne de la liste des circuits : imprimée dans le dossier, et réglable à l'écran (CircuitTable.svelte).
+// `holder` : ce qui porte le circuit, un différentiel ou le sous-tableau lui-même (circuit sur son arrivée).
+export interface Row { circuit: Id; board: Id; holder: Id; letter: string; name: string; sensitivity_ma: number; differential_type: DifferentialType; breaker_a: number; curve: Curve; rcbo: boolean; poles: number; cable: string; laying: string; content: [string, number][]; feeds: string }
 
 /** Ce que donne l'offre (docs/adr/0008-licence.md) : la mention « non valable pour le contrôle » (gratuite) ou le
  * titulaire de la licence en pied de page (pro). Aucune limite de ce qu'on dessine, ouvre ou enregistre. */
@@ -116,7 +129,8 @@ export interface Entitlements { watermark: boolean; holder: string | null }
 export interface LicenceInfo { state: 'none' | 'pro' | 'too_old'; holder: string | null; issued: string | null; updates_until: string | null; release: string }
 
 /** « Mes informations » : ce que le responsable des travaux écrit dans chaque cartouche. */
-export interface Profile { responsible: string; quality: string; vat: string }
+export interface Profile { responsible: string; quality: string; vat: string; street: string; house: string; postcode: string; city: string; country: string }
+export const emptyProfile = (): Profile => ({ responsible: '', quality: '', vat: '', street: '', house: '', postcode: '', city: '', country: '' });
 
 /** Le référentiel des règles appliquées et le journal des nouveautés (rules.rs). */
 export interface Change { key: string; kind: 'rgie' | 'unifil'; date: string; in_force: string | null; reference: string; source: string; url: string; verified: boolean; rule: string | null }
@@ -136,13 +150,15 @@ export type SheetItem =
   | { t: 'rect'; x: number; y: number; w: number; h: number; stroke: string | null; fill: string | null; width: number }
   | { t: 'line'; x1: number; y1: number; x2: number; y2: number; color: string; width: number }
   | { t: 'text'; x: number; y: number; text: string; size: number; bold: boolean; anchor: 'start' | 'middle' | 'end'; color: string; rotate: number; alpha: number }
-  | { t: 'symbol'; x: number; y: number; scale: number; key: string }
+  | { t: 'symbol'; x: number; y: number; scale: number; key: string; rotate: number }
   /** Mosaïque de l'offre gratuite, en traits (mark.rs). */
   | { t: 'strokes'; lines: [number, number][][]; color: string; width: number };
 export interface Sheet { width: number; height: number; diagram?: { page: number; x: number; y: number; w: number; h: number }; items: SheetItem[] }
 
 export interface View {
   document: Document;
+  /** L'adresse de l'installation sur une ligne, composée par le cœur : sert à nommer le projet. */
+  address: string;
   labels: { circuits: Record<string, string>; points: Record<string, string>; boards: Record<string, string>; controls: Record<string, string> };
   scene: Scene;
   pages: Scene[];
@@ -210,6 +226,7 @@ export type Command =
   | { type: 'rename_board'; board: Id; name: string }
   | { type: 'remove_board'; board: Id }
   | { type: 'set_meta'; field: string; value: string }
+  | { type: 'clear_client_address' }
   | { type: 'set_paper'; a3: boolean }
   | { type: 'remove_point'; point: Id }
   | { type: 'add_wall'; floor: Id; x1: number; y1: number; x2: number; y2: number }
@@ -220,9 +237,22 @@ export type Command =
   | { type: 'rename_room'; room: Id; name: string }
   | { type: 'move_room'; room: Id; x: number; y: number }
   | { type: 'remove_room'; room: Id }
-  | { type: 'place'; floor: Id; what: Placed; x: number; y: number }
-  | { type: 'move_placement'; placement: Id; x: number; y: number }
-  | { type: 'remove_placement'; placement: Id };
+  | { type: 'place'; floor: Id; what: Placed; x: number; y: number; angle: number }
+  | { type: 'move_placement'; placement: Id; x: number; y: number; angle: number }
+  | { type: 'remove_placement'; placement: Id }
+  | { type: 'add_opening'; wall: Id; kind: OpeningKind; at: number }
+  | { type: 'move_opening'; opening: Id; wall: Id; at: number }
+  | { type: 'set_opening_width'; opening: Id; width_cm: number }
+  | { type: 'flip_opening'; opening: Id }
+  | { type: 'remove_opening'; opening: Id }
+  | { type: 'add_stair'; floor: Id; x: number; y: number }
+  | { type: 'add_floor'; name: string; after?: Id | null; walls_from?: Id | null }
+  | { type: 'rename_floor'; floor: Id; name: string }
+  | { type: 'move_floor'; floor: Id; up: boolean }
+  | { type: 'remove_floor'; floor: Id }
+  | { type: 'move_stair'; stair: Id; x: number; y: number }
+  | { type: 'set_stair'; stair: Id; width_cm: number; length_cm: number; angle: number }
+  | { type: 'remove_stair'; stair: Id };
 
 export type Request =
   | { op: 'get' }
@@ -242,7 +272,7 @@ export type Request =
   | { op: 'saved' }
   | { op: 'texts'; texts: Record<string, string> }
   /** L'écran affiché : la vue ne porte le dossier (`sheets`, `pages`) et le plan (`plans`) que sur leur écran
-   * (docs/adr/0013-vue-par-ecran.md). `floor` : le niveau du plan, le premier par défaut. N'est pas une étape. */
+   * (docs/adr/0015-vue-par-ecran.md). `floor` : le niveau du plan, le premier par défaut. N'est pas une étape. */
   | { op: 'show'; screen: 'home' | 'project' | 'installation' | 'plan' | 'dossier'; floor?: number }
   | { op: 'pdf' };
 

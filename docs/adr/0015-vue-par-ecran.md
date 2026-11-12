@@ -1,9 +1,10 @@
-# ADR 0013 — La vue du cœur ne porte que ce que l'écran affiché dessine
+# ADR 0015 — La vue du cœur ne porte que ce que l'écran affiché dessine
 
 - Date : 12 novembre 2026.
 - Statut : réalisé et vérifié en local (cœur, version web dans le navigateur sous macOS). La fenêtre desktop n'a pas été vérifiée à l'écran.
 - Remplace : rien.
-- Complète : [ADR 0004](0004-pdf-vectoriel.md) (`View.sheets`), [ADR 0009](0009-plan-de-position.md) (`View.plans`), [ADR 0002](0002-cible-web.md) (budgets).
+- Complète : [ADR 0004](0004-pdf-vectoriel.md) (`View.sheets`), [ADR 0009](0009-plan-de-position.md) (`View.plans`), [ADR 0002](0002-cible-web.md) (budgets), [ADR 0014](0014-niveaux-du-plan.md) (niveaux du plan).
+- Numérotation : écrite en parallèle des ADR 0013 et 0014 de `main` sous le numéro 0013, renumérotée 0015 à la fusion du 12 novembre 2026.
 
 ## Contexte
 
@@ -56,5 +57,5 @@ Vérifié en local le 12 novembre 2026 sous macOS.
 - **Agents** : un écran qui lit une partie de la vue réservée à un écran doit être annoncé par `show` ; c'est une règle de `crates/AGENTS.md` et de `ui/AGENTS.md`. Une nouvelle donnée coûteuse de la vue suit la même règle.
 - **Coût à l'entrée du Dossier** : une réponse complète, environ 24 ms en WebAssembly sur la machine de mesure. Chaque modification faite sur cet écran garde ce coût.
 - **Ouverture** : elle compte désormais deux requêtes, `open` puis `show`. À l'écran web, l'ouverture mesurée ne s'est pas améliorée.
-- **Plusieurs niveaux à l'écran** (ADR 0009, plus tard) : l'interface enverra `floor`, et rien d'autre ne change dans le cœur.
+- **Plusieurs niveaux à l'écran** ([ADR 0014](0014-niveaux-du-plan.md), fusionné le 12 novembre 2026) : `App.svelte` garde le niveau affiché (`planFloor`, lié à `Plan.svelte`) et l'envoie dans `floor` avec l'écran ; `Plan.svelte` retrouve son plan par `PlanScene.floor`. Changer d'onglet coûte une requête `show`, sans commande.
 - **Reste ouvert** : le budget de 50 ms reste dépassé avec un processeur ralenti 4 fois (71 ms). Les pistes sont dans le rapport : catalogues envoyés une fois, pas de vue pour les requêtes sans effet, IPC desktop sans double encodage, patchs.

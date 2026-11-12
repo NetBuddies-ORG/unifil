@@ -71,7 +71,7 @@ En 2026, en plus de la version 07, la version 06 a reçu des corrections, **diff
 | Longueur des canalisations | Exigée pour le non-domestique seulement (3.1.2.2 b, p. 64 : « la longueur des canalisations électriques ») ; absente de 3.1.2.2 a et de la figure 3.1 | ✅ non exigé |
 | Code EAN, numéro de procès-verbal, cachet | Non trouvés dans les passages lus : usage, pas obligation | ❓ |
 
-**Conséquence pour le produit :** la case « organisme de contrôle » du cartouche n'est pas un confort, c'est une exigence : l'organisme signe et date les documents. La case « client » n'est pas exigée par le texte ; seule l'adresse de l'installation l'est.
+**Conséquence pour le produit :** la case « organisme de contrôle » du cartouche n'est pas un confort, c'est une exigence : l'organisme signe et date les documents. La case « client » n'est pas exigée par le texte ; seule l'adresse de l'installation l'est. Le texte ne détaille pas les parties d'une adresse : la saisie en rue, numéro, code postal, localité et pays, et le fait de demander la rue, le code postal et la localité (numéro et pays facultatifs), sont un choix d'Unifil du 11 novembre 2026, pas une exigence lue dans le RGIE.
 
 ## 3. Contenu du schéma unifilaire
 

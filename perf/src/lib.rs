@@ -111,7 +111,10 @@ const STEP: i32 = 75;
 pub fn reference() -> Document {
     let mut doc = Document::new();
     for (field, value) in [
-        ("address", "Rue de la Mesure 400, 1000 Bruxelles"),
+        ("street", "Rue de la Mesure"),
+        ("house", "400"),
+        ("postcode", "1000"),
+        ("city", "Bruxelles"),
         ("client", "Projet de référence (banc de mesure)"),
         ("responsible", "Banc de mesure Unifil"),
         ("quality", "Installateur"),
@@ -186,7 +189,7 @@ pub fn reference() -> Document {
         let per_row = (WIDTH - STEP) / STEP;
         let (x, y) = (ORIGIN + STEP / 2 + 20 + (i % per_row) * STEP, ORIGIN + STEP / 2 + 20 + (i / per_row) * STEP);
         assert!(y < ORIGIN + DEPTH, "level {level} is full");
-        run(doc, Command::Place { floor: floors[level], what, x, y });
+        run(doc, Command::Place { floor: floors[level], what, x, y, angle: 0 });
     };
     let main = doc.main_board();
     put(&mut doc, 1, Placed::Board { board: main });

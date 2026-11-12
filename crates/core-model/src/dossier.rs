@@ -29,6 +29,7 @@ const COLS: [f32; 7] = [0.0, 55.0, 270.0, 420.0, 510.0, 625.0, 730.0];
 const HEAD: [&str; 7] = ["list.letter", "list.circuit", "list.differential", "list.breaker", "list.cable", "list.laying", "list.content"];
 
 pub const INK: &str = "#1b2330";
+const PAPER: &str = "#ffffff";
 const CAPTION: &str = "#5d6878";
 const SIGN_LINE: &str = "#9aa3af";
 const HEAD_FILL: &str = "#eef1f5";
@@ -65,8 +66,9 @@ pub enum Item {
     Line { x1: f32, y1: f32, x2: f32, y2: f32, color: &'static str, width: f32 },
     /// `rotate` in degrees around (x, y); `alpha` below 1 for the watermark.
     Text { x: f32, y: f32, text: String, size: f32, bold: bool, anchor: &'static str, color: &'static str, rotate: f32, alpha: f32 },
-    /// A drawing of `symbols::upright`, its 40 x 40 box placed at (x, y).
-    Symbol { x: f32, y: f32, scale: f32, key: String },
+    /// A drawing of `symbols::upright`, its 40 x 40 box placed at (x, y), turned by `rotate` degrees (clockwise)
+    /// around its centre.
+    Symbol { x: f32, y: f32, scale: f32, key: String, rotate: f32 },
     /// Polylines drawn with one pen: the mark of the free offer (`mark::mosaic`).
     Strokes { lines: Vec<Vec<[f32; 2]>>, color: &'static str, width: f32 },
 }
@@ -168,7 +170,9 @@ pub fn sheets(doc: &Document, pages: &[Scene], rows: &[Row], offer: &Entitlement
 
     for (i, (floor, scene)) in plans.iter().enumerate() {
         let mut p = Page { items: Vec::new(), texts };
-        let title = if floor.name.is_empty() { p.t("dossier.plan", &[]) } else { format!("{} · {}", p.t("dossier.plan", &[]), floor.name) };
+        // A level never named is the ground floor, said only once there are several levels to tell apart.
+        let name = if floor.name.is_empty() && doc.floors.len() > 1 { p.t("floor.default", &[]) } else { floor.name.clone() };
+        let title = if name.is_empty() { p.t("dossier.plan", &[]) } else { format!("{} · {}", p.t("dossier.plan", &[]), name) };
         p.text(34.0, 46.0, title, 17.0, true, INK);
         let legend = legend_rows(&plan::legend(doc, floor), texts);
         let lh = legend_block(&mut p, &legend);
@@ -191,7 +195,7 @@ fn legend_block(p: &mut Page, legend: &[Vec<(String, String, f32)>]) -> f32 {
     for (r, row) in legend.iter().enumerate() {
         for (key, name, x) in row {
             let y = y0 + r as f32 * 24.0;
-            p.items.push(Item::Symbol { x: *x, y, scale: 0.55, key: key.clone() });
+            p.items.push(Item::Symbol { x: *x, y, scale: 0.55, key: key.clone(), rotate: 0.0 });
             p.text(x + 27.0, y + 15.0, name.clone(), 11.5, false, INK);
         }
     }
@@ -233,6 +237,15 @@ fn plan_drawing(p: &mut Page, floor: &crate::model::Floor, scene: &plan::PlanSce
         let (ux, uy) = ((x2 - x1) / len * thick / 2.0, (y2 - y1) / len * thick / 2.0);
         p.items.push(Item::Line { x1: x1 - ux, y1: y1 - uy, x2: x2 + ux, y2: y2 + uy, color: INK, width: thick });
     }
+    // Doors, windows and stairs: the wall is erased where it is open, then the lines of the core are drawn thin.
+    let on_sheet = |lines: &[plan::Stroke]| lines.iter().map(|l| l.iter().map(|[x, y]| [ox + x * k, oy + y * k]).collect()).collect::<Vec<Vec<[f32; 2]>>>();
+    for o in &scene.openings {
+        p.items.push(Item::Line { x1: ox + o.x1 * k, y1: oy + o.y1 * k, x2: ox + o.x2 * k, y2: oy + o.y2 * k, color: PAPER, width: thick + 0.6 });
+    }
+    let thin: Vec<Vec<[f32; 2]>> = scene.openings.iter().flat_map(|o| on_sheet(&o.lines)).chain(scene.stairs.iter().flat_map(|s| on_sheet(&s.lines))).collect();
+    if !thin.is_empty() {
+        p.items.push(Item::Strokes { lines: thin, color: INK, width: 0.8 });
+    }
     for r in &scene.rooms {
         let (x, y) = at(r.x, r.y);
         p.items.push(Item::Text { x, y: y + 4.0, text: r.name.clone(), size: 11.5, bold: false, anchor: "middle", color: CAPTION, rotate: 0.0, alpha: 1.0 });
@@ -240,9 +253,10 @@ fn plan_drawing(p: &mut Page, floor: &crate::model::Floor, scene: &plan::PlanSce
     let size = (scene.symbol_cm as f32 * k).clamp(PLAN_SYMBOL.0, PLAN_SYMBOL.1);
     for item in &scene.items {
         let (x, y) = at(item.x, item.y);
-        p.items.push(Item::Symbol { x: x - size / 2.0, y: y - size / 2.0, scale: size / 40.0, key: item.drawing.clone() });
+        p.items.push(Item::Symbol { x: x - size / 2.0, y: y - size / 2.0, scale: size / 40.0, key: item.drawing.clone(), rotate: item.angle as f32 });
         if !item.label.is_empty() {
-            p.text(x + size / 2.0 + 1.0, y + size / 2.0, item.label.clone(), 9.5, true, INK);
+            let [lx, ly] = item.label_at;
+            p.items.push(Item::Text { x: x + size * lx, y: y + size * ly + 3.3, text: item.label.clone(), size: 9.5, bold: true, anchor: item.label_anchor, color: INK, rotate: 0.0, alpha: 1.0 });
         }
     }
 }
@@ -317,8 +331,19 @@ fn title_block(p: &mut Page, doc: &Document, n: usize, total: usize, offer: &Ent
     let responsible = p.t("block.responsible", &[]);
     let organism = p.t("block.organism", &[]);
     let document = p.t("block.document", &[]);
-    cell(p, 20.0, 290.0, installation, vec![meta.address.clone(), voltage, client]);
-    cell(p, 310.0, 290.0, responsible, vec![meta.responsible.clone(), meta.quality.clone(), vat]);
+    // The address on two lines, as on an envelope; a line with nothing to say leaves no gap.
+    let mut lines: Vec<String> = [meta.street_line(), meta.city_line()].into_iter().filter(|l| !l.is_empty()).collect();
+    if lines.is_empty() {
+        lines.push(String::new());
+    }
+    // The client's own address under its name, only when it is not the address of the installation.
+    lines.push(voltage);
+    lines.extend([client, meta.client_address_line()].into_iter().filter(|l| !l.is_empty()));
+    cell(p, 20.0, 290.0, installation, lines);
+    // Four lines at most: a fifth would run into the signature line.
+    let mut who = vec![meta.responsible.clone(), meta.quality.clone()];
+    who.extend([vat, meta.responsible_address_line()].into_iter().filter(|l| !l.is_empty()));
+    cell(p, 310.0, 290.0, responsible, who);
     sign(p, 310.0, 290.0);
     let version = format!("{} {}", p.t("meta.version", &[]), meta.version);
     let dated = format!("{} : {date}", p.t("meta.date", &[]));
@@ -500,7 +525,7 @@ mod tests {
         let has = |s: &Sheet, text: &str| s.items.iter().any(|i| matches!(i, Item::Text { text: t, .. } if t == text));
         let before = build(&doc);
         assert!(!before.iter().any(|s| has(s, "Plan de position")), "walls alone print no plan");
-        apply(&mut doc, &Command::Place { floor, what: Placed::Point { point }, x: 500, y: 60 }).unwrap();
+        apply(&mut doc, &Command::Place { floor, what: Placed::Point { point }, x: 500, y: 60, angle: 0 }).unwrap();
         let after = build(&doc);
         assert_eq!(after.len(), before.len() + 1);
         let plan = after.last().unwrap();
@@ -533,5 +558,37 @@ mod tests {
         let sheets = sheets(&doc, &pages, &crate::listing::rows(&doc, &labels), &Entitlements::default(), &texts());
         assert!(sheets[0].items.iter().any(|i| matches!(i, Item::Symbol { key, .. } if key == "hood")));
         assert!(sheets[0].items.iter().any(|i| matches!(i, Item::Text { text, .. } if text == "Hotte")));
+    }
+
+    #[test]
+    fn each_level_with_something_placed_gets_its_sheet_in_order_under_its_name() {
+        use crate::command::{apply, Command};
+        use crate::model::Placed;
+        let mut doc = Document::new();
+        let child = doc.differentials[1].id;
+        apply(&mut doc, &Command::AddCircuit { differential: child }).unwrap();
+        let c = doc.circuits[0].id;
+        apply(&mut doc, &Command::AddPoint { circuit: c, kind: "socket".into() }).unwrap();
+        apply(&mut doc, &Command::AddPoint { circuit: c, kind: "socket".into() }).unwrap();
+        let ground = doc.floors[0].id;
+        apply(&mut doc, &Command::AddFloor { name: "Cave".into(), after: None, walls_from: None }).unwrap();
+        apply(&mut doc, &Command::AddFloor { name: "Grenier".into(), after: None, walls_from: None }).unwrap();
+        let (cellar, attic) = (doc.floors[1].id, doc.floors[2].id);
+        apply(&mut doc, &Command::MoveFloor { floor: cellar, up: false }).unwrap();
+        apply(&mut doc, &Command::AddWall { floor: attic, x1: 0, y1: 0, x2: 400, y2: 0 }).unwrap();
+        let (a, b) = (doc.circuits[0].points[0].id, doc.circuits[0].points[1].id);
+        apply(&mut doc, &Command::Place { floor: ground, what: Placed::Point { point: a }, x: 100, y: 100, angle: 0 }).unwrap();
+        apply(&mut doc, &Command::Place { floor: cellar, what: Placed::Point { point: b }, x: 100, y: 100, angle: 0 }).unwrap();
+        let labels = crate::labels::compute(&doc);
+        let pages = crate::layout::printed(&doc, &labels);
+        let rows = crate::listing::rows(&doc, &labels);
+        let texts: Texts = [("dossier.plan", "Plan de position"), ("floor.default", "Rez-de-chaussée")].into_iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        let sheets = sheets(&doc, &pages, &rows, &Entitlements::default(), &texts);
+        let titles: Vec<String> = sheets.iter().flat_map(|s| s.items.iter()).filter_map(|i| match i {
+            Item::Text { text, .. } if text.starts_with("Plan de position") => Some(text.clone()),
+            _ => None,
+        }).collect();
+        // The attic has walls but nothing placed: no sheet. The level never named is the ground floor.
+        assert_eq!(titles, vec!["Plan de position · Cave", "Plan de position · Rez-de-chaussée"]);
     }
 }

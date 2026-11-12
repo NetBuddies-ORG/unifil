@@ -12,6 +12,8 @@ fn main() {
     let back = file::read(&text).unwrap_or_else(|e| panic!("the core refuses the reference project: {e:?}"));
     assert_eq!(back, doc);
     let mut engine = Engine::new(Entitlements { watermark: true, holder: None });
+    // The sheets are only composed on the dossier screen (docs/adr/0015-vue-par-ecran.md).
+    engine.dispatch(r#"{"op":"show","screen":"dossier"}"#);
     let reply = engine.dispatch(&serde_json::json!({ "op": "open", "file": text }).to_string());
     let v: serde_json::Value = serde_json::from_str(&reply).expect("JSON reply");
     assert_eq!(v["ok"], true, "{}", &reply[..reply.len().min(300)]);

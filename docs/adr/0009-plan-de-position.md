@@ -38,7 +38,7 @@ L'analyse a posé quatre questions à l'utilisateur le 11 novembre 2026. Ses ré
 
 **Modèles.** Un modèle personnel ne garde ni murs, ni noms de pièces, ni positions : ils décrivent un logement précis et peuvent nommer ses occupants (`file::blank_plan`).
 
-**Interface.** Étape « Plan » entre Installation et Dossier : liste « À placer » (un clic arme un élément, chaque clic sur le plan en pose un, puis la liste passe au suivant ; le glisser fait la même chose), outils « Sélectionner », « Mur » et « Nom de pièce ». Aimantation : coins existants, horizontale et verticale, grille de 10 cm. L'écran ne calcule ni repère, ni liste, ni mesure : il dessine `View.plans` (depuis l'[ADR 0013](0013-vue-par-ecran.md), le seul niveau affiché, sur l'écran Plan).
+**Interface.** Étape « Plan » entre Installation et Dossier : liste « À placer » (un clic arme un élément, chaque clic sur le plan en pose un, puis la liste passe au suivant ; le glisser fait la même chose), outils « Sélectionner », « Mur » et « Nom de pièce ». Aimantation : coins existants, horizontale et verticale, grille de 10 cm. L'écran ne calcule ni repère, ni liste, ni mesure : il dessine `View.plans` (depuis l'[ADR 0015](0015-vue-par-ecran.md), le seul niveau affiché, sur l'écran Plan).
 
 ## Écart assumé
 
@@ -67,5 +67,5 @@ Non vérifié : la fenêtre desktop à l'écran, Windows, Linux, l'impression su
 - Tout projet qui a des points affiche l'avertissement « à placer » tant que son plan n'est pas fini, y compris les projets existants et ceux créés depuis un modèle.
 - Une mesure corrigée ne déplace que les murs joints bout à bout : un mur qui s'arrête au milieu d'un autre, les symboles et les noms de pièces restent où ils sont.
 - Rien n'empêche de poser un symbole sur un mur ou sur un autre symbole ; les repères ne se déplacent pas.
-- Reste ouvert (lots suivants) : plusieurs niveaux à l'écran ; portes et fenêtres ; fond de plan importé (le fichier deviendra une archive, ADR 0003) ; sélection croisée avec l'unifilaire, ajout d'un point depuis le plan, repères déplaçables ; le compteur et les boîtes de connexion du réseau sur le plan.
+- Reste ouvert (lots suivants) : plusieurs niveaux à l'écran (faits, [ADR 0014](0014-niveaux-du-plan.md)) ; portes et fenêtres (faites, [ADR 0013](0013-ouvertures-et-symboles-au-mur.md)) ; fond de plan importé (le fichier deviendra une archive, ADR 0003) ; sélection croisée avec l'unifilaire, ajout d'un point depuis le plan, repères déplaçables ; le compteur et les boîtes de connexion du réseau sur le plan.
 - À faire relire par l'agent `expert-rgie` : la sévérité de `points_to_place` et la présence du compteur sur le plan.

@@ -3,8 +3,10 @@
   import { t } from './i18n';
   import type { Command, Meta } from './types';
 
-  let { meta, run, onnext, target, fileName, message, onsavecopy, onsavetemplate }: {
+  let { meta, address, run, onnext, target, fileName, message, onsavecopy, onsavetemplate }: {
     meta: Meta;
+    /** L'adresse sur une ligne, composée par le cœur (`View.address`). */
+    address: string;
     run: (command: Command) => void;
     onnext: () => void;
     target: 'desktop' | 'web';
@@ -20,7 +22,7 @@
   let templateDone = $state('');
   let templateError = $state('');
   let templateBusy = $state(false);
-  const suggested = $derived(fileName || meta.address || t('project.templateDefault'));
+  const suggested = $derived(fileName || address || t('project.templateDefault'));
   async function saveTemplate(e: SubmitEvent) {
     e.preventDefault();
     if (templateBusy) return;
@@ -33,14 +35,35 @@
   }
 
   type Field = Exclude<keyof Meta, 'a3'>;
+  // Les cases du client restent repliées tant qu'il habite à l'adresse de l'installation : vides = même adresse.
+  const CLIENT = ['client_street', 'client_house', 'client_postcode', 'client_city', 'client_country'] as const;
+  const clientFilled = $derived(CLIENT.some((f) => meta[f] !== ''));
+  let clientOpened = $state(false);
+  const clientOther = $derived(clientFilled || clientOpened);
+  function toggleClient(e: Event) {
+    clientOpened = (e.currentTarget as HTMLInputElement).checked;
+    if (!clientOpened && clientFilled) run({ type: 'clear_client_address' });
+  }
   const set = (field: Field) => (e: Event) => run({ type: 'set_meta', field, value: (e.currentTarget as HTMLInputElement).value });
 </script>
 
-{#snippet field(name: Field, required = false, type = 'text')}
-  <label class="f">
-    <span>{t('meta.' + name)}{#if required}<em> ({t('meta.required')})</em>{/if}</span>
-    <input {type} value={meta[name]} onchange={set(name)} />
+{#snippet field(name: Field, required = false, type = 'text', cls = '', label: string = name)}
+  <label class="f {cls}">
+    <span>{t('meta.' + label)}{#if required}<em> ({t('meta.required')})</em>{/if}</span>
+    <input {type} value={meta[name]} maxlength="120" autocomplete="off" onchange={set(name)} />
   </label>
+{/snippet}
+
+<!-- Une adresse comme sur une enveloppe ; `prefix` : '' (installation), 'client_' ou 'responsible_'. -->
+{#snippet addressFields(prefix: '' | 'client_' | 'responsible_', legend: string, required = false)}
+  <fieldset class="address">
+    <legend>{t(legend)}</legend>
+    {@render field(`${prefix}street`, required, 'text', 'wide', 'street')}
+    {@render field(`${prefix}house`, false, 'text', '', 'house')}
+    {@render field(`${prefix}postcode`, required, 'text', '', 'postcode')}
+    {@render field(`${prefix}city`, required, 'text', 'wide', 'city')}
+    {@render field(`${prefix}country`, false, 'text', '', 'country')}
+  </fieldset>
 {/snippet}
 
 <div class="scroll">
@@ -72,8 +95,10 @@
     {#if templateError}<p class="msg" role="alert">{templateError}</p>{/if}
 
     <h2>{t('project.installation')}</h2>
-    {@render field('address', true)}
+    {@render addressFields('', 'meta.address', true)}
     {@render field('client')}
+    <label class="check"><input type="checkbox" checked={clientOther} onchange={toggleClient} /> {t('meta.clientOther')}</label>
+    {#if clientOther}{@render addressFields('client_', 'meta.clientAddress')}{/if}
 
     <h2>{t('project.responsible')}</h2>
     <div class="grid">
@@ -81,6 +106,7 @@
       {@render field('quality', true)}
       {@render field('vat')}
     </div>
+    {@render addressFields('responsible_', 'meta.responsibleAddress')}
 
     <h2>{t('project.document')}</h2>
     <div class="grid">
@@ -104,6 +130,13 @@
   .f { display: block; margin: 12px 0; font-size: 13px; font-weight: 500; color: var(--muted); }
   .f em { margin-left: 4px; font-style: normal; font-weight: 400; color: var(--err); }
   .f input { display: block; width: 100%; min-height: 36px; margin-top: 4px; font-size: 15px; font-weight: 400; color: var(--text); }
+  /* L'adresse comme sur une enveloppe : rue et numéro, puis code postal et localité, puis le pays. */
+  .address { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0 16px; min-width: 0; margin: 12px 0 0; padding: 0; border: 0; }
+  .address legend { padding: 0; font-size: 13px; font-weight: 500; color: var(--text); }
+  .address .wide { grid-column: span 2; }
+  .address .f { min-width: 0; }
+  @media (max-width: 520px) { .address { grid-template-columns: 1fr; } .address .wide { grid-column: auto; } }
+  .check { display: flex; align-items: center; gap: 8px; margin: 4px 0 12px; font-size: 14px; color: var(--text); }
   button.primary { min-height: 36px; margin-top: 20px; }
   .where { margin: 8px 0 12px; color: var(--text-2); }
   .actions { display: flex; flex-wrap: wrap; gap: 8px; }

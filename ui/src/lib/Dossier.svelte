@@ -61,7 +61,7 @@
             <path d={item.lines.map((l) => 'M' + l.map((p) => p.join(' ')).join('L')).join('')} fill="none" stroke={item.color} stroke-width={item.width}
               stroke-linecap="round" stroke-linejoin="round" />
           {:else}
-            <g class="sy" transform="translate({item.x} {item.y}) scale({item.scale})">{@html symbolSvg(item.key)}</g>
+            <g class="sy" transform="translate({item.x} {item.y}) scale({item.scale}){item.rotate ? ` rotate(${item.rotate} 20 20)` : ''}">{@html symbolSvg(item.key)}</g>
           {/if}
         {/each}
       </svg>

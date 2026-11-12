@@ -8,12 +8,13 @@
   import { drawings, layingIcon, symbolSvg } from './lib/symbols.svelte';
   import Home, { type HomeActions } from './lib/Home.svelte';
   import Tour from './lib/Tour.svelte';
-  import { lastDownload, libraryOpen, pushRecentKind, recentKinds, setLastDownload, setLibraryOpen, textSize } from './lib/prefs';
+  import { installationView, lastDownload, libraryOpen, pushRecentKind, recentKinds, setInstallationView, setLastDownload, setLibraryOpen, textSize, type InstallationView } from './lib/prefs';
   import Library from './lib/Library.svelte';
   import Project from './lib/Project.svelte';
   import Dossier from './lib/Dossier.svelte';
   import Plan from './lib/Plan.svelte';
   import Unifilaire from './lib/Unifilaire.svelte';
+  import CircuitTable from './lib/CircuitTable.svelte';
   import AddSlots, { type Mark } from './lib/AddSlots.svelte';
   import type { Circuit, Command, Curve, Differential, DifferentialType, Kind, Network, Point, Reply, Scene, Segment, Target, View, SocketOption } from './lib/types';
 
@@ -86,7 +87,7 @@
   const FIT_MAX = 1.6;
   const FIT_PAD = 40;
   /** Largeur du volet de réglages, posé sur le schéma quand quelque chose est choisi. */
-  const PANEL_W = 320;
+  const PANEL_W = 344;
   let autoFit = true;
   let camGoal: { x: number; y: number; k: number } | null = null;
   let camAnim = 0;
@@ -97,6 +98,10 @@
   // Élément qui vient d'être ajouté : un bref éclair sur le schéma.
   let flash = $state<{ target: Target; n: number } | null>(null);
   let libOpen = $state(libraryOpen());
+  // Étape Installation : le schéma, ou la liste des circuits (CircuitTable.svelte). Dans la liste, le volet de
+  // réglages ne s'ouvre que sur demande (« Plus de réglages »), pour ne pas couvrir les cases qu'on modifie.
+  let instView = $state<InstallationView>(installationView());
+  let listMore = $state(false);
   let findingsOpen = $state(false);
   let helpOpen = $state(false);
   // Menu d'ajout : recherche, symboles récents, confirmation de ce qui vient d'être ajouté.
@@ -181,25 +186,29 @@
   const canNew = $derived.by(() => {
     if (bridge?.target !== 'web' || !view) return true;
     const m = view.document.meta;
-    const blank = view.document.circuits.length === 0 && !m.address && !m.client && !m.responsible && !m.number;
+    const blank = view.document.circuits.length === 0 && !view.address && !m.client && !m.responsible && !m.number;
     return !view.dirty || blank;
   });
 
   const errorText = (reply: Reply) => (reply.ok ? '' : t('error.' + (reply.error?.code ?? 'generic')));
   const fileError = (e: unknown) => t('error.' + (e instanceof FileError ? e.code : 'generic'));
 
-  // Le cœur ne prépare que ce que l'écran affiché dessine (docs/adr/0013-vue-par-ecran.md) : on lui annonce
+  // Le cœur ne prépare que ce que l'écran affiché dessine (docs/adr/0015-vue-par-ecran.md) : on lui annonce
   // l'écran à chaque changement, d'un seul endroit, quel que soit le chemin qui a changé `step` ou `screen`.
   // Seulement après `init` (web : le projet gardé d'abord). Pas par `send` : ce n'est pas une modification.
   let ready = $state(false);
   // Numéro de la dernière requête : une réponse à `show` arrivée après une modification plus récente est ignorée.
   let sent = 0;
   const shown = $derived(screen === 'home' ? 'home' : step);
+  /** Le niveau affiché par l'étape Plan (`Plan.svelte`) : un état de l'écran, annoncé avec lui. */
+  let planFloor = $state<number | null>(null);
   $effect(() => {
     const s = shown;
+    // En quittant le plan, on revient au premier niveau à la prochaine visite (docs/adr/0014-niveaux-du-plan.md).
+    const floor = s === 'plan' ? planFloor : untrack(() => (planFloor = null));
     if (!ready || !bridge) return;
     const mine = ++sent;
-    untrack(() => bridge!.send({ op: 'show', screen: s })).then((reply) => {
+    untrack(() => bridge!.send({ op: 'show', screen: s, ...(floor === null ? {} : { floor }) })).then((reply) => {
       if (mine === sent) view = reply.view;
     }).catch(() => {});
   });
@@ -288,7 +297,7 @@
   }
   const openProject = () => fileAction((b) => b.open(), enter('installation'));
   const openRecent = (path: string) => fileAction((b) => b.openRecent!(path), enter('installation'));
-  const saveCopy = () => fileAction((b) => b.saveAs(fileName ?? (doc?.meta.address || defaultName())), () => { if (bridge?.target === 'web') { setLastDownload(Date.now()); remind = false; } });
+  const saveCopy = () => fileAction((b) => b.saveAs(fileName ?? (view?.address || defaultName())), () => { if (bridge?.target === 'web') { setLastDownload(Date.now()); remind = false; } });
 
   const homeActions: HomeActions = {
     create: (template) => newProject(template),
@@ -314,7 +323,7 @@
     tour: async () => {
       if (bridge?.target === 'web') enter('installation')();
       else await newProject('example');
-      if (screen === 'project') { step = 'installation'; libOpen = true; touring = true; }
+      if (screen === 'project') { step = 'installation'; instView = 'schema'; libOpen = true; touring = true; }
     },
     refresh: loadRecents,
     dismissUnclean: () => (unclean = null),
@@ -355,7 +364,7 @@
     pdfNotice = '';
     message = '';
     try {
-      const name = await bridge.exportPdf(fileName ?? (doc?.meta.address || defaultName()));
+      const name = await bridge.exportPdf(fileName ?? (view?.address || defaultName()));
       if (name) pdfNotice = t('dossier.pdfSaved', { name });
     } catch (e) {
       message = fileError(e);
@@ -378,7 +387,7 @@
     return null;
   });
   /** Le volet de réglages ne s'ouvre que pour un élément choisi : sinon, tout l'écran va au schéma. */
-  const panelOpen = $derived(!!selected && (selected.t === 'meter' || (selected.t === 'surge' && !!doc?.surge) || !!selDiff || !!selBoard || !!selCircuit || !!selPoint));
+  const panelOpen = $derived(!!selected && (instView === 'schema' || listMore) && (selected.t === 'meter' || (selected.t === 'surge' && !!doc?.surge) || !!selDiff || !!selBoard || !!selCircuit || !!selPoint));
   const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   const popHits = $derived(popQuery.trim() && view ? view.catalog.map((k) => k.key).filter((key) => norm(t('kind.' + key)).includes(norm(popQuery.trim()))) : []);
   const popRecent = $derived(view ? recent.filter((key) => view!.catalog.some((k) => k.key === key)) : []);
@@ -397,7 +406,15 @@
     return { left: Math.max(8, Math.min(x, window.innerWidth - W - 8)), top: Math.max(8, Math.min(y - 28, window.innerHeight - H - 8)) };
   });
   const grid = $derived(cam ? 24 * cam.k * (cam.k < 0.6 ? 2 : 1) : 24);
-  const worst = $derived(view?.findings.some((f) => f.severity !== 'warning') ? 'bad' : view?.findings.length ? 'warn' : 'ok');
+  // Un seul compte partout (accueil, onglet, barre d'état, dossier) : « à corriger » ne compte que ce qui bloque
+  // le contrôle ; ce qui est seulement à vérifier se dit à part.
+  const toFix = $derived(view?.findings.filter((f) => f.severity !== 'warning').length ?? 0);
+  const toCheck = $derived((view?.findings.length ?? 0) - toFix);
+  const worst = $derived(toFix ? 'bad' : toCheck ? 'warn' : 'ok');
+  const findingsText = $derived([
+    toFix ? t(toFix > 1 ? 'home.toFixN' : 'home.toFix', { n: toFix }) : '',
+    toCheck ? t(toFix ? 'status.toCheckShort' : toCheck > 1 ? 'status.toCheckN' : 'status.toCheck', { n: toCheck }) : '',
+  ].filter(Boolean).join(' · ') || t('findings.none'));
   const focusIn = (node: HTMLElement) => { node.focus({ preventScroll: true }); };
   const kindOf = (key: string): Kind | undefined => view?.catalog.find((k) => k.key === key);
   const letterOf = (id: number | null) => (view && id !== null ? view.labels.circuits[String(id)] ?? '' : '');
@@ -432,6 +449,19 @@
     return p ? `${pointLabel(p.id)} · ${t('kind.' + p.kind)}` : '';
   });
   const section = (x10: number) => String(x10 / 10).replace('.', ',') + ' mm²';
+  /** Le titre d'un groupe de la liste des circuits : son différentiel, ou l'arrivée de son sous-tableau. */
+  const holderLabel = (holder: number) => { const d = doc?.differentials.find((x) => x.id === holder); return d ? diffLabel(d) : t('move.onFeed', { name: boardName(holder) }); };
+  async function showInstallation(v: InstallationView) {
+    instView = v;
+    setInstallationView(v);
+    listMore = false;
+    popover = null;
+    findingsOpen = false;
+    helpOpen = false;
+    // De retour sur le schéma, l'élément choisi dans la liste est ramené dans la partie visible.
+    if (v === 'schema') { await tick(); if (selected) ensureVisible(selected); }
+  }
+  $effect(() => { if (!selected) listMore = false; });
 
   // Ce qui se branche à l'endroit d'un « + » : la même logique que dans la maquette.
   const popDiff = $derived(popover?.target.t === 'differential' && doc ? doc.differentials.find((d) => d.id === popover!.target.id) ?? null : null);
@@ -1106,7 +1136,7 @@
       if (ctx) ctx = null;
       else if (popover || drag || move) { popover = null; drag = null; move = null; stopEdgeScroll(); }
       else if (findingsOpen || helpOpen) { findingsOpen = false; helpOpen = false; }
-      else if (screen === 'project' && step === 'installation' && !touring && !typing(e)) selected = null;
+      else if (screen === 'project' && step === 'installation' && !touring && !typing(e)) { if (instView === 'list' && listMore) listMore = false; else selected = null; }
       return;
     }
     // Raccourcis habituels, jamais nécessaires : Ctrl/Cmd + S enregistre (télécharge sur le web), Ctrl/Cmd + O ouvre.
@@ -1126,6 +1156,8 @@
       if (redo ? view?.can_redo : view?.can_undo) send({ op: redo ? 'redo' : 'undo' });
       return;
     }
+    // Dans la liste des circuits, ces gestes restent ceux du schéma : une touche ne doit pas y supprimer un circuit.
+    if (screen === 'project' && step === 'installation' && instView === 'list') return;
     if (screen === 'project' && step === 'installation' && !touring) {
       // Suppr : supprime l'élément choisi. Ctrl/Cmd + D : duplique le circuit choisi.
       if ((e.key === 'Delete' || e.key === 'Backspace') && selected && !popover) { e.preventDefault(); removeSelected(); return; }
@@ -1161,15 +1193,15 @@
   <div class="left">
     <button class="quiet back" onclick={() => goHome()}>‹ {t('home.back')}</button>
     <span class="sepv" aria-hidden="true"></span>
-    <button class="quiet file" title={t('file.show')} onclick={() => (step = 'project')}>
-      <span class="fname">{fileName ?? (doc?.meta.address || t('home.untitled'))}</span>
-      <span class="fstate" class:failed={saveFailed} class:busy={!saveFailed && (bridge?.target === 'web' || saving || !!view?.dirty)}><i></i>{fileStatus}</span>
+    <button class="quiet file" title="{fileName ?? (view?.address || t('home.untitled'))} · {fileStatus} — {t('file.show')}" onclick={() => (step = 'project')}>
+      <span class="fname">{fileName ?? (view?.address || t('home.untitled'))}</span>
+      <span class="fstate" class:failed={saveFailed} class:busy={!saveFailed && (bridge?.target === 'web' || saving || !!view?.dirty)}><i></i><span>{fileStatus}</span></span>
     </button>
   </div>
   <nav class="steps">
     {#each STEPS as name, i}
       <button class:on={step === name} aria-current={step === name ? 'step' : undefined} onclick={() => (step = name)}>
-        <span class="n">{i + 1}</span>{t('step.' + name)}{#if name === 'installation' && view?.findings.length}<span class="badge">{view.findings.length}</span>{/if}
+        <span class="n">{i + 1}</span>{t('step.' + name)}{#if name === 'installation' && (toFix || toCheck)}<span class="badge" class:warn={!toFix} title={findingsText}>{toFix || toCheck}</span>{/if}
       </button>
     {/each}
   </nav>
@@ -1202,16 +1234,18 @@
 {:else if screen === 'home'}
   <Home {bridge} {view} {recents} {canNew} {message} {unclean} start={homeStart} actions={homeActions} />
 {:else if step === 'project'}
-  <Project meta={doc.meta} {run} onnext={() => (step = 'installation')} target={bridge.target} {fileName} {message} onsavecopy={saveCopy} onsavetemplate={saveTemplate} />
+  <Project meta={doc.meta} address={view?.address ?? ""} {run} onnext={() => (step = 'installation')} target={bridge.target} {fileName} {message} onsavecopy={saveCopy} onsavetemplate={saveTemplate} />
 {:else if step === 'plan'}
-  <Plan {view} {run} {message} />
+  <Plan {view} {run} {message} bind:floorId={planFloor} />
 {:else if step === 'dossier'}
   <Dossier {view} busy={pdfBusy} notice={pdfNotice} {message} onpdf={exportPdf}
     onlicence={bridge.target === 'desktop' ? () => goHome('settings') : undefined}
     onpaper={(a3) => { pdfNotice = ''; run({ type: 'set_paper', a3 }); }} onfix={() => (step = 'installation')} />
 {:else}
   <main>
-    {#if libOpen}
+    {#if instView === 'list'}
+      <!-- La liste prend toute la largeur : la bibliothèque sert au schéma. -->
+    {:else if libOpen}
       <aside class="lib">
         <Library catalog={view.catalog} controls={view.controls} devices={view.devices} onpick={pick} oncollapse={() => { libOpen = false; setLibraryOpen(false); }}
           ondragstart={(key, e) => { drag = { key, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, active: false, over: null }; }} />
@@ -1224,8 +1258,31 @@
       </aside>
     {/if}
 
-    <div class="work">
+    <div class="work" class:wide={instView === 'list'}>
+      <div class="viewbar">
+        <div class="seg" role="group" aria-label={t('installation.view')}>
+          <button class:on={instView === 'schema'} aria-pressed={instView === 'schema'} onclick={() => showInstallation('schema')}>{t('installation.schema')}</button>
+          <button class:on={instView === 'list'} aria-pressed={instView === 'list'} onclick={() => showInstallation('list')}>{t('installation.list')}</button>
+        </div>
+        {#if instView === 'list' && view.rows.length}
+          <span class="count">{t(view.rows.length > 1 ? 'list.countN' : 'list.count', { n: view.rows.length })}</span>
+          <span class="hint">{t('list.hint')}</span>
+        {/if}
+      </div>
       <div class="stage">
+        {#if instView === 'list'}
+          <div class="listwrap" style="right: {panelOpen ? PANEL_W : 0}px">
+            <CircuitTable {view} {selected} breakers={BREAKERS} sections={SECTIONS} {section} {boardName} {holderLabel} {run}
+              onselect={(id) => { selected = { t: 'circuit', id }; }} onmore={(id) => { selected = { t: 'circuit', id }; listMore = true; }} onschema={() => showInstallation('schema')} />
+          </div>
+          {#if message}<p class="msg" role="alert">{message}</p>{/if}
+          {#if notice}
+            <div class="toast" role="status" style="left: calc(50% - {panelOpen ? PANEL_W / 2 : 0}px); bottom: 24px">
+              <span>{notice.text}</span>
+              {#if view.can_undo}<button onclick={undoNotice}>{t('action.undo')}</button>{/if}
+            </div>
+          {/if}
+        {:else}
         <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
         <section class="canvas" class:dragging={drag?.active || move?.active} oncontextmenu={openContext} bind:this={viewport} onpointerdown={viewportDown}
           style="background-position: {cam?.x ?? 0}px {cam?.y ?? 0}px; background-size: {grid}px {grid}px"
@@ -1257,10 +1314,11 @@
             </div>
           {/if}
         </section>
+        {/if}
 
         {#if panelOpen}
           <aside class="panel">
-            <button class="quiet close" title={t('panel.close')} aria-label={t('panel.close')} onclick={() => { selected = null; popover = null; }}>
+            <button class="quiet close" title={t('panel.close')} aria-label={t('panel.close')} onclick={() => { if (instView === 'list') listMore = false; else { selected = null; popover = null; } }}>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
             </button>
           {#if selected?.t === 'meter'}
@@ -1387,15 +1445,15 @@
                 {#each view.cables as cable}<option value={cable}>{t('cable.' + cable)}</option>{/each}
               </select>
             </label>
-            <div class="f">{t('circuit.laying')}
-              <div class="layings">
-                {#each view.layings as l (l.key)}
-                  <button class:on={c.laying === l.key} aria-pressed={c.laying === l.key} onclick={() => run({ type: 'set_laying', circuit: c.id, laying: l.key })}>
-                    <svg viewBox="0 0 40 40" aria-hidden="true"><g class="sy">{@html layingIcon(l.key)}</g></svg><span>{t('laying.' + l.key)}</span>
-                  </button>
-                {/each}
-              </div>
-            </div>
+            <label class="f">{t('circuit.laying')}
+              <!-- Le symbole de la pose choisie, tel qu'il est dessiné sur le schéma, à côté de son nom. -->
+              <span class="withicon">
+                <svg viewBox="0 0 40 40" aria-hidden="true"><g class="sy">{@html layingIcon(c.laying)}</g></svg>
+                <select value={c.laying} onchange={(e) => run({ type: 'set_laying', circuit: c.id, laying: e.currentTarget.value })}>
+                  {#each view.layings as l (l.key)}<option value={l.key}>{t('laying.' + l.key)}</option>{/each}
+                </select>
+              </span>
+            </label>
             {#if doc.network !== 'mono230'}
               <label class="chk"><input type="checkbox" checked={c.three_phase} onchange={(e) => run({ type: 'set_three_phase', circuit: c.id, on: e.currentTarget.checked })} /> {t('circuit.threePhase')}</label>
             {/if}
@@ -1569,7 +1627,7 @@
       <footer class="status">
         <div class="pin">
           <button class="checks {worst}" aria-expanded={findingsOpen} title={t('status.findings')} onclick={() => { findingsOpen = !findingsOpen; helpOpen = false; }}>
-            <i></i>{view.findings.length ? t(view.findings.length > 1 ? 'home.toFixN' : 'home.toFix', { n: view.findings.length }) : t('findings.none')}
+            <i></i>{findingsText}
             <svg class="chev" class:open={findingsOpen} viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6" /></svg>
           </button>
           {#if findingsOpen}
@@ -1587,6 +1645,7 @@
             </div>
           {/if}
         </div>
+        {#if instView === 'schema'}
         <div class="tools">
           <div class="zoom">
             <button title={t('zoom.out')} aria-label={t('zoom.out')} disabled={!cam} onclick={() => zoomAt(0.8, undefined, undefined, true)}>−</button>
@@ -1604,6 +1663,7 @@
             {/if}
           </div>
         </div>
+        {/if}
       </footer>
     </div>
   </main>
@@ -1677,7 +1737,10 @@
   .content { flex: 1; min-height: 0; display: grid; }
 
   /* Barre du projet : retour et fichier à gauche, étapes au centre, annuler et rétablir à droite. */
+  /* Sur un grand écran, les étapes sont au centre. En dessous, la droite se réduit à ses deux boutons et le nom du
+     projet prend toute la place qui reste : c'est lui qu'on doit lire en entier. */
   .bar { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 16px; padding: 0 12px 0 8px; }
+  @media (max-width: 1500px) { .bar { grid-template-columns: minmax(0, 1fr) auto auto; } }
   .left, .right { display: flex; align-items: center; gap: 4px; min-width: 0; }
   .right { justify-content: flex-end; }
   .right svg { width: 16px; height: 16px; margin-right: 6px; vertical-align: -3px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
@@ -1686,19 +1749,27 @@
   /* Quatre étapes au centre : sur une fenêtre étroite, le nom et l'état du fichier se coupent au lieu de passer dessous. */
   .file { flex: 0 1 auto; display: flex; align-items: center; gap: 10px; min-width: 0; overflow: hidden; }
   .fname { font-size: 15px; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .fstate { flex: 0 1 auto; min-width: 0; display: inline-flex; align-items: center; gap: 6px; color: var(--muted); white-space: nowrap; overflow: hidden; }
-  .fstate i { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--ok); }
+  /* Le nom du projet passe avant l'état : faute de place, l'état cède d'abord et se réduit à son point (son texte
+     passe à la ligne, hors de vue, plutôt que d'être coupé au milieu d'un mot) ; il reste dans l'infobulle. */
+  /* Un poids énorme : l'état cède tout avant que le nom ne perde une fraction de pixel, qui suffirait à le couper. */
+  .fstate { flex: 0 1000000 auto; min-width: 6px; height: 20px; display: inline-flex; flex-wrap: wrap; column-gap: 6px; color: var(--muted); line-height: 20px; white-space: nowrap; overflow: hidden; }
+  .fstate span { flex: none; }
+  .fstate i { flex: none; width: 6px; height: 6px; margin: 7px 0; border-radius: 50%; background: var(--ok); }
   .fstate.busy i { background: #9aa3af; }
-  .fstate.failed { color: var(--err); font-weight: 600; }
+  /* Un enregistrement raté ne se réduit jamais à un point : c'est alors le nom qui cède. */
+  .fstate.failed { flex-shrink: 0; color: var(--err); font-weight: 600; }
   .fstate.failed i { background: var(--err); }
   /* Étapes : des onglets posés sur le filet de la barre. */
   .steps { align-self: stretch; display: flex; }
   .steps button { display: flex; align-items: center; gap: 8px; height: 100%; min-height: 0; padding: 2px 14px 0; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; color: var(--muted); font-size: 15px; font-weight: 500; }
   .steps button:hover { background: transparent; color: var(--text); }
   .steps button.on { border-bottom-color: var(--accent); color: var(--text); font-weight: 600; }
+  @media (max-width: 1180px) { .steps button { gap: 6px; padding: 2px 10px 0; } .right :global(button) { padding: 0 8px; } .bar { gap: 8px; } .back { padding: 0 8px; } }
   .steps .n { font-size: 13px; font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; }
   .steps .badge { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; font-weight: 600; color: var(--err); font-variant-numeric: tabular-nums; }
   .steps .badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--err); }
+  .steps .badge.warn { color: var(--warn); }
+  .steps .badge.warn::before { background: #d97706; }
   .remindwrap { position: relative; z-index: 25; height: 0; }
   .remind { position: absolute; z-index: 7; top: 8px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; padding: 4px 4px 4px 14px; border: 1px solid #ecd9a8; border-radius: var(--radius); background: #fdf6e3; color: #5c3d00; font-size: 13px; width: max-content; max-width: min(640px, calc(100vw - 32px)); animation: remind-in .2s ease-out; }
   @keyframes remind-in { from { opacity: 0; transform: translate(-50%, -6px); } }
@@ -1715,7 +1786,18 @@
   /* Installation : la bibliothèque (repliable), puis le schéma sur toute la place restante, la barre d'état dessous.
      Le volet de réglages se pose sur la droite du schéma quand un élément est choisi. */
   main { display: grid; grid-template-columns: auto minmax(0, 1fr); min-height: 0; }
-  .work { display: grid; grid-template-rows: minmax(0, 1fr) auto; min-width: 0; min-height: 0; }
+  .work { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-width: 0; min-height: 0; }
+  .work.wide { grid-column: 1 / -1; }
+  /* Schéma ou liste des circuits : même barre et même bascule que les outils de l'étape Plan. */
+  .viewbar { display: flex; align-items: center; gap: 16px; min-height: 48px; padding: 6px 24px 6px 12px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  .seg { flex: none; display: flex; border: 1px solid var(--line-strong); border-radius: var(--radius); overflow: hidden; }
+  .seg button { min-height: 32px; padding: 0 12px; white-space: nowrap; border: 0; border-radius: 0; background: transparent; font-size: 13px; color: var(--text-2); }
+  .seg button + button { border-left: 1px solid var(--line); }
+  .seg button:hover { background: var(--hover); }
+  .seg button.on { background: var(--accent-bg); color: var(--accent); font-weight: 600; }
+  .viewbar .count { flex: none; font-size: 13px; font-weight: 600; color: var(--text-2); }
+  .viewbar .hint { min-width: 0; font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .listwrap { position: absolute; top: 0; left: 0; bottom: 0; overflow: auto; background: var(--panel); }
   .stage { position: relative; min-height: 0; overflow: hidden; }
   /* Un plan de travail blanc, une grille de points qui suit la vue : le schéma y est posé, sans cadre. */
   .canvas { position: absolute; inset: 0; overflow: hidden; touch-action: none; background-color: #fff; background-image: radial-gradient(circle, #dde1e7 1px, transparent 1.2px); }
@@ -1752,15 +1834,19 @@
   .unfold { display: flex; flex-direction: column; align-items: center; gap: 10px; width: 40px; min-height: 0; padding: 10px 0; border-color: transparent; background: transparent; color: var(--text-2); font-size: 13px; font-weight: 600; }
   .unfold span { writing-mode: vertical-rl; }
   .unfold svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-  aside.panel { position: absolute; top: 0; right: 0; bottom: 0; z-index: 10; width: 320px; padding: 16px 20px 24px; animation: slidein .16s ease-out; }
+  aside.panel { position: absolute; top: 0; right: 0; bottom: 0; z-index: 10; width: 344px; padding: 16px 16px 24px; animation: slidein .16s ease-out; }
   @keyframes slidein { from { transform: translateX(16px); opacity: 0; } }
   @media (prefers-reduced-motion: reduce) { aside.panel { animation: none; } }
   .panel .close { position: absolute; top: 10px; right: 10px; display: grid; place-items: center; width: 32px; min-height: 32px; padding: 0; }
   .panel .close svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
   .panel h2 { padding-right: 32px; }
   h2 { margin: 0 0 4px; font-size: 16px; font-weight: 650; letter-spacing: -0.01em; }
-  label.f, div.f { display: block; margin: 12px 0; font-size: 13px; font-weight: 500; color: var(--muted); }
-  label.f :global(select), label.f :global(input) { display: block; width: 100%; min-height: 36px; margin-top: 4px; font-size: 15px; font-weight: 400; color: var(--text); }
+  /* Un réglage par ligne, comme dans un tableau : le libellé à gauche, la valeur à droite, toutes alignées. */
+  label.f { display: grid; grid-template-columns: 112px minmax(0, 1fr); align-items: center; column-gap: 8px; min-height: 40px; margin: 4px 0; font-size: 13px; font-weight: 500; line-height: 1.25; color: var(--muted); }
+  label.f :global(select), label.f :global(input) { display: block; width: 100%; min-width: 0; min-height: 36px; margin: 0; font-size: 15px; font-weight: 400; color: var(--text); text-overflow: ellipsis; }
+  .withicon { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .withicon svg { width: 30px; height: 30px; flex: none; color: var(--text); }
+  .withicon .sy { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
   .chk { display: flex; align-items: center; gap: 8px; min-height: 36px; }
   .opts { margin: 12px 0; padding: 0; border: 0; }
   .opts legend { padding: 0; margin-bottom: 2px; font-size: 13px; font-weight: 500; color: var(--muted); }
@@ -1791,11 +1877,6 @@
   .finding small { display: block; margin-top: 2px; font-size: 13px; color: var(--muted); }
   .ok { position: relative; margin: 0; padding: 8px 0 8px 20px; color: var(--text-2); }
   .ok::before { content: ""; position: absolute; left: 0; top: 15px; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
-  .layings { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 4px; }
-  .layings button { display: flex; flex-direction: column; align-items: center; min-height: 64px; padding: 2px; border-color: var(--line); font-size: 13px; font-weight: 400; line-height: 1.15; color: var(--text); }
-  .layings button.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); font-weight: 600; }
-  .layings svg { width: 38px; height: 34px; flex: none; }
-  .layings .sy { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
   /* Projet vide : une carte en bas du schéma, qui dit quoi faire et offre le bouton pour le faire (docs/04-ux.md). */
   .empty { position: absolute; left: 50%; bottom: 24px; z-index: 5; width: min(440px, calc(100% - 32px)); transform: translateX(-50%); padding: 16px 20px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--panel); text-align: center; animation: appear-up .2s ease-out; }
   .empty b { font-size: 16px; font-weight: 650; }

@@ -5,12 +5,12 @@
   import { onMount } from 'svelte';
   import { t } from '../i18n';
   import { FileError, type CoreBridge } from '../bridge';
-  import type { LicenceInfo, Profile, View } from '../types';
+  import { emptyProfile, type LicenceInfo, type Profile, type View } from '../types';
   import { TEXT_SIZES, setTextSize, textSize } from '../prefs';
 
   let { bridge, view, onoffer }: { bridge: CoreBridge; view: View; onoffer: () => Promise<void> } = $props();
 
-  let profile = $state<Profile>({ responsible: '', quality: '', vat: '' });
+  let profile = $state<Profile>(emptyProfile());
   let saved = $state(false);
   let error = $state('');
   let size = $state(textSize());
@@ -22,7 +22,7 @@
 
   onMount(async () => {
     if (bridge.licence) licence = await bridge.licence().catch(() => null);
-    profile = await bridge.getProfile();
+    profile = { ...emptyProfile(), ...(await bridge.getProfile()) };
   });
 
   async function useKey(e: SubmitEvent) {
@@ -53,7 +53,7 @@
     e.preventDefault();
     error = '';
     try {
-      await bridge.setProfile({ responsible: profile.responsible.trim(), quality: profile.quality.trim(), vat: profile.vat.trim() });
+      await bridge.setProfile(Object.fromEntries(Object.entries(profile).map(([k, v]) => [k, v.trim()])) as unknown as Profile);
       saved = true;
     } catch (err) {
       error = t('error.' + (err instanceof FileError ? err.code : 'generic'));
@@ -100,6 +100,14 @@
       <label>{t('meta.responsible')}<input bind:value={profile.responsible} maxlength="120" /></label>
       <label>{t('meta.quality')}<input bind:value={profile.quality} maxlength="120" /></label>
       <label>{t('meta.vat')}<input bind:value={profile.vat} maxlength="120" /></label>
+      <fieldset class="address">
+        <legend>{t('meta.myAddress')}</legend>
+        <label class="wide">{t('meta.street')}<input bind:value={profile.street} maxlength="120" autocomplete="off" /></label>
+        <label>{t('meta.house')}<input bind:value={profile.house} maxlength="120" autocomplete="off" /></label>
+        <label>{t('meta.postcode')}<input bind:value={profile.postcode} maxlength="120" autocomplete="off" /></label>
+        <label class="wide">{t('meta.city')}<input bind:value={profile.city} maxlength="120" autocomplete="off" /></label>
+        <label>{t('meta.country')}<input bind:value={profile.country} maxlength="120" autocomplete="off" /></label>
+      </fieldset>
       <div class="actions">
         <button class="primary" type="submit">{t('settings.saveProfile')}</button>
         {#if saved}<span class="ok" role="status">✓ {t('settings.saved')}</span>{/if}
@@ -141,6 +149,12 @@
   form { display: grid; gap: 10px; }
   label { display: grid; gap: 4px; color: var(--muted); font-size: 15px; }
   label input, label textarea { color: var(--text); }
+  .address { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px 16px; min-width: 0; margin: 4px 0 0; padding: 0; border: 0; }
+  .address legend { padding: 0 0 6px; font-size: 15px; font-weight: 500; color: var(--text); }
+  .address .wide { grid-column: span 2; }
+  .address label { min-width: 0; }
+  .address input { width: 100%; }
+  @media (max-width: 520px) { .address { grid-template-columns: 1fr; } .address .wide { grid-column: auto; } }
   textarea { font: 13px/1.5 ui-monospace, Menlo, Consolas, monospace; resize: vertical; word-break: break-all; }
   .state { display: flex; align-items: center; gap: 8px; margin: 10px 0 0; font-weight: 600; }
   .state i { flex: none; width: 8px; height: 8px; border-radius: 50%; }

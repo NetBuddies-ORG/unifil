@@ -117,6 +117,7 @@ pub const REFERENCE: Reference = Reference {
 /// An entry that was not read in the official text stays `verified: false` and says so on screen; the summaries
 /// (`change.*` texts) only say what was read.
 pub const CHANGES: &[Change] = &[
+    Change { key: "unifil_address", kind: "unifil", date: "2026-11-11", in_force: None, reference: "3.1.2.1 a", source: "Unifil", url: "", verified: true, rule: Some("title_block") },
     Change { key: "unifil_switches", kind: "unifil", date: "2026-11-11", in_force: None, reference: "3.1.2.1 a, 3.1.2.3 a, tableau 2.23 E", source: "Unifil", url: "", verified: true, rule: None },
     Change { key: "unifil_cables", kind: "unifil", date: "2026-11-11", in_force: None, reference: "4.4.1.4, 5.2.1.2, 5.2.7.2, 5.4.3.6", source: "Unifil", url: "", verified: true, rule: Some("missing_protective_conductor") },
     Change { key: "unifil_boards", kind: "unifil", date: "2026-11-11", in_force: None, reference: "2.6.1, 3.1.2.1 a, 4.2.4.3 b, 4.4.1.4", source: "Unifil", url: "", verified: true, rule: Some("too_many_circuits") },
@@ -357,15 +358,18 @@ pub fn check(doc: &Document) -> Vec<Finding> {
         }
     }
     // 3.1.2.1 a: what every sheet must state. The VAT number only applies to those who have one: a warning.
+    // The address of the installation needs its street, its postcode and its locality; a plot may have no number,
+    // and the country goes without saying. One finding, whichever part is missing.
     let m = &doc.meta;
+    let address = if [&m.street, &m.postcode, &m.city].iter().any(|v| v.trim().is_empty()) { "" } else { "set" };
     for (value, code, severity) in [
-        (&m.address, "missing_address", Severity::Error),
-        (&m.responsible, "missing_responsible", Severity::Error),
-        (&m.quality, "missing_quality", Severity::Error),
-        (&m.number, "missing_number", Severity::Error),
-        (&m.version, "missing_version", Severity::Error),
-        (&m.date, "missing_date", Severity::Error),
-        (&m.vat, "missing_vat", Severity::Warning),
+        (address, "missing_address", Severity::Error),
+        (m.responsible.as_str(), "missing_responsible", Severity::Error),
+        (m.quality.as_str(), "missing_quality", Severity::Error),
+        (m.number.as_str(), "missing_number", Severity::Error),
+        (m.version.as_str(), "missing_version", Severity::Error),
+        (m.date.as_str(), "missing_date", Severity::Error),
+        (m.vat.as_str(), "missing_vat", Severity::Warning),
     ] {
         if value.trim().is_empty() {
             out.push(Finding { severity, code, reference: "3.1.2.1 a", verified: true, circuit: None, differential: None, value: 0, limit: 0 });
@@ -405,9 +409,9 @@ mod tests {
         // The socket and the board.
         assert_eq!(to_place(&d), Some((Severity::Warning, 2, "3.1.2.3 a")));
         let (floor, point) = (d.floors[0].id, d.circuits[0].points[0].id);
-        apply(&mut d, &Command::Place { floor, what: Placed::Point { point }, x: 100, y: 100 }).unwrap();
+        apply(&mut d, &Command::Place { floor, what: Placed::Point { point }, x: 100, y: 100, angle: 0 }).unwrap();
         let board = d.main_board();
-        apply(&mut d, &Command::Place { floor, what: Placed::Board { board }, x: 300, y: 100 }).unwrap();
+        apply(&mut d, &Command::Place { floor, what: Placed::Board { board }, x: 300, y: 100, angle: 0 }).unwrap();
         assert_eq!(to_place(&d), None);
     }
 

@@ -194,7 +194,7 @@
                 <span class="c-project">
                   {@render thumb(webThumb)}
                   <span class="who">
-                    <span class="title">{view.document.meta.address || t('home.untitled')}</span>
+                    <span class="title">{view.address || t('home.untitled')}</span>
                     <span class="sub">{[view.document.meta.client, t(view.document.circuits.length === 1 ? 'home.circuit' : 'home.circuits', { n: view.document.circuits.length })].filter(Boolean).join(' · ')}</span>
                   </span>
                 </span>

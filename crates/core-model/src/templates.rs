@@ -202,7 +202,7 @@ pub fn build(doc: &mut Document, key: &str, texts: &Texts) -> Result<(), CoreErr
         }
     }
     if key == EXAMPLE {
-        for field in ["address", "client", "responsible", "quality", "number"] {
+        for field in ["street", "house", "postcode", "city", "client", "responsible", "quality", "number"] {
             run(doc, Command::SetMeta { field: field.into(), value: tr(texts, &format!("example.{field}"), &[]) })?;
         }
     }

@@ -2,6 +2,7 @@
 // L'interface n'appelle jamais Tauri ni le module WebAssembly directement.
 // Fichier `.unifil` : docs/adr/0003-fichier-unifil.md. Écran d'accueil : docs/adr/0005-accueil.md.
 
+import { emptyProfile } from './types';
 import type { Entitlements, LicenceInfo, Profile, Reply, Request, StoredTemplate, TemplateInfo } from './types';
 
 /** Le projet ouvert : la réponse du cœur et le nom de son fichier (`null` sur le web). */
@@ -238,9 +239,9 @@ async function web(): Promise<CoreBridge> {
   };
   const getProfile = (): Profile => {
     try {
-      return { responsible: '', quality: '', vat: '', ...JSON.parse(localStorage.getItem(WEB_PROFILE) ?? '{}') };
+      return { ...emptyProfile(), ...JSON.parse(localStorage.getItem(WEB_PROFILE) ?? '{}') };
     } catch {
-      return { responsible: '', quality: '', vat: '' };
+      return emptyProfile();
     }
   };
 
