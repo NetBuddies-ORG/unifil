@@ -1,0 +1,111 @@
+# Vérification à chaque push sur main et à chaque pull request : les commandes du tableau
+# « Validation » de AGENTS.md. Ne publie rien, ne déploie rien, ne lit aucun secret.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Lecture seule : ce workflow n'écrit ni dans le dépôt, ni dans les releases, ni dans les paquets.
+permissions:
+  contents: read
+
+# Un nouveau push sur la même branche annule la vérification en cours.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  PNPM_VERSION: "11.0.8"
+  NODE_VERSION: "24"
+
+jobs:
+  core-and-web:
+    name: Core, licence and web target
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      # rustup est déjà sur les machines de GitHub : pas d'action tierce pour Rust.
+      - name: Install Rust (stable, with the WebAssembly target)
+        run: rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown && rustup default stable
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-${{ runner.os }}-core-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-${{ runner.os }}-core-
+
+      - name: Test the core
+        run: cargo test --locked -p core-model
+
+      - name: Test the licence crate and tool
+        run: cargo test --locked -p core-license -p license-tool
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Install pnpm
+        run: npm install --global pnpm@${{ env.PNPM_VERSION }}
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # Règle 8 de AGENTS.md : le cœur doit compiler en WebAssembly.
+      - name: Build the web target
+        run: pnpm build:web
+
+  desktop:
+    name: Desktop (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install Rust (stable)
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+
+      - name: Install the Linux libraries Tauri needs
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev build-essential file
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-${{ runner.os }}-desktop-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-${{ runner.os }}-desktop-
+
+      # Tauri refuse de compiler si le dossier de l'interface (`frontendDist`) n'existe pas.
+      # Un dossier vide suffit ici : l'interface elle-même est construite par l'autre job.
+      - name: Create an empty frontend folder
+        shell: bash
+        run: mkdir -p ui/dist
+
+      - name: Build the desktop shell
+        run: cargo build --locked -p unifil-desktop
+
+      # Dont l'absence d'accès réseau (docs/adr/0006-sans-reseau.md).
+      - name: Test the desktop shell
+        run: cargo test --locked -p unifil-desktop

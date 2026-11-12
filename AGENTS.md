@@ -75,7 +75,7 @@ Documentation, instructions et interface en français. Code, identifiants et mes
 
 ## Validation
 
-Depuis la racine. Aucune CI à ce jour : ces commandes sont la seule vérification.
+Depuis la racine. `.github/workflows/ci.yml` (écrit le 12 novembre 2026) lance les lignes Cœur, Licence, Cible web et Cible desktop (Windows, macOS, Linux) à chaque push sur `main` et à chaque pull request ; il ne publie ni ne déploie rien. Le site vitrine n'y est pas vérifié.
 
 | Zone | Commandes |
 | --- | --- |
@@ -89,7 +89,7 @@ Un changement d'interface se vérifie aussi à l'écran (`pnpm dev:web`, `pnpm d
 
 ## Git et publication
 
-- Branche principale : `main`. Un push ne déclenche rien (pas de CI ni de déploiement). Une branche par sujet.
+- Branche principale : `main`. Un push déclenche la vérification (`.github/workflows/ci.yml`), aucun déploiement. Une branche par sujet.
 - Pas de `git commit`, `git push`, tag ni publication sans demande explicite de l'utilisateur.
 - Messages de commit en anglais, à l'impératif, sujet court (« Add circuit listing to the dossier »).
 
