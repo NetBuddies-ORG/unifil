@@ -105,7 +105,7 @@ Revenir en arrière : garder `app.old` et `site.old` au lieu de les supprimer, e
 
 ## Ce qui reste hors de ce guide
 
-- **Installeurs desktop** : workflow de release et signature, non écrits.
+- **Installeurs desktop** : construits par `.github/workflows/release.yml` et attachés à une release GitHub en brouillon. Le dépôt étant privé, ces fichiers ne sont pas téléchargeables par le public : où les servir reste à décider. Signature non faite.
 - **Mise en ligne automatique depuis la CI** : elle demanderait une clé SSH en secret GitHub ; à décider dans un ADR.
 - **Journaux d'accès** : Caddy n'en écrit pas avec cette configuration, donc aucune adresse IP de visiteur n'est gardée. En activer crée une donnée personnelle à mentionner sur le site.
 - **Sauvegarde** : rien à sauvegarder sur le serveur, tout se reconstruit depuis le dépôt.

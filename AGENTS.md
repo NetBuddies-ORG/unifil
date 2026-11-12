@@ -91,6 +91,7 @@ Un changement d'interface se vérifie aussi à l'écran (`pnpm dev:web`, `pnpm d
 
 - Branche principale : `main`. Un push déclenche la vérification (`.github/workflows/ci.yml`), aucun déploiement. Une branche par sujet.
 - Pas de `git commit`, `git push`, tag ni publication sans demande explicite de l'utilisateur.
+- Installeurs desktop : `.github/workflows/release.yml` (écrit le 12 novembre 2026, jamais exécuté à cette date). Lancé à la main, il construit les installeurs sans rien publier ; sur un tag `v<version>` poussé par l'utilisateur, il les attache à une release en brouillon, que l'utilisateur publie lui-même. Installeurs non signés. Avant un tag : même numéro dans `src-tauri/tauri.conf.json`, `package.json`, `ui/package.json` et `Cargo.toml` (le workflow le vérifie), et `RELEASE_DATE` à jour (`src-tauri/AGENTS.md`, non vérifié par le workflow).
 - Messages de commit en anglais, à l'impératif, sujet court (« Add circuit listing to the dossier »).
 
 ## Documentation

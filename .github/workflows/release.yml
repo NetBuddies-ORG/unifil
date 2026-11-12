@@ -1,0 +1,175 @@
+# Construit les installeurs desktop pour Windows, macOS et Linux.
+#
+# - Lancé à la main (onglet Actions, « Run workflow ») : essai. Les installeurs restent des fichiers
+#   attachés à l'exécution, rien n'est publié.
+# - Sur un tag `v1.2.3` poussé par le porteur du projet : les mêmes installeurs sont attachés à une
+#   release en BROUILLON. Elle ne devient visible que lorsqu'il la publie lui-même sur GitHub.
+#
+# Les installeurs ne sont pas signés : Windows (SmartScreen) et macOS (Gatekeeper) avertissent à
+# l'ouverture. Aucun secret n'est lu ici ; la signature se décidera dans un ADR.
+name: Release
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
+
+# Lecture seule par défaut ; seul le job `draft-release` reçoit le droit d'écrire une release.
+permissions:
+  contents: read
+
+# Deux constructions du même tag ne se marchent pas dessus ; une release en cours n'est jamais annulée.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  PNPM_VERSION: "11.0.8"
+  NODE_VERSION: "24"
+
+jobs:
+  # Le tag doit porter le numéro de version écrit dans le dépôt, sinon l'installeur mentirait sur sa version.
+  check-version:
+    name: Check the version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.read.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Read the version and compare it everywhere it is written
+        id: read
+        run: |
+          app=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          root=$(node -p "require('./package.json').version")
+          ui=$(node -p "require('./ui/package.json').version")
+          cargo=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)
+          echo "tauri.conf.json=$app package.json=$root ui/package.json=$ui Cargo.toml=$cargo"
+          if [ "$app" != "$root" ] || [ "$app" != "$ui" ] || [ "$app" != "$cargo" ]; then
+            echo "::error::The version is not the same in tauri.conf.json, package.json, ui/package.json and Cargo.toml."
+            exit 1
+          fi
+          if [ "$GITHUB_REF_TYPE" = "tag" ] && [ "$GITHUB_REF_NAME" != "v$app" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match version $app (expected v$app)."
+            exit 1
+          fi
+          echo "version=$app" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Installers (${{ matrix.name }})
+    needs: check-version
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows
+            os: windows-latest
+            rust-targets: wasm32-unknown-unknown
+            tauri-args: ""
+          # Un seul fichier pour les Mac Intel et Apple Silicon.
+          - name: macOS
+            os: macos-latest
+            rust-targets: wasm32-unknown-unknown aarch64-apple-darwin x86_64-apple-darwin
+            tauri-args: "--target universal-apple-darwin"
+          # La plus ancienne Ubuntu disponible : un AppImage construit sur une distribution récente
+          # ne démarre pas sur une plus ancienne.
+          - name: Linux
+            os: ubuntu-22.04
+            rust-targets: wasm32-unknown-unknown
+            tauri-args: ""
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install Rust (stable)
+        shell: bash
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add ${{ matrix.rust-targets }}
+
+      - name: Install the Linux libraries Tauri needs
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev \
+            build-essential file patchelf rpm
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Install pnpm
+        run: npm install --global pnpm@${{ env.PNPM_VERSION }}
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build the core for the interface
+        run: pnpm wasm
+
+      # `tauri build` construit l'interface (`beforeBuildCommand`), puis l'application et ses installeurs.
+      - name: Build the installers
+        run: pnpm tauri build ${{ matrix.tauri-args }}
+        env:
+          # macOS : signature locale (« ad hoc »), sans certificat. Sans elle, un Mac Apple Silicon
+          # déclare l'application téléchargée « endommagée ». Ignoré sur Windows et Linux.
+          APPLE_SIGNING_IDENTITY: "-"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installers-${{ matrix.name }}
+          if-no-files-found: error
+          retention-days: 14
+          path: |
+            target/release/bundle/nsis/*.exe
+            target/release/bundle/msi/*.msi
+            target/universal-apple-darwin/release/bundle/dmg/*.dmg
+            target/release/bundle/deb/*.deb
+            target/release/bundle/rpm/*.rpm
+            target/release/bundle/appimage/*.AppImage
+
+  draft-release:
+    name: Draft release
+    # Seulement sur un tag : un lancement à la main s'arrête aux fichiers attachés à l'exécution.
+    if: github.ref_type == 'tag'
+    needs: [check-version, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: installers-*
+          path: artifacts
+
+      - name: Gather the installers and write their checksums
+        run: |
+          mkdir release
+          find artifacts -type f -exec mv {} release/ \;
+          cd release
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      # `gh` est déjà sur les machines de GitHub : pas d'action tierce avec le droit d'écrire.
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.check-version.outputs.version }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" release/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --draft \
+            --verify-tag \
+            --title "Unifil $VERSION" \
+            --notes "Installeurs non signés : Windows et macOS affichent un avertissement à l'ouverture. Sommes de contrôle dans SHA256SUMS.txt."
