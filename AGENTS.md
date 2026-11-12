@@ -11,6 +11,7 @@ Lire [README.md](README.md), [docs/03-architecture.md](docs/03-architecture.md) 
 | Cœur Rust (`crates/core-model`, `crates/core-wasm`) | [crates/AGENTS.md](crates/AGENTS.md) |
 | Interface (`ui`) | [ui/AGENTS.md](ui/AGENTS.md) |
 | Enveloppe desktop (`src-tauri`) | [src-tauri/AGENTS.md](src-tauri/AGENTS.md) |
+| Site vitrine (`site`) | [site/AGENTS.md](site/AGENTS.md) |
 
 | Sujet | Document |
 | --- | --- |
@@ -32,7 +33,7 @@ Application pour dessiner le **schéma unifilaire** et le **plan de position** d
 
 État au 11 novembre 2026.
 
-- Actif : `crates/`, `ui/`, `src-tauri/` (prototype à deux cibles, commencé le 10 novembre 2026).
+- Actif : `crates/`, `ui/`, `src-tauri/` (prototype à deux cibles, commencé le 10 novembre 2026) ; `site/` (site vitrine, une page en français, construit en local et non publié, commencé le 12 novembre 2026, `docs/adr/0020-site-vitrine.md`).
 - Référence, ne pas modifier sans demande explicite : `maquette/` (maquette HTML qui a validé le parcours ; elle sert de modèle pour ce qui reste à porter, liste dans `README.md`).
 - Retiré, ne pas réintroduire : rien.
 
@@ -82,6 +83,7 @@ Depuis la racine. Aucune CI à ce jour : ces commandes sont la seule vérificati
 | Licence (brique et outil) | `cargo test -p core-license -p license-tool` |
 | Cible web (cœur en WebAssembly + interface) | `pnpm build:web` |
 | Cible desktop | `cargo build -p unifil-desktop`, `cargo test -p unifil-desktop` (dont l'absence d'accès réseau, `docs/adr/0006-sans-reseau.md`) |
+| Site vitrine | `pnpm site:build`, puis `pnpm site:check` avec `site/dist` servi sur `127.0.0.1:4175` (`site/AGENTS.md`) |
 
 Un changement d'interface se vérifie aussi à l'écran (`pnpm dev:web`, `pnpm dev:desktop`). Ce qui n'a pas pu être vérifié (outil absent, autre système) est écrit comme tel, jamais présenté comme vérifié.
 

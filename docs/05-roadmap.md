@@ -36,6 +36,8 @@ Assistant de démarrage, proposition de circuits, panneau « Prêt pour le contr
 
 Installeurs signés pour les trois systèmes, mise à jour automatique, licence, site, bêta avec dix installateurs, corrections.
 
+Le site vitrine a été commencé en avance, le 12 novembre 2026 : une page en français, construite et vérifiée en local, non publiée, sans montant (`docs/adr/0020-site-vitrine.md`). Restent pour cette phase : les prix, la preuve de fin d'études pour la réduction, les mentions de l'éditeur, l'hébergement, le néerlandais et l'allemand.
+
 ## Ensuite
 
 Modèles, liste des circuits, allemand et anglais, symboles personnalisés, domotique, version web de consultation, import d'autres formats.

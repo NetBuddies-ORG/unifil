@@ -12,7 +12,10 @@
     "build:desktop": "pnpm wasm && tauri build",
     "test": "cargo test -p core-model",
     "tauri": "tauri",
-    "icons": "node src-tauri/icons/source/build-icons.mjs"
+    "icons": "node src-tauri/icons/source/build-icons.mjs",
+    "site:build": "node site/build.mjs --app http://localhost:5173/",
+    "site:shots": "node site/tools/capture.mjs",
+    "site:check": "node site/tools/check.mjs"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.12.4",

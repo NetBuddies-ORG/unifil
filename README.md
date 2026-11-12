@@ -12,6 +12,7 @@ Contexte, règles métier et décisions : `CLAUDE.md` et le dossier `docs/`. Maq
 | `crates/core-wasm` | Enveloppe web : le même cœur compilé en WebAssembly |
 | `src-tauri` | Enveloppe desktop (Tauri 2) : fenêtre, fichiers `.unifil` et enregistrement du PDF |
 | `ui` | Interface Svelte 5 + TypeScript, identique sur les deux cibles |
+| `site` | Site vitrine : une page statique, sans dépendance, faite de captures réelles de la version web (`docs/adr/0020-site-vitrine.md`). Construit en local, non publié |
 | `docs`, `maquette` | Documentation et maquette |
 
 Les deux enveloppes n'exposent qu'une seule porte vers le cœur, `dispatch` (une requête JSON, une réponse JSON). L'interface passe par `ui/src/lib/bridge.ts`, seul endroit où les cibles diffèrent.
@@ -44,6 +45,9 @@ pnpm dev:desktop
 | `pnpm build:web` | Site statique dans `ui/dist` |
 | `pnpm dev:desktop` | Application desktop en développement |
 | `pnpm build:desktop` | Installeur de l'application |
+| `pnpm site:shots` | Refait les captures du site vitrine depuis la version web locale (`pnpm dev:web` doit tourner) |
+| `pnpm site:build` | Site vitrine dans `site/dist` |
+| `pnpm site:check` | Vérifie le site vitrine dans un navigateur sans fenêtre (`site/dist` servi sur `127.0.0.1:4175`) |
 
 ## État du prototype
 
