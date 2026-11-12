@@ -55,7 +55,10 @@
   let screen = $state<'home' | 'project'>('home');
   let recents = $state<Recent[]>([]);
   let bridge = $state<CoreBridge | null>(null);
-  let view = $state<View | null>(null);
+  // `$state.raw` : la vue est remplacée en entier à chaque réponse du cœur, jamais modifiée sur place. Un `$state`
+  // profond l'enveloppait de proxies à chaque réponse (430 Ko de JSON), et chaque lecture du schéma passait par eux :
+  // la moitié du temps d'un clic (docs/performance/rapport-2026-11-12.md, § 12).
+  let view = $state.raw<View | null>(null);
   let message = $state('');
   let selected = $state<Target | null>(null);
   // `at` : le menu insère entre deux points du circuit, à cette position.

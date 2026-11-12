@@ -30,6 +30,7 @@ Lire [../AGENTS.md](../AGENTS.md) et [../docs/04-ux.md](../docs/04-ux.md). Ce gu
 ## Règles
 
 - L'interface ne modifie jamais le document : elle envoie une commande par la passerelle et affiche la vue renvoyée.
+- La vue reçue du cœur se garde en `$state.raw` et se remplace en entier, jamais modifiée sur place. Un `$state` profond l'enveloppait de proxies à chaque réponse et doublait le temps d'un clic (`docs/performance/rapport-2026-11-12.md`, § 12). Une donnée dérivée de la vue se calcule par `$derived`, pas en la recopiant dans un `$state`.
 - Aucun texte en dur : passer par `t(clé, paramètres)`. Les codes du cœur se traduisent ici (`finding.*`, `kind.*`, `laying.*`).
 - Aucune position recalculée : le schéma se dessine à partir de la `Scene` du cœur.
 - `{@html …}` uniquement pour les dessins de symboles venus du cœur (`View.symbols`), choisis par une clé du catalogue ; jamais pour un texte saisi par l'utilisateur ou lu dans un document. Les textes des feuilles du dossier s'écrivent comme texte, jamais comme HTML.
