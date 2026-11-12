@@ -3,7 +3,7 @@
 // Fichier `.unifil` : docs/adr/0003-fichier-unifil.md. Écran d'accueil : docs/adr/0005-accueil.md.
 
 import { emptyProfile } from './types';
-import type { Entitlements, LicenceInfo, Profile, Reply, Request, StoredTemplate, TemplateInfo } from './types';
+import type { Document, Entitlements, LicenceInfo, Profile, Reply, Request, StoredTemplate, TemplateInfo } from './types';
 
 /** Le projet ouvert : la réponse du cœur et le nom de son fichier (`null` sur le web). */
 export interface Project { reply: Reply; name: string | null }
@@ -118,7 +118,27 @@ const WEB_PROFILE = 'unifil-profile';
 // Modèles personnels du web : `StoredTemplate[]`, les plus récents d'abord. Le cœur relit chacun avant de s'en servir.
 const WEB_TEMPLATES = 'unifil-templates';
 // Même limite que `file::MAX_FILE_BYTES` dans le cœur, vérifiée avant de lire le fichier en mémoire.
-const MAX_FILE_BYTES = 10 * 1024 * 1024;
+const MAX_FILE_BYTES = 40 * 1024 * 1024;
+// Les images des fonds de plan (web) : trop lourdes pour `localStorage` (environ 5 Mo), elles sont gardées dans
+// IndexedDB, par clé, à côté du document (docs/adr/0018-fond-de-plan.md).
+const PICTURE_DB = 'unifil-web';
+const PICTURE_STORE = 'pictures';
+let pictureDb: Promise<IDBDatabase> | null = null;
+function pictures<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+  pictureDb ??= new Promise((resolve, reject) => {
+    const r = indexedDB.open(PICTURE_DB, 1);
+    r.onupgradeneeded = () => r.result.createObjectStore(PICTURE_STORE);
+    r.onsuccess = () => resolve(r.result);
+    r.onerror = () => reject(r.error);
+  });
+  return pictureDb.then((db) => new Promise<T>((resolve, reject) => {
+    const r = run(db.transaction(PICTURE_STORE, mode).objectStore(PICTURE_STORE));
+    r.onsuccess = () => resolve(r.result);
+    r.onerror = () => reject(r.error);
+  }));
+}
+/** Les clés des images que montrent les niveaux du document. */
+const shownPictures = (doc: Document) => doc.floors.flatMap((f) => (f.background ? [f.background.picture] : []));
 
 export async function createBridge(): Promise<CoreBridge> {
   if ('__TAURI_INTERNALS__' in window) return desktop();
@@ -195,14 +215,47 @@ async function web(): Promise<CoreBridge> {
   // Sur le web, le travail est gardé dans le navigateur ; le fichier `.unifil` se télécharge et s'ouvre à la demande.
   // On ne réécrit le stockage qu'après une requête qui change le document : une lecture, les traductions ou le PDF
   // ne doivent jamais écraser le projet gardé (ils arrivent parfois avant sa reprise).
-  const CHANGES: Request['op'][] = ['apply', 'undo', 'redo', 'new', 'import'];
+  const CHANGES: Request['op'][] = ['apply', 'undo', 'redo', 'new', 'import', 'background'];
+  // Les images déjà gardées dans IndexedDB : une image ne s'y écrit qu'une fois.
+  const kept = new Set<string>();
+  const keepPictures = async (doc: Document) => {
+    for (const key of shownPictures(doc)) {
+      if (kept.has(key)) continue;
+      const url = call({ op: 'picture', key }).file;
+      if (!url) continue;
+      await pictures('readwrite', (s) => s.put(url.slice(url.indexOf(',') + 1), key));
+      kept.add(key);
+    }
+  };
+  // Les images qu'aucun niveau du document ne montre quittent le navigateur (poste partagé, autre projet).
+  // Si une annulation en ramène une, `keepPictures` la réécrit.
+  const forgetPictures = async (doc: Document) => {
+    const shown = new Set(shownPictures(doc));
+    const keys = await pictures<IDBValidKey[]>('readonly', (s) => s.getAllKeys());
+    for (const k of keys) {
+      if (shown.has(String(k))) continue;
+      await pictures('readwrite', (s) => s.delete(k));
+      kept.delete(String(k));
+    }
+  };
   const send = async (request: Request) => {
     const reply = call(request);
+    if (reply.ok && (request.op === 'new' || request.op === 'import')) {
+      // Une image restée là n'est qu'une copie de trop : on ne bloque pas le projet pour elle.
+      await forgetPictures(reply.view.document).catch(() => undefined);
+    }
     if (reply.ok && CHANGES.includes(request.op)) {
       try {
         localStorage.setItem(WEB_STORE, JSON.stringify(reply.view.document));
       } catch {
         /* stockage indisponible */
+      }
+      try {
+        await keepPictures(reply.view.document);
+      } catch {
+        // Le fond est bien sous le niveau, mais ce navigateur ne le gardera pas : on le dit, plutôt que de le perdre
+        // en silence au prochain rechargement. Le fichier téléchargé, lui, le contient.
+        return { ...reply, ok: false, error: { code: 'picture_not_kept' } };
       }
     }
     return reply;
@@ -251,8 +304,21 @@ async function web(): Promise<CoreBridge> {
     init: async (date) => {
       try {
         const saved = localStorage.getItem(WEB_STORE);
-        // Un document refusé par le cœur laisse le document neuf en place.
-        if (saved && call({ op: 'load', document: JSON.parse(saved) }).ok) return call({ op: 'get' });
+        if (saved) {
+          const document = JSON.parse(saved) as Document;
+          // Les images des fonds ; une image perdue ne coûte que le fond de son niveau (le cœur le retire).
+          const found: Record<string, string> = {};
+          for (const key of shownPictures(document)) {
+            const data = await pictures<string | undefined>('readonly', (s) => s.get(key)).catch(() => undefined);
+            if (typeof data === 'string') { found[key] = data; kept.add(key); }
+          }
+          // Un document refusé par le cœur laisse le document neuf en place.
+          const loaded = call({ op: 'load', document, pictures: found });
+          // Plus d'annulation possible après un rechargement : les images qu'aucun niveau ne montre partent, même
+          // si le document a été refusé. Une image restée là n'est qu'une copie de trop : on ne bloque pas le démarrage.
+          await forgetPictures(loaded.ok ? loaded.view.document : ({ floors: [] } as unknown as Document)).catch(() => undefined);
+          if (loaded.ok) return call({ op: 'get' });
+        }
       } catch {
         /* stockage indisponible ou document illisible : on repart d'un document neuf */
       }

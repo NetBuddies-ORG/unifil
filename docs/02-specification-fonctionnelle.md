@@ -48,7 +48,7 @@ L'assistant propose ensuite une répartition en circuits, avec protections et se
 | Fonction | Priorité |
 |---|---|
 | Un plan par niveau | V1 |
-| Fond de plan importé (image ou PDF) avec mise à l'échelle par deux points | V1 |
+| Fond de plan importé (image JPEG ou PNG) avec mise à l'échelle par deux points ; PDF d'architecte au lot suivant (`docs/adr/0018-fond-de-plan.md`) | V1 |
 | Dessin simple de pièces : rectangles et murs aimantés, portes, fenêtres | V1 |
 | Liste « à placer » : chaque point de l'unifilaire non encore posé ; glisser-déposer sur le plan | V1 |
 | Ajouter un point directement sur le plan : il apparaît dans l'unifilaire, dans le circuit choisi | V1 |

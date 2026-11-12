@@ -632,13 +632,19 @@
   function labelFits(i: number): boolean {
     const p = view?.scene.plus[i];
     if (!p || !cam || !view) return false;
-    const k = cam.k, w = (48 + slotLabel(p.target).length * 7.5) / k;
+    const k = cam.k, w = (48 + slotShort(p.target).length * 7.5) / k;
     const [x1, x2, y1, y2] = [p.x - 20 / k, p.x - 20 / k + w, p.y - 20 / k, p.y + 20 / k];
     const r = 20 / k; // un autre bouton « + » : un rond de 40 px
     return !view.scene.hits.some((h) => !branchIs(h.target, p.target) && h.x < x2 && h.x + h.w > x1 && h.y < y2 && h.y + h.h > y1)
       && !view.scene.plus.some((q, j) => j !== i && !branchIs(q.target, p.target) && q.x - r < x2 && q.x + r > x1 && q.y - r < y2 && q.y + r > y1);
   }
   const slotOpen = (_slot: Target, index: number) => index === openSlot;
+  /** Une branche encore vide s'ouvre d'elle-même : sa place se montre aussi, sans survol. */
+  const slotPreview = (slot: Target, index: number) => index === openSlot && emptyBranch(slot);
+  /** Texte visible du bouton : un verbe et un nom, sans le lieu, que montre le cadre de sa place. Le lecteur d'écran
+   * garde la phrase complète (`slotLabel`). */
+  const slotShort = (slot: Target) =>
+    slot.t === 'meter' ? t('add.differential') : slot.t === 'circuit' ? t('add.point') : t('add.circuit');
   const slotLabel = (slot: Target) =>
     slot.t === 'meter' ? t('add.differential') : slot.t === 'board' ? t('add.inBoard', { name: boardName(slot.id) }) : slot.t === 'differential' ? t('add.circuit') : t('add.toCircuit', { letter: letterOf(slot.id) });
   // Projet sans circuit : le tableau de départ est en place, il manque le premier circuit.
@@ -1247,7 +1253,9 @@
 {:else if step === 'project'}
   <Project meta={doc.meta} address={view?.address ?? ""} {run} onnext={() => (step = 'installation')} target={bridge.target} {fileName} {message} onsavecopy={saveCopy} onsavetemplate={saveTemplate} />
 {:else if step === 'plan'}
-  <Plan {view} {run} {message} bind:floorId={planFloor} />
+  <Plan {view} {run} {message} bind:floorId={planFloor}
+    background={(floor, data) => send({ op: 'background', floor, data })}
+    picture={async (key) => (await bridge!.send({ op: 'picture', key })).file ?? ''} />
 {:else if step === 'dossier'}
   <Dossier {view} busy={pdfBusy} notice={pdfNotice} {message} onpdf={exportPdf}
     onlicence={bridge.target === 'desktop' ? () => goHome('settings') : undefined}
@@ -1303,7 +1311,7 @@
               <Unifilaire scene={view.scene} {selected} {flash} droppable={drag?.active ? (target) => accepts(target, drag!.key) : null} over={drag?.over ?? null} moved={move?.active ? move.what : null}
                 onselect={(target) => { if (swallowClick) return; selected = target; popover = null; }} onhover={hoverBranch} />
             </div>
-            <AddSlots scene={view.scene} {cam} open={slotOpen} label={slotLabel} over={drag?.over ?? null} active={popover?.at === undefined ? popover?.target ?? null : null}
+            <AddSlots scene={view.scene} {cam} open={slotOpen} preview={slotPreview} label={slotLabel} short={slotShort} over={drag?.over ?? null} active={popover?.at === undefined ? popover?.target ?? null : null}
               moving={!!drag?.active || !!move?.active} hidePlus={!!move?.active} {pointMark} {insertLabel} {circuitMark} {circuitInsertLabel} {diffMark} oninsertdiff={insertDifferential} {holderBranch} {diffBranch} onhover={hoverBranch} room={(vpRect?.width ?? 0) - (panelOpen ? PANEL_W : 0)} onadd={openAdd} oninsertcircuit={insertCircuit} />
           {/if}
           {#if cam && startDiff && !drag?.active}

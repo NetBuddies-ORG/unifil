@@ -41,6 +41,10 @@ export const setLastDownload = (t: number) => write('last-download', String(t));
 export const libraryOpen = () => read('library') !== 'closed';
 export const setLibraryOpen = (open: boolean) => write('library', open ? 'open' : 'closed');
 
+/** Colonne « Éléments du plan » de l'étape Plan dépliée ou repliée. */
+export const planListOpen = () => read('plan-list') !== 'closed';
+export const setPlanListOpen = (open: boolean) => write('plan-list', open ? 'open' : 'closed');
+
 /** Étape Installation : le schéma, ou la liste des circuits à régler ligne par ligne. */
 export type InstallationView = 'schema' | 'list';
 export const installationView = (): InstallationView => (read('installation-view') === 'list' ? 'list' : 'schema');

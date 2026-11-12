@@ -56,7 +56,7 @@ Project
 │           └─ points[] numéro, type (prise, luminaire, interrupteur, appareil…), propriétés
 ├─ controls[]      liens de commande (interrupteur → points)
 ├─ floors[]        niveaux
-│   ├─ background  image ou PDF importé, échelle
+│   ├─ background  image importée (JPEG, PNG), échelle, position, angle ; l'image est gardée à côté du document
 │   ├─ rooms/walls géométrie simple
 │   └─ placements[]  { point_id, x, y, rotation, position du repère }
 └─ annotations[]   textes libres, par vue
@@ -77,7 +77,7 @@ Règles du modèle :
 
 État réalisé et décisions : `docs/adr/0003-fichier-unifil.md`.
 
-- Un seul fichier `.unifil` par projet. Aujourd'hui du JSON (`{ "app": "unifil", "format": 6, "document": … }`), lu et validé par `core-model/src/file.rs`. Quand les fonds de plan arriveront : archive ZIP contenant ce même JSON et les images dans `assets/`, les fichiers JSON restant lisibles.
+- Un seul fichier `.unifil` par projet. Aujourd'hui du JSON (`{ "app": "unifil", "format": 6, "document": … }`), lu et validé par `core-model/src/file.rs`. Les fonds de plan (format 13) restent dans ce JSON, en base64 à côté du document (`pictures`), et non dans une archive ZIP : `docs/adr/0018-fond-de-plan.md`.
 - Champ `format` ; migrations ascendantes testées dans le cœur. Un fichier plus récent que l'application est aujourd'hui refusé avec un message clair ; à terme, il s'ouvrira en lecture seule.
 - Enregistrement automatique (fait) : chaque projet desktop est un fichier, écrit peu après chaque modification, par écriture atomique (fichier temporaire puis renommage). Reste à faire : journal des commandes pour la récupération après plantage.
 - Format documenté et ouvert : argument commercial face aux formats fermés.

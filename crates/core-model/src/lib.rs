@@ -16,6 +16,7 @@ pub mod mark;
 mod metrics;
 pub mod model;
 pub mod pdf;
+pub mod picture;
 pub mod plan;
 pub mod rules;
 pub mod symbols;

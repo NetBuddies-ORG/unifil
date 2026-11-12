@@ -2,6 +2,8 @@
   // Les boutons d'ajout, posés par-dessus le schéma aux endroits que donne le cœur (`Scene.plus`).
   // Ils gardent la même taille à tous les zooms (cible de 40 px, docs/04-ux.md) : seule leur position suit la vue.
   // Discrets au repos, ils s'ouvrent en « Ajouter… » quand on survole ou choisit leur branche, ou au clavier.
+  // Survolé, atteint au clavier ou menu ouvert, un « + » prolonge son fil en pointillés jusqu'à l'endroit où se
+  // branchera l'élément ajouté (`Plus.preview`, donné par le cœur) : rien ne bouge, le fil laisse passer le pointeur.
   // Les repères d'insertion (`Scene.inserts` pour un point, `Scene.circuit_inserts` pour un circuit) : « Insérer ici »
   // sur la branche survolée ou choisie ; pendant un glisser, ils montrent où l'élément tombera.
   import { t } from './i18n';
@@ -13,12 +15,17 @@
   /** `target` : l'endroit où tombera l'élément glissé, ou celui dont le menu est ouvert. */
   export type Mark = 'hidden' | 'shown' | 'target';
 
-  let { scene, cam, open, label, over = null, active = null, moving = false, hidePlus = false, pointMark, insertLabel, circuitMark, circuitInsertLabel, diffMark, oninsertdiff, holderBranch, diffBranch, onhover = () => {}, room = Infinity, onadd, oninsertcircuit }: {
+  let { scene, cam, open, preview = () => false, label, short, over = null, active = null, moving = false, hidePlus = false, pointMark, insertLabel, circuitMark, circuitInsertLabel, diffMark, oninsertdiff, holderBranch, diffBranch, onhover = () => {}, room = Infinity, onadd, oninsertcircuit }: {
     scene: Scene;
     cam: { x: number; y: number; k: number };
     /** Le bouton affiche son libellé (branche survolée, choisie, ou encore vide). */
     open: (target: Target, index: number) => boolean;
+    /** Le fil fantôme s'affiche sans survol (branche encore vide). */
+    preview?: (target: Target, index: number) => boolean;
+    /** Phrase complète, lue par le lecteur d'écran. */
     label: (target: Target) => string;
+    /** Texte visible, court : un verbe et un nom. */
+    short: (target: Target) => string;
     /** Cible survolée pendant un glisser depuis la bibliothèque. */
     over?: Target | null;
     /** Cible dont le menu d'ajout est ouvert. */
@@ -50,7 +57,11 @@
 
   const same = (a: Target | null, b: Target) => !!a && a.t === b.t && a.id === b.id;
   /** Le libellé ouvert vers la droite sortirait de la partie visible (ou passerait sous le volet) : il s'ouvre à gauche. */
-  const toLeft = (p: { x: number; target: Target }) => cam.x + p.x * cam.k + 20 + label(p.target).length * 7.5 + 28 > room;
+  const toLeft = (p: { x: number; target: Target }) => cam.x + p.x * cam.k + 20 + short(p.target).length * 7.5 + 28 > room;
+  /** Le « + » survolé ou atteint au clavier. */
+  let hot = $state(-1);
+  // Les « + » changent de place et d'ordre à chaque nouvelle vue : l'ancien numéro ne désigne plus le même.
+  $effect(() => { void scene; hot = -1; });
 </script>
 
 <!-- Le survol des boutons (déjà accessibles un à un) garde la branche ouverte : rien à faire au clavier ici. -->
@@ -59,13 +70,25 @@
   onpointerover={(e) => { const b = (e.target as Element).closest('button') as HTMLElement | null; if (b?.dataset.branch) { const [t, id] = b.dataset.branch.split(':'); onhover({ t: t as Target['t'], id: Number(id) }); } }}
   onpointerout={(e) => { if ((e.target as Element).closest('button') && !(e.relatedTarget as Element | null)?.closest?.('.slots button')) onhover(null); }}>
   {#if !hidePlus}
+    <!-- Dans le repère du schéma : le fil fantôme a l'épaisseur et les pointillés des autres fils fantômes. -->
+    <svg class="ghosts" aria-hidden="true">
+      <g transform="translate({cam.x} {cam.y}) scale({cam.k})">
+        {#each scene.plus as p, i}
+          {#if !moving && (hot === i || same(active, p.target) || preview(p.target, i))}
+            {#each p.preview as l}<line x1={l.x1} y1={l.y1} x2={l.x2} y2={l.y2} />{/each}
+          {/if}
+        {/each}
+      </g>
+    </svg>
     {#each scene.plus as p, i}
       <button class="slot" class:left={toLeft(p)} class:open={open(p.target, i)} class:over={same(over, p.target)} class:active={same(active, p.target)}
         style="left: {cam.x + p.x * cam.k}px; top: {cam.y + p.y * cam.k}px" data-t={p.target.t} data-id={p.target.id} data-branch="{p.target.t}:{p.target.id}"
         aria-label={label(p.target)} aria-haspopup="dialog" aria-expanded={same(active, p.target)}
+        onpointerenter={() => (hot = i)} onpointerleave={() => { if (hot === i) hot = -1; }}
+        onfocus={(e) => { if (e.currentTarget.matches(':focus-visible')) hot = i; }} onblur={() => { if (hot === i) hot = -1; }}
         onclick={(e) => { e.stopPropagation(); onadd(p.target, e.currentTarget.getBoundingClientRect()); }}>
         <span class="dot" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M8 3.5v9M3.5 8h9" /></svg></span>
-        <span class="label" aria-hidden="true">{label(p.target)}</span>
+        <span class="label" aria-hidden="true">{short(p.target)}</span>
       </button>
     {/each}
   {/if}
@@ -128,8 +151,12 @@
   .slot.open, .slot:hover, .slot:focus-visible { color: var(--accent); }
   .slot.open .dot, .slot:hover .dot, .slot:focus-visible .dot { border: 1.5px solid var(--accent); }
   .slot.open .label, .slot:hover .label, .slot:focus-visible .label { max-width: 260px; padding: 0 12px 0 8px; opacity: 1; }
-  /* Ouvert, il passe au-dessus des boutons et repères voisins que son libellé recouvre. */
-  .slot.open, .slot:hover, .slot:focus-visible { z-index: 2; background: #fff; box-shadow: inset 0 0 0 1px var(--accent); }
+  /* Ouvert, il passe au-dessus des boutons et repères voisins que son libellé recouvre. La pastille est plus fine que
+     la cible de 40 px : elle cache moins le fil fantôme et le schéma autour. */
+  .slot { isolation: isolate; }
+  .slot::before { content: ''; position: absolute; inset: 5px 0; z-index: -1; border-radius: 15px; }
+  .slot.open, .slot:hover, .slot:focus-visible { z-index: 2; }
+  .slot.open::before, .slot:hover::before, .slot:focus-visible::before { background: #fff; box-shadow: inset 0 0 0 1px var(--accent); }
   .slot:focus-visible { outline-offset: 2px; }
   /* Ouvert vers la gauche : le rond reste à sa place, le libellé passe avant lui. */
   .slot.left { flex-direction: row-reverse; padding: 0 7px 0 0; transform: translateX(calc(-100% + 40px)); }
@@ -137,8 +164,12 @@
   /* Survolé, visé par un glisser, ou menu ouvert : plein. */
   .slot:hover .dot, .slot.over .dot, .slot.active .dot { background: var(--accent); border-color: var(--accent); color: #fff; }
   .slot.over { color: var(--accent); }
-  .slot.active { box-shadow: none; background: transparent; }
+  .slot.active::before { box-shadow: none; background: transparent; }
   .slot.active .label { max-width: 0; padding: 0; opacity: 0; }
+
+  /* Le fil fantôme : sous les boutons, un peu plus foncé que les fils fantômes du schéma, il laisse passer le pointeur. */
+  .ghosts { position: absolute; inset: 0; z-index: -1; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+  .ghosts line { stroke: #7b8492; stroke-width: 1.6; stroke-dasharray: 3 4; stroke-linecap: round; animation: bar-in .12s ease-out; }
 
   /* Repère d'insertion : un rond posé sur le fil (point) ou sur le rail (circuit) ; « Insérer ici » au survol. */
   .ins { position: absolute; display: flex; align-items: center; min-height: 0; margin-left: -20px; padding: 0 0 0 11px; border: 0; border-radius: 20px; background: transparent; pointer-events: auto; white-space: nowrap; color: var(--accent); animation: appear .12s ease-out; }
@@ -156,5 +187,5 @@
   .dropbar { position: absolute; z-index: -1; border-radius: 2px; background: var(--accent); pointer-events: none; animation: bar-in .12s ease-out; }
   @keyframes bar-in { from { opacity: 0; } }
   @keyframes appear { from { opacity: 0; transform: scale(.6); } }
-  @media (prefers-reduced-motion: reduce) { .dot, .label, .mark { transition: none; } .ins, .dropbar { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { .dot, .label, .mark { transition: none; } .ins, .dropbar, .ghosts line { animation: none; } }
 </style>

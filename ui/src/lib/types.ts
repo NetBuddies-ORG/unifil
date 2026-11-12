@@ -23,7 +23,9 @@ export interface Circuit {
 }
 export interface Meta { street: string; house: string; postcode: string; city: string; country: string; client: string; client_street: string; client_house: string; client_postcode: string; client_city: string; client_country: string; responsible: string; quality: string; vat: string; responsible_street: string; responsible_house: string; responsible_postcode: string; responsible_city: string; responsible_country: string; organism: string; number: string; version: string; date: string; a3: boolean }
 // Plan de position : tout est en centimètres entiers, de 0 à 10 000 (plan.rs, model.rs).
-export interface Wall { id: Id; x1: number; y1: number; x2: number; y2: number }
+/** Un mur extérieur (30 cm) ou une cloison (10 cm, et tout mur d'un fichier plus ancien) ; ses bouts sont sur son axe. */
+export type WallKind = 'exterior' | 'partition';
+export interface Wall { id: Id; x1: number; y1: number; x2: number; y2: number; kind: WallKind }
 export interface Room { id: Id; name: string; x: number; y: number }
 /** Ce qu'un symbole du plan représente : un tableau, un des éléments d'un point, un des interrupteurs d'une lampe. */
 export type Placed = { t: 'board'; board: Id } | { t: 'point'; point: Id } | { t: 'control'; point: Id };
@@ -31,8 +33,15 @@ export interface Placement { id: Id; what: Placed; x: number; y: number; angle: 
 export type OpeningKind = 'door' | 'window' | 'garage';
 /** Une ouverture appartient à un mur : `at` est la distance du départ du mur à son bord le plus proche. */
 export interface Opening { id: Id; wall: Id; kind: OpeningKind; at: number; width_cm: number; flip: number }
-export interface Stair { id: Id; x: number; y: number; width_cm: number; length_cm: number; angle: number }
-export interface Floor { id: Id; name: string; walls: Wall[]; rooms: Room[]; placements: Placement[]; openings: Opening[]; stairs: Stair[] }
+/** Droit, en angle (deux volées et un palier), ou en colimaçon (`width_cm` est alors le diamètre). */
+export type StairShape = 'straight' | 'quarter' | 'spiral';
+export interface Stair { id: Id; x: number; y: number; width_cm: number; length_cm: number; angle: number; shape: StairShape; length2_cm: number; mirror: boolean }
+/** Un meuble ou un sanitaire, repère du plan ; jamais un appareil électrique (ceux-ci sont des points). */
+export interface Furniture { id: Id; kind: string; x: number; y: number; width_cm: number; depth_cm: number; angle: number }
+/** Une image sous le niveau, pour décalquer (docs/adr/0018-fond-de-plan.md). L'image elle-même est gardée à part, par sa clé
+ * `picture` ; `x`, `y` : son centre sur le plan (cm) ; `scale` : centimètres par pixel ; `angle` : degrés, sens horaire. */
+export interface Background { picture: string; width_px: number; height_px: number; x: number; y: number; scale: number; angle: number }
+export interface Floor { id: Id; name: string; walls: Wall[]; rooms: Room[]; placements: Placement[]; openings: Opening[]; stairs: Stair[]; furniture: Furniture[]; background?: Background }
 export interface Document { format: number; next_id: Id; meta: Meta; network: Network; supply: Supply; surge: boolean; boards: Board[]; differentials: Differential[]; circuits: Circuit[]; floors: Floor[] }
 
 /** Un niveau du plan prêt à dessiner (plan.rs) : l'écran et la feuille imprimée partent des mêmes données. */
@@ -42,14 +51,22 @@ export interface PlanItem { id: Id; what: Placed; x: number; y: number; drawing:
 export interface ToPlace { what: Placed; drawing: string; label: string; name: string; remaining: number; total: number; mount: Mount | null }
 export type Stroke = [number, number][];
 /** Le mur est effacé de (x1, y1) à (x2, y2), puis `lines` se tracent en trait fin. */
-export interface PlanOpening { id: Id; wall: Id; kind: OpeningKind; at: number; width_cm: number; x1: number; y1: number; x2: number; y2: number; lines: Stroke[] }
-export interface PlanStair { id: Id; x: number; y: number; width_cm: number; length_cm: number; angle: number; outline: Stroke; lines: Stroke[] }
+export interface PlanOpening { id: Id; wall: Id; kind: OpeningKind; at: number; width_cm: number; x1: number; y1: number; x2: number; y2: number; /** Épaisseur de son mur. */ wall_cm: number; lines: Stroke[] }
+export interface PlanStair { id: Id; x: number; y: number; width_cm: number; length_cm: number; angle: number; shape: StairShape; length2_cm: number; mirror: boolean; outline: Stroke; lines: Stroke[] }
+/** `outline` : l'emprise du meuble (où l'on clique) ; `lines` : ce qui se trace en trait fin. */
+export interface PlanFurniture { id: Id; kind: string; x: number; y: number; width_cm: number; depth_cm: number; angle: number; outline: Stroke; lines: Stroke[] }
+/** Ce que la liste propose : la taille habituelle et le dessin dans une boîte de 40 × 40. */
+export interface FurnitureChoice { key: string; width_cm: number; depth_cm: number; icon: Stroke[] }
 export interface PlanScene {
   floor: Id;
-  walls: (Wall & { length_cm: number })[];
+  walls: (Wall & { length_cm: number; thickness_cm: number })[];
   rooms: Room[];
   openings: PlanOpening[];
   stairs: PlanStair[];
+  furniture: PlanFurniture[];
+  furniture_choices: FurnitureChoice[];
+  /** Le fond du niveau, sans son contenu : l'image se demande une fois (`op: 'picture'`). */
+  background: Background | null;
   items: PlanItem[];
   to_place: ToPlace[];
   remaining: number;
@@ -99,7 +116,8 @@ export interface Scene {
   texts: { x: number; y: number; text: string; anchor: 'start' | 'middle' | 'end'; vertical: boolean; bold: boolean; page_ref?: { to: boolean; page: number; detail: string; key?: 'ref.board' | 'ref.feed' } }[];
   symbols: { x: number; y: number; scale: number; kind: string; inline: boolean; per_box: number; vertical: boolean; opts: string }[];
   hits: { x: number; y: number; w: number; h: number; target: Target }[];
-  plus: { x: number; y: number; r: number; target: Target }[];
+  /** `preview` : le fil fantôme qui mène, depuis ce « + », là où se branchera l'élément ajouté. */
+  plus: { x: number; y: number; r: number; target: Target; preview: { x1: number; y1: number; x2: number; y2: number; class: 'ghost' }[] }[];
   /** Places for a point in a circuit (`insert_point`, `move_point`), while editing only. `end` : après le dernier
    * point, là où se trouve le « + » du circuit (seulement pour y déposer). */
   inserts: { x: number; y: number; circuit: Id; at: number; end: boolean }[];
@@ -229,7 +247,8 @@ export type Command =
   | { type: 'clear_client_address' }
   | { type: 'set_paper'; a3: boolean }
   | { type: 'remove_point'; point: Id }
-  | { type: 'add_wall'; floor: Id; x1: number; y1: number; x2: number; y2: number }
+  | { type: 'add_wall'; floor: Id; x1: number; y1: number; x2: number; y2: number; kind: WallKind }
+  | { type: 'set_wall_kind'; wall: Id; kind: WallKind }
   | { type: 'set_wall_length'; wall: Id; length_cm: number }
   | { type: 'move_corner'; floor: Id; x: number; y: number; to_x: number; to_y: number }
   | { type: 'remove_wall'; wall: Id }
@@ -243,7 +262,7 @@ export type Command =
   | { type: 'add_opening'; wall: Id; kind: OpeningKind; at: number }
   | { type: 'move_opening'; opening: Id; wall: Id; at: number }
   | { type: 'set_opening_width'; opening: Id; width_cm: number }
-  | { type: 'flip_opening'; opening: Id }
+  | { type: 'flip_opening'; opening: Id; side: boolean }
   | { type: 'remove_opening'; opening: Id }
   | { type: 'add_stair'; floor: Id; x: number; y: number }
   | { type: 'add_floor'; name: string; after?: Id | null; walls_from?: Id | null }
@@ -251,15 +270,28 @@ export type Command =
   | { type: 'move_floor'; floor: Id; up: boolean }
   | { type: 'remove_floor'; floor: Id }
   | { type: 'move_stair'; stair: Id; x: number; y: number }
-  | { type: 'set_stair'; stair: Id; width_cm: number; length_cm: number; angle: number }
-  | { type: 'remove_stair'; stair: Id };
+  | { type: 'set_stair'; stair: Id; width_cm: number; length_cm: number; angle: number; length2_cm: number; mirror: boolean }
+  | { type: 'set_stair_shape'; stair: Id; shape: StairShape }
+  | { type: 'remove_stair'; stair: Id }
+  | { type: 'add_furniture'; floor: Id; kind: string; x: number; y: number }
+  | { type: 'move_furniture'; furniture: Id; x: number; y: number; angle: number }
+  | { type: 'set_furniture_size'; furniture: Id; width_cm: number; depth_cm: number }
+  | { type: 'remove_furniture'; furniture: Id }
+  | { type: 'place_background'; floor: Id; x: number; y: number; scale: number; angle: number }
+  | { type: 'scale_background'; floor: Id; x1: number; y1: number; x2: number; y2: number; length_cm: number }
+  | { type: 'remove_background'; floor: Id };
 
 export type Request =
   | { op: 'get' }
   | { op: 'apply'; command: Command }
   | { op: 'undo' }
   | { op: 'redo' }
-  | { op: 'load'; document: Document }
+  /** `pictures` : les images des fonds, par clé, gardées à part par le navigateur. */
+  | { op: 'load'; document: Document; pictures?: Record<string, string> }
+  /** Met une image (JPEG ou PNG en base64) sous le niveau, en une étape annulable. */
+  | { op: 'background'; floor: Id; data: string }
+  /** Répond l'image gardée sous cette clé, en adresse `data:` dans `file`. */
+  | { op: 'picture'; key: string }
   | { op: 'new'; date: string; template?: string | null; template_file?: string | null; profile?: Profile | null }
   | { op: 'duplicate'; file: string; mode: 'version' | 'client'; date: string }
   | { op: 'thumbnail' }

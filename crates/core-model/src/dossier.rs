@@ -31,6 +31,10 @@ const HEAD: [&str; 7] = ["list.letter", "list.circuit", "list.differential", "li
 pub const INK: &str = "#1b2330";
 const PAPER: &str = "#ffffff";
 const CAPTION: &str = "#5d6878";
+/// Walls, doors, windows and stairs on the plan sheet: a landmark, grey so that the electrical symbols stand out
+/// (12 November 2026, `docs/04-ux.md`). Furniture, lighter still.
+const BUILDING: &str = CAPTION;
+const FURNITURE: &str = "#9aa3b0";
 const SIGN_LINE: &str = "#9aa3af";
 const HEAD_FILL: &str = "#eef1f5";
 const ROW_LINE: &str = "#c9ced6";
@@ -229,22 +233,29 @@ fn plan_drawing(p: &mut Page, floor: &crate::model::Floor, scene: &plan::PlanSce
     let (ox, oy) = (30.0 + (AREA_W - bw * k) / 2.0 - b.x as f32 * k, 62.0 + (area_h - bh * k) / 2.0 - b.y as f32 * k);
     let at = |x: i32, y: i32| (ox + x as f32 * k, oy + y as f32 * k);
 
-    // A wall is lengthened by half its thickness at both ends, so that two walls meeting at a corner close it.
-    let thick = (scene.wall_cm as f32 * k).max(2.0);
+    let on_sheet = |lines: &[plan::Stroke]| lines.iter().map(|l| l.iter().map(|[x, y]| [ox + x * k, oy + y * k]).collect()).collect::<Vec<Vec<[f32; 2]>>>();
+    // Furniture, thinner and lighter, under everything else: it only helps to find one's way (format 12).
+    let furniture: Vec<Vec<[f32; 2]>> = scene.furniture.iter().flat_map(|m| on_sheet(&m.lines)).collect();
+    if !furniture.is_empty() {
+        p.items.push(Item::Strokes { lines: furniture, color: FURNITURE, width: 0.5 });
+    }
+    // A wall is drawn at the thickness of its kind (format 14) and lengthened by half of it at both ends, so that
+    // two walls meeting at a corner close it; a partition ending in an outside wall disappears into it.
+    let thick = |cm: i32| (cm as f32 * k).max(1.0);
     for w in &scene.walls {
         let ((x1, y1), (x2, y2)) = (at(w.x1, w.y1), at(w.x2, w.y2));
+        let width = thick(w.thickness_cm);
         let len = (x2 - x1).hypot(y2 - y1).max(0.001);
-        let (ux, uy) = ((x2 - x1) / len * thick / 2.0, (y2 - y1) / len * thick / 2.0);
-        p.items.push(Item::Line { x1: x1 - ux, y1: y1 - uy, x2: x2 + ux, y2: y2 + uy, color: INK, width: thick });
+        let (ux, uy) = ((x2 - x1) / len * width / 2.0, (y2 - y1) / len * width / 2.0);
+        p.items.push(Item::Line { x1: x1 - ux, y1: y1 - uy, x2: x2 + ux, y2: y2 + uy, color: BUILDING, width });
     }
     // Doors, windows and stairs: the wall is erased where it is open, then the lines of the core are drawn thin.
-    let on_sheet = |lines: &[plan::Stroke]| lines.iter().map(|l| l.iter().map(|[x, y]| [ox + x * k, oy + y * k]).collect()).collect::<Vec<Vec<[f32; 2]>>>();
     for o in &scene.openings {
-        p.items.push(Item::Line { x1: ox + o.x1 * k, y1: oy + o.y1 * k, x2: ox + o.x2 * k, y2: oy + o.y2 * k, color: PAPER, width: thick + 0.6 });
+        p.items.push(Item::Line { x1: ox + o.x1 * k, y1: oy + o.y1 * k, x2: ox + o.x2 * k, y2: oy + o.y2 * k, color: PAPER, width: thick(o.wall_cm) + 0.6 });
     }
     let thin: Vec<Vec<[f32; 2]>> = scene.openings.iter().flat_map(|o| on_sheet(&o.lines)).chain(scene.stairs.iter().flat_map(|s| on_sheet(&s.lines))).collect();
     if !thin.is_empty() {
-        p.items.push(Item::Strokes { lines: thin, color: INK, width: 0.8 });
+        p.items.push(Item::Strokes { lines: thin, color: BUILDING, width: 0.8 });
     }
     for r in &scene.rooms {
         let (x, y) = at(r.x, r.y);
@@ -511,7 +522,7 @@ mod tests {
         let (floor, point) = (doc.floors[0].id, doc.circuits[0].points[0].id);
         // A room of 10 m by 8 m.
         for (x1, y1, x2, y2) in [(0, 0, 1000, 0), (1000, 0, 1000, 800), (1000, 800, 0, 800), (0, 800, 0, 0)] {
-            apply(&mut doc, &Command::AddWall { floor, x1, y1, x2, y2 }).unwrap();
+            apply(&mut doc, &Command::AddWall { floor, x1, y1, x2, y2, kind: crate::model::WallKind::Partition }).unwrap();
         }
         apply(&mut doc, &Command::AddRoom { floor, name: "Cuisine".into(), x: 500, y: 400 }).unwrap();
         let build = |doc: &Document| {
@@ -538,10 +549,19 @@ mod tests {
         assert!(has(plan, "Hotte"));
         // The walls stay inside the frame, above the title block.
         for item in &plan.items {
-            if let Item::Line { x1, y1, x2, y2, color: INK, .. } = item {
+            if let Item::Line { x1, y1, x2, y2, color: BUILDING, .. } = item {
                 assert!([*x1, *x2].iter().all(|x| (30.0..=W - 30.0).contains(x)) && [*y1, *y2].iter().all(|y| (62.0..=CY).contains(y)), "{item:?}");
             }
         }
+        // The walls are grey, the electrical symbols' labels stay black.
+        assert!(plan.items.iter().any(|i| matches!(i, Item::Line { color: BUILDING, .. })));
+        assert!(!plan.items.iter().any(|i| matches!(i, Item::Line { color: INK, .. })), "no wall in black any more");
+        // Furniture prints thin and lighter still, never in the legend.
+        let thin = |s: &Sheet| s.items.iter().any(|i| matches!(i, Item::Strokes { color: FURNITURE, .. }));
+        assert!(!thin(plan));
+        apply(&mut doc, &Command::AddFurniture { floor, kind: "table".into(), x: 500, y: 600 }).unwrap();
+        let with_table = build(&doc);
+        assert!(thin(with_table.last().unwrap()) && !has(with_table.last().unwrap(), "furniture.table"));
         doc.meta.a3 = true;
         assert!(has(build(&doc).last().unwrap(), "Échelle 1 : 50"), "a larger sheet takes a larger scale");
     }
@@ -575,7 +595,7 @@ mod tests {
         apply(&mut doc, &Command::AddFloor { name: "Grenier".into(), after: None, walls_from: None }).unwrap();
         let (cellar, attic) = (doc.floors[1].id, doc.floors[2].id);
         apply(&mut doc, &Command::MoveFloor { floor: cellar, up: false }).unwrap();
-        apply(&mut doc, &Command::AddWall { floor: attic, x1: 0, y1: 0, x2: 400, y2: 0 }).unwrap();
+        apply(&mut doc, &Command::AddWall { floor: attic, x1: 0, y1: 0, x2: 400, y2: 0, kind: crate::model::WallKind::Partition }).unwrap();
         let (a, b) = (doc.circuits[0].points[0].id, doc.circuits[0].points[1].id);
         apply(&mut doc, &Command::Place { floor: ground, what: Placed::Point { point: a }, x: 100, y: 100, angle: 0 }).unwrap();
         apply(&mut doc, &Command::Place { floor: cellar, what: Placed::Point { point: b }, x: 100, y: 100, angle: 0 }).unwrap();

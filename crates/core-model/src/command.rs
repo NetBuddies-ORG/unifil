@@ -102,7 +102,18 @@ pub enum Command {
     SetPaper { a3: bool },
     RemovePoint { point: Id },
     // Position plan. Coordinates are whole centimetres, from 0 to `PLAN_MAX_CM`.
-    AddWall { floor: Id, x1: i32, y1: i32, x2: i32, y2: i32 },
+    /// A wall from (`x1`, `y1`) to (`x2`, `y2`), on its axis; an outside wall or a partition (the default).
+    AddWall {
+        floor: Id,
+        x1: i32,
+        y1: i32,
+        x2: i32,
+        y2: i32,
+        #[serde(default)]
+        kind: WallKind,
+    },
+    /// An outside wall becomes a partition, or the other way round. Its axis stays: what is stuck to it does not move.
+    SetWallKind { wall: Id, kind: WallKind },
     /// Corrects the measure of a wall: its start and its direction stay, and what is built beyond its end is
     /// pushed along (`push_walls`), so that a rectangular room stays rectangular.
     SetWallLength { wall: Id, length_cm: u32 },
@@ -138,14 +149,52 @@ pub enum Command {
     /// Slides the opening along its wall, or onto another wall of the same level.
     MoveOpening { opening: Id, wall: Id, at: i32 },
     SetOpeningWidth { opening: Id, width_cm: i32 },
-    /// A door: next of its four ways to open (hinge on one edge or the other, towards one side or the other).
-    FlipOpening { opening: Id },
+    /// Without `side`, a door puts its hinges at the other edge ("inverser"); with `side`, a door or a garage
+    /// door opens on the other side of the wall ("retourner"). Anything else is refused.
+    FlipOpening {
+        opening: Id,
+        #[serde(default)]
+        side: bool,
+    },
     RemoveOpening { opening: Id },
     AddStair { floor: Id, x: i32, y: i32 },
     MoveStair { stair: Id, x: i32, y: i32 },
-    /// Size and direction of a flight of stairs; `angle` in degrees, clockwise, 0 to 359.
-    SetStair { stair: Id, width_cm: i32, length_cm: i32, angle: u16 },
+    /// Size and direction of a staircase, for its shape (`plan::stair_ok`); `angle` in degrees, clockwise, 0 to
+    /// 359. `length2_cm`: the second flight of a quarter-turn staircase, 0 otherwise. `mirror`: turns left, or
+    /// counter-clockwise.
+    SetStair {
+        stair: Id,
+        width_cm: i32,
+        length_cm: i32,
+        angle: u16,
+        #[serde(default)]
+        length2_cm: i32,
+        #[serde(default)]
+        mirror: bool,
+    },
+    /// Straight, quarter-turn or spiral: the sizes the new shape needs take their usual value.
+    SetStairShape { stair: Id, shape: StairShape },
     RemoveStair { stair: Id },
+    /// Puts a piece of furniture of `plan::FURNITURE` at its usual size, its back towards the top.
+    AddFurniture { floor: Id, kind: String, x: i32, y: i32 },
+    MoveFurniture {
+        furniture: Id,
+        x: i32,
+        y: i32,
+        #[serde(default)]
+        angle: u16,
+    },
+    SetFurnitureSize { furniture: Id, width_cm: i32, depth_cm: i32 },
+    RemoveFurniture { furniture: Id },
+    /// Puts the picture `picture` under the level (`docs/adr/0018-fond-de-plan.md`), over the drawing already
+    /// there. Only the engine sends it, once the picture is checked and kept: never read from a request.
+    #[serde(skip)]
+    SetBackground { floor: Id, picture: String, width_px: u32, height_px: u32 },
+    /// Moves, scales or turns the picture of the level: its centre, centimetres per pixel, degrees.
+    PlaceBackground { floor: Id, x: f64, y: f64, scale: f64, angle: f64 },
+    /// Scales the picture so that the two points given on it are `length_cm` apart; the first one stays.
+    ScaleBackground { floor: Id, x1: f64, y1: f64, x2: f64, y2: f64, length_cm: f64 },
+    RemoveBackground { floor: Id },
     /// A new level, put right above `after` (at the top without it). With `walls_from`, it starts with the walls
     /// of that level, and nothing else of it: no opening, no room name, no symbol.
     AddFloor {
@@ -180,6 +229,10 @@ pub enum CoreError {
     /// The differential still protects circuits or other differentials, or it is the last one.
     DifferentialInUse,
     InvalidValue,
+    /// A picture for the plan that is not a JPEG or PNG file.
+    PictureNotSupported,
+    /// A picture for the plan too heavy or too large (`picture::MAX_PICTURE_B64`, `SIDE_PX`, `MAX_PIXELS`).
+    PictureTooLarge,
     BadRequest,
     /// The file is not a Unifil project (another JSON file, a picture…).
     NotAProject,
@@ -621,7 +674,7 @@ pub fn apply(doc: &mut Document, cmd: &Command) -> Result<(), CoreError> {
             let c = doc.circuits.iter_mut().find(|c| c.points.iter().any(|p| p.id == *point)).ok_or(CoreError::UnknownPoint)?;
             c.points.retain(|p| p.id != *point);
         }
-        Command::AddWall { floor, x1, y1, x2, y2 } => {
+        Command::AddWall { floor, x1, y1, x2, y2, kind } => {
             if !plan::in_plan(*x1, *y1) || !plan::in_plan(*x2, *y2) || plan::length_cm(*x1, *y1, *x2, *y2) < plan::MIN_WALL_CM as u32 {
                 return Err(CoreError::InvalidValue);
             }
@@ -630,7 +683,11 @@ pub fn apply(doc: &mut Document, cmd: &Command) -> Result<(), CoreError> {
             if f.walls.len() >= plan::MAX_WALLS {
                 return Err(CoreError::PlanFull);
             }
-            f.walls.push(Wall { id, x1: *x1, y1: *y1, x2: *x2, y2: *y2 });
+            f.walls.push(Wall { id, x1: *x1, y1: *y1, x2: *x2, y2: *y2, kind: *kind });
+        }
+        Command::SetWallKind { wall, kind } => {
+            let w = doc.floors.iter_mut().flat_map(|f| f.walls.iter_mut()).find(|w| w.id == *wall).ok_or(CoreError::UnknownPlanItem)?;
+            w.kind = *kind;
         }
         Command::SetWallLength { wall, length_cm } => {
             let f = doc.floors.iter_mut().find(|f| f.walls.iter().any(|w| w.id == *wall)).ok_or(CoreError::UnknownPlanItem)?;
@@ -736,9 +793,13 @@ pub fn apply(doc: &mut Document, cmd: &Command) -> Result<(), CoreError> {
             o.at += (o.width_cm - *width_cm) / 2;
             o.width_cm = *width_cm;
         }
-        Command::FlipOpening { opening } => {
+        Command::FlipOpening { opening, side } => {
             let o = doc.floors.iter_mut().flat_map(|f| f.openings.iter_mut()).find(|o| o.id == *opening).ok_or(CoreError::UnknownPlanItem)?;
-            o.flip = (o.flip + 1) % 4;
+            match (o.kind, side) {
+                (OpeningKind::Door, false) => o.flip ^= 1,
+                (OpeningKind::Door | OpeningKind::Garage, true) => o.flip ^= 2,
+                _ => return Err(CoreError::InvalidValue),
+            }
         }
         Command::RemoveOpening { opening } => {
             let f = doc.floors.iter_mut().find(|f| f.openings.iter().any(|o| o.id == *opening)).ok_or(CoreError::UnknownPlanItem)?;
@@ -790,7 +851,7 @@ pub fn apply(doc: &mut Document, cmd: &Command) -> Result<(), CoreError> {
             if f.stairs.len() >= plan::MAX_STAIRS {
                 return Err(CoreError::PlanFull);
             }
-            f.stairs.push(Stair { id, x: *x, y: *y, width_cm: plan::STAIR_CM.0, length_cm: plan::STAIR_CM.1, angle: 0 });
+            f.stairs.push(Stair { id, x: *x, y: *y, width_cm: plan::STAIR_CM.0, length_cm: plan::STAIR_CM.1, angle: 0, shape: StairShape::Straight, length2_cm: 0, mirror: false });
         }
         Command::MoveStair { stair, x, y } => {
             if !plan::in_plan(*x, *y) {
@@ -799,16 +860,109 @@ pub fn apply(doc: &mut Document, cmd: &Command) -> Result<(), CoreError> {
             let s = stair_mut(doc, *stair)?;
             (s.x, s.y) = (*x, *y);
         }
-        Command::SetStair { stair, width_cm, length_cm, angle } => {
-            if !plan::stair_size_ok(*width_cm, *length_cm) || *angle >= 360 {
+        Command::SetStair { stair, width_cm, length_cm, angle, length2_cm, mirror } => {
+            let s = stair_mut(doc, *stair)?;
+            if !plan::stair_ok(s.shape, *width_cm, *length_cm, *length2_cm) || *angle >= 360 {
                 return Err(CoreError::InvalidValue);
             }
+            (s.width_cm, s.length_cm, s.angle, s.length2_cm, s.mirror) = (*width_cm, *length_cm, *angle, *length2_cm, *mirror);
+        }
+        Command::SetStairShape { stair, shape } => {
             let s = stair_mut(doc, *stair)?;
-            (s.width_cm, s.length_cm, s.angle) = (*width_cm, *length_cm, *angle);
+            match shape {
+                StairShape::Spiral => (s.width_cm, s.length2_cm) = (plan::SPIRAL_CM, 0),
+                StairShape::Quarter => {
+                    if s.shape == StairShape::Spiral {
+                        s.width_cm = plan::STAIR_CM.0;
+                    }
+                    if s.length2_cm == 0 {
+                        s.length2_cm = plan::STAIR2_CM;
+                    }
+                }
+                StairShape::Straight => {
+                    if s.shape == StairShape::Spiral {
+                        s.width_cm = plan::STAIR_CM.0;
+                    }
+                    s.length2_cm = 0;
+                }
+            }
+            s.shape = *shape;
         }
         Command::RemoveStair { stair } => {
             let f = doc.floors.iter_mut().find(|f| f.stairs.iter().any(|s| s.id == *stair)).ok_or(CoreError::UnknownPlanItem)?;
             f.stairs.retain(|s| s.id != *stair);
+        }
+        Command::SetBackground { floor, picture, width_px, height_px } => {
+            let f = floor_mut(doc, *floor)?;
+            // Over what is already drawn, about as wide; a new level gets the usual area.
+            let b = plan::bounds(f);
+            let scale = (b.w as f64 / *width_px as f64).clamp(plan::BACKGROUND_SCALE.0, plan::BACKGROUND_SCALE.1);
+            // The drawing's area has a margin and can reach past the edge of the plan: the centre stays on it.
+            let on_plan = |v: f64| v.clamp(0.0, PLAN_MAX_CM as f64);
+            let (x, y) = (on_plan(b.x as f64 + b.w as f64 / 2.0), on_plan(b.y as f64 + b.h as f64 / 2.0));
+            let next = Background { picture: picture.clone(), width_px: *width_px, height_px: *height_px, x, y, scale, angle: 0.0 };
+            if !plan::background_ok(&next) {
+                return Err(CoreError::InvalidValue);
+            }
+            f.background = Some(next);
+        }
+        Command::PlaceBackground { floor, x, y, scale, angle } => {
+            let b = floor_mut(doc, *floor)?.background.as_mut().ok_or(CoreError::UnknownPlanItem)?;
+            let next = Background { x: *x, y: *y, scale: *scale, angle: *angle, ..b.clone() };
+            if !plan::background_ok(&next) {
+                return Err(CoreError::InvalidValue);
+            }
+            *b = next;
+        }
+        Command::ScaleBackground { floor, x1, y1, x2, y2, length_cm } => {
+            let b = floor_mut(doc, *floor)?.background.as_mut().ok_or(CoreError::UnknownPlanItem)?;
+            let measured = (x2 - x1).hypot(y2 - y1);
+            if !measured.is_finite() || measured < plan::MIN_WALL_CM as f64 || !length_cm.is_finite() || !(plan::MIN_WALL_CM as f64..=PLAN_MAX_CM as f64).contains(length_cm) {
+                return Err(CoreError::InvalidValue);
+            }
+            // The first point stays where it is on the plan; the picture grows or shrinks around it.
+            let k = length_cm / measured;
+            let next = Background { x: x1 + (b.x - x1) * k, y: y1 + (b.y - y1) * k, scale: b.scale * k, ..b.clone() };
+            if !plan::background_ok(&next) {
+                return Err(CoreError::InvalidValue);
+            }
+            *b = next;
+        }
+        Command::RemoveBackground { floor } => {
+            let f = floor_mut(doc, *floor)?;
+            if f.background.take().is_none() {
+                return Err(CoreError::UnknownPlanItem);
+            }
+        }
+        Command::AddFurniture { floor, kind, x, y } => {
+            let k = plan::furniture_kind(kind).ok_or(CoreError::InvalidValue)?;
+            if !plan::in_plan(*x, *y) {
+                return Err(CoreError::InvalidValue);
+            }
+            let id = doc.fresh_id();
+            let f = floor_mut(doc, *floor)?;
+            if f.furniture.len() >= plan::MAX_FURNITURE {
+                return Err(CoreError::PlanFull);
+            }
+            f.furniture.push(Furniture { id, kind: k.key.to_string(), x: *x, y: *y, width_cm: k.size.0, depth_cm: k.size.1, angle: 0 });
+        }
+        Command::MoveFurniture { furniture, x, y, angle } => {
+            if !plan::in_plan(*x, *y) || *angle >= 360 {
+                return Err(CoreError::InvalidValue);
+            }
+            let m = furniture_mut(doc, *furniture)?;
+            (m.x, m.y, m.angle) = (*x, *y, *angle);
+        }
+        Command::SetFurnitureSize { furniture, width_cm, depth_cm } => {
+            if !plan::furniture_size_ok(*width_cm, *depth_cm) {
+                return Err(CoreError::InvalidValue);
+            }
+            let m = furniture_mut(doc, *furniture)?;
+            (m.width_cm, m.depth_cm) = (*width_cm, *depth_cm);
+        }
+        Command::RemoveFurniture { furniture } => {
+            let f = doc.floors.iter_mut().find(|f| f.furniture.iter().any(|m| m.id == *furniture)).ok_or(CoreError::UnknownPlanItem)?;
+            f.furniture.retain(|m| m.id != *furniture);
         }
     }
     // An opening lives in its wall: it goes with it, and stays inside it when the wall gets shorter.
@@ -895,6 +1049,10 @@ fn floor_mut(doc: &mut Document, id: Id) -> Result<&mut Floor, CoreError> {
 
 fn stair_mut(doc: &mut Document, id: Id) -> Result<&mut Stair, CoreError> {
     doc.floors.iter_mut().flat_map(|f| f.stairs.iter_mut()).find(|s| s.id == id).ok_or(CoreError::UnknownPlanItem)
+}
+
+fn furniture_mut(doc: &mut Document, id: Id) -> Result<&mut Furniture, CoreError> {
+    doc.floors.iter_mut().flat_map(|f| f.furniture.iter_mut()).find(|m| m.id == id).ok_or(CoreError::UnknownPlanItem)
 }
 
 fn room_mut(doc: &mut Document, id: Id) -> Result<&mut Room, CoreError> {
@@ -1687,8 +1845,8 @@ mod tests {
         let light = doc.circuits[0].points[0].id;
         run(&mut doc, Command::SetQuantity { point: light, quantity: 3 });
         let ground = doc.floors[0].id;
-        run(&mut doc, Command::AddWall { floor: ground, x1: 0, y1: 0, x2: 400, y2: 0 });
-        run(&mut doc, Command::AddWall { floor: ground, x1: 400, y1: 0, x2: 400, y2: 300 });
+        run(&mut doc, Command::AddWall { floor: ground, x1: 0, y1: 0, x2: 400, y2: 0, kind: WallKind::Partition });
+        run(&mut doc, Command::AddWall { floor: ground, x1: 400, y1: 0, x2: 400, y2: 300, kind: WallKind::Partition });
         let wall = doc.floors[0].walls[0].id;
         run(&mut doc, Command::AddOpening { wall, kind: OpeningKind::Door, at: 100 });
         run(&mut doc, Command::AddRoom { floor: ground, name: "Salon".into(), x: 200, y: 150 });

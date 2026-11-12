@@ -216,13 +216,13 @@ fn build_walls(doc: &mut Document, floor: Id) {
     for r in 0..=ROWS {
         for c in 0..COLS {
             let y = ORIGIN + r * d;
-            run(doc, Command::AddWall { floor, x1: ORIGIN + c * w, y1: y, x2: ORIGIN + (c + 1) * w, y2: y });
+            run(doc, Command::AddWall { floor, x1: ORIGIN + c * w, y1: y, x2: ORIGIN + (c + 1) * w, y2: y, kind: core_model::WallKind::Partition });
         }
     }
     for c in 0..=COLS {
         for r in 0..ROWS {
             let x = ORIGIN + c * w;
-            run(doc, Command::AddWall { floor, x1: x, y1: ORIGIN + r * d, x2: x, y2: ORIGIN + (r + 1) * d });
+            run(doc, Command::AddWall { floor, x1: x, y1: ORIGIN + r * d, x2: x, y2: ORIGIN + (r + 1) * d, kind: core_model::WallKind::Partition });
         }
     }
     for r in 0..ROWS {

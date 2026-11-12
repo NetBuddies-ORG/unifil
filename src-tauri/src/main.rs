@@ -8,7 +8,7 @@ use std::collections::hash_map::DefaultHasher;
 use std::ffi::OsString;
 use std::fs;
 use std::hash::{Hash, Hasher};
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command as Process;
 use std::sync::Mutex;
@@ -714,7 +714,14 @@ fn read_file(path: &Path) -> Result<String, String> {
     if size > MAX_FILE_BYTES as u64 {
         return Err(String::from("file_too_large"));
     }
-    let bytes = fs::read(path).map_err(|_| String::from("file_read_failed"))?;
+    // Bounded read too: a file that grew since, or a special file announcing no size, never goes past the limit.
+    let mut bytes = Vec::new();
+    fs::File::open(path)
+        .and_then(|f| f.take(MAX_FILE_BYTES as u64 + 1).read_to_end(&mut bytes))
+        .map_err(|_| String::from("file_read_failed"))?;
+    if bytes.len() > MAX_FILE_BYTES {
+        return Err(String::from("file_too_large"));
+    }
     String::from_utf8(bytes).map_err(|_| String::from("not_a_project"))
 }
 

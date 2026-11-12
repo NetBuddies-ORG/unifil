@@ -11,6 +11,7 @@ use crate::catalog::{self, Control, Device, Kind, Laying};
 use crate::dossier::{self, Sheet, Texts};
 use crate::file;
 use crate::pdf;
+use crate::picture::{self, Pictures};
 use crate::rules::REFERENCE;
 use crate::symbols;
 use crate::templates;
@@ -82,8 +83,19 @@ pub enum Request {
     Undo,
     Redo,
     /// Start from a document kept by the shell (browser storage): checked, no history. It still counts
-    /// as unsaved (`dirty`) until it is written to a file, since the browser may lose it.
-    Load { document: Document },
+    /// as unsaved (`dirty`) until it is written to a file, since the browser may lose it. `pictures`: those of
+    /// its levels, by key, kept apart by the shell; a level whose picture is missing or wrong loses it, the rest
+    /// of the work stays.
+    Load {
+        document: Document,
+        #[serde(default)]
+        pictures: BTreeMap<String, String>,
+    },
+    /// Puts a picture (JPEG or PNG, in base64) under a level to trace over, as an undoable step
+    /// (`docs/adr/0018-fond-de-plan.md`). The picture is checked and kept beside the document.
+    Background { floor: Id, data: String },
+    /// Answer a picture kept beside the document as a `data:` address in `Reply::file`. Changes nothing.
+    Picture { key: String },
     /// Start a project. `date` comes from the shell (the core has no clock). Clears the history.
     /// `template`: a key of `templates::TEMPLATES` or `templates::EXAMPLE`; `template_file`: a personal template
     /// kept by the shell (`file::read_template`), never both; `profile`: the title block of the person
@@ -204,6 +216,9 @@ pub struct Engine {
     /// What the interface shows (`Request::Show`): the view is computed for it alone.
     screen: Screen,
     floor: Option<Id>,
+    /// The pictures under the levels, by key, beside the document: never copied at each step. They are only
+    /// added to while a project is open, so that undoing always finds the picture a level named.
+    pictures: Pictures,
 }
 
 impl Engine {
@@ -217,6 +232,7 @@ impl Engine {
             entitlements: entitlements.cleaned(),
             screen: Screen::default(),
             floor: None,
+            pictures: Pictures::new(),
         }
     }
 
@@ -277,16 +293,25 @@ impl Engine {
     pub fn handle(&mut self, request: Request) -> Result<Option<String>, CoreError> {
         match request {
             Request::Get => {}
-            Request::Apply { command } => {
-                // Snapshot-based undo keeps the prototype simple; inverse commands can replace it later.
-                let mut next = self.doc.clone();
-                apply(&mut next, &command)?;
-                if next != self.doc {
-                    self.push_undo();
-                    self.doc = next;
-                    self.redo.clear();
+            Request::Apply { command } => self.apply(&command)?,
+            Request::Background { floor, data } => {
+                let (key, p) = picture::check(&data)?;
+                let command = Command::SetBackground { floor, picture: key.clone(), width_px: p.width, height_px: p.height };
+                // Two different pictures with the same key (FNV is no proof): refused, never mixed up.
+                if self.pictures.get(&key).is_some_and(|kept| kept.data != p.data) {
+                    return Err(CoreError::PictureNotSupported);
                 }
+                let total: usize = self.pictures.values().map(|p| p.data.len()).sum();
+                if !self.pictures.contains_key(&key) && total + p.data.len() > picture::MAX_PICTURES_B64 {
+                    return Err(CoreError::PictureTooLarge);
+                }
+                // Checked against the document first: a level that does not exist keeps no picture.
+                apply(&mut self.doc.clone(), &command)?;
+                self.pictures.entry(key).or_insert(p);
+                self.apply(&command)?;
+                self.prune_pictures();
             }
+            Request::Picture { key } => return self.pictures.get(&key).map(|p| Some(p.data_url())).ok_or(CoreError::UnknownPlanItem),
             Request::Undo => {
                 if let Some(prev) = self.undo.pop() {
                     self.redo.push(std::mem::replace(&mut self.doc, prev));
@@ -297,12 +322,20 @@ impl Engine {
                     self.undo.push(std::mem::replace(&mut self.doc, next));
                 }
             }
-            Request::Load { mut document } => {
+            Request::Load { mut document, pictures } => {
+                // Picture by picture: a damaged one costs only the background of its level.
+                let pictures: Pictures = pictures.into_iter().filter_map(|(k, d)| file::picture_ok(&k, &d).map(|p| (k, p))).collect();
+                for f in &mut document.floors {
+                    if f.background.as_ref().is_some_and(|b| pictures.get(&b.picture).is_none_or(|p| (p.width, p.height) != (b.width_px, b.height_px))) {
+                        f.background = None;
+                    }
+                }
                 file::upgrade(&mut document)?;
                 file::validate(&document)?;
                 self.undo.clear();
                 self.redo.clear();
                 self.doc = document;
+                self.pictures = pictures;
             }
             Request::New { date, template, template_file, profile } => {
                 let mut doc = match (&template, template_file) {
@@ -328,7 +361,7 @@ impl Engine {
                 self.switch_to(doc);
             }
             Request::Duplicate { file, mode, date } => {
-                let mut doc = file::read(&file)?;
+                let (mut doc, pictures) = file::read_project(&file)?;
                 match mode.as_str() {
                     // "1" becomes "2"; a version that is not a number is left for the user to change.
                     "version" => {
@@ -345,11 +378,18 @@ impl Engine {
                         doc.meta.client.clear();
                         doc.meta.number.clear();
                         doc.meta.version = String::from("1");
+                        // A scanned plan often carries the name and address of the previous client in its own
+                        // title block: another client gets none of the backgrounds.
+                        for f in &mut doc.floors {
+                            f.background = None;
+                        }
                     }
                     _ => return Err(CoreError::InvalidValue),
                 }
                 doc.meta.date = clean(&date);
                 self.switch_to(doc);
+                self.pictures = pictures;
+                self.prune_pictures();
             }
             Request::Thumbnail => return Ok(Some(thumbnail::svg(&self.doc))),
             Request::Templates { .. } => return Ok(None),
@@ -358,13 +398,28 @@ impl Engine {
                 let (_, doc) = file::read_template(&file)?;
                 return file::write_template(&doc, &name).map(Some);
             }
-            Request::Open { file } => self.switch_to(file::read(&file)?),
+            Request::Open { file } => {
+                let (doc, pictures) = file::read_project(&file)?;
+                self.switch_to(doc);
+                self.pictures = pictures;
+            }
             Request::Import { file } => {
-                let doc = file::read(&file)?;
+                let (doc, pictures) = file::read_project(&file)?;
+                // A picture of the file never takes the place of another one kept under the same key.
+                if pictures.iter().any(|(k, p)| self.pictures.get(k).is_some_and(|kept| kept.data != p.data)) {
+                    return Err(CoreError::FileDamaged);
+                }
+                // Added to those already kept: undoing the import brings back a document that names them.
+                self.pictures.extend(pictures);
                 self.replace(doc.clone());
                 self.saved = doc;
+                self.prune_pictures();
             }
-            Request::Save => return Ok(Some(file::write(&self.doc))),
+            Request::Save => {
+                // Never a file that the application would then refuse to open.
+                let text = file::write_project(&self.doc, &self.pictures);
+                return if text.len() > file::MAX_FILE_BYTES { Err(CoreError::FileTooLarge) } else { Ok(Some(text)) };
+            }
             Request::Saved => self.saved = self.doc.clone(),
             Request::Texts { texts } => self.texts = texts,
             Request::Show { screen, floor } => {
@@ -382,6 +437,31 @@ impl Engine {
         Ok(None)
     }
 
+    /// Applies a command as one undoable step; a command that changes nothing leaves no step.
+    fn apply(&mut self, command: &Command) -> Result<(), CoreError> {
+        // Snapshot-based undo keeps the prototype simple; inverse commands can replace it later.
+        let mut next = self.doc.clone();
+        apply(&mut next, command)?;
+        if next != self.doc {
+            self.push_undo();
+            self.doc = next;
+            self.redo.clear();
+        }
+        Ok(())
+    }
+
+    /// Keeps only the pictures that the document or a step of its history still shows, so that importing file
+    /// after file does not pile them up in memory. Undoing still finds every picture it needs.
+    fn prune_pictures(&mut self) {
+        let shown: std::collections::HashSet<&str> = std::iter::once(&self.doc)
+            .chain(&self.undo)
+            .chain(&self.redo)
+            .flat_map(|d| d.floors.iter().filter_map(|f| f.background.as_ref().map(|b| b.picture.as_str())))
+            .collect();
+        let keep: std::collections::HashSet<String> = shown.into_iter().map(String::from).collect();
+        self.pictures.retain(|k, _| keep.contains(k));
+    }
+
     /// Another content in the same project: the previous one stays one `Undo` away.
     fn replace(&mut self, doc: Document) {
         self.push_undo();
@@ -389,10 +469,11 @@ impl Engine {
         self.redo.clear();
     }
 
-    /// Another project: no history, nothing to save yet.
+    /// Another project: no history, nothing to save yet, no picture of the previous one.
     fn switch_to(&mut self, doc: Document) {
         self.undo.clear();
         self.redo.clear();
+        self.pictures.clear();
         self.saved = doc.clone();
         self.doc = doc;
     }
@@ -746,18 +827,18 @@ mod tests {
         let mut e = engine();
         let mut bad = Document::new();
         bad.differentials.clear();
-        assert_eq!(e.handle(Request::Load { document: bad }).unwrap_err(), CoreError::FileDamaged);
+        assert_eq!(e.handle(Request::Load { document: bad, pictures: BTreeMap::new() }).unwrap_err(), CoreError::FileDamaged);
         assert!(!e.view().can_undo);
         let mut kept = Document::new();
         kept.meta.street = "Rue de l'Exemple".into();
-        e.handle(Request::Load { document: kept.clone() }).unwrap();
+        e.handle(Request::Load { document: kept.clone(), pictures: BTreeMap::new() }).unwrap();
         assert_eq!(e.document(), &kept);
         assert!(!e.view().can_undo && e.view().dirty, "restored, not yet in a file");
         // What the browser kept before format 11: the address on one line, shared out when it is taken back.
         let mut old = Document::new();
         old.format = 10;
         old.meta.address = "Rue de l'Exemple 12, 4000 Liège".into();
-        e.handle(Request::Load { document: old }).unwrap();
+        e.handle(Request::Load { document: old, pictures: BTreeMap::new() }).unwrap();
         let m = &e.document().meta;
         assert_eq!((m.address.as_str(), m.street.as_str(), m.house.as_str(), m.postcode.as_str(), m.city.as_str()), ("", "Rue de l'Exemple", "12", "4000", "Liège"));
     }
@@ -992,7 +1073,7 @@ mod tests {
         let mut doc = e.document().clone();
         let second = doc.fresh_id();
         doc.floors.push(crate::model::Floor::new(second));
-        e.handle(Request::Load { document: doc }).unwrap();
+        e.handle(Request::Load { document: doc, pictures: BTreeMap::new() }).unwrap();
         let first = e.document().floors[0].id;
         let point = e.document().circuits[0].points[0].id;
         e.handle(Request::Apply { command: Command::Place { floor: second, what: Placed::Point { point }, x: 120, y: 80, angle: 0 } }).unwrap();
@@ -1007,4 +1088,114 @@ mod tests {
             assert_eq!((plans.len(), plans[0].items.len()), (1, 0), "{first}");
         }
     }
+
+    #[test]
+    fn a_picture_goes_under_a_level_beside_the_document_and_is_scaled_by_two_points() {
+        let mut e = engine();
+        let floor = e.document().floors[0].id;
+        let data = crate::picture::tests::png(2_000, 1_000);
+        let pdf_before = e.handle(Request::Pdf).unwrap();
+        e.handle(Request::Background { floor, data: data.clone() }).unwrap();
+        let b = e.document().floors[0].background.clone().unwrap();
+        assert_eq!((b.width_px, b.height_px, b.angle), (2_000, 1_000, 0.0));
+        // The view and the document carry the key, never the picture; it is asked for once.
+        let reply = e.dispatch(r#"{"op":"show","screen":"plan"}"#);
+        assert!(!reply.contains(&data[..40]) && reply.contains(&b.picture));
+        let url = e.dispatch(&format!(r#"{{"op":"picture","key":"{}"}}"#, b.picture));
+        assert!(url.contains("data:image/png;base64,iVBOR"));
+        assert!(e.dispatch(r#"{"op":"picture","key":"nope"}"#).contains("unknown_plan_item"));
+        // Two points 2.10 m apart on the plan are really 4.20 m apart: the picture doubles around the first one.
+        let (x1, y1) = (b.x - 100.0, b.y);
+        e.handle(Request::Apply { command: Command::ScaleBackground { floor, x1, y1, x2: x1 + 210.0, y2: y1, length_cm: 420.0 } }).unwrap();
+        let s = e.document().floors[0].background.clone().unwrap();
+        assert!((s.scale - b.scale * 2.0).abs() < 1e-9 && (s.x - (b.x + 100.0)).abs() < 1e-9, "{s:?}");
+        // Moved, turned a little; refused off the plan.
+        e.handle(Request::Apply { command: Command::PlaceBackground { floor, x: 5_000.0, y: 5_000.0, scale: s.scale, angle: -3.5 } }).unwrap();
+        let off = Command::PlaceBackground { floor, x: -1.0, y: 5_000.0, scale: s.scale, angle: 0.0 };
+        assert_eq!(e.handle(Request::Apply { command: off }).unwrap_err(), CoreError::InvalidValue);
+        // The printed dossier never shows it.
+        assert_eq!(e.handle(Request::Pdf).unwrap(), pdf_before);
+        // Written in the file with its picture, read back the same; a picture missing or swapped is a damaged file.
+        let text = e.handle(Request::Save).unwrap().unwrap();
+        let (doc, pictures) = file::read_project(&text).unwrap();
+        assert_eq!((&doc, pictures.len()), (e.document(), 1));
+        let swapped = text.replace(&data, &crate::picture::tests::png(2_000, 1_001));
+        assert_eq!(file::read(&swapped).unwrap_err(), CoreError::FileDamaged);
+        let mut other = engine();
+        other.handle(Request::Open { file: text.clone() }).unwrap();
+        assert!(other.dispatch(&format!(r#"{{"op":"picture","key":"{}"}}"#, b.picture)).contains("data:image/png"));
+        // Undone step by step down to no picture; redone, the picture is still there.
+        for _ in 0..3 {
+            e.handle(Request::Undo).unwrap();
+        }
+        assert!(e.document().floors[0].background.is_none());
+        e.handle(Request::Redo).unwrap();
+        assert!(e.handle(Request::Save).unwrap().unwrap().contains(&data));
+        // A template keeps none; a level that copies the walls of another does not get its picture.
+        e.handle(Request::Apply { command: Command::AddFloor { name: "Étage".into(), after: None, walls_from: Some(floor) } }).unwrap();
+        assert!(e.document().floors[1].background.is_none());
+        e.handle(Request::Apply { command: Command::RemoveBackground { floor } }).unwrap();
+        assert!(!e.handle(Request::Save).unwrap().unwrap().contains("pictures"), "only the pictures a level shows are written");
+    }
+
+    #[test]
+    fn the_browser_gives_back_the_pictures_and_a_missing_one_costs_only_the_picture() {
+        let mut e = engine();
+        let floor = e.document().floors[0].id;
+        let data = crate::picture::tests::png(1_200, 900);
+        e.handle(Request::Background { floor, data: data.clone() }).unwrap();
+        let doc = e.document().clone();
+        let key = doc.floors[0].background.as_ref().unwrap().picture.clone();
+        let mut web = engine();
+        web.handle(Request::Load { document: doc.clone(), pictures: BTreeMap::from([(key.clone(), data)]) }).unwrap();
+        assert_eq!(web.document(), &doc);
+        let mut lost = engine();
+        lost.handle(Request::Load { document: doc, pictures: BTreeMap::new() }).unwrap();
+        assert!(lost.document().floors[0].background.is_none());
+        // Not a picture, or a level that does not exist: nothing changes.
+        assert_eq!(e.handle(Request::Background { floor, data: "PHN2Zz4=".into() }).unwrap_err(), CoreError::PictureNotSupported);
+        let png = crate::picture::tests::png(100, 100);
+        assert_eq!(e.handle(Request::Background { floor: 9_999, data: png.clone() }).unwrap_err(), CoreError::UnknownPlanItem);
+        let saved = e.handle(Request::Save).unwrap().unwrap();
+        assert!(!saved.contains(&png));
+        assert!(e.dispatch(r#"{"op":"apply","command":{"type":"set_background","floor":1,"picture":"x","width_px":10,"height_px":10}}"#).contains("bad_request"), "only the engine puts a picture");
+    }
+
+
+    #[test]
+    fn a_picture_put_near_the_edge_of_the_plan_still_gives_a_file_that_opens() {
+        let mut e = engine();
+        let floor = e.document().floors[0].id;
+        // A wall on the edge of the plan, its door opening past it: the drawing's area reaches below 0.
+        e.handle(Request::Apply { command: Command::AddWall { floor, x1: 0, y1: 0, x2: 0, y2: 300, kind: crate::model::WallKind::Partition } }).unwrap();
+        let wall = e.document().floors[0].walls[0].id;
+        e.handle(Request::Apply { command: Command::AddOpening { wall, kind: OpeningKind::Door, at: 100 } }).unwrap();
+        let area = crate::plan::bounds(&e.document().floors[0]);
+        assert!(area.x + area.w / 2 < 0, "the middle of the drawing's area is off the plan: {area:?}");
+        e.handle(Request::Background { floor, data: crate::picture::tests::png(400, 300) }).unwrap();
+        let b = e.document().floors[0].background.clone().unwrap();
+        assert!(b.x >= 0.0 && b.y >= 0.0, "{b:?}");
+        let text = e.handle(Request::Save).unwrap().unwrap();
+        assert!(file::read(&text).is_ok());
+    }
+
+    #[test]
+    fn a_copy_for_another_client_keeps_no_background_and_a_key_never_names_two_pictures() {
+        let mut e = engine();
+        let floor = e.document().floors[0].id;
+        e.handle(Request::Background { floor, data: crate::picture::tests::png(400, 300) }).unwrap();
+        let text = e.handle(Request::Save).unwrap().unwrap();
+        e.handle(Request::Duplicate { file: text.clone(), mode: "client".into(), date: "2026-11-12".into() }).unwrap();
+        assert!(e.document().floors[0].background.is_none());
+        assert!(!e.handle(Request::Save).unwrap().unwrap().contains("pictures"));
+        e.handle(Request::Duplicate { file: text, mode: "version".into(), date: "2026-11-12".into() }).unwrap();
+        assert!(e.document().floors[0].background.is_some(), "the next version of the same dossier keeps it");
+        // Another picture kept under the key of the one being imported: refused, nothing mixed up.
+        let data = crate::picture::tests::png(500, 300);
+        let (key, _) = crate::picture::check(&data).unwrap();
+        let (_, other) = crate::picture::check(&crate::picture::tests::png(600, 300)).unwrap();
+        e.pictures.insert(key, other);
+        assert_eq!(e.handle(Request::Background { floor, data }).unwrap_err(), CoreError::PictureNotSupported);
+    }
+
 }

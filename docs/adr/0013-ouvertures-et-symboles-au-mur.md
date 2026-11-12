@@ -57,4 +57,5 @@ Non vérifié : `cargo build` et `cargo test -p unifil-desktop` (le binaire éta
 - Rien n'empêche deux ouvertures de se recouvrir sur un mur, ni un symbole d'être posé sur une ouverture.
 - Un symbole collé à un mur ne suit pas le mur quand il est déplacé ou qu'une mesure est corrigée : il garde sa position et son angle.
 - Les textes ajoutés n'existent qu'en français, comme le reste de l'interface à ce jour.
-- Reste ouvert : escaliers tournants, portes coulissantes et doubles, largeur réglable à la souris, symboles qui suivent leur mur.
+- Depuis le 12 novembre 2026, un mur est extérieur (30 cm) ou cloison (10 cm) ; les tableaux d'une ouverture suivent son mur et une distance de collage se compte depuis la face du mur ([ADR 0019](0019-murs-exterieurs-et-cloisons.md)).
+- Reste ouvert : escaliers tournants (faits le 12 novembre 2026, avec les deux gestes d'une porte et la porte de garage redessinée : [ADR 0017](0017-meubles-escaliers-et-sens-des-portes.md)), portes coulissantes et doubles, largeur réglable à la souris, symboles qui suivent leur mur.

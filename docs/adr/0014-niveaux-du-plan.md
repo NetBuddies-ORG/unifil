@@ -30,7 +30,7 @@ Deux niveaux peuvent porter le même nom : le cœur ne l'interdit pas (un fichie
 
 **Dossier.** Une feuille par niveau qui porte au moins un symbole, dans l'ordre des niveaux, titrée « Plan de position · nom ». Un niveau sans nom garde le titre « Plan de position » seul tant qu'il est le seul niveau, et prend « Rez-de-chaussée » dès qu'il y en a plusieurs.
 
-**Écran** (`ui/src/lib/Plan.svelte`). Une barre de niveaux sous les outils : un onglet par niveau, « Ajouter un niveau », puis pour le niveau affiché « Renommer », « Descendre », « Monter », « Supprimer ce niveau ». Le niveau affiché est un état de l'écran, pas du document : en changer n'est pas une commande. Ajout, renommage et suppression s'ouvrent dans la barre, jamais dans une fenêtre (`docs/04-ux.md`). La suppression d'un niveau qui porte des murs ou des symboles dit d'abord ce qui part ; un niveau vide part sans question.
+**Écran** (`ui/src/lib/Plan.svelte`). Une barre de niveaux sous les outils (depuis le 12 novembre 2026, la seule barre du haut, les niveaux en bascule : `docs/04-ux.md`, « Écran Plan ») : un onglet par niveau, « Ajouter un niveau », puis pour le niveau affiché « Renommer », « Descendre », « Monter », « Supprimer ce niveau ». Le niveau affiché est un état de l'écran, pas du document : en changer n'est pas une commande. Ajout, renommage et suppression s'ouvrent dans la barre, jamais dans une fenêtre (`docs/04-ux.md`). La suppression d'un niveau qui porte des murs ou des symboles dit d'abord ce qui part ; un niveau vide part sans question.
 
 **Fichier.** Format inchangé (11) : la liste des niveaux et leurs noms existaient déjà, `file::validate` les contrôlait déjà (1 à 20 niveaux, nom de 60 caractères au plus). Un modèle personnel ne garde toujours qu'un niveau vide.
 
@@ -56,4 +56,4 @@ Non vérifié : l'application desktop à l'écran ; le PDF d'un dossier à plusi
 
 - `ui/src/lib/types.ts` : quatre commandes ajoutées. `ui/src/lib/i18n.ts` : textes `floor.*`, `error.too_many_floors`, `error.last_floor`.
 - Dans `Plan.svelte`, plus rien ne lit `view.plans[0]` : tout geste vise le niveau affiché.
-- Reste ouvert : déplacer un symbole d'un niveau à l'autre en un geste ; niveau voisin en transparence ; lien entre les escaliers de deux niveaux ; feuille d'un niveau sans équipement (à faire lire par `expert-rgie`) ; fond de plan importé par niveau.
+- Reste ouvert : déplacer un symbole d'un niveau à l'autre en un geste ; niveau voisin en transparence ; lien entre les escaliers de deux niveaux ; feuille d'un niveau sans équipement (à faire lire par `expert-rgie`) ; fond de plan importé par niveau (fait, [ADR 0018](0018-fond-de-plan.md)).

@@ -469,7 +469,29 @@ fn join(parts: &[&str], sep: &str) -> String {
 /// The position plan measures in whole centimetres, from 0 to this bound (100 m) on both axes.
 pub const PLAN_MAX_CM: i32 = 10_000;
 
-/// A wall of the position plan, drawn segment by segment.
+/// What a wall is, which gives its thickness on the plan (format 14, `docs/adr/0019-murs-exterieurs-et-cloisons.md`).
+/// Older files have no type: their walls are partitions.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WallKind {
+    /// An outside wall, 30 cm.
+    Exterior,
+    /// An inside wall, 10 cm.
+    #[default]
+    Partition,
+}
+
+impl WallKind {
+    /// Thickness as drawn, in centimetres. Only a landmark: nothing is checked against it.
+    pub fn thickness_cm(self) -> i32 {
+        match self {
+            WallKind::Exterior => 30,
+            WallKind::Partition => 10,
+        }
+    }
+}
+
+/// A wall of the position plan, drawn segment by segment. Its ends are on its axis.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Wall {
     pub id: Id,
@@ -477,6 +499,8 @@ pub struct Wall {
     pub y1: i32,
     pub x2: i32,
     pub y2: i32,
+    #[serde(default)]
+    pub kind: WallKind,
 }
 
 /// The name of a room, written on the plan where the user put it. Walls do not have to close around it.
@@ -532,22 +556,80 @@ pub struct Opening {
     /// Distance from the start of the wall to the near edge of the opening, in centimetres.
     pub at: i32,
     pub width_cm: i32,
-    /// A door only: bit 0, hinged at the far edge; bit 1, opening on the other side of the wall.
+    /// Bit 0 (a door only), hinged at the far edge; bit 1 (a door or a garage door), opening on the other side of
+    /// the wall. A window has neither.
     #[serde(default)]
     pub flip: u8,
 }
 
-/// A straight flight of stairs; `x`, `y` is its centre. At angle 0 the arrow (going up) points to the top of the plan.
+/// The shape of a flight of stairs (format 12). Older files have straight stairs only.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StairShape {
+    #[default]
+    Straight,
+    /// Two straight flights at a right angle, with a square landing between them.
+    Quarter,
+    /// Steps around a post, in a circle of `width_cm` across.
+    Spiral,
+}
+
+/// A flight of stairs; `x`, `y` is the centre of what it covers. At angle 0 the arrow (going up) leaves towards
+/// the top of the plan.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Stair {
     pub id: Id,
     pub x: i32,
     pub y: i32,
+    /// Width of a flight; the diameter of a spiral staircase.
     pub width_cm: i32,
+    /// Length of the (first) flight; unused by a spiral staircase.
     pub length_cm: i32,
     /// Degrees, clockwise (0 to 359).
     #[serde(default)]
     pub angle: u16,
+    #[serde(default)]
+    pub shape: StairShape,
+    /// Length of the second flight of a quarter-turn staircase, after the landing; 0 for the other shapes.
+    #[serde(default)]
+    pub length2_cm: i32,
+    /// Turns the other way: a quarter-turn staircase goes left instead of right, a spiral one counter-clockwise.
+    #[serde(default)]
+    pub mirror: bool,
+}
+
+/// A piece of furniture or a sanitary fitting, drawn on the plan to find one's way (format 12). Nothing of the
+/// installation: an electrical appliance is a point, never a piece of furniture (`plan::FURNITURE`).
+/// `x`, `y` is its centre; at angle 0 its back is towards the top of the plan.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Furniture {
+    pub id: Id,
+    /// A key of `plan::FURNITURE`.
+    pub kind: String,
+    pub x: i32,
+    pub y: i32,
+    pub width_cm: i32,
+    pub depth_cm: i32,
+    /// Degrees, clockwise (0 to 359).
+    #[serde(default)]
+    pub angle: u16,
+}
+
+/// A picture put under a level to trace over (format 13, `docs/adr/0018-fond-de-plan.md`). The picture itself is
+/// kept beside the document (`picture::Pictures`), by `picture`, its key. Only shown on the screen, never printed.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Background {
+    pub picture: String,
+    /// Size of the picture, in pixels, as checked when it was imported.
+    pub width_px: u32,
+    pub height_px: u32,
+    /// Where the centre of the picture is on the plan, in centimetres.
+    pub x: f64,
+    pub y: f64,
+    /// Centimetres of the dwelling per pixel of the picture.
+    pub scale: f64,
+    /// Degrees, clockwise, from -180 to 180: a photo is rarely quite straight.
+    pub angle: f64,
 }
 
 /// One level of the dwelling. The list goes from the bottom of the house to its top; a level never named is
@@ -567,11 +649,15 @@ pub struct Floor {
     pub openings: Vec<Opening>,
     #[serde(default)]
     pub stairs: Vec<Stair>,
+    #[serde(default)]
+    pub furniture: Vec<Furniture>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub background: Option<Background>,
 }
 
 impl Floor {
     pub fn new(id: Id) -> Self {
-        Floor { id, name: String::new(), walls: vec![], rooms: vec![], placements: vec![], openings: vec![], stairs: vec![] }
+        Floor { id, name: String::new(), walls: vec![], rooms: vec![], placements: vec![], openings: vec![], stairs: vec![], furniture: vec![], background: None }
     }
 }
 
@@ -598,6 +684,14 @@ pub struct Document {
     pub floors: Vec<Floor>,
 }
 
+/// 14 (12 November 2026): outside walls and partitions (`Wall::kind`, 30 and 10 cm). A format 13 file opens with
+/// partitions only.
+/// 13 (12 November 2026): a picture under a level to trace over (`Floor::background`, and the pictures beside the
+/// document in the file). A format 12 file opens as it was: no picture.
+/// 12 (12 November 2026): quarter-turn and spiral stairs (`Stair::shape`, `length2_cm`, `mirror`) and furniture
+/// on the plan (`Floor::furniture`). A format 11 file opens as it was: straight stairs, no furniture.
+/// 11 (11 November 2026): the address of the installation in separate fields. A format 10 file opens with its
+/// one-line address shared out between them (`file::upgrade`).
 /// 10 (11 November 2026): doors, windows, garage doors and stairs on the plan (`Floor::openings`,
 /// `Floor::stairs`) and the angle of a symbol (`Placement::angle`). A format 9 file opens as it was: no opening,
 /// no stairs, every symbol upright.
@@ -614,7 +708,7 @@ pub struct Document {
 /// level: every point is still to place.
 /// 5 (11 November 2026): socket options on a point. A format 4 file opens as it was: its sockets get the
 /// default options (earth and child protection), which is how they were drawn.
-pub const FORMAT_VERSION: u32 = 11;
+pub const FORMAT_VERSION: u32 = 14;
 
 /// A differential, or a sub-board's feed: what a circuit hangs on, and what a differential sits under.
 #[derive(Clone, Copy, Debug, PartialEq)]

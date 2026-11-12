@@ -128,6 +128,26 @@ pub struct Plus {
     pub y: f32,
     pub r: f32,
     pub target: Target,
+    /// Ghost wires shown while the "+" is hovered: the line from the "+" goes on to where the usual new element
+    /// hangs (the next row for a point, a new column for a circuit or a differential). What it will be is chosen
+    /// after the click, so only the wire is drawn; nothing moves aside.
+    pub preview: Vec<Line>,
+}
+
+/// A new column's wire stands this far right of the "+" that adds it: clear of the last column's texts, and of
+/// the next column (at least `COL_W` away from the last wire).
+const PREVIEW_STEP: f32 = 32.0;
+/// Where a new, empty circuit's wire ends: above its cable name.
+const PREVIEW_BOTTOM: f32 = Y_POINTS - 34.0;
+
+fn ghost(x1: f32, y1: f32, x2: f32, y2: f32) -> Line {
+    Line { x1, y1, x2, y2, class: "ghost" }
+}
+
+/// From a "+" at (`x`, `y`) on a horizontal line, the line goes on to a new column and down to `y_bottom`.
+fn column_preview(x: f32, y: f32, r: f32, y_bottom: f32) -> Vec<Line> {
+    let xn = x + PREVIEW_STEP;
+    vec![ghost(x + r, y, xn, y), ghost(xn, y, xn, y_bottom)]
 }
 
 /// A place in a circuit where a point can be inserted (`Command::InsertPoint`) or dropped (`Command::MovePoint`):
@@ -502,7 +522,8 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
     let x_right = acc;
     let rows = cols.iter().enumerate().filter(|(i, _)| in_range(*i)).map(|(_, c)| match c { Col::Circuit(c) => c.points.len(), Col::Empty(_) => 0 }).max().unwrap_or(0).max(1);
     let mut s = Scene {
-        width: x_right + 20.0,
+        // While editing, room for the ghost of a differential added after the last one.
+        width: x_right + if interactive { PREVIEW_STEP + 24.0 } else { 20.0 },
         height: Y_POINTS + rows as f32 * ROW_H + if interactive { 40.0 } else { 0.0 },
         page: index as u32 + 1,
         pages: page.map_or(1, |(_, all)| all.len() as u32),
@@ -580,7 +601,11 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
             let block_end = ends[block.last];
             let last_head_x = block.heads.last().map_or(xs[block.first], |h| xs[h.first]);
             wire(&mut s, last_head_x, Y_SUPPLY, block_end - 26.0, Y_SUPPLY, "ghost");
-            s.plus.push(Plus { x: block_end - 14.0, y: Y_SUPPLY, r: 12.0, target: supply_target });
+            // A new differential: down from the supply line to the start of its bus.
+            let mut preview = column_preview(block_end - 14.0, Y_SUPPLY, 12.0, Y_BUS_HEAD);
+            let xn = block_end - 14.0 + PREVIEW_STEP;
+            preview.push(ghost(xn - 8.0, Y_BUS_HEAD, xn + 30.0, Y_BUS_HEAD));
+            s.plus.push(Plus { x: block_end - 14.0, y: Y_SUPPLY, r: 12.0, target: supply_target, preview });
         }
     }
 
@@ -619,7 +644,7 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
         if continues {
             page_ref(s, x_bus_end, y_bus - 6.0, true, index as u32 + 2, String::new(), "end", None);
         } else if interactive {
-            s.plus.push(Plus { x: xs[span.last] + 24.0, y: y_bus, r: 11.0, target });
+            s.plus.push(Plus { x: xs[span.last] + 24.0, y: y_bus, r: 11.0, target, preview: column_preview(xs[span.last] + 24.0, y_bus, 11.0, PREVIEW_BOTTOM) });
         }
     };
     for block in &blocks {
@@ -677,7 +702,9 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
                         wire(&mut s, x - X0 + 49.0, Y_SUPPLY, x, Y_SUPPLY, "ghost");
                     }
                     wire(&mut s, x, y_from, x, Y_BREAKER + 16.0, "ghost");
-                    s.plus.push(Plus { x, y: Y_BREAKER + 30.0, r: 14.0, target });
+                    // The column is already there: the wire goes on below the "+", down to where a circuit ends.
+                    let preview = vec![ghost(x, Y_BREAKER + 44.0, x, PREVIEW_BOTTOM)];
+                    s.plus.push(Plus { x, y: Y_BREAKER + 30.0, r: 14.0, target, preview });
                 }
                 continue;
             }
@@ -767,7 +794,14 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
         }
         if interactive {
             wire(&mut s, x, y_end, x, y_end + 22.0, "ghost");
-            s.plus.push(Plus { x, y: y_end + 34.0, r: 12.0, target });
+            // The new point takes the next row: the wire goes on below the "+" and turns towards its symbol.
+            let (y_plus, y_new) = (y_end + 34.0, Y_POINTS + c.points.len() as f32 * ROW_H);
+            let mut preview = Vec::new();
+            if y_new > y_plus + 12.0 {
+                preview.push(ghost(x, y_plus + 12.0, x, y_new));
+            }
+            preview.push(ghost(x + if y_new > y_plus + 12.0 { 0.0 } else { 12.0 }, y_new, x + 30.0, y_new));
+            s.plus.push(Plus { x, y: y_plus, r: 12.0, target, preview });
             let n = c.points.len();
             for j in 0..=n {
                 // Before the first point: on the wire just above its row, clear of the cable name written higher up.
@@ -854,6 +888,28 @@ mod tests {
         assert_eq!(scene.plus.len(), 4);
         assert!(scene.texts.iter().any(|t| t.text == "40/0,3A"));
         assert!(scene.texts.iter().any(|t| t.text == "40/0,03A"));
+    }
+
+    #[test]
+    fn each_plus_shows_where_the_new_element_hangs() {
+        let mut doc = Document::new();
+        let child = doc.differentials[1].id;
+        let mut circuit = Circuit::new(10, child);
+        circuit.points.push(Point::new(11, "socket"));
+        doc.circuits.push(circuit);
+        let scene = unifilaire(&doc, &labels::compute(&doc));
+        assert!(scene.plus.iter().all(|p| !p.preview.is_empty() && p.preview.iter().all(|l| l.class == "ghost")));
+        assert!(scene.plus.iter().flat_map(|p| &p.preview).all(|l| l.x1.max(l.x2) <= scene.width), "inside the drawing");
+        // A point: the wire goes on from under the "+" to the next row, then towards the symbol.
+        let c = scene.plus.iter().find(|p| p.target.t == "circuit").unwrap();
+        let row = Y_POINTS + ROW_H;
+        assert!(c.preview.iter().any(|l| l.x1 == c.x && l.x2 == c.x && l.y1 >= c.y + c.r && l.y2 == row));
+        assert!(c.preview.iter().any(|l| l.y1 == row && l.y2 == row && l.x2 > c.x));
+        // A circuit: a new wire right of the bus "+", clear of the next column, down to where a new circuit ends.
+        let bus = scene.plus.iter().find(|p| p.target.t == "differential" && p.target.id == child).unwrap();
+        let down = bus.preview.iter().find(|l| l.x1 == l.x2).unwrap();
+        assert!(down.x1 > bus.x + bus.r && down.x1 < c.x + COL_W - 30.0);
+        assert_eq!((down.y1, down.y2), (bus.y, Y_POINTS - 34.0));
     }
 
     #[test]

@@ -5,19 +5,21 @@
 //! A personal template ("modèle personnel") uses the same envelope with `kind` and `name`, and no title
 //! block: `docs/adr/0007-modeles-personnels.md`.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
 use crate::catalog;
 use crate::command::{length_ok, segment_ok, CoreError, BREAKERS_A, BREAKING_KA_X10, CONDUCTORS, RCBO_SENSITIVITIES_MA, DIFF_RATINGS_A, MAX_BOARDS, MAX_BOARD_DEPTH, METER_A, SECTIONS_X10, SENSITIVITIES_MA, SUPPLY_SECTIONS_X10};
 use crate::model::{Board, Document, Floor, Id, Meta, Placed, Upstream, ADDRESS_FIELDS, FORMAT_VERSION, MAX_BOARD_NAME, META_FIELDS};
+use crate::picture::{self, Pictures};
 use crate::plan;
 
 /// Marks a Unifil file, so that another JSON file is refused with a clear message.
 pub const APP: &str = "unifil";
-/// Largest file the core accepts. The reference project (400 points) weighs about 150 kB.
-pub const MAX_FILE_BYTES: usize = 10 * 1024 * 1024;
+/// Largest file the core accepts. The reference project (400 points) weighs about 150 kB; the pictures under the
+/// plan (`picture::MAX_PICTURES_B64`) take most of the rest.
+pub const MAX_FILE_BYTES: usize = 40 * 1024 * 1024;
 /// `kind` of a personal template file. A project file has no `kind`.
 pub const TEMPLATE_KIND: &str = "template";
 /// Largest personal template. A template is read at every listing of the home screen, so it is bounded far below
@@ -48,6 +50,9 @@ struct FileOut<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     name: Option<&'a str>,
     document: &'a Document,
+    /// The pictures under the levels (format 13), in base64 by key: only those a level shows.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pictures: BTreeMap<&'a str, &'a str>,
 }
 
 #[derive(Deserialize)]
@@ -59,22 +64,62 @@ struct FileIn {
     #[serde(default)]
     name: Option<String>,
     document: serde_json::Value,
+    #[serde(default)]
+    pictures: BTreeMap<String, String>,
 }
 
-/// The file content for `doc`. Indented so that a file stays readable and diffable.
+/// The file content for `doc`, without pictures. Indented so that a file stays readable and diffable.
 pub fn write(doc: &Document) -> String {
-    let out = FileOut { app: APP, format: FORMAT_VERSION, kind: None, name: None, document: doc };
+    write_project(doc, &Pictures::new())
+}
+
+/// The file content for `doc` with the pictures its levels show, and only those.
+pub fn write_project(doc: &Document, pictures: &Pictures) -> String {
+    let used: BTreeMap<&str, &str> = doc
+        .floors
+        .iter()
+        .filter_map(|f| f.background.as_ref())
+        .filter_map(|b| pictures.get_key_value(&b.picture).map(|(k, p)| (k.as_str(), p.data.as_str())))
+        .collect();
+    let out = FileOut { app: APP, format: FORMAT_VERSION, kind: None, name: None, document: doc, pictures: used };
     serde_json::to_string_pretty(&out).expect("a document always serialises")
 }
 
 /// Reads a file written by `write` (this version or an older readable one) and checks it.
 /// A personal template is not a project: it is refused here and read by `read_template`.
 pub fn read(text: &str) -> Result<Document, CoreError> {
+    read_project(text).map(|(doc, _)| doc)
+}
+
+/// Like `read`, with the pictures under the levels, each checked again (`picture::check`).
+pub fn read_project(text: &str) -> Result<(Document, Pictures), CoreError> {
     let file = envelope(text)?;
     if file.kind.is_some() {
         return Err(CoreError::NotAProject);
     }
     document(file)
+}
+
+/// Checks pictures given by key, as a file or the browser keeps them: each one is a JPEG or a PNG whose key is
+/// its own, and all together stay within `picture::MAX_PICTURES_B64`. `None` for anything else.
+pub fn pictures(given: BTreeMap<String, String>) -> Option<Pictures> {
+    if given.values().map(String::len).sum::<usize>() > picture::MAX_PICTURES_B64 {
+        return None;
+    }
+    given.into_iter().map(|(key, data)| picture_ok(&key, &data).map(|p| (key, p))).collect()
+}
+
+/// One picture given by key: a JPEG or a PNG whose key is its own.
+pub fn picture_ok(key: &str, data: &str) -> Option<picture::Picture> {
+    picture::check(data).ok().filter(|(k, _)| k == key).map(|(_, p)| p)
+}
+
+/// Every picture a level shows is there, with the size the level was given.
+pub fn validate_pictures(doc: &Document, pictures: &Pictures) -> Result<(), CoreError> {
+    let ok = doc.floors.iter().filter_map(|f| f.background.as_ref()).all(|b| {
+        pictures.get(&b.picture).is_some_and(|p| (p.width, p.height) == (b.width_px, b.height_px))
+    });
+    if ok { Ok(()) } else { Err(CoreError::FileDamaged) }
 }
 
 /// The content of a personal template made from `doc`: its installation (network, surge arrester,
@@ -88,7 +133,7 @@ pub fn write_template(doc: &Document, name: &str) -> Result<String, CoreError> {
     let mut doc = doc.clone();
     blank_title_block(&mut doc);
     blank_plan(&mut doc);
-    let out = FileOut { app: APP, format: FORMAT_VERSION, kind: Some(TEMPLATE_KIND), name: Some(&name), document: &doc };
+    let out = FileOut { app: APP, format: FORMAT_VERSION, kind: Some(TEMPLATE_KIND), name: Some(&name), document: &doc, pictures: BTreeMap::new() };
     let text = serde_json::to_string_pretty(&out).expect("a document always serialises");
     if text.len() > MAX_TEMPLATE_BYTES {
         return Err(CoreError::TemplateTooLarge);
@@ -107,7 +152,7 @@ pub fn read_template(text: &str) -> Result<(String, Document), CoreError> {
         return Err(CoreError::NotAProject);
     }
     let name = file.name.as_deref().and_then(template_name).ok_or(CoreError::FileDamaged)?;
-    let mut doc = document(file)?;
+    let (mut doc, _) = document(file)?;
     if doc.circuits.is_empty() {
         return Err(CoreError::FileDamaged);
     }
@@ -133,6 +178,8 @@ pub fn blank_plan(doc: &mut Document) {
         f.placements.clear();
         f.openings.clear();
         f.stairs.clear();
+        f.furniture.clear();
+        f.background = None;
     }
 }
 
@@ -162,14 +209,16 @@ fn envelope(text: &str) -> Result<FileIn, CoreError> {
     Ok(file)
 }
 
-/// The document of a checked envelope, brought to the current format and checked.
-fn document(file: FileIn) -> Result<Document, CoreError> {
+/// The document of a checked envelope, brought to the current format and checked, with its pictures.
+fn document(file: FileIn) -> Result<(Document, Pictures), CoreError> {
     // Migrations from an older format go here, one step per version, before parsing.
     let mut doc: Document = serde_json::from_value(file.document).map_err(|_| CoreError::FileDamaged)?;
     doc.format = file.format;
     upgrade(&mut doc)?;
     validate(&doc)?;
-    Ok(doc)
+    let pictures = pictures(file.pictures).ok_or(CoreError::FileDamaged)?;
+    validate_pictures(&doc, &pictures)?;
+    Ok((doc, pictures))
 }
 
 /// Brings a document of an older readable format (a file, or the browser's stored project) to the current one.
@@ -210,6 +259,17 @@ pub fn upgrade(doc: &mut Document) -> Result<(), CoreError> {
         }
         doc.meta.split_address(&line);
     }
+    // Before format 12 any opening could carry both flip bits, though only a door drew them: a window keeps
+    // none, a garage door keeps the side only (it now draws it).
+    if doc.format < 12 {
+        for o in doc.floors.iter_mut().flat_map(|f| f.openings.iter_mut()) {
+            o.flip &= match o.kind {
+                crate::model::OpeningKind::Door => 3,
+                crate::model::OpeningKind::Garage => 2,
+                crate::model::OpeningKind::Window => 0,
+            };
+        }
+    }
     doc.format = FORMAT_VERSION;
     Ok(())
 }
@@ -235,7 +295,7 @@ pub fn validate(doc: &Document) -> Result<(), CoreError> {
         .chain(doc.circuits.iter().flat_map(|c| c.points.iter().map(|p| p.id)))
         .chain(doc.floors.iter().flat_map(|f| {
             std::iter::once(f.id).chain(f.walls.iter().map(|w| w.id)).chain(f.rooms.iter().map(|r| r.id)).chain(f.placements.iter().map(|p| p.id))
-                .chain(f.openings.iter().map(|o| o.id)).chain(f.stairs.iter().map(|s| s.id))
+                .chain(f.openings.iter().map(|o| o.id)).chain(f.stairs.iter().map(|s| s.id)).chain(f.furniture.iter().map(|m| m.id))
         }))
         .all(|id| id < doc.next_id && ids.insert(id));
     if !ids_ok || !plan::valid(doc) {
@@ -397,6 +457,57 @@ mod tests {
         }
         assert_eq!(read(&one_line_address(&doc, "")).unwrap().meta.address_line(), "");
         assert_eq!(read(&one_line_address(&doc, &"x".repeat(121))).unwrap_err(), CoreError::FileDamaged);
+    }
+
+    #[test]
+    fn a_format_11_file_opens_with_straight_stairs_no_furniture_and_tidy_openings() {
+        use crate::model::{Opening, OpeningKind, Stair, StairShape, Wall};
+        let mut doc = sample();
+        let (wall, garage, window, stair) = (doc.fresh_id(), doc.fresh_id(), doc.fresh_id(), doc.fresh_id());
+        let f = &mut doc.floors[0];
+        f.walls.push(Wall { id: wall, x1: 1000, y1: 1000, x2: 1600, y2: 1000, kind: crate::model::WallKind::Partition });
+        f.openings.push(Opening { id: garage, wall, kind: OpeningKind::Garage, at: 0, width_cm: 240, flip: 3 });
+        f.openings.push(Opening { id: window, wall, kind: OpeningKind::Window, at: 300, width_cm: 120, flip: 1 });
+        f.stairs.push(Stair { id: stair, x: 2000, y: 2000, width_cm: 90, length_cm: 300, angle: 0, shape: StairShape::Straight, length2_cm: 0, mirror: false });
+        let old = tamper(&doc, |f| {
+            f["format"] = 11.into();
+            f["document"]["format"] = 11.into();
+            let floor = f["document"]["floors"][0].as_object_mut().unwrap();
+            floor.remove("furniture");
+            for key in ["shape", "length2_cm", "mirror"] {
+                floor["stairs"][0].as_object_mut().unwrap().remove(key);
+            }
+        });
+        let back = read(&old).unwrap();
+        let f = &back.floors[0];
+        // The garage door keeps its side, the window loses what it never drew.
+        assert_eq!(f.openings.iter().map(|o| o.flip).collect::<Vec<_>>(), vec![2, 0]);
+        assert_eq!((f.stairs[0].shape, f.furniture.len()), (StairShape::Straight, 0));
+        // Format 12 itself refuses what format 11 tolerated.
+        assert_eq!(read(&write(&doc)).unwrap_err(), CoreError::FileDamaged);
+    }
+
+    #[test]
+    fn furniture_and_shaped_stairs_are_written_and_checked() {
+        use crate::model::{Furniture, Stair, StairShape};
+        let mut doc = sample();
+        let (bed, stair) = (doc.fresh_id(), doc.fresh_id());
+        doc.floors[0].furniture.push(Furniture { id: bed, kind: "bed_single".into(), x: 500, y: 500, width_cm: 90, depth_cm: 200, angle: 90 });
+        doc.floors[0].stairs.push(Stair { id: stair, x: 2000, y: 2000, width_cm: 140, length_cm: 300, angle: 0, shape: StairShape::Spiral, length2_cm: 0, mirror: true });
+        assert_eq!(read(&write(&doc)).unwrap(), doc);
+        for edit in [
+            |f: &mut serde_json::Value| f["document"]["floors"][0]["furniture"][0]["kind"] = "oven".into(),
+            |f: &mut serde_json::Value| f["document"]["floors"][0]["furniture"][0]["width_cm"] = 5.into(),
+            |f: &mut serde_json::Value| f["document"]["floors"][0]["furniture"][0]["id"] = 1.into(),
+            |f: &mut serde_json::Value| f["document"]["floors"][0]["stairs"][0]["shape"] = "helix".into(),
+            |f: &mut serde_json::Value| f["document"]["floors"][0]["stairs"][0]["width_cm"] = 60.into(),
+        ] {
+            assert_eq!(read(&tamper(&doc, edit)).unwrap_err(), CoreError::FileDamaged);
+        }
+        // A template keeps none of it.
+        let mut blank = doc.clone();
+        blank_plan(&mut blank);
+        assert!(blank.floors[0].furniture.is_empty() && blank.floors[0].stairs.is_empty());
     }
 
     #[test]
@@ -644,7 +755,7 @@ mod tests {
         use crate::model::Placed;
         let mut doc = sample();
         let (floor, point) = (doc.floors[0].id, doc.circuits[0].points[0].id);
-        apply(&mut doc, &Command::AddWall { floor, x1: 0, y1: 0, x2: 400, y2: 0 }).unwrap();
+        apply(&mut doc, &Command::AddWall { floor, x1: 0, y1: 0, x2: 400, y2: 0, kind: crate::model::WallKind::Partition }).unwrap();
         apply(&mut doc, &Command::AddRoom { floor, name: "Cuisine".into(), x: 200, y: 150 }).unwrap();
         apply(&mut doc, &Command::Place { floor, what: Placed::Point { point }, x: 200, y: 200, angle: 0 }).unwrap();
         assert_eq!(read(&write(&doc)).unwrap(), doc);
@@ -682,7 +793,7 @@ mod tests {
         use crate::model::Placed;
         let mut doc = sample();
         let floor = doc.floors[0].id;
-        apply(&mut doc, &Command::AddWall { floor, x1: 0, y1: 0, x2: 400, y2: 0 }).unwrap();
+        apply(&mut doc, &Command::AddWall { floor, x1: 0, y1: 0, x2: 400, y2: 0, kind: crate::model::WallKind::Partition }).unwrap();
         apply(&mut doc, &Command::AddRoom { floor, name: "Chambre de Zoé".into(), x: 200, y: 150 }).unwrap();
         let board = doc.main_board();
         apply(&mut doc, &Command::Place { floor, what: Placed::Board { board }, x: 50, y: 50, angle: 0 }).unwrap();
