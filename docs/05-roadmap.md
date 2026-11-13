@@ -22,7 +22,10 @@ Modèle, commandes, annuler/rétablir, format de fichier, enregistrement automat
 
 Niveaux, fond de plan importé, pièces simples, liste « à placer », ajout depuis le plan, sélection croisée, légende automatique. Dossier PDF complet.
 
-État au 11 novembre 2026 : lot 1 réalisé (`docs/adr/0009-plan-de-position.md`) — un niveau, murs tracés, noms de pièces, liste « à placer », feuille du dossier avec légende. Plusieurs niveaux : faits (`docs/adr/0014-niveaux-du-plan.md`). Restent : portes et fenêtres, fond de plan importé, ajout depuis le plan, sélection croisée.
+État au 13 novembre 2026 :
+
+- Réalisé : murs tracés, noms de pièces, liste « à placer », feuille du dossier avec légende (`docs/adr/0009-plan-de-position.md`) ; portes, fenêtres, portes de garage et escaliers, symboles collés au mur (`docs/adr/0013-ouvertures-et-symboles-au-mur.md`) ; plusieurs niveaux (`docs/adr/0014-niveaux-du-plan.md`) ; meubles, escaliers droits, quart tournant et hélicoïdaux, sens des portes (`docs/adr/0017-meubles-escaliers-et-sens-des-portes.md`) ; fond de plan JPEG ou PNG mis à l'échelle par deux points, non imprimé (`docs/adr/0018-fond-de-plan.md`) ; murs extérieurs et cloisons (`docs/adr/0019-murs-exterieurs-et-cloisons.md`) ; sélection croisée avec l'unifilaire (`docs/04-ux.md`, « Écran Plan »).
+- Restent : ajout d'un point depuis le plan, PDF d'architecte en fond de plan.
 
 **Terminé quand** un dossier complet est soumis à un contrôle réel.
 

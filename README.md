@@ -59,11 +59,11 @@ Ce que le prototype fait, sur les deux cibles avec le même cœur et la même in
 - schéma unifilaire dessiné à partir de la mise en page calculée par le cœur, sur un plan de travail sans cadre, avec zoom, déplacement et « Tout voir » automatique ;
 - bibliothèque de symboles repliable, ajout par les boutons « Ajouter » du schéma (menu avec recherche, symboles récents et courants, ajouts en série), insertion d'un point ou d'un circuit entre deux autres, ou par glisser-déposer ;
 - différentiels, circuits et points déplacés en les glissant (ou par « Monter », « Descendre », « Placé sous », « Protégé par », « Circuit » dans le volet), différentiel ou circuit inséré entre deux autres, circuit dupliqué, suppression suivie d'un message « Annuler » ;
-- compteur (réseau), parafoudre, différentiels, circuits, points, interrupteurs, appareils de tableau, type de câble et mode de pose ;
+- compteur (réseau), parafoudre, terre reliée par son sectionneur, différentiel général dessiné sur la ligne du compteur quand il est seul en tête, différentiels, circuits, points, interrupteurs, appareils de tableau, type de câble et mode de pose ;
 - repérage automatique, annulation et rétablissement ;
 - règles RGIE référencées, affichées dans la barre d'état sous le schéma ;
 - options d'une prise (contact de terre, sécurité enfant, étanche, interrupteur intégré) : le symbole suit à l'écran et dans le PDF, une prise sans terre est signalée, une combinaison hors tableau officiel passe en légende ;
-- plan de position (`docs/adr/0009-plan-de-position.md`) : un niveau, murs tracés segment par segment avec leur mesure, noms de pièces, liste « À placer » tenue par le cœur (tableau, points, interrupteurs), mêmes repères que l'unifilaire, signalement de ce qui reste à placer ;
+- plan de position (`docs/adr/0009-plan-de-position.md`) : un niveau, murs tracés segment par segment avec leur mesure, noms de pièces, liste « À placer » tenue par le cœur (tableau, points, interrupteurs), mêmes repères que l'unifilaire, signalement de ce qui reste à placer, sélection croisée avec l'unifilaire (« Voir sur le plan », « Voir dans le schéma ») ;
 - dossier paginé (A4 ou A3) : feuilles du schéma, légende, liste des circuits, plan de position à une échelle ronde, cartouche ; composé par le cœur et exporté en PDF vectoriel par le cœur, identique à l'aperçu (`docs/adr/0004-pdf-vectoriel.md`) ;
 - offre appliquée par le cœur (`docs/adr/0008-licence.md`) : version web gratuite, sans limite, avec la mention « Non valable pour le contrôle » sur chaque feuille ; desktop en offre gratuite tant qu'aucune licence n'est collée dans Réglages > « Ma licence » (clé signée, vérifiée sans réseau ; les clés s'émettent avec l'outil `unifil-license`, aucune clé de signature de production n'existe encore) ;
 - sous-tableaux alimentés par un circuit d'un autre tableau, sur trois niveaux, une feuille par tableau dans le dossier, et câble d'arrivée du compteur au tableau principal (`docs/adr/0010-tableaux.md`) ;
@@ -76,7 +76,7 @@ Vérifié : version web manipulée dans le navigateur ; version desktop compilé
 Ce qui reste à porter depuis la maquette :
 
 - polices embarquées dans le PDF (PDF/A), dossier dans une autre langue que l'interface ;
-- plan de position : sélection croisée avec l'unifilaire ; PDF d'architecte en fond de plan ;
+- plan de position : PDF d'architecte en fond de plan ;
 - récupération après plantage (journal des commandes) ; IndexedDB et rappel d'exporter côté web ;
 - circuits tout faits et réglages rapides ;
 - prise commandée par un interrupteur séparé, raccourcis de bibliothèque (« Prise étanche »…), texte libre ;

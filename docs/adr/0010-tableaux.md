@@ -82,3 +82,15 @@ Avis de l'agent `expert-rgie` du 11 novembre 2026, détaillé dans `docs/01-doma
 - On ne déplace pas encore un circuit d'un tableau à l'autre : il faut le refaire.
 - On ne choisit pas l'endroit de la tête d'un sous-tableau : un différentiel s'ajoute après les circuits branchés directement.
 - Un modèle personnel garde ses tableaux : ils font partie de l'installation. Les modèles intégrés n'en ont pas encore.
+
+## Tête d'installation dessinée en ligne (13 novembre 2026)
+
+Demandé par l'utilisateur le 13 novembre 2026, avec un schéma de dossier réel pour exemple. Mise en page seulement : le document et le format de fichier ne changent pas, les anciens fichiers s'ouvrent tels quels.
+
+- **Un seul différentiel en tête du tableau principal** (cas courant) : il se dessine sur la ligne d'arrivée, aligné sur le compteur. On lit de gauche à droite le compteur, le câble d'arrivée, le différentiel général (contact couché, textes dessous), puis la ligne descend vers la barre principale. Le contact couché est un symbole du cœur (`contact`, `symbols.rs`), qui sert à l'écran, au PDF et à la miniature. Le contrat de la scène ne change pas.
+- **Plusieurs différentiels en tête** (une borne de recharge à côté du général, comme la figure 3.1) : ils pendent de la ligne d'arrivée, comme avant.
+- **La terre est reliée.** Avec un seul différentiel en tête, la barre principale se prolonge à gauche jusqu'au fil de terre. Ce fil descend par le sectionneur de terre (B6, tableau 2.23, forme ⚠ dans `docs/06-symboles-rgie.md`) jusqu'à la prise de terre. Avec plusieurs différentiels en tête, le fil part de la ligne d'arrivée, comme sur la figure 3.1. Le parafoudre rejoint ce fil de terre. Le sectionneur est un symbole officiel : il ne passe pas en légende.
+- **Le mode de pose du câble d'arrivée est dessiné** (marques de la famille C, exigées par 3.1.2.2 a). Le texte du câble passe de l'autre côté de la ligne.
+- La place réservée devant les colonnes du tableau principal s'élargit au besoin (`layout::supply_geo`), selon la longueur du texte du câble et la présence du parafoudre. La largeur utile d'une feuille en tient compte (`layout::sheets`).
+- Hors de ce lot, prévu pour un lot « arrivée complète » : le câble réseau côté rue, le disjoncteur de branchement (pouvoir de coupure, pôles), le cadre du gestionnaire de réseau, la classe feu du câble d'arrivée et la valeur de la résistance de terre.
+- Vérification : tests du cœur dans `layout.rs` (différentiel en ligne, plusieurs têtes, terre reliée, parafoudre, marques de pose). Vu à l'écran et dans l'aperçu du dossier sur le web le 13 novembre 2026, avec et sans parafoudre, avec une ou deux têtes. Le PDF enregistré n'a pas été ouvert, ni la fenêtre desktop.

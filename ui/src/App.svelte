@@ -17,7 +17,8 @@
   import Unifilaire from './lib/Unifilaire.svelte';
   import CircuitTable from './lib/CircuitTable.svelte';
   import AddSlots, { type Mark } from './lib/AddSlots.svelte';
-  import type { Circuit, Command, Curve, Differential, DifferentialType, Kind, Network, Point, Reply, Scene, Segment, Target, View, SocketOption } from './lib/types';
+  import type { Circuit, Command, Curve, Differential, DifferentialType, Kind, Network, Placed, Point, Reply, Scene, Segment, Target, View, SocketOption } from './lib/types';
+  import { floorsOf } from './lib/cross';
 
   const BREAKERS = [10, 16, 20, 25, 32, 40, 50, 63, 80, 100];
   const SECTIONS = [15, 25, 40, 60, 100, 160, 250, 350];
@@ -224,6 +225,29 @@
     }).catch(() => {});
   });
 
+  // Sélection croisée : `selected` vaut pour les deux étapes. Vers le plan, on ouvre le niveau où l'élément choisi
+  // est posé (le premier du bas vers le haut), sinon le premier niveau (docs/adr/0014-niveaux-du-plan.md).
+  /** Ce que l'étape Plan doit prendre dans « À placer » en s'ouvrant (bouton « Placer sur le plan »). */
+  let planPlace = $state<Placed | null>(null);
+  function openStep(name: (typeof STEPS)[number]) {
+    if (name === 'plan' && step !== 'plan') planFloor = view ? floorsOf(view.document.floors, selected)[0]?.id ?? null : null;
+    step = name;
+  }
+  /** « Voir sur le plan » ou « Placer sur le plan » depuis la fiche d'un point ou d'un tableau. */
+  function showOnPlan(target: Target) {
+    selected = target;
+    if (view && !floorsOf(view.document.floors, target).length) planPlace = target.t === 'board' ? { t: 'board', board: target.id } : { t: 'point', point: target.id };
+    openStep('plan');
+  }
+  /** « Voir dans le schéma » depuis le plan : l'étape Installation s'ouvre sur le schéma, l'élément ramené à la vue. */
+  function showInSchema(target: Target) {
+    selected = target;
+    popover = null;
+    instView = 'schema';
+    listMore = false;
+    step = 'installation';
+  }
+
   async function send(request: Parameters<CoreBridge['send']>[0]) {
     if (!bridge) return false;
     notice = null;
@@ -281,6 +305,7 @@
   function afterOpen(then?: () => void) {
     saveFailed = false;
     selected = null;
+    planPlace = null;
     popover = null;
     cam = null;
     autoFit = true;
@@ -822,7 +847,8 @@
     autoFit = false;
     moveTo({ ...c, x: c.x + dx, y: c.y + dy });
   }
-  $effect(() => { if (viewport && view && !cam) fit(false); });
+  // À l'arrivée sur le schéma (depuis le plan ou une autre étape), « Tout voir », puis l'élément choisi ramené à la vue.
+  $effect(() => { if (viewport && view && !cam) { fit(false); untrack(() => { if (selected) ensureVisible(selected); }); } });
   // Le schéma change de taille (ajout, suppression) : « Tout voir » de nouveau, si la vue n'a pas été prise en main.
   let sceneSize = '';
   $effect(() => {
@@ -1217,7 +1243,7 @@
   </div>
   <nav class="steps">
     {#each STEPS as name, i}
-      <button class:on={step === name} aria-current={step === name ? 'step' : undefined} onclick={() => (step = name)}>
+      <button class:on={step === name} aria-current={step === name ? 'step' : undefined} onclick={() => openStep(name)}>
         <span class="n">{i + 1}</span>{t('step.' + name)}{#if name === 'installation' && (toFix || toCheck)}<span class="badge" class:warn={!toFix} title={findingsText}>{toFix || toCheck}</span>{/if}
       </button>
     {/each}
@@ -1241,6 +1267,14 @@
     <button class="quiet" onclick={(e) => { e.stopPropagation(); remind = false; remindQuietUntil = Date.now() + REMIND_AFTER_MS; }}>{t('web.later')}</button>
   </div>
 {/snippet}
+<!-- Sélection croisée : dans la fiche d'un point ou d'un tableau, le chemin vers son symbole sur le plan. -->
+{#snippet onPlan(target: Target)}
+  {@const where = view ? floorsOf(view.document.floors, target) : []}
+  <button class="toplan" onclick={() => showOnPlan(target)}>{t(where.length ? 'cross.showOnPlan' : 'cross.placeOnPlan')}</button>
+  {#if where.length && doc && doc.floors.length > 1}
+    <p class="muted">{t('cross.placedOn')} {where.map((f) => f.name || t('floor.default')).join(', ')}</p>
+  {/if}
+{/snippet}
 <!-- Posé par-dessus le haut de l'étape, sans rien décaler : il apparaît après une modification, parfois en plein geste.
      À l'étape Installation, il se pose sur le schéma, à gauche du volet de réglages. -->
 <div class="remindwrap">{#if remind && screen === 'project' && step !== 'installation'}{@render reminder()}{/if}</div>
@@ -1253,7 +1287,8 @@
 {:else if step === 'project'}
   <Project meta={doc.meta} address={view?.address ?? ""} {run} onnext={() => (step = 'installation')} target={bridge.target} {fileName} {message} onsavecopy={saveCopy} onsavetemplate={saveTemplate} />
 {:else if step === 'plan'}
-  <Plan {view} {run} {message} bind:floorId={planFloor}
+  <Plan {view} {run} {message} bind:floorId={planFloor} {selected} onselect={(target) => (selected = target)} onshow={showInSchema}
+    arrive={planPlace} onplaced={() => (planPlace = null)}
     background={(floor, data) => send({ op: 'background', floor, data })}
     picture={async (key) => (await bridge!.send({ op: 'picture', key })).file ?? ''} />
 {:else if step === 'dossier'}
@@ -1421,6 +1456,7 @@
             <label class="f">{t('board.name')}
               <input value={b.name} placeholder={b.feed === null ? t('board.main') : ''} maxlength="40" onchange={(e) => run({ type: 'rename_board', board: b.id, name: e.currentTarget.value })} />
             </label>
+            {@render onPlan({ t: 'board', id: b.id })}
             {#if b.feed !== null}
               {@const feed = b.feed}
               <p class="muted">{t('board.fedBy', { letter: letterOf(feed) })}</p>
@@ -1538,6 +1574,7 @@
             {@const p = selPoint.p}
             <h2>{view.labels.points[String(p.id)]} · {t('kind.' + p.kind)}</h2>
             <p class="muted">{t('circuit.title', { letter: letterOf(selPoint.c.id) })}</p>
+            {@render onPlan({ t: 'point', id: p.id })}
             {@const pc = selPoint.c}
             {@const j = pc.points.findIndex((x) => x.id === p.id)}
             {@const me = { t: 'point', id: p.id } as Target}
@@ -1653,7 +1690,7 @@
             <div class="drawer" role="region" aria-label={t('findings.title')}>
               <h2>{t('findings.title')}</h2>
               {#each view.findings as f}
-                <button class="finding" class:warn={f.severity === 'warning'} onclick={() => { findingsOpen = false; if (f.code.startsWith('missing_')) step = 'project'; else if (f.code === 'points_to_place') step = 'plan'; selected = f.circuit !== null ? { t: 'circuit', id: f.circuit } : f.differential !== null ? { t: 'differential', id: f.differential } : null; }}>
+                <button class="finding" class:warn={f.severity === 'warning'} onclick={() => { findingsOpen = false; if (f.code.startsWith('missing_')) step = 'project'; else if (f.code === 'points_to_place') openStep('plan'); selected = f.circuit !== null ? { t: 'circuit', id: f.circuit } : f.differential !== null ? { t: 'differential', id: f.differential } : null; }}>
                   <span>{t('finding.' + f.code, { letter: letterOf(f.circuit), value: f.value, limit: f.limit })}</span>
                   <small>{f.reference ? t('findings.reference', { ref: f.reference }) : t('findings.consistency')}</small>
                 </button>
@@ -1859,6 +1896,7 @@
   .panel .close { position: absolute; top: 10px; right: 10px; display: grid; place-items: center; width: 32px; min-height: 32px; padding: 0; }
   .panel .close svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
   .panel h2 { padding-right: 32px; }
+  .panel .toplan { margin: 4px 0 8px; }
   h2 { margin: 0 0 4px; font-size: 16px; font-weight: 650; letter-spacing: -0.01em; }
   /* Un réglage par ligne, comme dans un tableau : le libellé à gauche, la valeur à droite, toutes alignées. */
   label.f { display: grid; grid-template-columns: 112px minmax(0, 1fr); align-items: center; column-gap: 8px; min-height: 40px; margin: 4px 0; font-size: 13px; font-weight: 500; line-height: 1.25; color: var(--muted); }

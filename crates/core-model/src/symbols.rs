@@ -102,6 +102,11 @@ fn fixed(key: &str) -> Option<String> {
     let s = match key {
         "meter" => format!(r#"{BOX}<path d="M7 12 H33"/><text x="20" y="27" font-size="9" text-anchor="middle">kWh</text>"#),
         "earth" => r#"<path d="M20 4 V20 M8 20 H32 M12 25 H28 M16 30 H24"/>"#.into(),
+        // Earthing switch (B6, table 2.23): the earth wire, along x = 20, broken between two pairs of bars.
+        "earth_switch" => r#"<path d="M20 0 V10 M12 10 H28 M12 14 H28 M12 26 H28 M12 30 H28 M20 30 V40"/>"#.into(),
+        // Open contact of a differential on a horizontal wire (the supply line), from x = 5 to 35 along y = 20:
+        // the contacts of the columns, drawn upright, turned a quarter turn.
+        "contact" => format!(r#"<path d="M5 20 H11 M35 20 L13 11"/>{}"#, dot(13.0, 11.0, 2.6)),
         "differential" => format!(r#"<path d="M16 4 V10 M16 36 V30 L7 10"/>{}{}"#, dot(7.0, 10.0, 2.6), txt("ΔI", 29.0, 24.0, 11.0)),
         "circuit" => format!(r#"<path d="M16 4 V10 M16 36 V30 L7 10"/>{}{}"#, dot(7.0, 10.0, 2.6), txt("C", 29.0, 24.0, 11.0)),
         // Breaker with a residual current function (table 2.23 D): both marks on one device. Explained in the legend.
@@ -238,7 +243,7 @@ pub fn name(kind: &str, inline: bool, per_box: u8, opts: &str) -> String {
 /// Every drawing the interface needs whatever the document, by `name`; plus `icon:laying` (laying buttons).
 pub fn all() -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
-    let mut keys: Vec<String> = ["meter", "earth", "differential", "circuit", "rcbo", "surge_arrester", "board"].iter().map(|k| k.to_string()).collect();
+    let mut keys: Vec<String> = ["meter", "earth", "earth_switch", "contact", "differential", "circuit", "rcbo", "surge_arrester", "board"].iter().map(|k| k.to_string()).collect();
     keys.extend(catalog::KINDS.iter().map(|k| k.key.to_string()));
     keys.extend(catalog::CONTROLS.iter().map(|c| format!("control_{}", c.key)));
     keys.extend(catalog::DEVICES.iter().map(|d| format!("device_{}", d.key)));
