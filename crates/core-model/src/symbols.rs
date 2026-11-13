@@ -107,6 +107,9 @@ fn fixed(key: &str) -> Option<String> {
         // Open contact of a differential on a horizontal wire (the supply line), from x = 5 to 35 along y = 20:
         // the contacts of the columns, drawn upright, turned a quarter turn.
         "contact" => format!(r#"<path d="M5 20 H11 M35 20 L13 11"/>{}"#, dot(13.0, 11.0, 2.6)),
+        // The operator's part on the diagram, for the legend: a frame in dashes, as drawn around the operator's
+        // breaker and meter (`layout::dashed_rect`). Not in table 2.23: explained in the legend (3.1.2.1 a).
+        "operator" => r#"<path d="M4 10 h5 m3.5 0 h5 m3.5 0 h5 m3.5 0 h5 M36 10 v5 m0 3.5 v5 m0 3.5 v3 M36 30 h-5 m-3.5 0 h-5 m-3.5 0 h-5 m-3.5 0 h-5 M4 30 v-5 m0 -3.5 v-5 m0 -3.5 v-3"/>"#.into(),
         "differential" => format!(r#"<path d="M16 4 V10 M16 36 V30 L7 10"/>{}{}"#, dot(7.0, 10.0, 2.6), txt("ΔI", 29.0, 24.0, 11.0)),
         "circuit" => format!(r#"<path d="M16 4 V10 M16 36 V30 L7 10"/>{}{}"#, dot(7.0, 10.0, 2.6), txt("C", 29.0, 24.0, 11.0)),
         // Breaker with a residual current function (table 2.23 D): both marks on one device. Explained in the legend.
@@ -243,7 +246,7 @@ pub fn name(kind: &str, inline: bool, per_box: u8, opts: &str) -> String {
 /// Every drawing the interface needs whatever the document, by `name`; plus `icon:laying` (laying buttons).
 pub fn all() -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
-    let mut keys: Vec<String> = ["meter", "earth", "earth_switch", "contact", "differential", "circuit", "rcbo", "surge_arrester", "board"].iter().map(|k| k.to_string()).collect();
+    let mut keys: Vec<String> = ["meter", "earth", "earth_switch", "contact", "operator", "differential", "circuit", "rcbo", "surge_arrester", "board"].iter().map(|k| k.to_string()).collect();
     keys.extend(catalog::KINDS.iter().map(|k| k.key.to_string()));
     keys.extend(catalog::CONTROLS.iter().map(|c| format!("control_{}", c.key)));
     keys.extend(catalog::DEVICES.iter().map(|d| format!("device_{}", d.key)));

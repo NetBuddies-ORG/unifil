@@ -88,8 +88,9 @@ pub enum Command {
     /// `None` removes the board device.
     SetDevice { point: Id, device: Option<String> },
     SetSurge { on: bool },
-    /// The cable from the meter to the main board, and the rating of the operator's breaker if known.
-    SetSupply { cable: String, section_x10: u32, laying: String, meter_a: Option<u32> },
+    /// Everything that comes in, set at once (`supply_ok`): the cable from the meter to the main board and, when
+    /// known, the operator's part (street cable, breaker), and the resistance of the earth electrode.
+    SetSupply { supply: Supply },
     /// Makes an empty circuit the feed of a new sub-board named `name`.
     AddBoard { circuit: Id, name: String },
     RenameBoard { board: Id, name: String },
@@ -266,6 +267,25 @@ pub const SECTIONS_X10: [u32; 8] = [15, 25, 40, 60, 100, 160, 250, 350];
 pub const SUPPLY_SECTIONS_X10: [u32; 5] = [60, 100, 160, 250, 350];
 /// Ratings of the operator's breaker at the meter.
 pub const METER_A: [u32; 5] = [25, 32, 40, 50, 63];
+/// Breaking capacities of the operator's breaker, in tenths of kA: at least 6000 A (5.3.5.5 e).
+pub const METER_BREAKING_KA_X10: [u32; 2] = [60, 100];
+/// Highest resistance of the earth electrode accepted, in tenths of an ohm (999,9 ohms): a bound of common
+/// sense, not a rule; the Livre sets none.
+pub const MAX_EARTH_OHM_X10: u32 = 9_999;
+
+/// The supply as a command sets it and as a file must hold it: every value from its list.
+pub fn supply_ok(s: &Supply) -> bool {
+    let cable_ok = |cable: &str, section_x10: u32, laying: &str, conductors: Option<u8>| {
+        catalog::CABLES.contains(&cable) && SUPPLY_SECTIONS_X10.contains(&section_x10) && catalog::laying(laying).is_some() && conductors.is_none_or(|n| CONDUCTORS.contains(&n))
+    };
+    cable_ok(&s.cable, s.section_x10, &s.laying, s.conductors)
+        && s.meter_a.is_none_or(|a| METER_A.contains(&a))
+        && s.fire_class.as_deref().is_none_or(|f| catalog::FIRE_CLASSES.contains(&f))
+        && s.street.as_ref().is_none_or(|t| cable_ok(&t.cable, t.section_x10, &t.laying, t.conductors))
+        && s.meter_breaking_ka_x10.is_none_or(|k| METER_BREAKING_KA_X10.contains(&k))
+        && s.earth_ohm_x10.is_none_or(|r| (1..=MAX_EARTH_OHM_X10).contains(&r))
+}
+
 pub const MAX_BOARDS: usize = 10;
 /// Boards fed one from another below the main board: three levels of sub-boards.
 pub const MAX_BOARD_DEPTH: usize = 3;
@@ -615,15 +635,11 @@ pub fn apply(doc: &mut Document, cmd: &Command) -> Result<(), CoreError> {
             p.device = device.clone();
         }
         Command::SetSurge { on } => doc.surge = *on,
-        Command::SetSupply { cable, section_x10, laying, meter_a } => {
-            let ok = catalog::CABLES.contains(&cable.as_str())
-                && SUPPLY_SECTIONS_X10.contains(section_x10)
-                && catalog::laying(laying).is_some()
-                && meter_a.is_none_or(|a| METER_A.contains(&a));
-            if !ok {
+        Command::SetSupply { supply } => {
+            if !supply_ok(supply) {
                 return Err(CoreError::InvalidValue);
             }
-            doc.supply = Supply { cable: cable.clone(), section_x10: *section_x10, laying: laying.clone(), meter_a: *meter_a };
+            doc.supply = supply.clone();
         }
         Command::AddBoard { circuit, name } => {
             let name = board_name(name)?;
@@ -1402,10 +1418,41 @@ mod tests {
     fn the_supply_cable_is_written_and_checked() {
         let mut doc = Document::new();
         assert_eq!(layout::supply_text(&doc), "XVB 4X10");
-        run(&mut doc, Command::SetSupply { cable: "EXVB".into(), section_x10: 160, laying: "surface".into(), meter_a: Some(40) });
+        let supply = Supply { cable: "EXVB".into(), section_x10: 160, laying: "surface".into(), meter_a: Some(40), ..Supply::default() };
+        run(&mut doc, Command::SetSupply { supply: supply.clone() });
         let scene = layout::unifilaire(&doc, &labels::compute(&doc));
         assert!(scene.texts.iter().any(|t| t.text == "EXVB 4X16") && scene.texts.iter().any(|t| t.text == "In=40A"));
-        assert_eq!(apply(&mut doc, &Command::SetSupply { cable: "EXVB".into(), section_x10: 15, laying: "surface".into(), meter_a: None }), Err(CoreError::InvalidValue));
+        assert_eq!(apply(&mut doc, &Command::SetSupply { supply: Supply { section_x10: 15, ..supply } }), Err(CoreError::InvalidValue));
+    }
+
+    #[test]
+    fn the_whole_supply_is_set_at_once_and_checked() {
+        let mut doc = Document::new();
+        let full = Supply {
+            conductors: Some(4),
+            fire_class: Some("Cca".into()),
+            street: Some(StreetCable { cable: "EXVB".into(), section_x10: 100, conductors: Some(4), laying: "buried".into() }),
+            meter_breaking_ka_x10: Some(100),
+            meter_a: Some(40),
+            earth_ohm_x10: Some(304),
+            ..Supply::default()
+        };
+        run(&mut doc, Command::SetSupply { supply: full.clone() });
+        assert_eq!(doc.supply, full);
+        let bad = [
+            Supply { conductors: Some(7), ..full.clone() },
+            Supply { fire_class: Some("Xca".into()), ..full.clone() },
+            Supply { street: Some(StreetCable { cable: "ABC".into(), ..full.street.clone().unwrap() }), ..full.clone() },
+            Supply { street: Some(StreetCable { laying: "nowhere".into(), ..full.street.clone().unwrap() }), ..full.clone() },
+            Supply { street: Some(StreetCable { section_x10: 15, ..full.street.clone().unwrap() }), ..full.clone() },
+            Supply { meter_breaking_ka_x10: Some(45), ..full.clone() },
+            Supply { earth_ohm_x10: Some(0), ..full.clone() },
+            Supply { earth_ohm_x10: Some(MAX_EARTH_OHM_X10 + 1), ..full.clone() },
+        ];
+        for b in bad {
+            assert_eq!(apply(&mut doc, &Command::SetSupply { supply: b.clone() }), Err(CoreError::InvalidValue), "{b:?}");
+        }
+        assert_eq!(doc.supply, full, "a refused value changes nothing");
     }
 
     #[test]

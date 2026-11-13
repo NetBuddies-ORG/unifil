@@ -128,11 +128,51 @@ pub struct Supply {
     /// Rating of the operator's breaker at the meter, written next to it when known (figure 3.1: "In=32A").
     #[serde(default)]
     pub meter_a: Option<u32>,
+    /// Conductors of the cable from the meter, as written ("4X10"); `None` follows the network.
+    #[serde(default)]
+    pub conductors: Option<u8>,
+    /// Fire class of the cable from the meter, written after it (figure 3.1: "XVB 4X10 Cca"): one of
+    /// `catalog::FIRE_CLASSES`, `None` when not stated.
+    #[serde(default)]
+    pub fire_class: Option<String>,
+    /// The operator's cable from the street to the meter, when stated.
+    #[serde(default)]
+    pub street: Option<StreetCable>,
+    /// Breaking capacity of the operator's breaker at the meter, in tenths of kA (one of
+    /// `command::METER_BREAKING_KA_X10`), when stated. Its poles follow the network.
+    #[serde(default)]
+    pub meter_breaking_ka_x10: Option<u32>,
+    /// Resistance of the earth electrode in tenths of an ohm, as declared by the installer (the approved body
+    /// measures it again, 6.4.5.2), written by the earth when stated. No rule reads it yet.
+    #[serde(default)]
+    pub earth_ohm_x10: Option<u32>,
+}
+
+impl Supply {
+    /// The operator's part (street cable, breaker, meter) is framed on the diagram once one of its details beyond
+    /// the rating is stated; otherwise the meter is drawn alone, as before format 15.
+    pub fn operator_drawn(&self) -> bool {
+        self.street.is_some() || self.meter_breaking_ka_x10.is_some()
+    }
+}
+
+/// The distribution system operator's cable from the street to the meter (outside Livre 1, 1.2.2).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct StreetCable {
+    /// One of `catalog::CABLES`.
+    pub cable: String,
+    /// Cross-section in tenths of mm².
+    pub section_x10: u32,
+    /// Conductors as written; `None` follows the network.
+    #[serde(default)]
+    pub conductors: Option<u8>,
+    /// Key of `catalog::LAYINGS`.
+    pub laying: String,
 }
 
 impl Default for Supply {
     fn default() -> Self {
-        Supply { cable: default_cable(), section_x10: 100, laying: default_laying(), meter_a: None }
+        Supply { cable: default_cable(), section_x10: 100, laying: default_laying(), meter_a: None, conductors: None, fire_class: None, street: None, meter_breaking_ka_x10: None, earth_ohm_x10: None }
     }
 }
 
@@ -684,6 +724,8 @@ pub struct Document {
     pub floors: Vec<Floor>,
 }
 
+/// 15 (13 November 2026): the whole supply (`Supply::street`, `meter_breaking_ka_x10`, `conductors`, `fire_class`,
+/// `earth_ohm_x10`). A format 14 file opens as it was: nothing of it stated, the meter drawn alone.
 /// 14 (12 November 2026): outside walls and partitions (`Wall::kind`, 30 and 10 cm). A format 13 file opens with
 /// partitions only.
 /// 13 (12 November 2026): a picture under a level to trace over (`Floor::background`, and the pictures beside the
@@ -708,7 +750,7 @@ pub struct Document {
 /// level: every point is still to place.
 /// 5 (11 November 2026): socket options on a point. A format 4 file opens as it was: its sockets get the
 /// default options (earth and child protection), which is how they were drawn.
-pub const FORMAT_VERSION: u32 = 14;
+pub const FORMAT_VERSION: u32 = 15;
 
 /// A differential, or a sub-board's feed: what a circuit hangs on, and what a differential sits under.
 #[derive(Clone, Copy, Debug, PartialEq)]

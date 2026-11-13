@@ -17,7 +17,7 @@
   import Unifilaire from './lib/Unifilaire.svelte';
   import CircuitTable from './lib/CircuitTable.svelte';
   import AddSlots, { type Mark } from './lib/AddSlots.svelte';
-  import type { Circuit, Command, Curve, Differential, DifferentialType, Kind, Network, Placed, Point, Reply, Scene, Segment, Target, View, SocketOption } from './lib/types';
+  import type { Circuit, Command, Curve, Differential, DifferentialType, Kind, Network, Placed, Point, Reply, Scene, Segment, Supply, Target, View, SocketOption } from './lib/types';
   import { floorsOf } from './lib/cross';
 
   const BREAKERS = [10, 16, 20, 25, 32, 40, 50, 63, 80, 100];
@@ -25,6 +25,14 @@
   // Arrivée : câble du compteur au tableau principal et disjoncteur du gestionnaire de réseau (command.rs).
   const SUPPLY_SECTIONS = [60, 100, 160, 250, 350];
   const METER_A = [25, 32, 40, 50, 63];
+  /** Pouvoirs de coupure du disjoncteur de branchement, en dixièmes de kA : 6000 A au moins (5.3.5.5 e). */
+  const METER_BREAKING = [60, 100];
+  /** L'arrivée, réglée d'un coup (`set_supply`) : une seule commande, une seule étape à annuler. */
+  function setSupply(change: Partial<Supply>) {
+    if (doc) run({ type: 'set_supply', supply: { ...doc.supply, ...change } });
+  }
+  /** Une résistance tapée, en dixièmes d'ohm (« 30,4 » donne 304), ou rien. */
+  const ohmsX10 = (v: string) => { const n = Math.round(Number(v.replace(',', '.')) * 10); return v.trim() && n > 0 ? n : null; };
   // Protection et câble d'un circuit (command.rs, catalog.rs) : 3 kA au moins dans un logement (5.3.5.5 e).
   const CURVES: Curve[] = ['B', 'C', 'D'];
   const BREAKING = [30, 45, 60, 100];
@@ -1384,29 +1392,79 @@
             </label>
             <label class="chk"><input type="checkbox" checked={doc.surge} onchange={(e) => run({ type: 'set_surge', on: e.currentTarget.checked })} /> {t('surge.add')}</label>
             {@const sp = doc.supply}
+            {@const live = doc.network === 'mono230' ? 2 : doc.network === 'tri230' ? 3 : 4}
             <h3>{t('supply.title')}</h3>
             <label class="f">{t('supply.cable')}
-              <select value={sp.cable} onchange={(e) => run({ type: 'set_supply', cable: e.currentTarget.value, section_x10: sp.section_x10, laying: sp.laying, meter_a: sp.meter_a })}>
+              <select value={sp.cable} onchange={(e) => setSupply({ cable: e.currentTarget.value })}>
                 {#each view.cables as cable}<option value={cable}>{t('cable.' + cable)}</option>{/each}
               </select>
             </label>
             <label class="f">{t('supply.section')}
-              <select value={sp.section_x10} onchange={(e) => run({ type: 'set_supply', cable: sp.cable, section_x10: +e.currentTarget.value, laying: sp.laying, meter_a: sp.meter_a })}>
+              <select value={sp.section_x10} onchange={(e) => setSupply({ section_x10: +e.currentTarget.value })}>
                 {#each SUPPLY_SECTIONS as x}<option value={x}>{section(x)}</option>{/each}
               </select>
             </label>
+            <label class="f">{t('supply.conductors')}
+              <select value={sp.conductors ?? ''} onchange={(e) => setSupply({ conductors: e.currentTarget.value ? +e.currentTarget.value : null })}>
+                <option value="">{t('circuit.conductorsAuto', { n: live })}</option>
+                {#each CONDUCTORS.filter((n) => n >= live) as n}<option value={n}>{n}</option>{/each}
+              </select>
+            </label>
             <label class="f">{t('supply.laying')}
-              <select value={sp.laying} onchange={(e) => run({ type: 'set_supply', cable: sp.cable, section_x10: sp.section_x10, laying: e.currentTarget.value, meter_a: sp.meter_a })}>
+              <select value={sp.laying} onchange={(e) => setSupply({ laying: e.currentTarget.value })}>
                 {#each view.layings as l (l.key)}<option value={l.key}>{t('laying.' + l.key)}</option>{/each}
               </select>
             </label>
+            <label class="f">{t('circuit.fire')}
+              <select value={sp.fire_class ?? ''} onchange={(e) => setSupply({ fire_class: e.currentTarget.value || null })}>
+                <option value="">{t('circuit.fireUnknown')}</option>
+                {#each FIRE_CLASSES as f}<option value={f}>{f}</option>{/each}
+              </select>
+            </label>
+            <h3>{t('supply.operator')}</h3>
             <label class="f">{t('supply.meter')}
-              <select value={sp.meter_a ?? ''} onchange={(e) => run({ type: 'set_supply', cable: sp.cable, section_x10: sp.section_x10, laying: sp.laying, meter_a: e.currentTarget.value ? +e.currentTarget.value : null })}>
+              <select value={sp.meter_a ?? ''} onchange={(e) => setSupply({ meter_a: e.currentTarget.value ? +e.currentTarget.value : null })}>
                 <option value="">{t('supply.meterUnknown')}</option>
                 {#each METER_A as a}<option value={a}>{a} A</option>{/each}
               </select>
             </label>
+            <label class="f">{t('supply.breaking')}
+              <select value={sp.meter_breaking_ka_x10 ?? ''} onchange={(e) => setSupply({ meter_breaking_ka_x10: e.currentTarget.value ? +e.currentTarget.value : null })}>
+                <option value="">{t('supply.meterUnknown')}</option>
+                {#each METER_BREAKING as k}<option value={k}>{k * 100} A</option>{/each}
+              </select>
+            </label>
+            <label class="f">{t('supply.street')}
+              <select value={sp.street?.cable ?? ''} onchange={(e) => { const cable = e.currentTarget.value; setSupply({ street: cable ? { cable, section_x10: sp.street?.section_x10 ?? sp.section_x10, conductors: sp.street?.conductors ?? null, laying: sp.street?.laying ?? 'buried' } : null }); }}>
+                <option value="">{t('supply.meterUnknown')}</option>
+                {#each view.cables as cable}<option value={cable}>{t('cable.' + cable)}</option>{/each}
+              </select>
+            </label>
+            {#if sp.street}
+              {@const st = sp.street}
+              <label class="f">{t('supply.streetSection')}
+                <select value={st.section_x10} onchange={(e) => setSupply({ street: { ...st, section_x10: +e.currentTarget.value } })}>
+                  {#each SUPPLY_SECTIONS as x}<option value={x}>{section(x)}</option>{/each}
+                </select>
+              </label>
+              <label class="f">{t('supply.streetConductors')}
+                <select value={st.conductors ?? ''} onchange={(e) => setSupply({ street: { ...st, conductors: e.currentTarget.value ? +e.currentTarget.value : null } })}>
+                  <option value="">{t('circuit.conductorsAuto', { n: live })}</option>
+                  {#each CONDUCTORS.filter((n) => n >= live) as n}<option value={n}>{n}</option>{/each}
+                </select>
+              </label>
+              <label class="f">{t('supply.streetLaying')}
+                <select value={st.laying} onchange={(e) => setSupply({ street: { ...st, laying: e.currentTarget.value } })}>
+                  {#each view.layings as l (l.key)}<option value={l.key}>{t('laying.' + l.key)}</option>{/each}
+                </select>
+              </label>
+            {/if}
             <p class="muted">{t('supply.help')}</p>
+            <h3>{t('supply.earthTitle')}</h3>
+            <label class="f">{t('supply.earth')}
+              <input type="text" inputmode="decimal" maxlength="6" placeholder={t('supply.earthUnknown')} value={sp.earth_ohm_x10 === null ? '' : String(sp.earth_ohm_x10 / 10).replace('.', ',')} onchange={(e) => setSupply({ earth_ohm_x10: ohmsX10(e.currentTarget.value) })} />
+            </label>
+            <p class="muted">{t('supply.earthHelp')}</p>
           {:else if selected?.t === 'surge' && doc.surge}
             <h2>{t('target.surge')}</h2>
             <p class="muted">{t('surge.where')}</p>
