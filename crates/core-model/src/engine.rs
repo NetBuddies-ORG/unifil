@@ -557,6 +557,57 @@ mod tests {
     }
 
     #[test]
+    fn a_point_added_on_the_plan_joins_its_circuit_and_one_undo_takes_it_off_both_views() {
+        let mut e = engine();
+        show(&mut e, Screen::Plan);
+        let c = add_circuit(&mut e);
+        e.handle(Request::Apply { command: Command::AddPoint { circuit: c, kind: "socket".into() } }).unwrap();
+        let floor = e.document().floors[0].id;
+        let before = e.document().clone();
+        let socket = Command::AddPointOnPlan { circuit: c, kind: "socket".into(), floor, x: 200, y: 100, angle: 90 };
+        e.handle(Request::Apply { command: socket }).unwrap();
+        let point = e.document().circuits[0].points[1].id;
+        assert_eq!(e.document().circuits[0].points[1].kind, "socket", "at the end of its circuit");
+        let plan = &e.view().plans[0];
+        assert_eq!((plan.items.len(), plan.items[0].what, plan.items[0].angle), (1, Placed::Point { point }, 90));
+        assert_eq!((plan.items[0].label.as_str(), e.view().labels.points[&point].as_str()), ("A2", "A2"), "the same label in both views");
+        assert!(!plan.to_place.iter().any(|t| t.what == Placed::Point { point }), "nothing left to place for it");
+        // What hangs on a wall says so before the point exists; a ceiling light does not.
+        assert_eq!(plan.kind_mounts.get("socket"), plan.items[0].mount.as_ref());
+        assert!(!plan.kind_mounts.contains_key("light"));
+        e.handle(Request::Undo).unwrap();
+        assert_eq!(e.document(), &before, "one step: the point and its symbol go together");
+
+        // A light comes with its switch, which is left to place.
+        let light = Command::AddPointOnPlan { circuit: c, kind: "light".into(), floor, x: 300, y: 300, angle: 0 };
+        e.handle(Request::Apply { command: light }).unwrap();
+        let lamp = e.document().circuits[0].points[1].id;
+        assert!(e.view().plans[0].to_place.iter().any(|t| t.what == Placed::Control { point: lamp }));
+
+        // Refused, nothing changes: outside the plan, a bad angle, an unknown kind, level or circuit, the feed of a sub-board.
+        let after = e.document().clone();
+        let refused = |circuit: Id, kind: &str, floor: Id, x: i32, angle: u16| Command::AddPointOnPlan { circuit, kind: kind.into(), floor, x, y: 100, angle };
+        for (cmd, code) in [
+            (refused(c, "socket", floor, -1, 0), CoreError::InvalidValue),
+            (refused(c, "socket", floor, 100, 360), CoreError::InvalidValue),
+            (refused(c, "nothing", floor, 100, 0), CoreError::UnknownKind),
+            (refused(c, "socket", 9_999, 100, 0), CoreError::UnknownPlanItem),
+            (refused(9_999, "socket", floor, 100, 0), CoreError::UnknownCircuit),
+        ] {
+            assert_eq!(e.handle(Request::Apply { command: cmd }).unwrap_err(), code);
+            assert_eq!(e.document(), &after);
+        }
+        let feed = add_circuit(&mut e);
+        e.handle(Request::Apply { command: Command::AddBoard { circuit: feed, name: "Garage".into() } }).unwrap();
+        let fed = e.document().clone();
+        assert_eq!(e.handle(Request::Apply { command: refused(feed, "socket", floor, 100, 0) }).unwrap_err(), CoreError::BoardInUse);
+        assert_eq!(e.document(), &fed);
+        // The request travels as JSON like any other command.
+        let reply = e.dispatch(&format!(r#"{{"op":"apply","command":{{"type":"add_point_on_plan","circuit":{c},"kind":"wall_light","floor":{floor},"x":50,"y":50}}}}"#));
+        assert!(reply.contains("\"ok\":true"), "{reply}");
+    }
+
+    #[test]
     fn a_single_point_takes_the_letter_alone() {
         let mut e = engine();
         let c = add_circuit(&mut e);

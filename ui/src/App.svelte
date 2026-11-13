@@ -1296,7 +1296,7 @@
   <Project meta={doc.meta} address={view?.address ?? ""} {run} onnext={() => (step = 'installation')} target={bridge.target} {fileName} {message} onsavecopy={saveCopy} onsavetemplate={saveTemplate} />
 {:else if step === 'plan'}
   <Plan {view} {run} {message} bind:floorId={planFloor} {selected} onselect={(target) => (selected = target)} onshow={showInSchema}
-    arrive={planPlace} onplaced={() => (planPlace = null)}
+    arrive={planPlace} onplaced={() => (planPlace = null)} onadded={(key) => { pushRecentKind(key); recent = recentKinds(); }}
     background={(floor, data) => send({ op: 'background', floor, data })}
     picture={async (key) => (await bridge!.send({ op: 'picture', key })).file ?? ''} />
 {:else if step === 'dossier'}
