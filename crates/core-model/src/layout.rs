@@ -467,10 +467,10 @@ struct SupplyGeo {
     operator: Option<OperatorGeo>,
 }
 
-/// The operator's part, left of the supply cable: the street cable from the block's left edge, then a dashed
-/// frame around the operator's breaker (a contact on the line, its texts under it) and the meter.
+/// The operator's part, left of the supply cable, in a dashed frame: the street cable, the operator's breaker (a
+/// contact on the line, its texts under it) and the meter. The line comes in from the block's left edge.
 struct OperatorGeo {
-    /// Where the street cable meets the frame, which starts there.
+    /// Left edge of the frame.
     frame_left: f32,
     /// Right edge of the frame, just after the meter.
     frame_right: f32,
@@ -480,6 +480,9 @@ struct OperatorGeo {
     meter: f32,
 }
 
+/// Left edge of the operator's frame, and where the street cable's laying marks stand inside it.
+const FRAME_LEFT: f32 = 4.0;
+const STREET_X: f32 = 8.0;
 /// Top and bottom of the operator's frame.
 const FRAME_TOP: f32 = Y_SUPPLY - 22.0;
 const FRAME_BOTTOM: f32 = Y_SUPPLY + 40.0;
@@ -488,15 +491,14 @@ fn operator_geo(doc: &Document) -> Option<OperatorGeo> {
     if !doc.supply.operator_drawn() {
         return None;
     }
-    let street_w = doc.supply.street.as_ref().map_or(14.0, |st| (text_w(&street_text(doc, st)) + 14.0).max(48.0));
-    let frame_left = 4.0 + street_w;
-    let breaker = frame_left + 2.0;
+    // The street cable, its text from `STREET_X + 4`, then the breaker; without it, the breaker comes first.
+    let breaker = doc.supply.street.as_ref().map_or(FRAME_LEFT + 4.0, |st| STREET_X + (text_w(&street_text(doc, st)) + 14.0).max(48.0) + 2.0);
     let texts_w = meter_breaker_texts(doc).iter().map(|t| text_w(t)).fold(0.0, f32::max);
     // The meter after the breaker's contact, the network written under it (centred) clear of the breaker's texts.
     let half_network = text_w(doc.network.text()) / 2.0;
     let meter = (breaker + 36.0).max(breaker + 8.0 + texts_w + 6.0 + half_network - 20.0);
     let frame_right = (meter + 37.0).max(meter + 20.0 + half_network + 4.0);
-    Some(OperatorGeo { frame_left, frame_right, breaker, meter })
+    Some(OperatorGeo { frame_left: FRAME_LEFT, frame_right, breaker, meter })
 }
 
 fn supply_geo(doc: &Document) -> SupplyGeo {
@@ -700,17 +702,17 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
             // differential in line when it is the only head.
             symbol(&mut s, x0 + geo.meter, Y_SUPPLY - 20.0, 1.0, "meter");
             if let Some(op) = &geo.operator {
-                // The operator's part: the street cable with its laying marks and its text, then, framed in dashes,
-                // the operator's breaker (a contact on the line, its texts under it) and the meter.
+                // The operator's part, framed in dashes: the street cable with its laying marks and its text, the
+                // operator's breaker (a contact on the line, its texts under it) and the meter.
                 let (fl, fr_, bx) = (x0 + op.frame_left, x0 + op.frame_right, x0 + op.breaker);
-                wire(&mut s, x0 + 4.0, Y_SUPPLY, bx + 5.0, Y_SUPPLY, "wire");
+                wire(&mut s, x0, Y_SUPPLY, bx + 5.0, Y_SUPPLY, "wire");
                 if let Some(st) = &doc.supply.street {
                     let laying = catalog::laying(&st.laying);
                     if let Some(l) = laying {
-                        s.symbols.push(Symbol { x: x0 + 4.0, y: Y_SUPPLY - 26.0, scale: 1.0, kind: format!("laying_{}", l.key), inline: false, per_box: 1, vertical: false, opts: String::new() });
+                        s.symbols.push(Symbol { x: x0 + STREET_X, y: Y_SUPPLY - 26.0, scale: 1.0, kind: format!("laying_{}", l.key), inline: false, per_box: 1, vertical: false, opts: String::new() });
                     }
                     let y = if laying.is_some_and(|l| !l.below) { Y_SUPPLY + 14.0 } else { Y_SUPPLY - 6.0 };
-                    text(&mut s, x0 + 8.0, y, street_text(doc, st), "start", false, false);
+                    text(&mut s, x0 + STREET_X + 4.0, y, street_text(doc, st), "start", false, false);
                 }
                 symbol(&mut s, bx, Y_SUPPLY - 20.0, 1.0, "contact");
                 for (i, t) in meter_breaker_texts(doc).into_iter().enumerate() {
@@ -1432,11 +1434,12 @@ mod tests {
         assert!(breaker.x + 35.0 <= meter.x + 7.0 && poles.x + text_w(&poles.text) < meter.x + 7.0 && capacity.y < poles.y);
         assert!(meter.x + 33.0 < cable.x && cable.x + text_w(&cable.text) < head.x);
         assert!(scene.symbols.iter().any(|s| s.kind == "laying_buried" && s.x < breaker.x), "the street cable's laying marks");
-        // The dashed frame holds the breaker and the meter, not the street cable nor the supply cable.
+        // The dashed frame holds the street cable, the breaker and the meter, not the supply cable.
         let dashes: Vec<&Line> = scene.lines.iter().filter(|l| l.y1 == FRAME_TOP && l.y2 == FRAME_TOP).collect();
         let (left, right) = (dashes.iter().map(|l| l.x1.min(l.x2)).fold(f32::MAX, f32::min), dashes.iter().map(|l| l.x1.max(l.x2)).fold(0.0, f32::max));
         assert!(dashes.len() > 5, "dashes, not a line");
-        assert!(left > street.x + text_w(&street.text) - 1.0 && left < breaker.x + 5.0 && right > meter.x + 33.0 && right < cable.x);
+        assert!(left < street.x && left < scene.symbols.iter().find(|s| s.kind == "laying_buried").unwrap().x + 5.0 && right > meter.x + 33.0 && right < cable.x);
+        assert!(scene.lines.iter().any(|l| l.y1 == Y_SUPPLY && l.x1 < left), "the line comes in from outside the frame");
         assert!(scene.legend.contains(&String::from("operator")), "explained in the legend (3.1.2.1 a)");
         // The network, under the meter, clear of the breaker's texts and inside the frame, whatever the network.
         for network in [Network::Mono230, Network::Tri400N] {
