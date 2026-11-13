@@ -32,6 +32,8 @@ Deux niveaux peuvent porter le même nom : le cœur ne l'interdit pas (un fichie
 
 **Écran** (`ui/src/lib/Plan.svelte`). Une barre de niveaux sous les outils (depuis le 12 novembre 2026, la seule barre du haut, les niveaux en bascule : `docs/04-ux.md`, « Écran Plan ») : un onglet par niveau, « Ajouter un niveau », puis pour le niveau affiché « Renommer », « Descendre », « Monter », « Supprimer ce niveau ». Le niveau affiché est un état de l'écran, pas du document : en changer n'est pas une commande. Ajout, renommage et suppression s'ouvrent dans la barre, jamais dans une fenêtre (`docs/04-ux.md`). La suppression d'un niveau qui porte des murs ou des symboles dit d'abord ce qui part ; un niveau vide part sans question.
 
+**Niveau ouvert à l'arrivée** (13 novembre 2026, sélection croisée, `docs/04-ux.md`, « Écran Plan »). Si un point ou un tableau est choisi en arrivant sur le plan, c'est le premier niveau qui porte un de ses symboles qui s'ouvre. Sinon, c'est le premier niveau, comme avant. `App.svelte` le décide avant de changer d'étape (`openStep`), pour qu'une seule requête `show` parte.
+
 **Fichier.** Format inchangé (11) : la liste des niveaux et leurs noms existaient déjà, `file::validate` les contrôlait déjà (1 à 20 niveaux, nom de 60 caractères au plus). Un modèle personnel ne garde toujours qu'un niveau vide.
 
 ## Alternatives écartées

@@ -59,7 +59,7 @@ Ce que le prototype fait, sur les deux cibles avec le même cœur et la même in
 - repérage automatique, annulation et rétablissement ;
 - règles RGIE référencées, affichées dans la barre d'état sous le schéma ;
 - options d'une prise (contact de terre, sécurité enfant, étanche, interrupteur intégré) : le symbole suit à l'écran et dans le PDF, une prise sans terre est signalée, une combinaison hors tableau officiel passe en légende ;
-- plan de position (`docs/adr/0009-plan-de-position.md`) : un niveau, murs tracés segment par segment avec leur mesure, noms de pièces, liste « À placer » tenue par le cœur (tableau, points, interrupteurs), mêmes repères que l'unifilaire, signalement de ce qui reste à placer ;
+- plan de position (`docs/adr/0009-plan-de-position.md`) : un niveau, murs tracés segment par segment avec leur mesure, noms de pièces, liste « À placer » tenue par le cœur (tableau, points, interrupteurs), mêmes repères que l'unifilaire, signalement de ce qui reste à placer, sélection croisée avec l'unifilaire (« Voir sur le plan », « Voir dans le schéma ») ;
 - dossier paginé (A4 ou A3) : feuilles du schéma, légende, liste des circuits, plan de position à une échelle ronde, cartouche ; composé par le cœur et exporté en PDF vectoriel par le cœur, identique à l'aperçu (`docs/adr/0004-pdf-vectoriel.md`) ;
 - offre appliquée par le cœur (`docs/adr/0008-licence.md`) : version web gratuite, sans limite, avec la mention « Non valable pour le contrôle » sur chaque feuille ; desktop en offre gratuite tant qu'aucune licence n'est collée dans Réglages > « Ma licence » (clé signée, vérifiée sans réseau ; les clés s'émettent avec l'outil `unifil-license`, aucune clé de signature de production n'existe encore) ;
 - sous-tableaux alimentés par un circuit d'un autre tableau, sur trois niveaux, une feuille par tableau dans le dossier, et câble d'arrivée du compteur au tableau principal (`docs/adr/0010-tableaux.md`) ;
@@ -72,7 +72,7 @@ Vérifié : version web manipulée dans le navigateur ; version desktop compilé
 Ce qui reste à porter depuis la maquette :
 
 - polices embarquées dans le PDF (PDF/A), dossier dans une autre langue que l'interface ;
-- plan de position : sélection croisée avec l'unifilaire ; PDF d'architecte en fond de plan ;
+- plan de position : PDF d'architecte en fond de plan ;
 - récupération après plantage (journal des commandes) ; IndexedDB et rappel d'exporter côté web ;
 - circuits tout faits et réglages rapides ;
 - prise commandée par un interrupteur séparé, raccourcis de bibliothèque (« Prise étanche »…), texte libre ;
