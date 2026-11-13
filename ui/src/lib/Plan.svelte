@@ -5,7 +5,7 @@
   import { untrack } from 'svelte';
   import { t } from './i18n';
   import { drawings } from './symbols.svelte';
-  import { planListOpen, setPlanListOpen } from './prefs';
+  import { planListOpen, recentKinds, setPlanListOpen } from './prefs';
   import { FileError } from './bridge';
   import { shrink } from './picture';
   import { placedIs, placedTarget } from './cross';
@@ -15,17 +15,18 @@
   // `background` : met une image sous un niveau (requête `background`) ; `picture` : l'adresse `data:` d'une image gardée.
   // Sélection croisée : `selected` est l'élément choisi des deux étapes, tenu par `App.svelte` ; `onselect` le change,
   // `onshow` ouvre le schéma sur lui. `arrive` : ce qu'on prend dans « À placer » en arrivant (`onplaced` une fois pris).
-  let { view, run, message, floorId = $bindable(null), background, picture, selected, onselect, onshow, arrive, onplaced }: {
+  // `onadded` : un point vient d'être ajouté depuis le plan (« utilisés récemment », partagé avec l'étape Installation).
+  let { view, run, message, floorId = $bindable(null), background, picture, selected, onselect, onshow, arrive, onplaced, onadded }: {
     view: View; run: (command: Command) => Promise<boolean>; message: string; floorId?: number | null;
     background: (floor: number, data: string) => Promise<boolean>; picture: (key: string) => Promise<string>;
     selected: Target | null; onselect: (target: Target | null) => void; onshow: (target: Target) => void;
-    arrive: Placed | null; onplaced: () => void;
+    arrive: Placed | null; onplaced: () => void; onadded: (kind: string) => void;
   } = $props();
 
   /** Limites du cœur (`PLAN_MAX_CM`, `MIN_WALL_CM`) et pas de l'aimantation, en centimètres. */
   const MAX = 10_000, MIN_WALL = 10, GRID = 10;
   type P = { x: number; y: number };
-  type Tool = 'select' | 'wall' | 'partition' | OpeningKind | 'stair' | 'room' | 'furniture' | 'calibrate' | 'adjust';
+  type Tool = 'select' | 'wall' | 'partition' | OpeningKind | 'stair' | 'room' | 'furniture' | 'point' | 'calibrate' | 'adjust';
   /** Où un symbole se pose : son centre et son angle (degrés, sens horaire). */
   type Spot = P & { angle: number };
   /** Un emplacement d'ouverture sur un mur, pour l'aperçu : le cœur le recalcule à la commande. */
@@ -101,6 +102,29 @@
   let armed = $state<Placed | null>(null);
   /** Le meuble que l'outil « furniture » pose. */
   let furnitureKey = $state<string | null>(null);
+
+  // Ajouter un point depuis le plan : l'outil « point » pose à chaque clic un nouveau point du type `adding`, au bout
+  // du circuit choisi (`add_point_on_plan`, une seule étape d'annulation). Une lampe arrive avec son interrupteur :
+  // il est pris aussitôt (`armed`), puis l'outil revient à la lampe.
+  let adding = $state<string | null>(null);
+  /** Le circuit choisi dans la section ; celui d'un point choisi le remplace (voir l'effet plus bas). */
+  let addCircuit = $state<number | null>(null);
+  let addQuery = $state('');
+  let recent = $state(recentKinds());
+  const ADD_CATEGORIES = ['sockets', 'lighting', 'kitchen', 'heating', 'energy', 'other'];
+  /** Les circuits qui reçoivent des points, dans l'ordre de leurs lettres : jamais le départ d'un sous-tableau. */
+  const pointCircuits = $derived.by(() => {
+    const feeds = new Set(view.document.boards.map((b) => b.feed));
+    const letter = (id: number) => view.labels.circuits[String(id)] ?? '';
+    return view.document.circuits.filter((c) => !feeds.has(c.id))
+      .map((c) => ({ id: c.id, letter: letter(c.id), name: c.name }))
+      .sort((a, b) => a.letter.length - b.letter.length || a.letter.localeCompare(b.letter));
+  });
+  const addTarget = $derived(pointCircuits.find((c) => c.id === addCircuit) ?? pointCircuits[0] ?? null);
+  const circuitText = (c: { letter: string; name: string }) => (c.name.trim() ? t('plan.add.circuitOption', { letter: c.letter, name: c.name }) : t('plan.add.circuitUnnamed', { letter: c.letter }));
+  const addNorm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  const addHits = $derived(addQuery.trim() ? view.catalog.filter((k) => addNorm(t('kind.' + k.key)).includes(addNorm(addQuery.trim()))).map((k) => k.key) : []);
+  const addRecent = $derived(recent.filter((key) => view.catalog.some((k) => k.key === key)));
 
   // Fond de plan (docs/adr/0018-fond-de-plan.md) : l'image, demandée une fois au cœur par sa clé ; masquée par niveau,
   // pour cette session seulement ; deux points et une longueur pour la mettre à l'échelle.
@@ -207,6 +231,15 @@
     const first = plan.items.find((i) => placedIs(i.what, target));
     if (first) sel = { t: 'item', id: first.id };
   });
+  // Un point choisi (sur le plan ou le schéma) propose son circuit pour le prochain ajout.
+  $effect(() => {
+    const want = target;
+    if (want?.t !== 'point') return;
+    untrack(() => {
+      const c = view.document.circuits.find((x) => x.points.some((p) => p.id === want.id));
+      if (c && pointCircuits.some((x) => x.id === c.id)) addCircuit = c.id;
+    });
+  });
   // « Placer sur le plan » depuis l'unifilaire : l'élément est pris dans « À placer », prêt à poser d'un clic.
   $effect(() => {
     const want = arrive;
@@ -223,6 +256,7 @@
     : isWall(tool) ? t(wallFrom ? 'plan.hint.wallNext' : 'plan.hint.wall') : tool === 'room' ? t('plan.hint.room')
     : isOpening(tool) ? t('plan.hint.opening', { name: t('plan.opening.' + tool) }) : tool === 'stair' ? t('plan.hint.stair')
     : tool === 'furniture' && furnitureKey ? t('plan.hint.furniture', { name: t('furniture.' + furnitureKey) })
+    : tool === 'point' && adding && addTarget ? t('plan.hint.add', { name: t('kind.' + adding), circuit: addTarget.letter }) + (plan?.kind_mounts[adding] ? ' ' + t('plan.hint.stick') : '')
     : tool === 'calibrate' ? t(!gauge ? 'plan.hint.calibrate1' : !gauge.b ? 'plan.hint.calibrate2' : 'plan.hint.calibrate3')
     : tool === 'adjust' ? t('plan.hint.adjust') : t('plan.hint.select'));
   const path = (lines: Stroke[]) => lines.map((l) => 'M' + l.map((p) => p.join(' ')).join('L')).join('');
@@ -334,7 +368,24 @@
     const index = plan.to_place.findIndex((e) => same(e.what, what));
     if (!(await run({ type: 'place', floor: plan.floor, what, x: spot.x, y: spot.y, angle: spot.angle })) || !armed) return;
     const list = current()?.to_place ?? [];
+    // L'interrupteur d'une lampe qu'on vient d'ajouter : une fois posé, l'outil revient à la lampe.
+    if (tool === 'point') { armed = list.some((e) => same(e.what, what)) ? what : null; return; }
     armed = list.some((e) => same(e.what, what)) ? what : (list[Math.min(Math.max(index, 0), list.length - 1)]?.what ?? null);
+  }
+
+  /** Ajoute un point du type pris au bout du circuit choisi, posé ici ; il devient l'élément choisi des deux étapes. */
+  async function addPoint(kind: string, spot: Spot) {
+    const circuit = addTarget?.id;
+    if (!plan || circuit === undefined) return;
+    if (!(await run({ type: 'add_point_on_plan', circuit, kind, floor: plan.floor, x: spot.x, y: spot.y, angle: spot.angle }))) return;
+    addCircuit = circuit;
+    // « Utilisés récemment » ne se relit qu'à l'ouverture de la section : la liste ne bouge pas sous la main.
+    onadded(kind);
+    const added = view.document.circuits.find((c) => c.id === circuit)?.points.at(-1);
+    if (!added) return;
+    onselect({ t: 'point', id: added.id });
+    const what: Placed = { t: 'control', point: added.id };
+    if (current()?.to_place.some((e) => same(e.what, what))) armed = what;
   }
 
   const startPan = (e: PointerEvent) => { drag = { t: 'pan', x0: e.clientX, y0: e.clientY, cx: cam!.x, cy: cam!.y }; };
@@ -362,6 +413,8 @@
       else if (Math.hypot(q.x - gauge.a.x, q.y - gauge.a.y) >= MIN_WALL) gauge = { ...gauge, b: q };
     } else if (tool === 'adjust' && bg) {
       drag = { t: 'background', x0: p.x, y0: p.y, bx: bg.x, by: bg.y, x: bg.x, y: bg.y, moved: false };
+    } else if (tool === 'point' && adding) {
+      await addPoint(adding, stick(p, plan.kind_mounts[adding] ?? null, e.shiftKey));
     } else if (tool === 'furniture' && furnitureKey) {
       // Comme l'escalier : le meuble posé est aussitôt choisi, sa taille et son sens se règlent dans la fiche.
       if (await run({ type: 'add_furniture', floor: plan.floor, kind: furnitureKey, x: grid(p.x), y: grid(p.y) })) {
@@ -435,7 +488,8 @@
     }
     const on = inside(e);
     hover = !on ? null : isWall(tool) && !armed ? snapWall(p, wallFrom, e.shiftKey).p : { x: grid(p.x), y: grid(p.y) };
-    ghost = on && armedEntry ? stick(p, armedEntry.mount, e.shiftKey) : null;
+    ghost = !on ? null : armedEntry ? stick(p, armedEntry.mount, e.shiftKey)
+      : tool === 'point' && adding && plan ? stick(p, plan.kind_mounts[adding] ?? null, e.shiftKey) : null;
     aim = on && !armed && isOpening(tool) ? slotAt(p, WIDTHS[tool]) : null;
   }
 
@@ -466,14 +520,14 @@
     if (skipClick) return;
     if (chosen === null) chosen = open;
     armed = same(entry.what, armed) ? null : entry.what;
-    tool = 'select'; wallFrom = null; naming = null; sel = null;
+    tool = 'select'; adding = null; wallFrom = null; naming = null; sel = null;
     share(null);
   }
   function choose(next: Tool, key: string | null = null) {
     // La section ouverte d'office ne change plus sous la main dès qu'on prend un outil (sinon tracer le premier mur
     // refermait « Murs et pièces » au profit de « À placer »).
     if (chosen === null) chosen = open;
-    tool = next; furnitureKey = key; gauge = null; armed = null; wallFrom = null; naming = null; aim = null; ghost = null;
+    tool = next; furnitureKey = next === 'furniture' ? key : null; adding = next === 'point' ? key : null; gauge = null; armed = null; wallFrom = null; naming = null; aim = null; ghost = null;
     if (next !== 'select') sel = null;
   }
 
@@ -541,7 +595,7 @@
 
   // Colonne de gauche, comme la bibliothèque de l'étape Installation : des sections repliables, une seule
   // ouverte à la fois. Un clic sur une ligne prend l'outil ou l'élément ; « Sélectionner » est l'état par défaut.
-  type Group = 'place' | 'background' | 'build' | 'openings' | 'furniture';
+  type Group = 'place' | 'add' | 'background' | 'build' | 'openings' | 'furniture';
   const GROUPS: { key: Exclude<Group, 'place'>; tools: Tool[] }[] = [
     { key: 'build', tools: ['wall', 'partition', 'stair', 'room'] },
     { key: 'openings', tools: ['door', 'window', 'garage'] },
@@ -550,10 +604,11 @@
   /** La section ouverte ; `null` : celle qui sert d'abord (les murs d'un niveau vide, sinon « À placer »). */
   let chosen = $state<Group | '' | null>(null);
   const open = $derived(chosen ?? (floor && !floor.walls.length && !floor.placements.length ? 'build' : 'place'));
-  const toggle = (g: Group) => { chosen = open === g ? '' : g; };
+  const toggle = (g: Group) => { chosen = open === g ? '' : g; if (chosen === 'add') recent = recentKinds(); };
   /** Reprendre l'outil déjà pris revient à « Sélectionner », comme Échap. */
   const pickTool = (name: Tool) => choose(tool === name && !armed ? 'select' : name);
   const pickFurniture = (c: FurnitureChoice) => (tool === 'furniture' && furnitureKey === c.key ? choose('select') : choose('furniture', c.key));
+  const pickKind = (key: string) => (tool === 'point' && adding === key && !armed ? choose('select') : choose('point', key));
   const fold = (value: boolean) => { listOpen = value; setPlanListOpen(value); };
 </script>
 
@@ -692,6 +747,44 @@
                 <p class="done"><i></i>{t('plan.allPlaced')}</p>
               {/each}
               {#if !view.document.circuits.some((c) => c.points.length)}<p class="note">{t('plan.nothing')}</p>{/if}
+            {/if}
+          </section>
+          <!-- Ajouter un point : le type, puis un clic sur le plan ; le circuit est choisi d'avance (docs/04-ux.md). -->
+          <section>
+            <button class="cat" class:open={open === 'add'} aria-expanded={open === 'add'} onclick={() => toggle('add')}>
+              <svg class="chev" class:open={open === 'add'} viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>{t('plan.group.add')}
+            </button>
+            {#if open === 'add'}
+              {#if !addTarget}
+                <p class="note">{t('plan.add.noCircuit')}</p>
+              {:else}
+                <p class="note">{t('plan.add.note')}</p>
+                <label class="field">{t('plan.add.circuit')}
+                  <select value={addTarget.id} onchange={(e) => (addCircuit = Number(e.currentTarget.value))}>
+                    {#each pointCircuits as c (c.id)}<option value={c.id}>{circuitText(c)}</option>{/each}
+                  </select>
+                </label>
+                <input class="field search" type="search" bind:value={addQuery} placeholder={t('library.search')} aria-label={t('library.search')} />
+                {#snippet kindRow(key: string)}
+                  {@const on = tool === 'point' && adding === key}
+                  <button class="row tool" class:on aria-pressed={on} onclick={() => pickKind(key)}>
+                    <svg viewBox="0 0 40 40" aria-hidden="true"><g class="sy">{@html draw(key)}</g></svg>
+                    <span class="what">{t('kind.' + key)}</span>
+                  </button>
+                {/snippet}
+                {#if addQuery.trim()}
+                  {#each addHits as key (key)}{@render kindRow(key)}{:else}<p class="note">{t('library.none')}</p>{/each}
+                {:else}
+                  {#if addRecent.length}
+                    <h3>{t('pop.recent')}</h3>
+                    {#each addRecent as key (key)}{@render kindRow(key)}{/each}
+                  {/if}
+                  {#each ADD_CATEGORIES as cat (cat)}
+                    <h3>{t('category.' + cat)}</h3>
+                    {#each view.catalog.filter((k) => k.category === cat) as k (k.key)}{@render kindRow(k.key)}{/each}
+                  {/each}
+                {/if}
+              {/if}
             {/if}
           </section>
           <section>
@@ -866,12 +959,13 @@
             <circle class="dot" cx={gauge.a.x} cy={gauge.a.y} r={px(5)} />
             {#if gauge.b}<circle class="dot" cx={gauge.b.x} cy={gauge.b.y} r={px(5)} />{/if}
           {/if}
-          {#if armedEntry && ghost && !drag}
-            <g class="sy ghost" transform="translate({ghost.x - size / 2} {ghost.y - size / 2}) scale({size / 40}) rotate({ghost.angle} 20 20)" style="stroke-width: {Math.max(1.6, (1.4 * 40) / (size * cam.k))}">{@html draw(armedEntry.drawing)}</g>
+          {#if ghost && !drag && (armedEntry || (tool === 'point' && adding))}
+            <!-- Un nouveau point porte le dessin de son type (`symbols::name` : « socket » pour une prise neuve). -->
+            <g class="sy ghost" transform="translate({ghost.x - size / 2} {ghost.y - size / 2}) scale({size / 40}) rotate({ghost.angle} 20 20)" style="stroke-width: {Math.max(1.6, (1.4 * 40) / (size * cam.k))}">{@html draw(armedEntry?.drawing ?? adding ?? '')}</g>
           {/if}
         </svg>
 
-        {#if !plan.walls.length && !plan.items.length && !plan.rooms.length && !plan.stairs.length && !plan.furniture.length && !(bg && !bgHidden) && !wallFrom && !armed}
+        {#if !plan.walls.length && !plan.items.length && !plan.rooms.length && !plan.stairs.length && !plan.furniture.length && !(bg && !bgHidden) && !wallFrom && !armed && tool !== 'point'}
           <div class="empty"><b>{t('plan.empty')}</b><span>{t('plan.emptyText')}</span></div>
         {/if}
 
@@ -1104,6 +1198,11 @@
   .done, .note { margin: 8px; font-size: 13px; color: var(--muted); }
   .done { display: flex; align-items: center; gap: 8px; color: var(--text-2); font-weight: 500; }
   .done i { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+  /* Section « Ajouter un point » : le circuit, la recherche, puis les types par catégorie. */
+  .field { display: flex; flex-direction: column; gap: 4px; margin: 4px 8px 8px; font-size: 13px; color: var(--text-2); }
+  .field select { min-height: 32px; }
+  .search { display: block; width: calc(100% - 16px); min-height: 32px; box-sizing: border-box; }
+  .rows h3 { margin: 12px 8px 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
 
   .stage { position: relative; min-height: 0; overflow: hidden; background: var(--paper); touch-action: none; user-select: none; }
   .stage.draw { cursor: crosshair; }

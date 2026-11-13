@@ -134,6 +134,17 @@ pub enum Command {
         #[serde(default)]
         angle: u16,
     },
+    /// A new point of `kind` at the end of `circuit` (like `AddPoint`), with its first symbol put on the plan
+    /// (like `Place`): one step, undone at once. A light comes with its switch, left to place.
+    AddPointOnPlan {
+        circuit: Id,
+        kind: String,
+        floor: Id,
+        x: i32,
+        y: i32,
+        #[serde(default)]
+        angle: u16,
+    },
     MovePlacement {
         placement: Id,
         x: i32,
@@ -748,6 +759,17 @@ pub fn apply(doc: &mut Document, cmd: &Command) -> Result<(), CoreError> {
             }
             let id = doc.fresh_id();
             floor_mut(doc, *floor)?.placements.push(Placement { id, what: *what, x: *x, y: *y, angle: *angle });
+        }
+        Command::AddPointOnPlan { circuit, kind, floor, x, y, angle } => {
+            if !plan::in_plan(*x, *y) || *angle >= 360 {
+                return Err(CoreError::InvalidValue);
+            }
+            floor_mut(doc, *floor)?;
+            let at = doc.circuit_mut(*circuit).ok_or(CoreError::UnknownCircuit)?.points.len();
+            add_point(doc, *circuit, kind, at)?;
+            let point = doc.circuit_mut(*circuit).ok_or(CoreError::UnknownCircuit)?.points[at].id;
+            let id = doc.fresh_id();
+            floor_mut(doc, *floor)?.placements.push(Placement { id, what: Placed::Point { point }, x: *x, y: *y, angle: *angle });
         }
         Command::MovePlacement { placement, x, y, angle } => {
             if !plan::in_plan(*x, *y) || *angle >= 360 {

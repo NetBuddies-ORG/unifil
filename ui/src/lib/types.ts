@@ -69,6 +69,8 @@ export interface PlanScene {
   background: Background | null;
   items: PlanItem[];
   to_place: ToPlace[];
+  /** Comment un nouveau point de ce type se colle au mur, avant d'exister (ajout depuis le plan) ; absent : posé librement. */
+  kind_mounts: Record<string, Mount>;
   remaining: number;
   bounds: { x: number; y: number; w: number; h: number };
   symbol_cm: number;
@@ -257,6 +259,7 @@ export type Command =
   | { type: 'move_room'; room: Id; x: number; y: number }
   | { type: 'remove_room'; room: Id }
   | { type: 'place'; floor: Id; what: Placed; x: number; y: number; angle: number }
+  | { type: 'add_point_on_plan'; circuit: Id; kind: string; floor: Id; x: number; y: number; angle: number }
   | { type: 'move_placement'; placement: Id; x: number; y: number; angle: number }
   | { type: 'remove_placement'; placement: Id }
   | { type: 'add_opening'; wall: Id; kind: OpeningKind; at: number }

@@ -6,7 +6,7 @@
 //! What has to be placed is derived, never stored: each board, each identical item of a point (a light "x3"
 //! is placed three times), and each switch symbol of a light. Board devices stay in the board.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use serde::Serialize;
 
@@ -144,13 +144,20 @@ pub fn mount(doc: &Document, what: Placed) -> Option<Mount> {
         Placed::Board { .. } => (0, 13),
         // Away from the wall by its own size: a switch is read next to the door, not on the wall line.
         Placed::Control { .. } => (0, 31),
-        Placed::Point { point } => match doc.point(point)?.kind.as_str() {
-            // The stem of the socket ends on the face of the wall.
-            "socket" => (0, 17),
-            "data_socket" => (90, 21),
-            "wall_light" => (270, 19),
-            _ => return None,
-        },
+        Placed::Point { point } => return kind_mount(&doc.point(point)?.kind),
+    };
+    Some(Mount { turn, offset_cm })
+}
+
+/// How a point of `kind` sets itself against a wall; `None` when it is placed freely. Also used before the point
+/// exists, to show where a new point put down on the plan would go (`PlanScene.kind_mounts`).
+pub fn kind_mount(kind: &str) -> Option<Mount> {
+    let (turn, offset_cm) = match kind {
+        // The stem of the socket ends on the face of the wall.
+        "socket" => (0, 17),
+        "data_socket" => (90, 21),
+        "wall_light" => (270, 19),
+        _ => return None,
     };
     Some(Mount { turn, offset_cm })
 }
@@ -672,6 +679,9 @@ pub struct PlanScene {
     pub background: Option<Background>,
     pub items: Vec<ItemView>,
     pub to_place: Vec<ToPlace>,
+    /// How a new point of each kind that hangs on a wall sets itself against it, before the point exists: a
+    /// point added from the plan (`Command::AddPointOnPlan`). Kinds placed freely are absent.
+    pub kind_mounts: BTreeMap<&'static str, Mount>,
     /// Symbols still to place, all entries together.
     pub remaining: u32,
     /// What the drawing occupies, with a margin; a default area while the plan is empty.
@@ -821,6 +831,7 @@ pub fn scene(doc: &Document, labels: &Labels, floor: &Floor) -> PlanScene {
         items,
         remaining: to_place.iter().map(|t| t.remaining).sum(),
         to_place,
+        kind_mounts: catalog::KINDS.iter().filter_map(|k| kind_mount(k.key).map(|m| (k.key, m))).collect(),
         bounds: with_background(bounds(floor), floor),
         symbol_cm: SYMBOL_CM,
         wall_cm: WALL_CM,
