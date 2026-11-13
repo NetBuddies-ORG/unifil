@@ -147,6 +147,10 @@
   let pdfNotice = $state('');
   // Fermeture anormale signalée par l'enveloppe au lancement (desktop).
   let unclean = $state<{ path: string; name: string } | null>(null);
+  // Desktop : projet dont les dernières modifications attendent dans la copie de secours (docs/adr/0021-copie-de-secours.md).
+  let recovery = $state<string | null>(null);
+  // Web : le navigateur refuse de garder le projet (stockage plein ou désactivé) ; dit tant que cela dure.
+  let notKept = $state(false);
   let touring = $state(false);
   // Un fichier glissé au-dessus de la fenêtre (web : on l'ouvre nous-mêmes ; desktop : l'enveloppe s'en charge).
   let dropping = $state(false);
@@ -169,8 +173,11 @@
       if (e.opened) { show(e.opened); if (e.opened.reply.ok) afterOpen(enter('installation')); }
       else if (e.error) message = t('error.' + e.error);
     });
+    bridge.onKept?.((kept) => (notKept = !kept));
     const start = await bridge.startup();
-    if (start.unclean && start.unclean_name) unclean = { path: start.unclean, name: start.unclean_name };
+    recovery = start.recovery;
+    // Le bandeau de la copie de secours dit déjà l'arrêt : un seul message.
+    if (start.unclean && start.unclean_name && !recovery) unclean = { path: start.unclean, name: start.unclean_name };
     if (start.opened) { show(start.opened); if (start.opened.reply.ok) afterOpen(enter('installation')); }
     await loadRecents();
   });
@@ -279,10 +286,11 @@
     message = errorText(project.reply);
   }
 
-  /** Écrit tout de suite ce qui attend d'être enregistré (desktop). */
-  async function flush() {
+  /** Écrit tout de suite ce qui attend d'être enregistré (desktop). `always` : même si le cœur ne voit rien de neuf
+   * (le travail repris de la copie de secours n'est pas encore dans le fichier). */
+  async function flush(always = false) {
     clearTimeout(saveTimer);
-    if (!bridge || bridge.target !== 'desktop' || !view?.dirty) return;
+    if (!bridge || bridge.target !== 'desktop' || !(view?.dirty || always)) return;
     saving = true;
     try {
       const project = await bridge.save();
@@ -371,6 +379,17 @@
     },
     refresh: loadRecents,
     dismissUnclean: () => (unclean = null),
+    // Le fichier du projet, puis le travail repris en une étape (« Annuler » ramène la version du fichier), écrit
+    // aussitôt dans le fichier. S'il ne peut pas l'être, la copie de secours reste et la barre le dit.
+    resumeRecovery: async () => {
+      await fileAction((b) => b.resumeRecovery!(), enter('installation'));
+      recovery = null;
+      if (screen === 'project') await flush(true);
+    },
+    discardRecovery: async () => {
+      recovery = null;
+      await bridge?.discardRecovery?.().catch(() => {});
+    },
     offerChanged: async () => {
       if (bridge) view = keep((await bridge.send({ op: 'get' })).view);
     },
@@ -390,7 +409,7 @@
     if (file && bridge?.openFile) await fileAction((b) => b.openFile!(file), enter('installation'));
   }
   const fileStatus = $derived(
-    bridge?.target === 'web' ? t('file.browser') : saveFailed ? t('file.failed') : saving || view?.dirty ? t('file.saving') : t('file.saved'),
+    bridge?.target === 'web' ? (notKept ? t('file.notKept') : t('file.browser')) : saveFailed ? t('file.failed') : saving || view?.dirty ? t('file.saving') : t('file.saved'),
   );
 
   // Les dessins des symboles viennent du cœur avec la vue. La table ne change que quand une prise prend des
@@ -1246,7 +1265,7 @@
     <span class="sepv" aria-hidden="true"></span>
     <button class="quiet file" title="{fileName ?? (view?.address || t('home.untitled'))} · {fileStatus} — {t('file.show')}" onclick={() => (step = 'project')}>
       <span class="fname">{fileName ?? (view?.address || t('home.untitled'))}</span>
-      <span class="fstate" class:failed={saveFailed} class:busy={!saveFailed && (bridge?.target === 'web' || saving || !!view?.dirty)}><i></i><span>{fileStatus}</span></span>
+      <span class="fstate" class:failed={saveFailed || notKept} class:busy={!saveFailed && !notKept && (bridge?.target === 'web' || saving || !!view?.dirty)}><i></i><span>{fileStatus}</span></span>
     </button>
   </div>
   <nav class="steps">
@@ -1291,7 +1310,7 @@
 {#if !view || !doc || !bridge}
   <p class="loading">{t('loading')}</p>
 {:else if screen === 'home'}
-  <Home {bridge} {view} {recents} {canNew} {message} {unclean} start={homeStart} actions={homeActions} />
+  <Home {bridge} {view} {recents} {canNew} {message} {unclean} {recovery} start={homeStart} actions={homeActions} />
 {:else if step === 'project'}
   <Project meta={doc.meta} address={view?.address ?? ""} {run} onnext={() => (step = 'installation')} target={bridge.target} {fileName} {message} onsavecopy={saveCopy} onsavetemplate={saveTemplate} />
 {:else if step === 'plan'}

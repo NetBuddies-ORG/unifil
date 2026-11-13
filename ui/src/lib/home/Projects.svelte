@@ -9,13 +9,14 @@
   import type { HomeActions } from '../Home.svelte';
   import { listView, setListView, type ListView } from '../prefs';
 
-  let { bridge, view, recents, canNew, message, unclean, actions }: {
+  let { bridge, view, recents, canNew, message, unclean, recovery, actions }: {
     bridge: CoreBridge;
     view: View;
     recents: Recent[];
     canNew: boolean;
     message: string;
     unclean: { path: string; name: string } | null;
+    recovery: string | null;
     actions: HomeActions;
   } = $props();
 
@@ -176,6 +177,14 @@
 
     <div class="scroll">
       {#if message || localError}<p class="msg" role="alert">{localError || message}</p>{/if}
+
+      {#if recovery}
+        <div class="banner" role="status">
+          <span>{t('home.recovery', { name: recovery })}</span>
+          <button onclick={actions.resumeRecovery}>{t('home.resumeRecovery')}</button>
+          <button class="quiet" onclick={actions.discardRecovery}>{t('home.discardRecovery')}</button>
+        </div>
+      {/if}
 
       {#if unclean}
         <div class="banner" role="status">

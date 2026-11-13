@@ -37,6 +37,9 @@ export interface Startup {
   /** Projet ouvert quand Unifil s'est arrêté sans se fermer normalement. */
   unclean: string | null;
   unclean_name: string | null;
+  /** Desktop : nom du projet dont les dernières modifications n'ont pas pu être écrites et attendent dans la copie
+   * de secours (docs/adr/0021-copie-de-secours.md). */
+  recovery: string | null;
 }
 
 /** Projet ouvert depuis l'extérieur (glissé sur la fenêtre, ouvert par le système). */
@@ -54,6 +57,13 @@ export interface CoreBridge {
   init(date: string): Promise<Reply>;
   /** Juste après `init` : un projet demandé par le système, une fermeture anormale à signaler. */
   startup(): Promise<Startup>;
+  /** Desktop : reprend le travail de la copie de secours, comme une étape annulable sur le fichier du projet.
+   * L'interface écrit ensuite le projet dans son fichier (`save`). */
+  resumeRecovery?(): Promise<Project>;
+  /** Desktop : l'utilisateur ne reprend pas ce travail ; la copie de secours est effacée. */
+  discardRecovery?(): Promise<void>;
+  /** Web : appelé quand le navigateur cesse (`false`) ou recommence (`true`) de garder le projet. */
+  onKept?(handler: (kept: boolean) => void): void;
   /** Retour à l'accueil : le projet est enregistré et refermé. */
   home(): Promise<void>;
   /** Projets récents, épinglés d'abord. Web : aucun (un seul projet, celui du navigateur). */
@@ -113,30 +123,48 @@ export interface CoreBridge {
 // Offre gratuite du web : toutes les fonctions, la mention sur chaque feuille du dossier (docs/adr/0008-licence.md).
 const FREE_WEB: Entitlements = { watermark: true, holder: null };
 
+// Ancienne place du document du web, avant IndexedDB ; encore utilisée si IndexedDB est refusé
+// (docs/adr/0021-copie-de-secours.md). Un document présent ici est toujours le plus récent : on n'y écrit que
+// quand IndexedDB échoue, et on l'efface dès qu'IndexedDB l'a relu à l'identique.
 const WEB_STORE = 'unifil-web-document';
 const WEB_PROFILE = 'unifil-profile';
 // Modèles personnels du web : `StoredTemplate[]`, les plus récents d'abord. Le cœur relit chacun avant de s'en servir.
 const WEB_TEMPLATES = 'unifil-templates';
 // Même limite que `file::MAX_FILE_BYTES` dans le cœur, vérifiée avant de lire le fichier en mémoire.
 const MAX_FILE_BYTES = 40 * 1024 * 1024;
-// Les images des fonds de plan (web) : trop lourdes pour `localStorage` (environ 5 Mo), elles sont gardées dans
-// IndexedDB, par clé, à côté du document (docs/adr/0018-fond-de-plan.md).
-const PICTURE_DB = 'unifil-web';
+// Le travail du web est gardé dans IndexedDB, base `unifil-web` : le document (texte JSON, sous la clé `current`)
+// et les images des fonds de plan, trop lourdes pour `localStorage` (environ 5 Mo), par clé
+// (docs/adr/0018-fond-de-plan.md, docs/adr/0021-copie-de-secours.md).
+const WEB_DB = 'unifil-web';
 const PICTURE_STORE = 'pictures';
-let pictureDb: Promise<IDBDatabase> | null = null;
-function pictures<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
-  pictureDb ??= new Promise((resolve, reject) => {
-    const r = indexedDB.open(PICTURE_DB, 1);
-    r.onupgradeneeded = () => r.result.createObjectStore(PICTURE_STORE);
+const DOCUMENT_STORE = 'document';
+const DOCUMENT_KEY = 'current';
+let webDb: Promise<IDBDatabase> | null = null;
+function store<T>(name: string, mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+  webDb ??= new Promise((resolve, reject) => {
+    // Version 1 : les images seules ; version 2 : le document aussi.
+    const r = indexedDB.open(WEB_DB, 2);
+    r.onupgradeneeded = () => {
+      for (const s of [PICTURE_STORE, DOCUMENT_STORE]) if (!r.result.objectStoreNames.contains(s)) r.result.createObjectStore(s);
+    };
     r.onsuccess = () => resolve(r.result);
     r.onerror = () => reject(r.error);
+    r.onblocked = () => reject(new Error('blocked')); // un autre onglet garde l'ancienne version ouverte
   });
-  return pictureDb.then((db) => new Promise<T>((resolve, reject) => {
-    const r = run(db.transaction(PICTURE_STORE, mode).objectStore(PICTURE_STORE));
-    r.onsuccess = () => resolve(r.result);
-    r.onerror = () => reject(r.error);
+  return webDb.then((db) => new Promise<T>((resolve, reject) => {
+    const tx = db.transaction(name, mode);
+    const r = run(tx.objectStore(name));
+    // Une écriture ne compte qu'une fois la transaction terminée (`oncomplete`), pas à la seule réponse de la requête.
+    let result: T;
+    r.onsuccess = () => { result = r.result; };
+    tx.oncomplete = () => resolve(result);
+    tx.onerror = () => reject(tx.error ?? r.error);
+    tx.onabort = () => reject(tx.error ?? new Error('aborted'));
   }));
 }
+const pictures = <T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest<T>) => store(PICTURE_STORE, mode, run);
+const readDocument = () => store<unknown>(DOCUMENT_STORE, 'readonly', (s) => s.get(DOCUMENT_KEY)).then((v) => (typeof v === 'string' ? v : null));
+const writeDocument = (text: string) => store(DOCUMENT_STORE, 'readwrite', (s) => s.put(text, DOCUMENT_KEY));
 /** Les clés des images que montrent les niveaux du document. */
 const shownPictures = (doc: Document) => doc.floors.flatMap((f) => (f.background ? [f.background.picture] : []));
 
@@ -163,9 +191,11 @@ async function desktop(): Promise<CoreBridge> {
     send,
     init: () => send({ op: 'get' }),
     startup: async () => {
-      const s = await call<{ opened: Opened | null; unclean: string | null; unclean_name: string | null }>('startup');
+      const s = await call<{ opened: Opened | null; unclean: string | null; unclean_name: string | null; recovery: string | null }>('startup');
       return { ...s, opened: s.opened && project(s.opened) };
     },
+    resumeRecovery: async () => project(await call<Opened>('resume_recovery')),
+    discardRecovery: () => call<void>('discard_recovery'),
     home: () => call<void>('home'),
     recent: () => call<Recent[]>('recent_projects'),
     openRecent: async (path) => project(await call<Opened>('open_recent', { path })),
@@ -216,6 +246,31 @@ async function web(): Promise<CoreBridge> {
   // On ne réécrit le stockage qu'après une requête qui change le document : une lecture, les traductions ou le PDF
   // ne doivent jamais écraser le projet gardé (ils arrivent parfois avant sa reprise).
   const CHANGES: Request['op'][] = ['apply', 'undo', 'redo', 'new', 'import', 'background'];
+
+  // Le navigateur garde-t-il le projet ? Faux quand IndexedDB et `localStorage` ont tous deux refusé : l'interface
+  // le dit tant que dure le problème (rien ne se perd en silence).
+  let keptOk = true;
+  let onKept: ((kept: boolean) => void) | null = null;
+  const setKept = (ok: boolean) => {
+    if (ok === keptOk) return;
+    keptOk = ok;
+    onKept?.(ok);
+  };
+  // Écritures du document, l'une après l'autre : seul le dernier état attend, une ancienne version ne passe jamais
+  // après une plus récente, et un clic n'attend pas l'écriture.
+  let waiting: string | null = null;
+  let writer: Promise<void> | null = null;
+  const keepDocument = (doc: Document) => {
+    waiting = JSON.stringify(doc);
+    writer ??= (async () => {
+      while (waiting !== null) {
+        const text = waiting;
+        waiting = null;
+        setKept(await storeDocument(text));
+      }
+      writer = null;
+    })();
+  };
   // Les images déjà gardées dans IndexedDB : une image ne s'y écrit qu'une fois.
   const kept = new Set<string>();
   const keepPictures = async (doc: Document) => {
@@ -245,11 +300,7 @@ async function web(): Promise<CoreBridge> {
       await forgetPictures(reply.view.document).catch(() => undefined);
     }
     if (reply.ok && CHANGES.includes(request.op)) {
-      try {
-        localStorage.setItem(WEB_STORE, JSON.stringify(reply.view.document));
-      } catch {
-        /* stockage indisponible */
-      }
+      keepDocument(reply.view.document);
       try {
         await keepPictures(reply.view.document);
       } catch {
@@ -302,29 +353,45 @@ async function web(): Promise<CoreBridge> {
     target: 'web',
     send,
     init: async (date) => {
-      try {
-        const saved = localStorage.getItem(WEB_STORE);
-        if (saved) {
+      // Reprend un document gardé, avec les images de ses fonds ; une image perdue ne coûte que le fond de son
+      // niveau (le cœur le retire). `null` si le document est illisible ou refusé par le cœur.
+      const resume = async (saved: string) => {
+        try {
           const document = JSON.parse(saved) as Document;
-          // Les images des fonds ; une image perdue ne coûte que le fond de son niveau (le cœur le retire).
           const found: Record<string, string> = {};
           for (const key of shownPictures(document)) {
             const data = await pictures<string | undefined>('readonly', (s) => s.get(key)).catch(() => undefined);
             if (typeof data === 'string') { found[key] = data; kept.add(key); }
           }
-          // Un document refusé par le cœur laisse le document neuf en place.
           const loaded = call({ op: 'load', document, pictures: found });
-          // Plus d'annulation possible après un rechargement : les images qu'aucun niveau ne montre partent, même
-          // si le document a été refusé. Une image restée là n'est qu'une copie de trop : on ne bloque pas le démarrage.
-          await forgetPictures(loaded.ok ? loaded.view.document : ({ floors: [] } as unknown as Document)).catch(() => undefined);
-          if (loaded.ok) return call({ op: 'get' });
+          return loaded.ok ? loaded : null;
+        } catch {
+          return null;
         }
-      } catch {
-        /* stockage indisponible ou document illisible : on repart d'un document neuf */
+      };
+      // Un document resté dans `localStorage` est le plus récent (IndexedDB refusé, ou ouvert avant IndexedDB) ;
+      // s'il est refusé, celui d'IndexedDB.
+      const old = readLocal();
+      let loaded = old === null ? null : await resume(old);
+      const fromLocal = loaded !== null;
+      if (!loaded) {
+        const stored = await readDocument().catch(() => null);
+        if (stored !== null) loaded = await resume(stored);
       }
+      // Plus d'annulation possible après un rechargement : les images qu'aucun niveau ne montre partent, même si le
+      // document a été refusé. Une image restée là n'est qu'une copie de trop : on ne bloque pas le démarrage.
+      await forgetPictures(loaded ? loaded.view.document : ({ floors: [] } as unknown as Document)).catch(() => undefined);
+      if (loaded) {
+        // Passage dans IndexedDB : le texte tel qu'il était, effacé de `localStorage` seulement une fois relu à
+        // l'identique. Sinon il y reste, et sera repris au prochain démarrage.
+        if (fromLocal && (await moveToIndexedDb(old!))) removeLocal();
+        return call({ op: 'get' });
+      }
+      // Rien de gardé, ou rien de lisible : un document neuf, qui n'est écrit qu'à la première modification.
       return call({ op: 'new', date, profile: getProfile() });
     },
-    startup: async () => ({ opened: null, unclean: null, unclean_name: null }),
+    startup: async () => ({ opened: null, unclean: null, unclean_name: null, recovery: null }),
+    onKept: (handler) => { onKept = handler; handler(keptOk); },
     home: async () => {},
     recent: async () => [],
     getProfile: async () => getProfile(),
@@ -381,6 +448,49 @@ async function web(): Promise<CoreBridge> {
     // Nouvel onglet, sans accès à cette page (`noopener`) ni adresse d'origine transmise (`noreferrer`).
     openSource: async (url) => { window.open(url, '_blank', 'noopener,noreferrer'); },
   };
+}
+
+function readLocal(): string | null {
+  try {
+    return localStorage.getItem(WEB_STORE);
+  } catch {
+    return null;
+  }
+}
+
+function removeLocal() {
+  try {
+    localStorage.removeItem(WEB_STORE);
+  } catch {
+    /* stockage indisponible : le document y reste, il sera repris au prochain démarrage */
+  }
+}
+
+/** Écrit le document dans IndexedDB et le relit : vrai s'il y est à l'identique. */
+async function moveToIndexedDb(text: string): Promise<boolean> {
+  try {
+    await writeDocument(text);
+    return (await readDocument()) === text;
+  } catch {
+    return false;
+  }
+}
+
+/** Garde le document : dans IndexedDB, sinon dans `localStorage`. Faux si aucun des deux n'en veut. */
+async function storeDocument(text: string): Promise<boolean> {
+  try {
+    await writeDocument(text);
+    // Une copie de `localStorage` serait plus ancienne, et reprise à sa place au prochain démarrage.
+    removeLocal();
+    return true;
+  } catch {
+    try {
+      localStorage.setItem(WEB_STORE, text);
+      return true;
+    } catch {
+      return false;
+    }
+  }
 }
 
 function pickFile(): Promise<File | null> {

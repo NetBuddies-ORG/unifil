@@ -121,7 +121,7 @@ Le premier écran d'accueil (nouveau, ouvrir, liste des récents) faisait « gro
 - **Garder la liste simple** : elle ne disait pas si un projet est prêt, et rien n'aidait à démarrer.
 - **Fil d'actualités chargé en ligne** : il suppose le réseau (contraire à « hors ligne d'abord »). Le journal livré avec l'application le remplace ; il se met à jour avec elle.
 - **Liste des récents gardée par l'interface (`localStorage`)** : l'origine change entre développement et production, et l'enveloppe doit de toute façon valider les chemins.
-- **Récupération par journal des commandes** : reportée. L'enregistrement automatique (400 ms) et l'écriture atomique limitent la perte à la dernière modification ; le bandeau dit ce qui s'est passé.
+- **Récupération par journal des commandes** : reportée, puis écartée au profit d'une copie de secours ([ADR 0021](0021-copie-de-secours.md)). L'enregistrement automatique (400 ms) et l'écriture atomique limitent la perte à la dernière modification ; le bandeau dit ce qui s'est passé.
 
 ## Vérification
 

@@ -15,6 +15,9 @@
     tour(): void;
     refresh(): Promise<void>;
     dismissUnclean(): void;
+    /** Desktop : reprendre, ou non, le travail de la copie de secours (docs/adr/0021-copie-de-secours.md). */
+    resumeRecovery(): Promise<void>;
+    discardRecovery(): Promise<void>;
     /** La licence a changé (desktop) : redemander la vue, dont l'offre, au cœur. */
     offerChanged(): Promise<void>;
   }
@@ -34,7 +37,7 @@
   import Settings from './home/Settings.svelte';
   import { seenNews, setSeenNews } from './prefs';
 
-  let { bridge, view, recents, canNew, message, unclean, start = 'projects', actions }: {
+  let { bridge, view, recents, canNew, message, unclean, recovery = null, start = 'projects', actions }: {
     bridge: CoreBridge;
     view: View;
     recents: Recent[];
@@ -43,6 +46,8 @@
     message: string;
     /** Projet ouvert quand Unifil s'est arrêté sans se fermer normalement. */
     unclean: { path: string; name: string } | null;
+    /** Projet dont les dernières modifications n'ont pas pu être écrites et attendent dans la copie de secours. */
+    recovery?: string | null;
     /** Section ouverte à l'arrivée (les modèles, depuis la carte d'un projet vide ; les réglages, pour saisir sa licence). */
     start?: 'projects' | 'templates' | 'settings';
     actions: HomeActions;
@@ -117,7 +122,7 @@
 
   <main class="body">
     {#if section === 'projects'}
-      <Projects {bridge} {view} {recents} {canNew} {message} {unclean} {actions} />
+      <Projects {bridge} {view} {recents} {canNew} {message} {unclean} {recovery} {actions} />
     {:else}
       <header class="topbar">
         <h1>{t(TITLE[section])}</h1>
