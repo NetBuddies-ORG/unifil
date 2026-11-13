@@ -46,7 +46,7 @@ Avis de l'agent `expert-rgie` du 11 novembre 2026, détaillé dans `docs/01-doma
 - À l'écran, chaque tableau forme un bloc qui suit le précédent.
 - Le départ se termine sur le symbole du tableau qu'il alimente.
 - Un sous-tableau commence par son symbole, son nom et la lettre de son départ.
-- À l'impression, chaque tableau commence une nouvelle feuille, dont le titre porte son nom. Des renvois relient le départ et le tableau (« Tableau « … » : page n », « Alimenté par le circuit X, page n »).
+- À l'impression, chaque tableau commence une nouvelle feuille, dont le titre porte son nom. Des renvois relient le départ et le tableau : « Page n » sous le nom du tableau, au bout du départ, et « Alimenté par le circuit X, page n » sur la feuille du tableau. Sous le départ, le renvoi ne répète pas le nom du tableau, déjà écrit en gras juste au-dessus : la phrase entière (« Tableau « … » : page n ») débordait sur le départ voisin (13 novembre 2026, choix de l'utilisateur, plutôt qu'élargir les colonnes, ce qui ajoutait une page au projet de référence).
 - La liste des circuits écrit « Alimente « … » » pour un départ.
 
 ## Alternatives écartées
@@ -103,7 +103,7 @@ Demandé par l'utilisateur le 13 novembre 2026, avec un schéma de dossier réel
 - `cargo test -p unifil-desktop` : 15 tests passent.
 - Constats, non corrigés :
   - La descente du différentiel général rejoint la barre à l'aplomb du premier départ (A, qui alimente le tableau garage) : on peut lire que le général n'alimente que A.
-  - Sous les départs voisins A et B, les renvois « Tableau « … » : page n » se chevauchent, à l'écran comme dans le PDF. Ce changement ne touche pas la largeur des colonnes ; le défaut ne vient donc a priori pas de lui.
+  - Sous les départs voisins A et B, les renvois « Tableau « … » : page n » se chevauchaient, à l'écran comme dans le PDF. Corrigé le même jour : le renvoi devient « Page n » (voir « Décision » plus haut).
 - Non vérifié sur desktop : plusieurs différentiels en tête, une tête sans parafoudre. Non vérifié sur Windows et Linux.
 
 ## Arrivée complète (13 novembre 2026)

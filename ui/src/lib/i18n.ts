@@ -788,7 +788,7 @@ const fr: Record<string, string> = {
   'ref.to': 'Suite page {page}',
   'ref.from': 'Suite de la page {page}',
   'ref.fromDetail': 'Suite de la page {page} · différentiel {detail}',
-  'ref.board': 'Tableau « {detail} » : page {page}',
+  'ref.board': 'Page {page}',
   'ref.feed': 'Alimenté par le circuit {detail}, page {page}',
   'ref.page': 'Page {page}',
   'dossier.diagram': 'Schéma unifilaire',
