@@ -140,6 +140,22 @@ const PREVIEW_STEP: f32 = 32.0;
 /// Where a new, empty circuit's wire ends: above its cable name.
 const PREVIEW_BOTTOM: f32 = Y_POINTS - 34.0;
 
+/// A dashed rectangle made of short wires, which the screen, the PDF and the thumbnail all draw as they are.
+fn dashed_rect(s: &mut Scene, x1: f32, y1: f32, x2: f32, y2: f32) {
+    const DASH: f32 = 5.0;
+    const GAP: f32 = 3.5;
+    for (ax, ay, bx, by) in [(x1, y1, x2, y1), (x2, y1, x2, y2), (x2, y2, x1, y2), (x1, y2, x1, y1)] {
+        let len = (bx - ax).abs() + (by - ay).abs();
+        let (dx, dy) = ((bx - ax) / len, (by - ay) / len);
+        let mut t = 0.0;
+        while t < len {
+            let e = (t + DASH).min(len);
+            s.lines.push(Line { x1: ax + dx * t, y1: ay + dy * t, x2: ax + dx * e, y2: ay + dy * e, class: "wire" });
+            t += DASH + GAP;
+        }
+    }
+}
+
 fn ghost(x1: f32, y1: f32, x2: f32, y2: f32) -> Line {
     Line { x1, y1, x2, y2, class: "ghost" }
 }
@@ -381,14 +397,34 @@ fn segment_w(doc: &Document, c: &Circuit, p: &Point) -> f32 {
     p.segment.as_ref().map_or(0.0, |s| 14.0 + segment_text(doc, c, s).chars().count() as f32 * 6.0)
 }
 
-/// The cable from the meter to the main board, without its earth conductor ("X", as in figure 3.1: "XVB 4X10").
+/// The cable from the meter to the main board, without its earth conductor ("X", as in figure 3.1: "XVB 4X10
+/// Cca"): as many conductors as set, or as the network has live ones; its fire class at the end when stated.
 pub fn supply_text(doc: &Document) -> String {
-    let conductors = match doc.network {
-        Network::Mono230 => 2,
-        Network::Tri230 => 3,
-        Network::Tri400N => 4,
-    };
-    format!("{} {}X{}", doc.supply.cable, conductors, fr(doc.supply.section_x10 as f32 / 10.0))
+    let s = &doc.supply;
+    cable_words(&s.cable, s.conductors.unwrap_or(doc.network.poles()), false, s.section_x10, s.fire_class.as_deref())
+}
+
+/// The operator's cable from the street to the meter, written as the supply cable ("EXVB 4X10").
+pub fn street_text(doc: &Document, street: &StreetCable) -> String {
+    cable_words(&street.cable, street.conductors.unwrap_or(doc.network.poles()), false, street.section_x10, None)
+}
+
+/// What is written under the operator's breaker: its breaking capacity in amperes when stated ("10000"), then its
+/// poles, after the network, and its rating when stated ("2P-40A").
+fn meter_breaker_texts(doc: &Document) -> Vec<String> {
+    let s = &doc.supply;
+    let poles = doc.network.poles();
+    let mut out: Vec<String> = s.meter_breaking_ka_x10.map(|k| (k * 100).to_string()).into_iter().collect();
+    out.push(match s.meter_a {
+        Some(a) => format!("{poles}P-{a}A"),
+        None => format!("{poles}P"),
+    });
+    out
+}
+
+/// The resistance of the earth electrode, as written under the earth: "R = 30,4 Ω".
+pub fn earth_text(ohm_x10: u32) -> String {
+    format!("R = {} Ω", fr(ohm_x10 as f32 / 10.0))
 }
 
 /// The main board's head differential, when it is the only one: it is then drawn on the supply line, in line with
@@ -403,6 +439,8 @@ fn inline_head(doc: &Document) -> Option<&Differential> {
     }
 }
 
+/// Where the meter symbol stands when it is drawn alone.
+const METER_X: f32 = 16.0;
 /// Where the cable text of the supply starts, right of the meter.
 const SUPPLY_TEXT_X: f32 = 56.0;
 /// Laying marks of the supply cable, over the line right of the meter (marks in 5..35 of their 40-unit box).
@@ -421,12 +459,57 @@ struct SupplyGeo {
     x_contact: Option<f32>,
     /// Room before the first column of the main board.
     lead: f32,
+    /// Where the meter symbol stands (`METER_X` when it is drawn alone).
+    meter: f32,
+    /// How far the cable from the meter and what follows it move right of where they stand with the meter alone.
+    after: f32,
+    /// The operator's part, when it is drawn.
+    operator: Option<OperatorGeo>,
+}
+
+/// The operator's part, left of the supply cable, in a dashed frame: the street cable, the operator's breaker (a
+/// contact on the line, its texts under it) and the meter. The line comes in from the block's left edge.
+struct OperatorGeo {
+    /// Left edge of the frame.
+    frame_left: f32,
+    /// Right edge of the frame, just after the meter.
+    frame_right: f32,
+    /// Where the breaker's contact symbol stands (its wire runs from `breaker + 5` to `breaker + 35`).
+    breaker: f32,
+    /// Where the meter symbol stands (its box from `meter + 7` to `meter + 33`).
+    meter: f32,
+}
+
+/// Left edge of the operator's frame, and where the street cable's laying marks stand inside it.
+const FRAME_LEFT: f32 = 4.0;
+const STREET_X: f32 = 8.0;
+/// Top and bottom of the operator's frame.
+const FRAME_TOP: f32 = Y_SUPPLY - 22.0;
+const FRAME_BOTTOM: f32 = Y_SUPPLY + 40.0;
+
+fn operator_geo(doc: &Document) -> Option<OperatorGeo> {
+    if !doc.supply.operator_drawn() {
+        return None;
+    }
+    // The street cable, its text from `STREET_X + 4`, then the breaker; without it, the breaker comes first.
+    let breaker = doc.supply.street.as_ref().map_or(FRAME_LEFT + 4.0, |st| STREET_X + (text_w(&street_text(doc, st)) + 14.0).max(48.0) + 2.0);
+    let texts_w = meter_breaker_texts(doc).iter().map(|t| text_w(t)).fold(0.0, f32::max);
+    // The meter after the breaker's contact, the network written under it (centred) clear of the breaker's texts.
+    let half_network = text_w(doc.network.text()) / 2.0;
+    let meter = (breaker + 36.0).max(breaker + 8.0 + texts_w + 6.0 + half_network - 20.0);
+    let frame_right = (meter + 37.0).max(meter + 20.0 + half_network + 4.0);
+    Some(OperatorGeo { frame_left: FRAME_LEFT, frame_right, breaker, meter })
 }
 
 fn supply_geo(doc: &Document) -> SupplyGeo {
     let laying = catalog::laying(&doc.supply.laying);
     let text_below = laying.is_some_and(|l| !l.below);
-    let free = SUPPLY_TEXT_X + text_w(&supply_text(doc)) + 12.0;
+    let operator = operator_geo(doc);
+    let meter = operator.as_ref().map_or(METER_X, |o| o.meter);
+    // The supply cable starts at the meter; its marks and text keep clear of the frame.
+    let after = operator.as_ref().map_or(0.0, |o| o.frame_right - (METER_X + 33.0));
+    let free = SUPPLY_TEXT_X + after + text_w(&supply_text(doc)) + 12.0;
+    let geo = |text_below, x_earth, x_surge, x_contact, lead| SupplyGeo { text_below, x_earth, x_surge, x_contact, lead, meter, after, operator };
     match inline_head(doc) {
         Some(d) => {
             // Supply line: meter, cable, surge arrester down to the earth, then the contact with its texts under it,
@@ -435,13 +518,13 @@ fn supply_geo(doc: &Document) -> SupplyGeo {
             let x_contact = free + if doc.surge { 14.0 } else { 0.0 };
             let widest = differential_texts(doc, d).iter().map(|t| text_w(t)).fold(0.0, f32::max);
             let lead = X0.max(x_contact + 42.0).max(x_contact + widest + 10.0);
-            SupplyGeo { text_below, x_earth: lead - 36.0, x_surge, x_contact: Some(x_contact), lead }
+            geo(text_below, lead - 36.0, x_surge, Some(x_contact), lead)
         }
         None => {
             // The earth hangs from the supply line, then the surge arrester; the heads come after.
             let x_surge = doc.surge.then_some(free + 28.0);
             let lead = X0.max(x_surge.unwrap_or(free) + 30.0);
-            SupplyGeo { text_below, x_earth: free, x_surge, x_contact: None, lead }
+            geo(text_below, free, x_surge, None, lead)
         }
     }
 }
@@ -617,7 +700,27 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
         if block_start && block.board.id == main {
             // Supply: meter, its cable to the board with its laying marks, earth and surge arrester; the general
             // differential in line when it is the only head.
-            symbol(&mut s, x0 + 16.0, Y_SUPPLY - 20.0, 1.0, "meter");
+            symbol(&mut s, x0 + geo.meter, Y_SUPPLY - 20.0, 1.0, "meter");
+            if let Some(op) = &geo.operator {
+                // The operator's part, framed in dashes: the street cable with its laying marks and its text, the
+                // operator's breaker (a contact on the line, its texts under it) and the meter.
+                let (fl, fr_, bx) = (x0 + op.frame_left, x0 + op.frame_right, x0 + op.breaker);
+                wire(&mut s, x0, Y_SUPPLY, bx + 5.0, Y_SUPPLY, "wire");
+                if let Some(st) = &doc.supply.street {
+                    let laying = catalog::laying(&st.laying);
+                    if let Some(l) = laying {
+                        s.symbols.push(Symbol { x: x0 + STREET_X, y: Y_SUPPLY - 26.0, scale: 1.0, kind: format!("laying_{}", l.key), inline: false, per_box: 1, vertical: false, opts: String::new() });
+                    }
+                    let y = if laying.is_some_and(|l| !l.below) { Y_SUPPLY + 14.0 } else { Y_SUPPLY - 6.0 };
+                    text(&mut s, x0 + STREET_X + 4.0, y, street_text(doc, st), "start", false, false);
+                }
+                symbol(&mut s, bx, Y_SUPPLY - 20.0, 1.0, "contact");
+                for (i, t) in meter_breaker_texts(doc).into_iter().enumerate() {
+                    text(&mut s, bx + 8.0, Y_SUPPLY + 20.0 + 13.0 * i as f32, t, "start", false, false);
+                }
+                wire(&mut s, bx + 35.0, Y_SUPPLY, x0 + geo.meter + 7.0, Y_SUPPLY, "wire");
+                dashed_rect(&mut s, fl, FRAME_TOP, fr_, FRAME_BOTTOM);
+            }
             let xe = x0 + geo.x_earth;
             // The earth and its earthing switch (B6): from the main bus, left of the first circuit, or from the
             // supply line. The surge arrester joins the earth wire on the bus side of the switch when there is one
@@ -631,6 +734,9 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
             symbol(&mut s, xe - 16.0, switch_y, 0.8, "earth_switch");
             wire(&mut s, xe, switch_y + 32.0, xe, earth_y, "wire");
             symbol(&mut s, xe - 20.0, earth_y - 4.0, 1.0, "earth");
+            if let Some(r) = doc.supply.earth_ohm_x10 {
+                text(&mut s, xe - 14.0, earth_y + 22.0, earth_text(r), "end", false, false);
+            }
             if inline.is_some() {
                 // The main bus runs on to the earth wire.
                 wire(&mut s, xe - 6.0, Y_BUS_HEAD, xs[block.first] - 8.0, Y_BUS_HEAD, "bus");
@@ -643,18 +749,19 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
                 symbol(&mut s, xa - 12.0, Y_SUPPLY + 10.0, 0.6, "surge_arrester");
                 s.hits.push(Hit { x: xa - 16.0, y: Y_SUPPLY + 6.0, w: 32.0, h: 46.0, target: Target { t: "surge", id: 0 } });
             }
-            text(&mut s, x0 + 36.0, Y_SUPPLY + 32.0, doc.network.text().to_string(), "middle", false, false);
-            if let Some(amps) = doc.supply.meter_a {
+            text(&mut s, x0 + geo.meter + 20.0, Y_SUPPLY + 32.0, doc.network.text().to_string(), "middle", false, false);
+            // The rating goes with the operator's breaker when it is drawn.
+            if let (Some(amps), None) = (doc.supply.meter_a, &geo.operator) {
                 text(&mut s, x0 + 36.0, Y_SUPPLY + 45.0, format!("In={amps}A"), "middle", false, false);
             }
             // The cable from the meter to the board (3.1.2.2 a) with its laying marks (family C), the text on the
             // other side of the line.
             if let Some(l) = catalog::laying(&doc.supply.laying) {
-                s.symbols.push(Symbol { x: x0 + SUPPLY_LAYING_X, y: Y_SUPPLY - 26.0, scale: 1.0, kind: format!("laying_{}", l.key), inline: false, per_box: 1, vertical: false, opts: String::new() });
+                s.symbols.push(Symbol { x: x0 + SUPPLY_LAYING_X + geo.after, y: Y_SUPPLY - 26.0, scale: 1.0, kind: format!("laying_{}", l.key), inline: false, per_box: 1, vertical: false, opts: String::new() });
             }
             let text_y = if geo.text_below { Y_SUPPLY + 14.0 } else { Y_SUPPLY - 6.0 };
-            text(&mut s, x0 + SUPPLY_TEXT_X, text_y, supply_text(doc), "start", false, false);
-            s.hits.push(Hit { x: x0 + 4.0, y: Y_SUPPLY - 24.0, w: 64.0, h: 66.0, target: supply_target });
+            text(&mut s, x0 + SUPPLY_TEXT_X + geo.after, text_y, supply_text(doc), "start", false, false);
+            s.hits.push(Hit { x: x0 + 4.0, y: Y_SUPPLY - 24.0, w: geo.meter + 48.0, h: 66.0, target: supply_target });
             if let (Some(id), Some(cx)) = (inline, geo.x_contact.map(|v| x0 + v)) {
                 // The general differential on the supply line: its contact, its texts under it, then down to the bus.
                 let d = doc.differential(id).expect("inline head exists");
@@ -667,7 +774,7 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
             }
             if heads_here.is_empty() {
                 // No differential yet: the line still reaches the earth.
-                wire(&mut s, x0 + 49.0, Y_SUPPLY, xe, Y_SUPPLY, "wire");
+                wire(&mut s, x0 + geo.meter + 33.0, Y_SUPPLY, xe, Y_SUPPLY, "wire");
             }
         } else if block_start {
             // A sub-board: its symbol and name, and the circuit that feeds it.
@@ -689,7 +796,7 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
         }
         if let Some(last) = heads_here.last() {
             let x_end = if more_heads { x_right + 10.0 } else { xs[last.first] };
-            let x_start = x0 + if block_start { 49.0 } else { 20.0 };
+            let x_start = x0 + if block_start && block.board.id == main { geo.meter + 33.0 } else if block_start { 49.0 } else { 20.0 };
             match geo.x_contact.filter(|_| block_start && block.board.id == main && inline.is_some()) {
                 // The line stops at the general differential's contact and goes on after it.
                 Some(cx) => {
@@ -937,6 +1044,10 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
     };
     if a == 0 && doc.surge {
         note(String::from("surge_arrester"));
+    }
+    // The operator's frame is no symbol of table 2.23 (3.1.2.1 a).
+    if a == 0 && doc.supply.operator_drawn() {
+        note(String::from("operator"));
     }
     for (i, col) in cols.iter().enumerate() {
         let Col::Circuit(c) = col else { continue };
@@ -1272,5 +1383,117 @@ mod tests {
         doc.supply.laying = String::from("surface");
         let scene = unifilaire(&doc, &labels::compute(&doc));
         assert!(scene.texts.iter().find(|t| t.text == supply_text(&doc)).unwrap().y < Y_SUPPLY);
+    }
+
+    /// The whole supply of a single-phase dwelling, as on a real dossier: "EXVB 4X10" buried from the street, the
+    /// operator's breaker 10000 / 2P-40A and the meter in a dashed frame, then "XVB 4X10 Cca".
+    fn full_supply() -> Document {
+        let mut doc = Document::new();
+        doc.network = Network::Mono230;
+        doc.supply = Supply {
+            conductors: Some(4),
+            fire_class: Some("Cca".into()),
+            street: Some(StreetCable { cable: "EXVB".into(), section_x10: 100, conductors: Some(4), laying: "buried".into() }),
+            meter_breaking_ka_x10: Some(100),
+            meter_a: Some(40),
+            earth_ohm_x10: Some(304),
+            ..Supply::default()
+        };
+        doc
+    }
+
+    #[test]
+    fn nothing_stated_of_the_operator_leaves_the_meter_alone() {
+        let mut doc = Document::new();
+        doc.supply.meter_a = Some(40);
+        let scene = unifilaire(&doc, &labels::compute(&doc));
+        let meter = scene.symbols.iter().find(|s| s.kind == "meter").unwrap();
+        assert_eq!(meter.x, METER_X);
+        assert!(scene.texts.iter().any(|t| t.text == "In=40A"));
+        assert_eq!(scene.symbols.iter().filter(|s| s.kind == "contact").count(), 1, "the general differential only");
+        assert!(!scene.legend.contains(&String::from("operator")));
+        assert_eq!(supply_geo(&doc).lead, supply_geo(&Document::new()).lead);
+        // The supply cable follows the network unless its conductors are set.
+        doc.network = Network::Mono230;
+        assert_eq!(supply_text(&doc), "XVB 2X10");
+    }
+
+    #[test]
+    fn the_whole_supply_is_drawn_left_to_right_with_the_operators_part_framed() {
+        let doc = full_supply();
+        let scene = unifilaire(&doc, &labels::compute(&doc));
+        let text = |t: &str| scene.texts.iter().find(|x| x.text == t).unwrap_or_else(|| panic!("{t}"));
+        let (street, capacity, poles, cable) = (text("EXVB 4X10"), text("10000"), text("2P-40A"), text("XVB 4X10 Cca"));
+        assert!(scene.texts.iter().all(|t| t.text != "In=40A"), "the rating goes with the breaker");
+        let meter = scene.symbols.iter().find(|s| s.kind == "meter").unwrap();
+        let mut contacts: Vec<&Symbol> = scene.symbols.iter().filter(|s| s.kind == "contact").collect();
+        contacts.sort_by(|a, b| a.x.total_cmp(&b.x));
+        let (breaker, head) = (contacts[0], contacts[1]);
+        // Street cable, breaker, meter, supply cable, general differential.
+        assert!(street.x + text_w(&street.text) < breaker.x + 5.0);
+        assert!(breaker.x + 35.0 <= meter.x + 7.0 && poles.x + text_w(&poles.text) < meter.x + 7.0 && capacity.y < poles.y);
+        assert!(meter.x + 33.0 < cable.x && cable.x + text_w(&cable.text) < head.x);
+        assert!(scene.symbols.iter().any(|s| s.kind == "laying_buried" && s.x < breaker.x), "the street cable's laying marks");
+        // The dashed frame holds the street cable, the breaker and the meter, not the supply cable.
+        let dashes: Vec<&Line> = scene.lines.iter().filter(|l| l.y1 == FRAME_TOP && l.y2 == FRAME_TOP).collect();
+        let (left, right) = (dashes.iter().map(|l| l.x1.min(l.x2)).fold(f32::MAX, f32::min), dashes.iter().map(|l| l.x1.max(l.x2)).fold(0.0, f32::max));
+        assert!(dashes.len() > 5, "dashes, not a line");
+        assert!(left < street.x && left < scene.symbols.iter().find(|s| s.kind == "laying_buried").unwrap().x + 5.0 && right > meter.x + 33.0 && right < cable.x);
+        assert!(scene.lines.iter().any(|l| l.y1 == Y_SUPPLY && l.x1 < left), "the line comes in from outside the frame");
+        assert!(scene.legend.contains(&String::from("operator")), "explained in the legend (3.1.2.1 a)");
+        // The network, under the meter, clear of the breaker's texts and inside the frame, whatever the network.
+        for network in [Network::Mono230, Network::Tri400N] {
+            let doc = Document { network, ..full_supply() };
+            let scene = unifilaire(&doc, &labels::compute(&doc));
+            let text = |t: &str| scene.texts.iter().find(|x| x.text == t).unwrap_or_else(|| panic!("{t}")).clone();
+            let net = text(network.text());
+            let poles = text(&format!("{}P-40A", network.poles()));
+            let half = text_w(&net.text) / 2.0;
+            let right = scene.lines.iter().filter(|l| l.y1 == FRAME_TOP && l.y2 == FRAME_TOP).map(|l| l.x1.max(l.x2)).fold(0.0, f32::max);
+            assert!(net.x - half > poles.x + text_w(&poles.text) && net.x + half < right, "{network:?}");
+        }
+        // The line is unbroken from the street to the breaker, and from the breaker to the meter.
+        assert!(scene.lines.iter().any(|l| l.y1 == Y_SUPPLY && l.y2 == Y_SUPPLY && l.x2 == breaker.x + 5.0));
+        assert!(scene.lines.iter().any(|l| l.y1 == Y_SUPPLY && l.x1 == breaker.x + 35.0 && l.x2 == meter.x + 7.0));
+        // The earth's resistance under it, at the tenth.
+        let (xe, _) = earth_point(&scene);
+        let r = text("R = 30,4 Ω");
+        assert!(r.anchor == "end" && r.x < xe);
+        // The meter's target covers the whole of it.
+        let hit = scene.hits.iter().find(|h| h.target.t == "meter").unwrap();
+        assert!(hit.x <= street.x && hit.x + hit.w >= meter.x + 33.0);
+    }
+
+    #[test]
+    fn a_street_cable_alone_or_a_breaking_capacity_alone_draws_the_operators_part() {
+        let mut doc = Document::new();
+        doc.supply.street = Some(StreetCable { cable: "EXVB".into(), section_x10: 160, conductors: None, laying: "buried".into() });
+        let scene = unifilaire(&doc, &labels::compute(&doc));
+        assert!(scene.texts.iter().any(|t| t.text == "EXVB 4X16") && scene.texts.iter().any(|t| t.text == "4P"));
+        let mut doc = Document::new();
+        doc.supply.meter_breaking_ka_x10 = Some(60);
+        let scene = unifilaire(&doc, &labels::compute(&doc));
+        assert!(scene.texts.iter().any(|t| t.text == "6000") && scene.texts.iter().any(|t| t.text == "4P"));
+        assert!(scene.legend.contains(&String::from("operator")));
+        // The page width the diagram may take shrinks by the room the operator's part takes.
+        assert!(supply_geo(&doc).lead > supply_geo(&Document::new()).lead);
+    }
+
+    #[test]
+    fn the_operators_part_is_drawn_whatever_the_heads_and_on_the_printed_sheet() {
+        let mut doc = full_supply();
+        crate::command::apply(&mut doc, &crate::command::Command::AddDifferential { parent: None, board: None }).unwrap();
+        doc.surge = true;
+        let l = labels::compute(&doc);
+        for scene in [unifilaire(&doc, &l), printed(&doc, &l).remove(0)] {
+            let meter = scene.symbols.iter().find(|s| s.kind == "meter").unwrap();
+            let cable = scene.texts.iter().find(|t| t.text == supply_text(&doc)).unwrap();
+            assert!(meter.x + 33.0 < cable.x);
+            assert!(scene.texts.iter().any(|t| t.text == "R = 30,4 Ω"));
+            let hit = scene.hits.iter().find(|h| h.target.t == "surge");
+            if let Some(h) = hit {
+                assert!(h.x > cable.x + text_w(&cable.text) - 16.0);
+            }
+        }
     }
 }

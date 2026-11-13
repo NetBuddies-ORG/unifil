@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, HashSet};
 use serde::{Deserialize, Serialize};
 
 use crate::catalog;
-use crate::command::{length_ok, segment_ok, CoreError, BREAKERS_A, BREAKING_KA_X10, CONDUCTORS, RCBO_SENSITIVITIES_MA, DIFF_RATINGS_A, MAX_BOARDS, MAX_BOARD_DEPTH, METER_A, SECTIONS_X10, SENSITIVITIES_MA, SUPPLY_SECTIONS_X10};
+use crate::command::{length_ok, segment_ok, supply_ok, CoreError, BREAKERS_A, BREAKING_KA_X10, CONDUCTORS, RCBO_SENSITIVITIES_MA, DIFF_RATINGS_A, MAX_BOARDS, MAX_BOARD_DEPTH, SECTIONS_X10, SENSITIVITIES_MA};
 use crate::model::{Board, Document, Floor, Id, Meta, Placed, Upstream, ADDRESS_FIELDS, FORMAT_VERSION, MAX_BOARD_NAME, META_FIELDS};
 use crate::picture::{self, Pictures};
 use crate::plan;
@@ -167,9 +167,11 @@ pub fn blank_title_block(doc: &mut Document) {
     doc.meta = Meta { version: String::from("1"), a3: doc.meta.a3, ..Meta::default() };
 }
 
-/// A template keeps nothing of the dwelling either: its walls, its room names and where each point is
-/// belong to one house. The plan of a project started from a template is empty, everything is to place.
+/// A template keeps nothing of the dwelling either: its walls, its room names, where each point is and the
+/// measured resistance of its earth belong to one house. The plan of a project started from a template is empty, everything is to place.
 pub fn blank_plan(doc: &mut Document) {
+    // The resistance of the earth electrode was measured at that house.
+    doc.supply.earth_ohm_x10 = None;
     doc.floors.truncate(1);
     for f in &mut doc.floors {
         f.name.clear();
@@ -308,12 +310,7 @@ pub fn validate(doc: &Document) -> Result<(), CoreError> {
         return bad;
     }
 
-    let s = &doc.supply;
-    let supply_ok = catalog::CABLES.contains(&s.cable.as_str())
-        && SUPPLY_SECTIONS_X10.contains(&s.section_x10)
-        && catalog::laying(&s.laying).is_some()
-        && s.meter_a.is_none_or(|a| METER_A.contains(&a));
-    if !supply_ok {
+    if !supply_ok(&doc.supply) {
         return bad;
     }
 
@@ -722,9 +719,51 @@ mod tests {
                 }
             }
         });
-        assert!(!old.contains("breaking_ka_x10"));
+        assert!(!old.contains("\"breaking_ka_x10\""));
         let back = read(&old).unwrap();
         assert_eq!(back.circuits, doc.circuits, "curve C, 3 kA, a protective conductor, conductors after the network");
+    }
+
+    #[test]
+    fn a_format_14_file_opens_with_the_meter_alone() {
+        let doc = sample();
+        let old = tamper(&doc, |f| {
+            f["format"] = 14.into();
+            f["document"]["format"] = 14.into();
+            let s = f["document"]["supply"].as_object_mut().unwrap();
+            for key in ["conductors", "fire_class", "street", "meter_breaking_ka_x10", "earth_ohm_x10"] {
+                s.remove(key);
+            }
+        });
+        assert!(!old.contains("earth_ohm_x10"));
+        let back = read(&old).unwrap();
+        assert_eq!(back.supply, doc.supply);
+        assert!(!back.supply.operator_drawn());
+    }
+
+    #[test]
+    fn a_supply_no_command_would_produce_is_a_damaged_file() {
+        use crate::command::{apply, Command};
+        use crate::model::{StreetCable, Supply};
+        let mut doc = sample();
+        let street = StreetCable { cable: "EXVB".into(), section_x10: 100, conductors: Some(4), laying: "buried".into() };
+        let supply = Supply { street: Some(street), meter_breaking_ka_x10: Some(100), fire_class: Some("Cca".into()), conductors: Some(4), earth_ohm_x10: Some(250), ..Supply::default() };
+        apply(&mut doc, &Command::SetSupply { supply }).unwrap();
+        assert_eq!(read(&write(&doc)).unwrap().supply, doc.supply);
+        for edit in [
+            |f: &mut serde_json::Value| f["document"]["supply"]["street"]["cable"] = "ABC".into(),
+            |f: &mut serde_json::Value| f["document"]["supply"]["street"]["laying"] = "nowhere".into(),
+            |f: &mut serde_json::Value| f["document"]["supply"]["street"]["conductors"] = 9.into(),
+            |f: &mut serde_json::Value| f["document"]["supply"]["meter_breaking_ka_x10"] = 30.into(),
+            |f: &mut serde_json::Value| f["document"]["supply"]["fire_class"] = "Gca".into(),
+            |f: &mut serde_json::Value| f["document"]["supply"]["conductors"] = 1.into(),
+            |f: &mut serde_json::Value| f["document"]["supply"]["earth_ohm_x10"] = 0.into(),
+        ] {
+            assert_eq!(read(&tamper(&doc, edit)).unwrap_err(), CoreError::FileDamaged);
+        }
+        // A template keeps the operator's part, not the earth measured at that house.
+        let (_, template) = read_template(&write_template(&doc, "Maison").unwrap()).unwrap();
+        assert_eq!(template.supply, Supply { earth_ohm_x10: None, ..doc.supply.clone() });
     }
 
     #[test]

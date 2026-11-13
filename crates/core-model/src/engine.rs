@@ -383,6 +383,8 @@ impl Engine {
                         for f in &mut doc.floors {
                             f.background = None;
                         }
+                        // Another client, another house: its earth has not been measured yet.
+                        doc.supply.earth_ohm_x10 = None;
                     }
                     _ => return Err(CoreError::InvalidValue),
                 }

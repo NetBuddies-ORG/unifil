@@ -59,7 +59,7 @@ Ce que le prototype fait, sur les deux cibles avec le même cœur et la même in
 - schéma unifilaire dessiné à partir de la mise en page calculée par le cœur, sur un plan de travail sans cadre, avec zoom, déplacement et « Tout voir » automatique ;
 - bibliothèque de symboles repliable, ajout par les boutons « Ajouter » du schéma (menu avec recherche, symboles récents et courants, ajouts en série), insertion d'un point ou d'un circuit entre deux autres, ou par glisser-déposer ;
 - différentiels, circuits et points déplacés en les glissant (ou par « Monter », « Descendre », « Placé sous », « Protégé par », « Circuit » dans le volet), différentiel ou circuit inséré entre deux autres, circuit dupliqué, suppression suivie d'un message « Annuler » ;
-- compteur (réseau), parafoudre, terre reliée par son sectionneur, différentiel général dessiné sur la ligne du compteur quand il est seul en tête, différentiels, circuits, points, interrupteurs, appareils de tableau, type de câble et mode de pose ;
+- compteur (réseau), arrivée complète facultative (câble de la rue, disjoncteur de branchement et compteur dans un cadre en tirets, classe feu du câble d'arrivée, résistance de terre), parafoudre, terre reliée par son sectionneur, différentiel général dessiné sur la ligne du compteur quand il est seul en tête, différentiels, circuits, points, interrupteurs, appareils de tableau, type de câble et mode de pose ;
 - repérage automatique, annulation et rétablissement ;
 - règles RGIE référencées, affichées dans la barre d'état sous le schéma ;
 - options d'une prise (contact de terre, sécurité enfant, étanche, interrupteur intégré) : le symbole suit à l'écran et dans le PDF, une prise sans terre est signalée, une combinaison hors tableau officiel passe en légende ;

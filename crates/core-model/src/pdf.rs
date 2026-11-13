@@ -1,7 +1,7 @@
 //! Vector PDF of the dossier, written without a dependency (docs/adr/0004-pdf-vectoriel.md).
 //!
 //! - It draws the same sheets (`dossier::sheets`) and scenes (`layout::printed`) as the preview on screen.
-//! - Text uses the PDF standard fonts (Helvetica, Helvetica-Bold, Helvetica-Oblique; Symbol for "Δ"),
+//! - Text uses the PDF standard fonts (Helvetica, Helvetica-Bold, Helvetica-Oblique; Symbol for "Δ" and "Ω"),
 //!   in WinAnsi encoding: selectable, nothing to embed, widths known exactly (`metrics.rs`).
 //! - The file is plain ASCII (content streams are not compressed), so it travels as a JSON string.
 //!
@@ -35,6 +35,8 @@ impl Style {
 }
 
 const SYMBOL_FONT: &str = "F4";
+/// Advance of "Ω" (code "W") in the Symbol font, in thousandths of an em (Adobe's metrics of Symbol).
+const SYMBOL_OMEGA: u16 = 768;
 /// Ink of the drawings and texts, as in the preview.
 const STROKE: f32 = 1.6;
 
@@ -42,6 +44,9 @@ const STROKE: f32 = 1.6;
 fn advance(ch: char, style: Style) -> u16 {
     if ch == 'Δ' {
         return metrics::SYMBOL_DELTA;
+    }
+    if ch == 'Ω' {
+        return SYMBOL_OMEGA;
     }
     let table = if style == Style::Bold { &metrics::HELVETICA_BOLD } else { &metrics::HELVETICA };
     let code = metrics::winansi(ch).unwrap_or(b'?');
@@ -185,7 +190,7 @@ impl Canvas {
         let (x, y) = (x + shift * c, y + shift * s);
         // The drawing is flipped (y down): the text matrix flips it back.
         self.op(&format!("BT {} {} {} {} {} {} Tm", num(c), num(s), num(s), num(-c), num(x), num(y)));
-        // Runs of one font: "Δ" comes from the Symbol font, everything else from Helvetica.
+        // Runs of one font: "Δ" and "Ω" come from the Symbol font, everything else from Helvetica.
         let mut run: Vec<u8> = Vec::new();
         let mut font = "";
         let flush = |canvas: &mut Canvas, font: &str, run: &mut Vec<u8>| {
@@ -196,7 +201,11 @@ impl Canvas {
             }
         };
         for ch in text.chars() {
-            let (f, byte) = if ch == 'Δ' { (SYMBOL_FONT, b'D') } else { (style.font(), metrics::winansi(ch).unwrap_or(b'?')) };
+            let (f, byte) = match ch {
+                'Δ' => (SYMBOL_FONT, b'D'),
+                'Ω' => (SYMBOL_FONT, b'W'),
+                _ => (style.font(), metrics::winansi(ch).unwrap_or(b'?')),
+            };
             if f != font {
                 flush(self, font, &mut run);
                 font = f;
@@ -681,6 +690,14 @@ mod tests {
         let mut c = Canvas::default();
         c.text(0.0, 0.0, "ΔI", 11.0, Style::Bold, "start", 0.0);
         assert!(c.out.contains("/F4 11 Tf (D) Tj") && c.out.contains("/F2 11 Tf (I) Tj"));
+    }
+
+    #[test]
+    fn an_omega_is_taken_from_the_symbol_font() {
+        let mut c = Canvas::default();
+        c.text(0.0, 0.0, "R = 25 Ω", 11.0, Style::Regular, "start", 0.0);
+        assert!(c.out.contains("/F4 11 Tf (W) Tj"), "{}", c.out);
+        assert_eq!(text_width("Ω", 1000.0, Style::Regular), 768.0);
     }
 
     #[test]

@@ -13,7 +13,15 @@ export interface Segment { cable: string; section_x10: number; laying: string; l
 /** Un tableau (docs/adr/0010-tableaux.md) : le principal (`feed` nul) ou un sous-tableau alimenté par un circuit. */
 export interface Board { id: Id; name: string; feed: Id | null }
 /** Le câble du compteur au tableau principal, et le calibre du disjoncteur du gestionnaire de réseau s'il est connu. */
-export interface Supply { cable: string; section_x10: number; laying: string; meter_a: number | null }
+/** Câble du gestionnaire de réseau, de la rue au compteur (model.rs, `StreetCable`). `conductors` vide : selon le réseau. */
+export interface StreetCable { cable: string; section_x10: number; conductors: number | null; laying: string }
+/** L'arrivée (model.rs, `Supply`). La partie du gestionnaire se dessine dès que `street` ou `meter_breaking_ka_x10` est indiqué. */
+export interface Supply {
+  cable: string; section_x10: number; laying: string; meter_a: number | null;
+  conductors: number | null; fire_class: string | null; street: StreetCable | null; meter_breaking_ka_x10: number | null;
+  /** En dixièmes d'ohm. */
+  earth_ohm_x10: number | null;
+}
 export interface Point { id: Id; kind: string; quantity: number; side_by_side: boolean; per_box: number; control: string | null; buttons: number; intermediates: number; switched_with: Id | null; device: string | null; earth: boolean; child_safe: boolean; waterproof: boolean; switched: boolean; segment: Segment | null }
 export type SocketOption = 'earth' | 'child_safe' | 'waterproof' | 'switched';
 export interface Circuit {
@@ -239,7 +247,7 @@ export type Command =
   | { type: 'set_intermediates'; point: Id; intermediates: number }
   | { type: 'set_switched_with'; point: Id; with: Id | null }
   | { type: 'set_surge'; on: boolean }
-  | { type: 'set_supply'; cable: string; section_x10: number; laying: string; meter_a: number | null }
+  | { type: 'set_supply'; supply: Supply }
   | { type: 'add_board'; circuit: Id; name: string }
   | { type: 'rename_board'; board: Id; name: string }
   | { type: 'remove_board'; board: Id }
