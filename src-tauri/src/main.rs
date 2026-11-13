@@ -34,6 +34,11 @@ const MAX_RECENT: usize = 12;
 const PROFILE: &str = "profile.json";
 /// Present while a project is open; still there at launch if Unifil did not close normally.
 const SESSION_LOCK: &str = "session.lock";
+/// The open project's work when its file could not be written (USB key removed, folder protected, disk full),
+/// proposed again at the next launch (docs/adr/0021-copie-de-secours.md). One copy at a time: one project is open.
+const RECOVERY: &str = "recovery.unifil";
+/// The project file that copy belongs to. Written after the copy, removed before a new one.
+const RECOVERY_PATH: &str = "recovery.path";
 /// Pictures of the recent projects' diagrams.
 const THUMBS: &str = "thumbs";
 /// Personal templates ("Mes modèles"), one file each, written and checked by the core
@@ -65,6 +70,9 @@ struct AppState {
     pending: Mutex<Option<PathBuf>>,
     /// The interface has started (`startup`): a project opened from the system is announced by an event.
     ready: Mutex<bool>,
+    /// The recovery copy was written by this run, or taken back by the user: a file written for the same
+    /// project makes it useless. A copy found at launch is only removed by the user's choice.
+    recovery_mine: Mutex<bool>,
 }
 
 /// What the file commands answer: the core reply, and the name of the project's file.
@@ -126,6 +134,8 @@ struct Startup {
     unclean: Option<String>,
     /// Its name, to say which project it was.
     unclean_name: Option<String>,
+    /// The name of the project whose last changes could not be written and wait in the recovery copy.
+    recovery: Option<String>,
 }
 
 /// A project opened from outside the interface (dropped on the window, opened by the system).
@@ -159,11 +169,55 @@ async fn startup(app: AppHandle, state: State<'_, AppState>) -> Result<Startup, 
         Some(path) => open_path(&app, &state, path).ok(),
         None => None,
     };
+    let recovery = config_dir(&app).and_then(|d| recovery_of(&d)).and_then(|p| p.file_stem().map(|s| s.to_string_lossy().into_owned()));
     Ok(Startup {
         opened,
         unclean_name: unclean.as_deref().and_then(Path::file_stem).map(|s| s.to_string_lossy().into_owned()),
         unclean: unclean.map(|p| p.display().to_string()),
+        recovery,
     })
+}
+
+/// Takes back the work kept in the recovery copy: the project's file as it is, then that work as one step,
+/// so that "Annuler" brings back the file's version. If the file is gone, the copy is opened alone, under the
+/// same name. The interface then writes the project to its file (`save_project`).
+#[tauri::command]
+async fn resume_recovery(app: AppHandle, state: State<'_, AppState>) -> Answer {
+    let dir = config_dir(&app).ok_or_else(|| String::from("file_read_failed"))?;
+    let original = recovery_of(&dir).ok_or_else(|| String::from("file_read_failed"))?;
+    // Untrusted like any file: size bounded here, content checked by the core (`file::validate`).
+    let text = read_file(&dir.join(RECOVERY))?;
+    let mut project = lock(&state)?;
+    save_if_dirty(&app, &mut project);
+    let from_file = read_file(&original).ok().map(|file| project.engine.dispatch(&json!({ "op": "open", "file": file }).to_string())).is_some_and(|r| ok(&r));
+    let op = if from_file { "import" } else { "open" };
+    let reply = project.engine.dispatch(&json!({ "op": op, "file": text }).to_string());
+    if !ok(&reply) {
+        // A copy the core refuses would be proposed at every launch: it goes. The project's file is untouched.
+        clear_recovery(&dir);
+        if !from_file {
+            return Ok(answer(&app, &project, reply));
+        }
+    }
+    if let Ok(mut mine) = state.recovery_mine.lock() {
+        *mine = true;
+    }
+    project.path = Some(original.clone());
+    remember(&app, &mut project, &original, &reply);
+    mark_open(&app, &original);
+    Ok(answer(&app, &project, reply))
+}
+
+/// The user does not take back the work of the recovery copy: it is removed.
+#[tauri::command]
+async fn discard_recovery(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    if let Some(dir) = config_dir(&app) {
+        clear_recovery(&dir);
+    }
+    if let Ok(mut mine) = state.recovery_mine.lock() {
+        *mine = false;
+    }
+    Ok(())
 }
 
 /// Back to the home screen: the project is written, it is no longer "open".
@@ -284,7 +338,7 @@ async fn duplicate_recent(app: AppHandle, state: State<'_, AppState>, path: Stri
         return Ok(answer(&app, &project, reply));
     }
     let target = free_path(&dir, &clean_stem(&stem));
-    let reply = save_to(&mut project, &target)?;
+    let reply = save_to(&app, &mut project, &target)?;
     project.path = Some(target.clone());
     remember(&app, &mut project, &target, &reply);
     mark_open(&app, &target);
@@ -624,7 +678,7 @@ fn open_from_system(app: &AppHandle, path: PathBuf) {
 async fn save_project(app: AppHandle, state: State<'_, AppState>) -> Answer {
     let mut project = lock(&state)?;
     let path = project.path.clone().ok_or_else(|| String::from("file_write_failed"))?;
-    let reply = save_to(&mut project, &path)?;
+    let reply = save_to(&app, &mut project, &path)?;
     remember(&app, &mut project, &path, &reply);
     Ok(answer(&app, &project, reply))
 }
@@ -643,7 +697,7 @@ async fn save_project_as(app: AppHandle, state: State<'_, AppState>, stem: Strin
     let Some(path) = chosen.and_then(|p| p.into_path().ok()) else { return Ok(None) };
     let path = with_extension(path, EXTENSION);
     let mut project = lock(&state)?;
-    let reply = save_to(&mut project, &path)?;
+    let reply = save_to(&app, &mut project, &path)?;
     project.path = Some(path.clone());
     remember(&app, &mut project, &path, &reply);
     mark_open(&app, &path);
@@ -672,10 +726,31 @@ async fn export_pdf(app: AppHandle, state: State<'_, AppState>, stem: String) ->
 }
 
 /// Asks the core for the file content, writes it, then tells the core it is saved.
-fn save_to(project: &mut Project, path: &Path) -> Result<String, String> {
+/// If the file cannot be written, unsaved work goes to the recovery copy; once written, a copy this run made
+/// for the same project is no longer needed (docs/adr/0021-copie-de-secours.md).
+fn save_to(app: &AppHandle, project: &mut Project, path: &Path) -> Result<String, String> {
     let reply: Value = serde_json::from_str(&project.engine.dispatch(r#"{"op":"save"}"#)).map_err(|_| String::from("file_write_failed"))?;
     let text = reply["file"].as_str().ok_or_else(|| String::from("file_write_failed"))?;
-    write_atomic(path, text).map_err(|_| String::from("file_write_failed"))?;
+    let state = app.state::<AppState>();
+    let dir = config_dir(app);
+    if write_atomic(path, text).is_err() {
+        // Only work that is in no file yet: a copy of a document already saved would announce a loss that is not one.
+        let dirty = serde_json::from_str::<Value>(&project.engine.dispatch(r#"{"op":"get"}"#)).is_ok_and(|r| r["view"]["dirty"] == true);
+        if let (true, Some(dir)) = (dirty, dir) {
+            if write_recovery(&dir, project.path.as_deref().unwrap_or(path), text).is_ok() {
+                if let Ok(mut mine) = state.recovery_mine.lock() {
+                    *mine = true;
+                }
+            }
+        }
+        return Err(String::from("file_write_failed"));
+    }
+    if let (Some(dir), Ok(mut mine)) = (dir, state.recovery_mine.lock()) {
+        if *mine && recovery_of(&dir).is_none_or(|p| p == path || project.path.as_deref() == Some(p.as_path())) {
+            clear_recovery(&dir);
+            *mine = false;
+        }
+    }
     Ok(project.engine.dispatch(r#"{"op":"saved"}"#))
 }
 
@@ -684,7 +759,7 @@ fn save_if_dirty(app: &AppHandle, project: &mut Project) {
     let Some(path) = project.path.clone() else { return };
     let dirty = serde_json::from_str::<Value>(&project.engine.dispatch(r#"{"op":"get"}"#)).is_ok_and(|r| r["view"]["dirty"] == true);
     if dirty {
-        if let Ok(reply) = save_to(project, &path) {
+        if let Ok(reply) = save_to(app, project, &path) {
             remember(app, project, &path, &reply);
         }
     }
@@ -778,7 +853,39 @@ fn with_extension(path: PathBuf, extension: &str) -> PathBuf {
 }
 
 fn config_file(app: &AppHandle, name: &str) -> Option<PathBuf> {
-    app.path().app_config_dir().ok().map(|d| d.join(name))
+    config_dir(app).map(|d| d.join(name))
+}
+
+fn config_dir(app: &AppHandle) -> Option<PathBuf> {
+    app.path().app_config_dir().ok()
+}
+
+/// Keeps `text`, the content of the project `project`, as the recovery copy of `dir` (the configuration
+/// folder). The project's name is removed first and written last: it never goes with another project's copy.
+fn write_recovery(dir: &Path, project: &Path, text: &str) -> std::io::Result<()> {
+    match fs::remove_file(dir.join(RECOVERY_PATH)) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+        _ => {}
+    }
+    write_atomic(&dir.join(RECOVERY), text)?;
+    write_atomic(&dir.join(RECOVERY_PATH), &project.display().to_string())
+}
+
+/// The project file a recovery copy of `dir` belongs to, if there is one. Only an absolute `.unifil` path
+/// counts: the name is read from a file, and the work is written back there.
+fn recovery_of(dir: &Path) -> Option<PathBuf> {
+    if !dir.join(RECOVERY).is_file() {
+        return None;
+    }
+    let mut text = String::new();
+    fs::File::open(dir.join(RECOVERY_PATH)).ok()?.take(4096).read_to_string(&mut text).ok()?;
+    let path = PathBuf::from(text);
+    (path.is_absolute() && path.extension().is_some_and(|e| e.eq_ignore_ascii_case(EXTENSION))).then_some(path)
+}
+
+fn clear_recovery(dir: &Path) {
+    let _ = fs::remove_file(dir.join(RECOVERY_PATH));
+    let _ = fs::remove_file(dir.join(RECOVERY));
 }
 
 fn session_file(app: &AppHandle) -> Option<PathBuf> {
@@ -869,11 +976,12 @@ fn main() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri::plugin::Builder::<tauri::Wry>::new("stay-in-app").on_navigation(|_webview, url| stays_in_app(url)).build())
-        .manage(AppState { project: Mutex::new(Project { engine, path: None }), pending: Mutex::new(project_argument()), ready: Mutex::new(false) })
+        .manage(AppState { project: Mutex::new(Project { engine, path: None }), pending: Mutex::new(project_argument()), ready: Mutex::new(false), recovery_mine: Mutex::new(false) })
         .invoke_handler(tauri::generate_handler![
             dispatch, startup, home, recent_projects, open_recent, forget_recent, pin_recent, rename_recent, duplicate_recent,
             reveal_recent, locate_recent, open_source, set_zoom, get_profile, set_profile, new_project, open_project, save_project, save_project_as, export_pdf,
-            list_templates, save_template, rename_template, delete_template, licence, set_licence, remove_licence
+            list_templates, save_template, rename_template, delete_template, licence, set_licence, remove_licence,
+            resume_recovery, discard_recovery
         ])
         .setup(|app| {
             apply_licence(app.handle());
@@ -1017,6 +1125,46 @@ mod tests {
         assert_eq!(with_extension(PathBuf::from("/a/maison.v2"), EXTENSION), PathBuf::from("/a/maison.v2.unifil"));
         assert_eq!(with_extension(PathBuf::from("/a/maison.UNIFIL"), EXTENSION), PathBuf::from("/a/maison.UNIFIL"));
         assert_eq!(with_extension(PathBuf::from("/a/dossier"), "pdf"), PathBuf::from("/a/dossier.pdf"));
+    }
+
+    #[test]
+    fn a_recovery_copy_names_its_project_and_goes_when_cleared() {
+        let dir = std::env::temp_dir().join(format!("unifil-recovery-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        assert_eq!(recovery_of(&dir), None, "nothing to take back");
+        let house = dir.join("Maison.unifil");
+        write_recovery(&dir, &house, "{\"a\":1}").unwrap();
+        assert_eq!(recovery_of(&dir), Some(house.clone()));
+        assert_eq!(fs::read_to_string(dir.join(RECOVERY)).unwrap(), "{\"a\":1}");
+        // Another project's copy replaces it whole.
+        let flat = dir.join("Appartement.unifil");
+        write_recovery(&dir, &flat, "{\"b\":2}").unwrap();
+        assert_eq!(recovery_of(&dir), Some(flat));
+        assert_eq!(fs::read_to_string(dir.join(RECOVERY)).unwrap(), "{\"b\":2}");
+        clear_recovery(&dir);
+        assert_eq!(recovery_of(&dir), None);
+        assert!(!dir.join(RECOVERY).exists() && !dir.join(RECOVERY_PATH).exists());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_recovery_copy_without_a_project_file_name_is_ignored() {
+        let dir = std::env::temp_dir().join(format!("unifil-recovery-bad-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        // A copy cut short before its name was written.
+        write_atomic(&dir.join(RECOVERY), "{}").unwrap();
+        assert_eq!(recovery_of(&dir), None);
+        // A name that is not a project file, or not a full path: never read nor written back.
+        let elsewhere = if cfg!(windows) { "C:\\Windows\\win.ini" } else { "/etc/passwd" };
+        for name in ["Maison.unifil", elsewhere, ""] {
+            write_atomic(&dir.join(RECOVERY_PATH), name).unwrap();
+            assert_eq!(recovery_of(&dir), None, "{name}");
+        }
+        // A name without its copy.
+        fs::remove_file(dir.join(RECOVERY)).unwrap();
+        write_atomic(&dir.join(RECOVERY_PATH), &dir.join("Maison.unifil").display().to_string()).unwrap();
+        assert_eq!(recovery_of(&dir), None);
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

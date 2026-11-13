@@ -65,9 +65,9 @@ Documentation, instructions et interface en français. Code, identifiants et mes
 
 ## Sécurité
 
-- Aucun compte, aucun serveur, aucune authentification à ce jour : le document vit sur la machine (desktop) ou dans le navigateur (web, `localStorage`). L'offre (mention sur le PDF) est appliquée par le cœur ; côté web elle reste contournable, limite assumée dans `docs/adr/0002-cible-web.md` et `docs/adr/0008-licence.md`.
+- Aucun compte, aucun serveur, aucune authentification à ce jour : le document vit sur la machine (desktop) ou dans le navigateur (web, IndexedDB ; `docs/adr/0021-copie-de-secours.md`). L'offre (mention sur le PDF) est appliquée par le cœur ; côté web elle reste contournable, limite assumée dans `docs/adr/0002-cible-web.md` et `docs/adr/0008-licence.md`.
 - La clé privée qui signe les licences ne vit jamais dans le dépôt, un journal ou un exemple ; seules les clés publiques sont embarquées (`docs/adr/0008-licence.md`).
-- Un document chargé (fichier, `localStorage`) est une donnée non fiable : le cœur le valide, l'interface n'injecte jamais son contenu comme HTML.
+- Un document chargé (fichier, copie de secours, stockage du navigateur) est une donnée non fiable : le cœur le valide, l'interface n'injecte jamais son contenu comme HTML.
 - Aucun secret dans le code, les exemples, les journaux ou la documentation. Ne jamais lire ni afficher `.env`, `.env.local`, `secrets.json`, certificats de signature (`*.pfx`, `*.p12`, `*.pem`, `*.key`).
 - Pas de publication (crates.io, npm, release, tag) dans le cadre d'une simple vérification.
 - Les revues de sécurité suivent l'OWASP Top 10:2025 ; chaque constat porte sa catégorie (A01…A10).

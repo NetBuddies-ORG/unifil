@@ -79,7 +79,7 @@ Règles du modèle :
 
 - Un seul fichier `.unifil` par projet. Aujourd'hui du JSON (`{ "app": "unifil", "format": 6, "document": … }`), lu et validé par `core-model/src/file.rs`. Les fonds de plan (format 13) restent dans ce JSON, en base64 à côté du document (`pictures`), et non dans une archive ZIP : `docs/adr/0018-fond-de-plan.md`.
 - Champ `format` ; migrations ascendantes testées dans le cœur. Un fichier plus récent que l'application est aujourd'hui refusé avec un message clair ; à terme, il s'ouvrira en lecture seule.
-- Enregistrement automatique (fait) : chaque projet desktop est un fichier, écrit peu après chaque modification, par écriture atomique (fichier temporaire puis renommage). Reste à faire : journal des commandes pour la récupération après plantage.
+- Enregistrement automatique (fait) : chaque projet desktop est un fichier, écrit peu après chaque modification, par écriture atomique (fichier temporaire puis renommage). Si l'écriture échoue, une copie de secours attend dans le dossier de configuration et l'accueil propose de la reprendre ; sur le web, le document est gardé dans IndexedDB (`docs/adr/0021-copie-de-secours.md`).
 - Format documenté et ouvert : argument commercial face aux formats fermés.
 
 ## Rendu
