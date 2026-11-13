@@ -59,7 +59,7 @@ L'assistant propose ensuite une répartition en circuits, avec protections et se
 
 ## 5. Synchronisation des deux vues
 
-- Sélectionner un élément dans une vue le met en évidence dans l'autre.
+- Sélectionner un élément dans une vue le met en évidence dans l'autre (fait le 13 novembre 2026 pour les points et les tableaux, `docs/04-ux.md`, « Écran Plan »).
 - Supprimer un point le retire des deux ; l'application demande confirmation en indiquant où il apparaît.
 - Un indicateur permanent compte les points non placés sur le plan.
 

@@ -8,13 +8,18 @@
   import { planListOpen, setPlanListOpen } from './prefs';
   import { FileError } from './bridge';
   import { shrink } from './picture';
-  import type { Command, WallKind, FurnitureChoice, Mount, OpeningKind, Placed, PlanOpening, StairShape, Stroke, ToPlace, View } from './types';
+  import { placedIs, placedTarget } from './cross';
+  import type { Command, WallKind, FurnitureChoice, Mount, OpeningKind, Placed, PlanOpening, StairShape, Stroke, Target, ToPlace, View } from './types';
 
   // `floorId` : le niveau affiché, lié à `App.svelte`, qui l'annonce au cœur avec l'écran (docs/adr/0015-vue-par-ecran.md).
   // `background` : met une image sous un niveau (requête `background`) ; `picture` : l'adresse `data:` d'une image gardée.
-  let { view, run, message, floorId = $bindable(null), background, picture }: {
+  // Sélection croisée : `selected` est l'élément choisi des deux étapes, tenu par `App.svelte` ; `onselect` le change,
+  // `onshow` ouvre le schéma sur lui. `arrive` : ce qu'on prend dans « À placer » en arrivant (`onplaced` une fois pris).
+  let { view, run, message, floorId = $bindable(null), background, picture, selected, onselect, onshow, arrive, onplaced }: {
     view: View; run: (command: Command) => Promise<boolean>; message: string; floorId?: number | null;
     background: (floor: number, data: string) => Promise<boolean>; picture: (key: string) => Promise<string>;
+    selected: Target | null; onselect: (target: Target | null) => void; onshow: (target: Target) => void;
+    arrive: Placed | null; onplaced: () => void;
   } = $props();
 
   /** Limites du cœur (`PLAN_MAX_CM`, `MIN_WALL_CM`) et pas de l'aimantation, en centimètres. */
@@ -176,6 +181,41 @@
   const selStair = $derived(sel?.t === 'stair' ? plan?.stairs.find((i) => i.id === sel!.id) : undefined);
   const selFurniture = $derived(sel?.t === 'furniture' ? plan?.furniture.find((i) => i.id === sel!.id) : undefined);
   const armedEntry = $derived(plan?.to_place.find((e) => same(e.what, armed)));
+
+  // Sélection croisée (docs/adr/0009-plan-de-position.md) : seuls un point et un tableau sont dans les deux vues.
+  const target = $derived(selected && (selected.t === 'point' || selected.t === 'board') ? selected : null);
+  /** Les autres niveaux qui portent un symbole de l'élément choisi. */
+  const elsewhere = $derived(target ? floors.filter((f) => f.id !== floor?.id && f.placements.some((p) => placedIs(p.what, target))) : []);
+  const hereCount = $derived(target && plan ? plan.items.filter((i) => placedIs(i.what, target)).length : 0);
+  /** Titre et repère de l'élément choisi, quand aucun de ses symboles n'est sur ce niveau ; nul s'il n'existe plus. */
+  const targetInfo = $derived.by(() => {
+    if (!target) return null;
+    if (target.t === 'board') return view.document.boards.some((b) => b.id === target.id) ? { name: 'plan.board', label: view.labels.boards[String(target.id)] ?? '' } : null;
+    const p = view.document.circuits.flatMap((c) => c.points).find((x) => x.id === target.id);
+    return p ? { name: 'kind.' + p.kind, label: view.labels.points[String(target.id)] ?? '' } : null;
+  });
+  /** Sa ligne dans « À placer » (la lampe elle-même, pas ses interrupteurs), s'il n'est posé nulle part. */
+  const targetEntry = $derived(target && plan ? plan.to_place.find((e) => e.what.t !== 'control' && placedIs(e.what, target)) : undefined);
+  /** Un symbole choisi sur le plan devient l'élément choisi de l'unifilaire ; tout autre choix le rend. */
+  function share(item: number | null) {
+    const what = item === null ? undefined : plan?.items.find((i) => i.id === item)?.what;
+    onselect(what ? placedTarget(what) : null);
+  }
+  // En arrivant (ou en changeant de niveau) avec un point ou un tableau choisi, son premier symbole du niveau est choisi.
+  $effect(() => {
+    if (sel || !plan || armed || tool !== 'select' || !target) return;
+    const first = plan.items.find((i) => placedIs(i.what, target));
+    if (first) sel = { t: 'item', id: first.id };
+  });
+  // « Placer sur le plan » depuis l'unifilaire : l'élément est pris dans « À placer », prêt à poser d'un clic.
+  $effect(() => {
+    const want = arrive;
+    if (!want || !plan) return;
+    untrack(() => {
+      if (plan!.to_place.some((e) => same(e.what, want))) { choose('select'); armed = want; chosen = 'place'; }
+      onplaced();
+    });
+  });
   /** Taille d'un symbole : celle du cœur, sans jamais descendre sous 22 px à l'écran. */
   const size = $derived(plan && cam ? Math.max(plan.symbol_cm, 22 / cam.k) : 60);
   const px = (n: number) => n / (cam?.k ?? 1);
@@ -342,6 +382,7 @@
       naming = { x: grid(p.x), y: grid(p.y), name: '' };
     } else {
       sel = null;
+      share(null);
       startPan(e);
     }
   }
@@ -351,6 +392,7 @@
     if (tool !== 'select' || armed || space || e.button !== 0 || !cam) return;
     e.stopPropagation();
     sel = { t, id };
+    share(t === 'item' ? id : null);
     if (t === 'wall') return;
     const p = at(e);
     drag = { t, id, dx: x - p.x, dy: y - p.y, x, y, angle, moved: false };
@@ -359,6 +401,7 @@
     if (tool !== 'select' || armed || space || e.button !== 0 || !cam) return;
     e.stopPropagation();
     sel = { t: 'opening', id: o.id };
+    share(null);
     drag = { t: 'opening', id: o.id, width: o.width_cm, slot: null, moved: false };
   }
   function grab(e: PointerEvent, c: P) {
@@ -424,6 +467,7 @@
     if (chosen === null) chosen = open;
     armed = same(entry.what, armed) ? null : entry.what;
     tool = 'select'; wallFrom = null; naming = null; sel = null;
+    share(null);
   }
   function choose(next: Tool, key: string | null = null) {
     // La section ouverte d'office ne change plus sous la main dès qu'on prend un outil (sinon tracer le premier mur
@@ -444,7 +488,7 @@
     const command: Command = s.t === 'item' ? { type: 'remove_placement', placement: s.id } : s.t === 'wall' ? { type: 'remove_wall', wall: s.id }
       : s.t === 'opening' ? { type: 'remove_opening', opening: s.id } : s.t === 'stair' ? { type: 'remove_stair', stair: s.id }
       : s.t === 'furniture' ? { type: 'remove_furniture', furniture: s.id } : { type: 'remove_room', room: s.id };
-    if (await run(command)) sel = null;
+    if (await run(command)) { sel = null; if (s.t === 'item') share(null); }
   }
   const centimetres = (text: string) => Math.round(parseFloat(text.replace(',', '.')) * 100);
   function setWidth(opening: number, text: string) {
@@ -483,7 +527,7 @@
     if (typing(e)) return;
     if (e.code === 'Space') space = true;
     else if (e.key === 'Escape') {
-      if (gauge) gauge = null; else if (wallFrom) wallFrom = null; else if (armed) armed = null; else if (tool !== 'select') choose('select'); else sel = null;
+      if (gauge) gauge = null; else if (wallFrom) wallFrom = null; else if (armed) armed = null; else if (tool !== 'select') choose('select'); else { sel = null; share(null); }
     } else if ((e.key === 'Delete' || e.key === 'Backspace') && sel) { e.preventDefault(); removeSelected(); }
     else if (e.shiftKey && e.code === 'Digit1') fit();
   }
@@ -551,6 +595,13 @@
 {/snippet}
 
 <svelte:window onkeydown={key} onkeyup={(e) => { if (e.code === 'Space') space = false; }} onpointermove={move} onpointerup={up} />
+
+<!-- Les autres niveaux où l'élément choisi a un symbole : un clic y mène. -->
+{#snippet alsoOn(lead: string)}
+  {#if elsewhere.length}
+    <p class="also">{lead}{#each elsewhere as f (f.id)}<button class="link" onclick={() => show(f.id)}>{floorName(f)}</button>{/each}</p>
+  {/if}
+{/snippet}
 
 {#snippet measure(x1: number, y1: number, x2: number, y2: number, strong: boolean, thick: number)}
   {@const len = Math.hypot(x2 - x1, y2 - y1)}
@@ -787,7 +838,7 @@
 
           {#each plan.items as item (item.id)}
             {@const p = held('item', item.id, item.x, item.y, item.angle)}
-            <g class="item" class:on={sel?.t === 'item' && sel.id === item.id} onpointerdown={(e) => pick(e, 'item', item.id, item.x, item.y, item.angle)}>
+            <g class="item" class:on={sel?.t === 'item' && sel.id === item.id} class:linked={placedIs(item.what, target)} onpointerdown={(e) => pick(e, 'item', item.id, item.x, item.y, item.angle)}>
               <rect class="halo" x={p.x - size / 2 - px(3)} y={p.y - size / 2 - px(3)} width={size + px(6)} height={size + px(6)} rx={px(4)} />
               <g class="sy" transform="translate({p.x - size / 2} {p.y - size / 2}) scale({size / 40}) rotate({p.angle} 20 20)" style="stroke-width: {Math.max(1.6, (1.4 * 40) / (size * cam.k))}">{@html draw(item.drawing)}</g>
               {#if item.label}<text class="label" x={p.x + size * item.label_at[0]} y={p.y + size * item.label_at[1] + Math.max(18, px(12)) * 0.35} font-size={Math.max(18, px(12))} text-anchor={item.label_anchor}>{item.label}</text>{/if}
@@ -856,7 +907,11 @@
           <!-- svelte-ignore a11y_no_static_element_interactions -->
           <div class="card" onpointerdown={(e) => e.stopPropagation()}>
             {#if selItem}
+              {@const of = placedTarget(selItem.what)}
               <h2>{t(selItem.name)}{#if selItem.label}<span>{selItem.label}</span>{/if}</h2>
+              <button class="plain" onclick={() => onshow(of)}>{t('cross.showInSchema')}</button>
+              {#if hereCount > 1}<p>{t('cross.hereN', { n: hereCount })}</p>{/if}
+              {@render alsoOn(t('cross.alsoOn'))}
               <button class="plain" onclick={turnItem}>{t('plan.turn')}</button>
               <p>{t('plan.takeOffHelp')}</p>
               <button class="danger" onclick={removeSelected}>{t('plan.takeOff')}</button>
@@ -950,6 +1005,22 @@
               {/key}
               <button class="danger" onclick={removeSelected}>{t('plan.removeRoom')}</button>
             {/if}
+          </div>
+        {:else if target && targetInfo && !sel && !armed && tool === 'select'}
+          <!-- Le point ou le tableau choisi dans l'unifilaire n'a aucun symbole sur ce niveau. -->
+          {@const shown = target}
+          <!-- svelte-ignore a11y_no_static_element_interactions -->
+          <div class="card" onpointerdown={(e) => e.stopPropagation()}>
+            <h2>{t(targetInfo.name)}{#if targetInfo.label}<span>{targetInfo.label}</span>{/if}</h2>
+            {#if elsewhere.length}
+              <p>{t('cross.notHere')}</p>
+              {@render alsoOn(t('cross.placedOn'))}
+            {:else if targetEntry}
+              {@const entry = targetEntry}
+              <p>{t('cross.notPlaced')}</p>
+              <button class="plain" onclick={() => { armed = entry.what; chosen = 'place'; }}>{t('cross.placeOnPlan')}</button>
+            {/if}
+            <button class="plain" onclick={() => onshow(shown)}>{t('cross.showInSchema')}</button>
           </div>
         {/if}
       {/if}
@@ -1094,6 +1165,10 @@
   .row .sy :global(text), .float .sy :global(text) { fill: currentColor; }
   .halo { fill: #fff; fill-opacity: .01; stroke: none; }
   .item.on .halo { fill: var(--accent-bg); fill-opacity: 1; stroke: var(--accent); stroke-width: 1px; vector-effect: non-scaling-stroke; }
+  /* Les autres symboles du même point (ses interrupteurs, ses autres prises) : un cadre en tirets, pas la couleur seule. */
+  .item.linked:not(.on) .halo { fill: var(--accent-bg); fill-opacity: 1; stroke: var(--accent); stroke-width: 1.5px; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; }
+  .also { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+  .also .link { min-height: 0; padding: 0; border: 0; background: transparent; color: var(--accent); font-size: 13px; font-weight: 600; text-decoration: underline; }
   .label { fill: #1b2330; font-family: var(--font); font-weight: 650; font-variant-numeric: tabular-nums; pointer-events: none; }
   .ghost { opacity: .45; pointer-events: none; }
   .handle { fill: #fff; stroke: var(--accent); cursor: move; }

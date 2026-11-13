@@ -391,6 +391,61 @@ pub fn supply_text(doc: &Document) -> String {
     format!("{} {}X{}", doc.supply.cable, conductors, fr(doc.supply.section_x10 as f32 / 10.0))
 }
 
+/// The main board's head differential, when it is the only one: it is then drawn on the supply line, in line with
+/// the meter, as on most dossiers. Several heads (a charging point beside the general differential, figure 3.1)
+/// hang from the supply line as before.
+fn inline_head(doc: &Document) -> Option<&Differential> {
+    let main = doc.main_board();
+    let mut heads = doc.differentials.iter().filter(|d| d.parent.is_none() && d.board == main);
+    match (heads.next(), heads.next()) {
+        (Some(d), None) => Some(d),
+        _ => None,
+    }
+}
+
+/// Where the cable text of the supply starts, right of the meter.
+const SUPPLY_TEXT_X: f32 = 56.0;
+/// Laying marks of the supply cable, over the line right of the meter (marks in 5..35 of their 40-unit box).
+const SUPPLY_LAYING_X: f32 = 52.0;
+
+/// Layout of the main board's supply, in units from the start of its block. The earth is always linked: to the
+/// main bus (beside the general differential drawn in line), or to the supply line when several heads hang there.
+struct SupplyGeo {
+    /// The cable text goes under the line when laying marks stand on or over it.
+    text_below: bool,
+    /// The earth wire: down from the main bus (in line) or from the supply line.
+    x_earth: f32,
+    /// The surge arrester's wire, down from the supply line, when there is one.
+    x_surge: Option<f32>,
+    /// In line: where the general differential's contact starts on the supply line.
+    x_contact: Option<f32>,
+    /// Room before the first column of the main board.
+    lead: f32,
+}
+
+fn supply_geo(doc: &Document) -> SupplyGeo {
+    let laying = catalog::laying(&doc.supply.laying);
+    let text_below = laying.is_some_and(|l| !l.below);
+    let free = SUPPLY_TEXT_X + text_w(&supply_text(doc)) + 12.0;
+    match inline_head(doc) {
+        Some(d) => {
+            // Supply line: meter, cable, surge arrester down to the earth, then the contact with its texts under it,
+            // then down to the main bus. The earth hangs from the bus, left of the first circuit.
+            let x_surge = doc.surge.then_some(free);
+            let x_contact = free + if doc.surge { 14.0 } else { 0.0 };
+            let widest = differential_texts(doc, d).iter().map(|t| text_w(t)).fold(0.0, f32::max);
+            let lead = X0.max(x_contact + 42.0).max(x_contact + widest + 10.0);
+            SupplyGeo { text_below, x_earth: lead - 36.0, x_surge, x_contact: Some(x_contact), lead }
+        }
+        None => {
+            // The earth hangs from the supply line, then the surge arrester; the heads come after.
+            let x_surge = doc.surge.then_some(free + 28.0);
+            let lead = X0.max(x_surge.unwrap_or(free) + 30.0);
+            SupplyGeo { text_below, x_earth: free, x_surge, x_contact: None, lead }
+        }
+    }
+}
+
 /// One printed sheet of the diagram: columns `first..=last`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Sheet {
@@ -409,7 +464,8 @@ pub fn sheets(doc: &Document) -> Vec<Sheet> {
     let (cols, blocks) = columns(doc);
     let w: Vec<f32> = cols.iter().map(|c| col_width(doc, c)).collect();
     let min_scale = if doc.meta.a3 { MIN_SCALE / 1.414 } else { MIN_SCALE };
-    let max_w = PAGE_W / min_scale - X0 - 40.0;
+    // The main board's supply may take more room than the others: the same width for every sheet, the widest.
+    let max_w = PAGE_W / min_scale - supply_geo(doc).lead - 40.0;
     let width = |a: usize, b: usize| w[a..=b].iter().sum::<f32>();
     let split = |units: &mut Vec<(usize, usize)>, a: usize, b: usize| {
         let mut start = a;
@@ -495,20 +551,26 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
     let index = page.map_or(0, |(i, _)| i);
     let in_range = |i: usize| i >= a && i <= b;
     let block_here = |bl: &Block| bl.last >= a && bl.first <= b;
+    let main = doc.main_board();
+    let geo = supply_geo(doc);
+    let inline = inline_head(doc).map(|d| d.id);
+    // Room before a board's first column: its supply (meter, or feed); the main board's may be wider.
+    let lead = |bl: &Block| if bl.board.id == main && in_range(bl.first) { geo.lead } else { X0 };
     // Only the columns of this sheet take room; each board drawn here is preceded by its supply (meter, or feed).
     let mut xs = Vec::with_capacity(cols.len() + 1);
     // Right edge of each column, before the room left for the next board.
     let mut ends = Vec::with_capacity(cols.len());
     let mut starts: Vec<f32> = vec![0.0; blocks.len()];
-    let mut acc = X0;
+    let mut acc = 0.0;
     let mut drawn = 0;
     for (i, col) in cols.iter().enumerate() {
         if let Some(k) = blocks.iter().position(|bl| bl.first == i) {
             if block_here(&blocks[k]) {
                 if drawn > 0 {
-                    acc += BOARD_GAP + X0;
+                    acc += BOARD_GAP;
                 }
-                starts[k] = acc - X0;
+                acc += lead(&blocks[k]);
+                starts[k] = acc - lead(&blocks[k]);
                 drawn += 1;
             }
         }
@@ -539,7 +601,6 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
     let poles = doc.network.poles();
     let sheet_of = |col: usize| page.map_or(0, |(_, all)| all.iter().position(|sh| col >= sh.first && col <= sh.last).unwrap_or(0));
     let col_of = |id: Id| cols.iter().position(|c| matches!(c, Col::Circuit(c) if c.id == id));
-    let main = doc.main_board();
 
     for (k, block) in blocks.iter().enumerate() {
         if !block_here(block) {
@@ -554,24 +615,60 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
         let more_heads = block.heads.iter().any(|h| h.first > b);
         let supply_target = if block.board.id == main { Target { t: "meter", id: 0 } } else { Target { t: "board", id: block.board.id } };
         if block_start && block.board.id == main {
-            // Supply: meter, its cable to the board, earth and surge arrester.
+            // Supply: meter, its cable to the board with its laying marks, earth and surge arrester; the general
+            // differential in line when it is the only head.
             symbol(&mut s, x0 + 16.0, Y_SUPPLY - 20.0, 1.0, "meter");
-            symbol(&mut s, x0 + 76.0, Y_SUPPLY + 36.0, 1.0, "earth");
-            if doc.surge {
+            let xe = x0 + geo.x_earth;
+            // The earth and its earthing switch (B6): from the main bus, left of the first circuit, or from the
+            // supply line. The surge arrester joins the earth wire on the bus side of the switch when there is one
+            // (`junction`), under the switch when the earth hangs from the supply line itself.
+            let (top, switch_y, junction, earth_y) = if inline.is_some() {
+                (Y_BUS_HEAD, Y_BUS_HEAD + 18.0, Y_BUS_HEAD + 10.0, Y_BUS_HEAD + 54.0)
+            } else {
+                (Y_SUPPLY, Y_SUPPLY + 4.0, Y_SUPPLY + 40.0, Y_SUPPLY + 46.0)
+            };
+            wire(&mut s, xe, top, xe, switch_y, "wire");
+            symbol(&mut s, xe - 16.0, switch_y, 0.8, "earth_switch");
+            wire(&mut s, xe, switch_y + 32.0, xe, earth_y, "wire");
+            symbol(&mut s, xe - 20.0, earth_y - 4.0, 1.0, "earth");
+            if inline.is_some() {
+                // The main bus runs on to the earth wire.
+                wire(&mut s, xe - 6.0, Y_BUS_HEAD, xs[block.first] - 8.0, Y_BUS_HEAD, "bus");
+            }
+            if let Some(xa) = geo.x_surge.map(|v| x0 + v) {
                 // Surge arrester: between the supply line and the earth.
-                wire(&mut s, x0 + 128.0, Y_SUPPLY, x0 + 128.0, Y_SUPPLY + 13.6, "wire");
-                wire(&mut s, x0 + 128.0, Y_SUPPLY + 30.4, x0 + 128.0, Y_SUPPLY + 46.0, "wire");
-                wire(&mut s, x0 + 128.0, Y_SUPPLY + 46.0, x0 + 96.0, Y_SUPPLY + 46.0, "wire");
-                symbol(&mut s, x0 + 116.0, Y_SUPPLY + 10.0, 0.6, "surge_arrester");
-                s.hits.push(Hit { x: x0 + 112.0, y: Y_SUPPLY + 6.0, w: 32.0, h: 46.0, target: Target { t: "surge", id: 0 } });
+                wire(&mut s, xa, Y_SUPPLY, xa, Y_SUPPLY + 13.6, "wire");
+                wire(&mut s, xa, Y_SUPPLY + 30.4, xa, junction, "wire");
+                wire(&mut s, xa, junction, xe, junction, "wire");
+                symbol(&mut s, xa - 12.0, Y_SUPPLY + 10.0, 0.6, "surge_arrester");
+                s.hits.push(Hit { x: xa - 16.0, y: Y_SUPPLY + 6.0, w: 32.0, h: 46.0, target: Target { t: "surge", id: 0 } });
             }
             text(&mut s, x0 + 36.0, Y_SUPPLY + 32.0, doc.network.text().to_string(), "middle", false, false);
             if let Some(amps) = doc.supply.meter_a {
                 text(&mut s, x0 + 36.0, Y_SUPPLY + 45.0, format!("In={amps}A"), "middle", false, false);
             }
-            // The cable from the meter to the board (3.1.2.2 a), written over the supply line.
-            text(&mut s, x0 + 56.0, Y_SUPPLY - 6.0, supply_text(doc), "start", false, false);
+            // The cable from the meter to the board (3.1.2.2 a) with its laying marks (family C), the text on the
+            // other side of the line.
+            if let Some(l) = catalog::laying(&doc.supply.laying) {
+                s.symbols.push(Symbol { x: x0 + SUPPLY_LAYING_X, y: Y_SUPPLY - 26.0, scale: 1.0, kind: format!("laying_{}", l.key), inline: false, per_box: 1, vertical: false, opts: String::new() });
+            }
+            let text_y = if geo.text_below { Y_SUPPLY + 14.0 } else { Y_SUPPLY - 6.0 };
+            text(&mut s, x0 + SUPPLY_TEXT_X, text_y, supply_text(doc), "start", false, false);
             s.hits.push(Hit { x: x0 + 4.0, y: Y_SUPPLY - 24.0, w: 64.0, h: 66.0, target: supply_target });
+            if let (Some(id), Some(cx)) = (inline, geo.x_contact.map(|v| x0 + v)) {
+                // The general differential on the supply line: its contact, its texts under it, then down to the bus.
+                let d = doc.differential(id).expect("inline head exists");
+                let [rating, kind] = differential_texts(doc, d);
+                let x = xs[block.first];
+                symbol(&mut s, cx - 5.0, Y_SUPPLY - 20.0, 1.0, "contact");
+                text(&mut s, cx, Y_SUPPLY + 20.0, rating, "start", false, false);
+                text(&mut s, cx, Y_SUPPLY + 33.0, kind, "start", false, false);
+                s.hits.push(Hit { x: cx - 6.0, y: Y_SUPPLY - 18.0, w: x + 20.0 - (cx - 6.0), h: Y_BUS_HEAD - Y_SUPPLY + 16.0, target: Target { t: "differential", id } });
+            }
+            if heads_here.is_empty() {
+                // No differential yet: the line still reaches the earth.
+                wire(&mut s, x0 + 49.0, Y_SUPPLY, xe, Y_SUPPLY, "wire");
+            }
         } else if block_start {
             // A sub-board: its symbol and name, and the circuit that feeds it.
             let feed = block.board.feed.and_then(|f| doc.circuit(f));
@@ -592,7 +689,15 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
         }
         if let Some(last) = heads_here.last() {
             let x_end = if more_heads { x_right + 10.0 } else { xs[last.first] };
-            wire(&mut s, x0 + if block_start { 49.0 } else { 20.0 }, Y_SUPPLY, x_end, Y_SUPPLY, "wire");
+            let x_start = x0 + if block_start { 49.0 } else { 20.0 };
+            match geo.x_contact.filter(|_| block_start && block.board.id == main && inline.is_some()) {
+                // The line stops at the general differential's contact and goes on after it.
+                Some(cx) => {
+                    wire(&mut s, x_start, Y_SUPPLY, x0 + cx, Y_SUPPLY, "wire");
+                    wire(&mut s, x0 + cx + 30.0, Y_SUPPLY, x_end, Y_SUPPLY, "wire");
+                }
+                None => wire(&mut s, x_start, Y_SUPPLY, x_end, Y_SUPPLY, "wire"),
+            }
             if more_heads {
                 page_ref(&mut s, x_right + 10.0, Y_SUPPLY - 8.0, true, index as u32 + 2, String::new(), "end", None);
             }
@@ -619,7 +724,12 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
             None => Target { t: "board", id: span.holder },
         };
         let [rating, kind] = span.diff.map_or([String::new(), String::new()], |d| differential_texts(doc, d));
-        if here {
+        // The general differential drawn in line: the supply line comes down to its bus, the rest is drawn with
+        // the meter.
+        let in_line = here && span.diff.is_some_and(|d| Some(d.id) == inline);
+        if in_line {
+            wire(s, x, y_top, x, y_bus, "wire");
+        } else if here {
             match span.diff {
                 Some(_) => {
                     wire(s, x, y_top, x, y_top + 8.0, "wire");
@@ -636,7 +746,9 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
         let x_left = if here { x - 8.0 } else { xs[span.first.max(a)] - 60.0 };
         let x_bus_end = if continues { x_right + 10.0 } else { xs[span.last] + 8.0 };
         wire(s, x_left, y_bus, x_bus_end, y_bus, "bus");
-        if here {
+        if in_line {
+            // Its hit is with its contact, on the supply line.
+        } else if here {
             s.hits.push(Hit { x: x - 26.0, y: y_top - 2.0, w: 150.0, h: y_bus - y_top + 2.0, target });
         } else {
             page_ref(s, x_left, y_bus - 6.0, false, sheet_of(span.first) as u32 + 1, rating, "start", None);
@@ -675,10 +787,15 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
     if interactive {
         // Before each head differential, on the supply line; the last place is the supply line's "+" (or, in an
         // empty sub-board, its only "+").
-        for block in &blocks {
+        for (b_k, block) in blocks.iter().enumerate() {
             let heads: Vec<&Span> = block.heads.iter().filter(|h| h.diff.is_some()).collect();
             for (k, h) in heads.iter().enumerate() {
-                s.differential_inserts.push(DifferentialInsert { x: xs[h.first] - BAY_X, y: Y_SUPPLY, board: block.board.id, parent: None, at: k as u32, end: false });
+                // Before the general differential drawn in line: on the line, before its contact.
+                let x = match geo.x_contact.filter(|_| inline.is_some() && h.diff.map(|d| d.id) == inline) {
+                    Some(cx) => starts[b_k] + cx - 12.0,
+                    None => xs[h.first] - BAY_X,
+                };
+                s.differential_inserts.push(DifferentialInsert { x, y: Y_SUPPLY, board: block.board.id, parent: None, at: k as u32, end: false });
             }
             let (x, y) = if block.heads.is_empty() { (xs[block.first], Y_BREAKER + 30.0) } else { (ends[block.last] - 14.0, Y_SUPPLY) };
             s.differential_inserts.push(DifferentialInsert { x, y, board: block.board.id, parent: None, at: heads.len() as u32, end: true });
@@ -883,7 +1000,10 @@ mod tests {
     fn a_new_document_shows_two_differentials_and_a_place_for_a_circuit() {
         let doc = Document::new();
         let scene = unifilaire(&doc, &labels::compute(&doc));
-        assert_eq!(scene.contacts.len(), 2);
+        // The general differential, alone in head, stands on the supply line (a `contact` symbol); the other one
+        // hangs from its bus.
+        assert_eq!(scene.contacts.len(), 1);
+        assert_eq!(scene.symbols.iter().filter(|s| s.kind == "contact").count(), 1);
         // "+" after the meter, at the end of each bus, and in the empty column.
         assert_eq!(scene.plus.len(), 4);
         assert!(scene.texts.iter().any(|t| t.text == "40/0,3A"));
@@ -1021,7 +1141,9 @@ mod tests {
         assert_eq!(of(Some(head)), [(0, false), (1, true)]);
         let at = |parent: Option<Id>, k: u32| scene.differential_inserts.iter().find(|m| m.parent == parent && m.at == k).map(|m| (m.x, m.y)).unwrap();
         let wire = |id: Id| scene.hits.iter().find(|h| h.target == Target { t: "circuit", id }).unwrap().x + 30.0;
-        assert_eq!(at(None, 0), (wire(10) - BAY_X, Y_SUPPLY), "before the head, on the supply line");
+        // The only head stands on the supply line: the place before it is on the line, before its contact.
+        let contact = scene.symbols.iter().find(|s| s.kind == "contact").unwrap();
+        assert_eq!(at(None, 0), (contact.x + 5.0 - 12.0, Y_SUPPLY), "before the head, on the supply line");
         assert_eq!(at(Some(head), 0), (wire(20) - BAY_X, Y_BUS_HEAD), "before the child, on the head's bus");
         // The last places are the "+" of the supply line and of the head's bus.
         let plus = |t: Target| scene.plus.iter().find(|p| p.target == t).map(|p| (p.x, p.y)).unwrap();
@@ -1046,5 +1168,109 @@ mod tests {
         let next = switched.hits.iter().find(|h| h.target.t == "circuit" && h.target.id == 20).unwrap().x + 30.0;
         let switch = switched.symbols.iter().find(|s| s.kind == "control_switch").unwrap();
         assert!(switch.x + 20.0 + 24.0 <= next, "switch at {} too close to the next wire at {next}", switch.x);
+    }
+
+    /// Where an earth symbol takes its wire (top of its stem).
+    fn earth_point(scene: &Scene) -> (f32, f32) {
+        let e = scene.symbols.iter().find(|s| s.kind == "earth").expect("an earth");
+        (e.x + 20.0, e.y + 4.0)
+    }
+
+    fn has_wire(scene: &Scene, x1: f32, y1: f32, x2: f32, y2: f32) -> bool {
+        let close = |a: f32, b: f32| (a - b).abs() < 0.01;
+        scene.lines.iter().any(|l| (close(l.x1, x1) && close(l.y1, y1) && close(l.x2, x2) && close(l.y2, y2)) || (close(l.x1, x2) && close(l.y1, y2) && close(l.x2, x1) && close(l.y2, y1)))
+    }
+
+    #[test]
+    fn the_only_head_differential_stands_on_the_supply_line_in_line_with_the_meter() {
+        let mut doc = Document::new();
+        let head = doc.differentials[0].id;
+        doc.circuits.push(Circuit::new(10, head));
+        let labels = labels::compute(&doc);
+        for scene in [unifilaire(&doc, &labels), printed(&doc, &labels).remove(0)] {
+            let meter = scene.symbols.iter().find(|s| s.kind == "meter").unwrap();
+            let contact = scene.symbols.iter().find(|s| s.kind == "contact").expect("the head on the supply line");
+            assert_eq!(contact.y, Y_SUPPLY - 20.0, "on the line, in line with the meter");
+            assert_eq!(meter.y, contact.y);
+            let cable = scene.texts.iter().find(|t| t.text == supply_text(&doc)).unwrap();
+            assert!(contact.x + 5.0 > cable.x + text_w(&cable.text), "after the cable text");
+            // The line stops at the contact, goes on after it, then down to the head's bus.
+            let (cx, x) = (contact.x + 5.0, scene.hits.iter().find(|h| h.target == Target { t: "circuit", id: 10 }).unwrap().x + 30.0);
+            assert!(has_wire(&scene, 49.0, Y_SUPPLY, cx, Y_SUPPLY) || scene.lines.iter().any(|l| l.y1 == Y_SUPPLY && l.y2 == Y_SUPPLY && l.x2 == cx));
+            assert!(has_wire(&scene, cx + 30.0, Y_SUPPLY, x, Y_SUPPLY));
+            assert!(has_wire(&scene, x, Y_SUPPLY, x, Y_BUS_HEAD));
+            // Its texts under the contact, nowhere else.
+            assert!(scene.texts.iter().any(|t| t.text == "40/0,3A" && t.x == cx && t.y > Y_SUPPLY && t.y < Y_BUS_HEAD));
+            assert!(scene.contacts.iter().all(|c| c.y != Y_SUPPLY + 8.0), "no contact hanging from the supply line");
+            assert!(scene.hits.iter().any(|h| h.target == Target { t: "differential", id: head } && h.x <= cx && h.y <= Y_SUPPLY));
+        }
+    }
+
+    #[test]
+    fn several_heads_still_hang_from_the_supply_line() {
+        let mut doc = Document::new();
+        crate::command::apply(&mut doc, &crate::command::Command::AddDifferential { parent: None, board: None }).unwrap();
+        let scene = unifilaire(&doc, &labels::compute(&doc));
+        assert!(scene.symbols.iter().all(|s| s.kind != "contact"));
+        assert_eq!(scene.contacts.iter().filter(|c| c.y == Y_SUPPLY + 8.0).count(), 2);
+    }
+
+    #[test]
+    fn the_earth_is_linked_through_its_earthing_switch() {
+        // One head: the earth hangs from the main bus, run on to the left of the first circuit.
+        let mut doc = Document::new();
+        let scene = unifilaire(&doc, &labels::compute(&doc));
+        let (xe, ye) = earth_point(&scene);
+        let switch = scene.symbols.iter().find(|s| s.kind == "earth_switch").expect("the earthing switch (B6)");
+        let (sx, top, bottom) = (switch.x + 20.0 * switch.scale, switch.y, switch.y + 40.0 * switch.scale);
+        assert_eq!(sx, xe);
+        assert!(has_wire(&scene, xe, bottom, xe, ye), "switch to earth");
+        assert!(has_wire(&scene, xe, Y_BUS_HEAD, xe, top), "bus to switch");
+        assert!(scene.lines.iter().any(|l| l.class == "bus" && l.y1 == Y_BUS_HEAD && l.x1.min(l.x2) <= xe && l.x1.max(l.x2) > xe), "the bus reaches the earth wire");
+        assert!(!scene.legend.contains(&String::from("earth_switch")), "B6 is in table 2.23");
+        // Several heads: from the supply line.
+        crate::command::apply(&mut doc, &crate::command::Command::AddDifferential { parent: None, board: None }).unwrap();
+        let scene = unifilaire(&doc, &labels::compute(&doc));
+        let (xe, _) = earth_point(&scene);
+        let switch = scene.symbols.iter().find(|s| s.kind == "earth_switch").unwrap();
+        assert!(has_wire(&scene, xe, Y_SUPPLY, xe, switch.y));
+        assert!(scene.lines.iter().any(|l| l.y1 == Y_SUPPLY && l.y2 == Y_SUPPLY && l.x1.min(l.x2) < xe && l.x1.max(l.x2) > xe), "on the supply line");
+    }
+
+    #[test]
+    fn the_surge_arrester_joins_the_earth_wire() {
+        for heads in [1, 2] {
+            let mut doc = Document::new();
+            doc.surge = true;
+            if heads == 2 {
+                crate::command::apply(&mut doc, &crate::command::Command::AddDifferential { parent: None, board: None }).unwrap();
+            }
+            let scene = unifilaire(&doc, &labels::compute(&doc));
+            let (xe, _) = earth_point(&scene);
+            let hit = scene.hits.iter().find(|h| h.target.t == "surge").unwrap();
+            let xa = hit.x + 16.0;
+            assert!(scene.lines.iter().any(|l| l.y1 == l.y2 && l.x1 == xa && l.x2 == xe), "{heads} head(s): across to the earth wire");
+            // Clear of the texts of the general differential, and of the cable text.
+            let cable = scene.texts.iter().find(|t| t.text == supply_text(&doc)).unwrap();
+            assert!(xa - 6.0 > cable.x + text_w(&cable.text));
+            if let Some(c) = scene.symbols.iter().find(|s| s.kind == "contact") {
+                assert!(c.x + 5.0 >= xa + 12.0);
+            }
+        }
+    }
+
+    #[test]
+    fn the_supply_cable_shows_its_laying_marks_with_its_text_on_the_other_side() {
+        let mut doc = Document::new();
+        doc.supply.laying = String::from("buried");
+        let scene = unifilaire(&doc, &labels::compute(&doc));
+        let marks = scene.symbols.iter().find(|s| s.kind == "laying_buried").expect("C2 on the supply cable");
+        assert_eq!((marks.y, marks.vertical), (Y_SUPPLY - 26.0, false));
+        let cable = scene.texts.iter().find(|t| t.text == supply_text(&doc)).unwrap();
+        assert!(cable.y > Y_SUPPLY, "marks over the line, text under it");
+        // Marks under the line: the text goes over it.
+        doc.supply.laying = String::from("surface");
+        let scene = unifilaire(&doc, &labels::compute(&doc));
+        assert!(scene.texts.iter().find(|t| t.text == supply_text(&doc)).unwrap().y < Y_SUPPLY);
     }
 }
