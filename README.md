@@ -55,6 +55,7 @@ pnpm dev:desktop
 
 Ce que le prototype fait, sur les deux cibles avec le même cœur et la même interface :
 
+- interface et dossier en français et en néerlandais (« testversie » jusqu'à la relecture par des électriciens flamands), langue devinée au premier lancement et changée dans Réglages ;
 - étapes Projet (mentions du cartouche), Installation, Plan et Dossier ;
 - schéma unifilaire dessiné à partir de la mise en page calculée par le cœur, sur un plan de travail sans cadre, avec zoom, déplacement et « Tout voir » automatique ;
 - bibliothèque de symboles repliable, ajout par les boutons « Ajouter » du schéma (menu avec recherche, symboles récents et courants, ajouts en série), insertion d'un point ou d'un circuit entre deux autres, ou par glisser-déposer ;
@@ -81,4 +82,4 @@ Ce qui reste à porter depuis la maquette :
 - prise commandée par un interrupteur séparé, raccourcis de bibliothèque (« Prise étanche »…), texte libre ;
 - signatures, version automatique, saut de page manuel ;
 - bibliothèque élargie (alarme, parlophonie, domotique) ;
-- traductions NL et DE.
+- traduction DE ; relecture du néerlandais par des électriciens flamands.

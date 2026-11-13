@@ -27,7 +27,7 @@
   // Écran d'accueil, au lancement et par « Mes projets ». Une barre latérale fine : le travail (Projets, Modèles),
   // puis la connaissance (Apprendre, RGIE), Réglages tout en bas ; et la page de la section choisie
   // (docs/adr/0005-accueil.md).
-  import { t } from './i18n';
+  import { reference, t } from './i18n';
   import type { CoreBridge } from './bridge';
   import type { View } from './types';
   import Projects from './home/Projects.svelte';
@@ -48,15 +48,18 @@
     unclean: { path: string; name: string } | null;
     /** Projet dont les dernières modifications n'ont pas pu être écrites et attendent dans la copie de secours. */
     recovery?: string | null;
-    /** Section ouverte à l'arrivée (les modèles, depuis la carte d'un projet vide ; les réglages, pour saisir sa licence). */
-    start?: 'projects' | 'templates' | 'settings';
+    /** Section ouverte à l'arrivée (les modèles, depuis la carte d'un projet vide ; l'onglet « Ma licence » des
+     * réglages, pour saisir sa licence). */
+    start?: 'projects' | 'templates' | 'settings' | 'licence';
     actions: HomeActions;
   } = $props();
 
   type Section = 'projects' | 'templates' | 'learn' | 'rgie' | 'settings';
   // L'accueil est recréé à chaque retour : `start` ne compte qu'à l'arrivée.
   // svelte-ignore state_referenced_locally
-  let section = $state<Section>(start);
+  let section = $state<Section>(start === 'licence' ? 'settings' : start);
+  // svelte-ignore state_referenced_locally
+  let settingsTab = $state<'profile' | 'display' | 'licence' | 'about'>(start === 'licence' ? 'licence' : 'profile');
   let learnTab = $state<'prepare' | 'symbols' | 'glossary'>('prepare');
   let rgieTab = $state<'news' | 'rules'>('news');
 
@@ -76,7 +79,8 @@
     templates: 'M4.5 4.5h6.5v6.5H4.5zM13 4.5h6.5v6.5H13zM4.5 13h6.5v6.5H4.5zM13 13h6.5v6.5H13z',
     learn: 'M3.5 6.5 12 3l8.5 3.5L12 10zM6.5 8v5c0 1.6 2.5 3 5.5 3s5.5-1.4 5.5-3V8M20.5 6.5V12',
     rgie: 'M6 3.5h9l3 3v14H6zM9 9h6M9 12.5h6M9 16h4',
-    settings: 'M12 9.25a2.75 2.75 0 1 0 0 5.5 2.75 2.75 0 0 0 0-5.5zM12 3.5v2.25M12 18.25v2.25M3.5 12h2.25M18.25 12h2.25M6 6l1.6 1.6M16.4 16.4 18 18M6 18l1.6-1.6M16.4 7.6 18 6',
+    // Une roue dentée à huit dents et son moyeu (13 novembre 2026) : l'ancien soleil se lisait comme de l'éclairage.
+    settings: 'M10.56 5.76L10.69 3.7L13.31 3.7L13.44 5.76A6.4 6.4 0 0 1 15.39 6.57L16.94 5.2L18.8 7.06L17.43 8.61A6.4 6.4 0 0 1 18.24 10.56L20.3 10.69L20.3 13.31L18.24 13.44A6.4 6.4 0 0 1 17.43 15.39L18.8 16.94L16.94 18.8L15.39 17.43A6.4 6.4 0 0 1 13.44 18.24L13.31 20.3L10.69 20.3L10.56 18.24A6.4 6.4 0 0 1 8.61 17.43L7.06 18.8L5.2 16.94L6.57 15.39A6.4 6.4 0 0 1 5.76 13.44L3.7 13.31L3.7 10.69L5.76 10.56A6.4 6.4 0 0 1 6.57 8.61L5.2 7.06L7.06 5.2L8.61 6.57A6.4 6.4 0 0 1 10.56 5.76ZM9.4 12a2.6 2.6 0 1 0 5.2 0a2.6 2.6 0 1 0 -5.2 0',
   };
   const TITLE: Record<Section, string> = { projects: 'home.projects', templates: 'templates.title', learn: 'learn.title', rgie: 'home.nav.rgie', settings: 'settings.title' };
   // Deux groupes séparés par un filet : le travail, puis la connaissance. Réglages tout en bas.
@@ -127,7 +131,7 @@
       <header class="topbar">
         <h1>{t(TITLE[section])}</h1>
         {#if section === 'learn'}<button class="quiet" onclick={actions.tour}>{t('home.tour')}</button>{/if}
-        {#if section === 'rgie'}<span class="aside">{t('rgie.book', { book: view.reference.book, version: view.reference.version, date: view.reference.date.split('-').reverse().join('/') })}</span>{/if}
+        {#if section === 'rgie'}<span class="aside">{t('rgie.book', { book: reference(view.reference.book), version: view.reference.version, date: view.reference.date.split('-').reverse().join('/') })}</span>{/if}
       </header>
       <div class="scroll">
         {#if section === 'templates'}
@@ -137,7 +141,7 @@
         {:else if section === 'rgie'}
           <Rgie {view} bind:tab={rgieTab} openSource={(url) => bridge.openSource(url)} />
         {:else}
-          <Settings {bridge} {view} onoffer={actions.offerChanged} />
+          <Settings {bridge} {view} onoffer={actions.offerChanged} bind:tab={settingsTab} />
         {/if}
       </div>
     {/if}

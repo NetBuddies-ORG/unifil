@@ -32,7 +32,7 @@
   let localError = $state('');
   let webThumb = $state('');
 
-  const locale = t('app.locale');
+  const locale = $derived(t('app.locale'));
   const web = $derived(bridge.target === 'web');
   const fileError = (e: unknown) => t('error.' + (e instanceof FileError ? e.code : 'generic'));
   const picture = (svg: string) => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);

@@ -2,7 +2,7 @@
   // Section « Apprendre », consultable hors ligne : préparer le contrôle, les symboles et le glossaire
   // (le référentiel, ses nouveautés et les règles appliquées sont sur la page « RGIE »). Contenu relu contre docs/01-domaine-rgie.md (agent expert-rgie, 11 novembre 2026) :
   // chaque étape cite son article ; ce qui est d'usage sans être exigé est dit comme tel.
-  import { t } from '../i18n';
+  import { reference, t } from '../i18n';
   import { layingIcon, symbolSvg } from '../symbols.svelte';
   import type { View } from '../types';
 
@@ -45,7 +45,7 @@
           <div>
             <h3>{t(`learn.step.${i + 1}`)}</h3>
             <p>{t(`learn.step.${i + 1}.text`)}</p>
-            <p class="refs">{#each refs as r}<span class="ref">{t('learn.ref', { ref: r })}</span>{/each}<span class="ok">✓ {t('learn.verified')}</span></p>
+            <p class="refs">{#each refs as r}<span class="ref">{t('learn.ref', { ref: reference(r) })}</span>{/each}<span class="ok">✓ {t('learn.verified')}</span></p>
           </div>
         </li>
       {/each}
@@ -53,7 +53,7 @@
     <section class="box">
       <h2>{t('learn.checkTitle')}</h2>
       <ul class="checks">
-        {#each CHECKS as r, i}<li><span>{t(`learn.check.${i + 1}`)}</span><span class="ref">{t('learn.ref', { ref: r })}</span></li>{/each}
+        {#each CHECKS as r, i}<li><span>{t(`learn.check.${i + 1}`)}</span><span class="ref">{t('learn.ref', { ref: reference(r) })}</span></li>{/each}
       </ul>
     </section>
     <p class="note">{t('learn.unsourced')}</p>

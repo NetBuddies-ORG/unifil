@@ -17,6 +17,10 @@ function write(key: string, value: string) {
   }
 }
 
+/** Langue de l'interface choisie dans Réglages ; `null` tant qu'elle n'a jamais été choisie (elle est alors devinée). */
+export const languagePref = (): 'fr' | 'nl' | null => { const v = read('language'); return v === 'fr' || v === 'nl' ? v : null; };
+export const setLanguagePref = (v: 'fr' | 'nl') => write('language', v);
+
 export const TEXT_SIZES = [100, 115, 130, 150] as const;
 export const textSize = () => { const v = Number(read('text-size')); return (TEXT_SIZES as readonly number[]).includes(v) ? v : 100; };
 export const setTextSize = (v: number) => write('text-size', String(v));

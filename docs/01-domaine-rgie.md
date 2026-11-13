@@ -12,7 +12,7 @@
 **Ce qui n'a pas été vérifié :**
 
 - **Les dessins** ont été relevés à l'œil sur les pages rendues en image : voir `docs/06-symboles-rgie.md` et `docs/reference/rgie-livre1-v07/`. Quelques détails fins y restent marqués incertains.
-- **La version néerlandaise** (AREI, *Boek 1*, versie 07 du 15.09.2026) n'a été comparée que pour 5.2.1.2 (p. 133 NL), 5.3.5.2 b (p. 171 NL), 4.2.4.3 b (p. 104-105 NL), 5.3.5.5 e (p. 174 NL), 5.4.3.6 (p. 184-185 NL), 3.1.2.1 a (p. 64 NL) et tableau 2.23 E (p. 57 NL), le 11 novembre 2026 : concordante avec le français sur ces passages. Dans le PDF NL, page du PDF = page imprimée + 5.
+- **La version néerlandaise** (AREI, *Boek 1*, versie 07 du 15.09.2026) n'a été comparée que pour 5.2.1.2 (p. 133 NL), 5.3.5.2 b (p. 171 NL), 4.2.4.3 b (p. 104-105 NL), 5.3.5.5 e (p. 174 NL), 5.4.3.6 (p. 184-185 NL), 3.1.2.1 a (p. 64 NL) et tableau 2.23 E (p. 57 NL), le 11 novembre 2026 : concordante avec le français sur ces passages. Le 13 novembre 2026, pour le glossaire (§10), lecture des pages NL rendues en image : aperçu des versions (p. 3, version 07 confirmée), table des matières et listes des figures et tableaux (p. i à vii), 1.1 et 1.2 (p. 10), 2.4 à 2.8 (p. 35-45), 2.11 (p. 51-53), 2.12 et tableau 2.23 complet (p. 54-62), 3.1.1 à 3.1.3.3 avec les figures 3.1 et 3.2 (p. 64-69), 4.4.1.4 et tableau 4.11 (p. 121), 4.5 (p. 124-125), tableau 4.6 (p. 115), 5.2.1.3 à 5.2.2.1 (p. 134-136), 5.3.5.1 et 5.3.5.2 (p. 170-171), 6.4.6 (p. 206-207), 7.1.1 à 7.1.3.1 (p. 219-220), 7.22.1 à 7.22.3 (p. 252), 7.112 (p. 273). Seuls des termes ont été relevés ; les écarts FR / NL sont listés au §10. Dans le PDF NL, page du PDF = page imprimée + 5 (vérifié de la p. 10 à la p. 273).
 - **La Partie 8** (installations existantes) n'a été lue que pour les passages sur les schémas.
 - **L'interprétation.** Ce document cite le texte ; il ne remplace pas l'avis d'un agent d'organisme agréé sur la pratique du contrôle.
 - Le règlement est modifié souvent : un arrêté royal par an depuis 2022 (voir le tableau ci-dessous). Toute règle codée doit porter la version du texte dont elle vient.
@@ -502,25 +502,235 @@ Le champ d'application exact de chaque section (dates charnières) reste à lire
 1. ~~Relever la forme des symboles et les figures 3.1 et 3.2~~ — fait, `docs/06-symboles-rgie.md`.
 2. ~~Lire les figures 4.10 et 4.11~~ — fait, même document. ~~Relire à l'œil le tableau 5.1~~ — fait le 11 novembre 2026.
 3. Lire en entier : chapitre 7.1 (salles de bain), ~~5.3.5.1 (tableaux)~~ (lu le 11 novembre 2026, p. 166-167), 5.3.3 (sectionnement), 5.4 (terre et équipotentielles), 7.22 (bornes), les passages sur le photovoltaïque et les batteries, la Partie 8.
-4. Comparer avec la version néerlandaise (fait pour 5.2.1.2, 5.3.5.2 b, 4.2.4.3 b, 5.3.5.5 e et 5.4.3.6 seulement ; reste notamment 5.2.7 et 4.4.1.4).
+4. Comparer avec la version néerlandaise (fait pour 5.2.1.2, 5.3.5.2 b, 4.2.4.3 b, 5.3.5.5 e et 5.4.3.6 ; 4.4.1.4 et le tableau 4.11 relus en NL le 13 novembre 2026 pour la terminologie ; reste notamment 5.2.7). Glossaire vérifié : §10.
 5. Faire relire les règles R1 à R16 par un agent d'organisme agréé, avec trois à cinq dossiers réels acceptés. Questions à lui poser en priorité : décompte des points lumineux dans un circuit mixte (R9), section d'un circuit éclairage + appareil fixe sans socle, pompe à chaleur et sèche-serviettes dans le chauffage (R12), sélectivité d'un 30 mA de borne en aval du 300 mA. Sous-tableaux (§7, « Arrivée et sous-tableaux ») : repérage des circuits d'un sous-tableau (suite unique de lettres ?) et lettre du départ ; un 30 mA placé dans un sous-tableau est-il « immédiatement en aval » du 300 mA ? les 8 circuits d'un 30 mA comptent-ils ceux d'un sous-tableau qui a son propre 30 mA ? un XVB entre compteur et tableau principal satisfait-il la condition « classe II ou équivalente » quand le différentiel général est dans le tableau ? Protection et câbles (§7, « Protection, câble et tronçons ») : un disjoncteur différentiel placé en tête doit-il avoir 40 A (5.3.5.3 a) ? quel contrôle de longueur (Icc minimal, 5.3.5.5 h) l'organisme attend-il, et L est-il l'aller seul ou l'aller et retour ? Interrupteurs (§7, « Interrupteurs et chaînes de commande ») : repère « A2, A3 » d'un interrupteur ou d'un double allumage commandant deux points ; chaîne va-et-vient dessinée par un seul symbole sur l'unifilaire ; bouton-poussoir commandant par télérupteur un point d'un autre circuit. Arrivée complète (§7, point 5) : le cadre du gestionnaire de réseau est-il lu sans légende ? un pouvoir de coupure de branchement sous 6000 A se rencontre-t-il ? quelle notation de la résistance de terre l'organisme attend-il sur le schéma ?
-6. Veille : la page du SPF annonce chaque arrêté modificatif. **Dernière veille : 13 novembre 2026** — page FR du SPF mise à jour le 30 octobre 2026 ; Livre 1 FR en version 07 (NL vue le 11 novembre 2026) ; aucune version plus récente. Dernier arrêté : AR du 13 août 2026 (voir §7).
+6. Veille : la page du SPF annonce chaque arrêté modificatif. **Dernière veille : 13 novembre 2026** — page FR du SPF mise à jour le 30 octobre 2026 ; Livre 1 FR en version 07 ; page NL de la FOD mise à jour le 30 octobre 2026, Boek 1 NL en versie 07 (PDF relu le 13 novembre 2026) ; aucune version plus récente. Dernier arrêté : AR du 13 août 2026 (voir §7).
 
 ## 10. Glossaire FR / NL
 
-Les termes français sont ceux du texte officiel. Les équivalents néerlandais ne sont pas vérifiés sur l'AREI ❓, sauf ceux marqués ✅ (lus le 11 novembre 2026 dans l'AREI version 07, 5.2.1.2 et 5.3.5.2 b) : *eindstroombaan*, *contactdoos*, *verlichtingstoestellen* (appareils d'éclairage), *vaste toestellen* (appareils fixes), *toegekende stroombaan* (circuit dédié) ; et, lus dans 4.2.4.3 b (p. 104-105 NL) : *algemeen schakel- en verdeelbord* (tableau principal de répartition et de manœuvre), *elektrische voedingsleiding* (canalisation électrique d'alimentation), *eindstroombaan* (circuit terminal), *onmiddellijk stroomafwaarts* (immédiatement en aval) ; et, lus dans 5.3.5.5 e (p. 174 NL) et 5.4.3.6 (p. 184-185 NL) : *onderbrekingsvermogen* (pouvoir de coupure), *kleine vermogensschakelaar* (petit disjoncteur), *energiebeperkingsklasse 3* (classe de limitation d'énergie 3), *beschermingsgeleider* (conducteur de protection), *algemene differentieelstroombeschermingsinrichting* (différentiel général) ; et, lus dans 3.1.2.1 a (p. 64 NL) et le tableau 2.23 E (p. 57 NL) : *schakelaar* (interrupteur), *sturingseenheid* (unité de commande), *eenpolige omschakelaar, dubbele aansteking* (commutateur unipolaire, double allumage), *eenpolige wisselschakelaar* (interrupteur unipolaire va-et-vient), *kruisschakelaar* (commutateur intermédiaire, dit « permutateur »).
+Les termes français sont ceux du texte officiel. Historique : avant le 13 novembre 2026, seuls les termes suivants avaient été vérifiés (lus le 11 novembre 2026 dans l'AREI version 07, 5.2.1.2 et 5.3.5.2 b) : *eindstroombaan*, *contactdoos*, *verlichtingstoestellen* (appareils d'éclairage), *vaste toestellen* (appareils fixes), *toegekende stroombaan* (circuit dédié) ; et, lus dans 4.2.4.3 b (p. 104-105 NL) : *algemeen schakel- en verdeelbord* (tableau principal de répartition et de manœuvre), *elektrische voedingsleiding* (canalisation électrique d'alimentation), *eindstroombaan* (circuit terminal), *onmiddellijk stroomafwaarts* (immédiatement en aval) ; et, lus dans 5.3.5.5 e (p. 174 NL) et 5.4.3.6 (p. 184-185 NL) : *onderbrekingsvermogen* (pouvoir de coupure), *kleine vermogensschakelaar* (petit disjoncteur), *energiebeperkingsklasse 3* (classe de limitation d'énergie 3), *beschermingsgeleider* (conducteur de protection), *algemene differentieelstroombeschermingsinrichting* (différentiel général) ; et, lus dans 3.1.2.1 a (p. 64 NL) et le tableau 2.23 E (p. 57 NL) : *schakelaar* (interrupteur), *sturingseenheid* (unité de commande), *eenpolige omschakelaar, dubbele aansteking* (commutateur unipolaire, double allumage), *eenpolige wisselschakelaar* (interrupteur unipolaire va-et-vient), *kruisschakelaar* (commutateur intermédiaire, dit « permutateur »). Ils sont repris dans le glossaire complet ci-dessous, qui remplace l'ancien tableau de douze lignes (seule correction : « Eendraadschema » devient *eendraadsschema*, graphie de l'AREI ; « situatieschema » n'est pas un terme de l'AREI).
 
-| Français (texte officiel) | Nederlands |
-|---|---|
-| RGIE | AREI |
-| Schéma unifilaire | Eendraadschema |
-| Plan de position | Situatieplan, situatieschema |
-| Tableau de répartition et de manœuvre | Schakel- en verdeelbord |
-| Disjoncteur | Automatische schakelaar, automaat |
-| Dispositif de protection à courant différentiel-résiduel | Differentieelstroombeschermingsinrichting |
-| Circuit élémentaire, circuit terminal | Elementaire stroombaan, eindstroombaan |
-| Socle de prise de courant | Contactdoos |
-| Point lumineux | Lichtpunt |
-| Résistance de dispersion de la prise de terre | Spreidingsweerstand van de aardverbinding |
-| Organisme agréé | Erkend organisme |
-| Responsable de l'exécution des travaux | Verantwoordelijke voor de uitvoering van het werk |
+### 10.1 Glossaire vérifié (13 novembre 2026)
+
+**Source.** AREI, *Boek 1. Installaties op laagspanning en op zeer lage spanning*, **versie 07 van 15.09.2026**, PDF néerlandais de la FOD Economie (`AREI-Bijlage-Boek-1-…-2026.pdf`, page NL de la FOD mise à jour le 30 octobre 2026 ; aucune version plus récente au 13 novembre 2026). Pages lues : voir « Source et portée de la vérification ». Les pages citées sont les pages **imprimées** de la version NL (page du PDF = page imprimée + 5).
+
+**Statut** (colonne de droite) : il porte sur le terme **à employer dans l'interface**. ✅ ce terme a été lu dans l'AREI NL à la référence donnée · 🟡 le terme n'est pas celui de l'AREI mais son usage est attesté par une source secondaire lue (liste en 10.4) · ❓ proposé, non attesté. Un terme ✅ reste à faire relire : le néerlandais est livré marqué « testversie » jusqu'à la relecture par des électriciens flamands (décision du 13 novembre 2026).
+
+**Règle d'emploi.** Le dossier imprimé suit la langue de l'écran (décision du 13 novembre 2026). Les mentions exigées par le texte (cadre de la feuille, intitulés de symboles, légende) reprennent le terme AREI ; les textes d'aide et les libellés courts de l'écran peuvent prendre le terme courant indiqué, comme le français emploie « prise » à l'écran et « socle de prise de courant » dans le glossaire.
+
+#### Documents, cadre et dossier
+
+| Français | AREI NL (référence, page NL) | Usage flamand (source) | NL à employer | Statut |
+|---|---|---|---|---|
+| RGIE | AREI (couverture ; p. 3) | — | AREI | ✅ |
+| Livre 1 ; partie, chapitre, section, sous-section | Boek 1 ; deel, hoofdstuk, afdeling, onderafdeling (1.1, p. 10) | — | Boek 1 ; deel, hoofdstuk, afdeling, onderafdeling | ✅ |
+| SPF Économie | FOD Economie, K.M.O., Middenstand en Energie (couverture) | — | FOD Economie | ✅ |
+| Arrêté royal ; Moniteur belge | koninklijk besluit ; Belgisch Staatsblad (p. 3) | — | idem | ✅ |
+| Schéma unifilaire | eendraadsschema (2.13, p. 55 ; 3.1.2.1 a, p. 64 ; titre de la figure 3.1, p. 65) ; graphies « éendraadsschema » (3.1.2.2 a, p. 67) et « ééndraads- » (2.12, p. 54) | eendraadschema, sans s ([OA]) | eendraadsschema | ✅ (graphie à confirmer, voir 10.3) |
+| Schéma multifilaire | meerdraadschema (3.1.2.1 a, p. 64) | — | meerdraadschema | ✅ |
+| Plan de position | situatieplan (définition 2.12, p. 54 ; 3.1.2.1 a, p. 64 ; figure 3.2, p. 66) | situatieplan ([OA]) | situatieplan | ✅ |
+| Plan (définition) ; à l'échelle | plan ; op schaal (2.12, p. 54) | — | plan ; schaal (« Schaal 1:{n} ») | ✅ |
+| Dossier de l'installation | dossier van de elektrische installatie (3.1.2.1 a, p. 64 ; 6.4.6.1, p. 206) | — | dossier | ✅ |
+| Légende | legende (3.1.2.1 a, p. 64) | — | legende | ✅ |
+| Repère (lettre et numéro) | aucun nom ; verbe : « wordt gekenmerkt door de letter » (3.1.2.1 a, p. 64) ; sur l'installation : markering (3.1.3, p. 68-69) | aanduiding ([OA], point 5.11) | aanduiding | ❓ |
+| Cartouche (cadre de la feuille) | aucun terme ; la figure 3.1 (p. 65) donne les champs | — | titelblok | ❓ |
+| Numéro, version et date de la version | nummer, versie en datum van de versie (3.1.2, p. 64 ; figure 3.1) | — | idem | ✅ |
+| Adresse du lieu de l'installation | adres van de plaats waar de elektrische installatie wordt verwezenlijkt (3.1.2.1 a, p. 64 ; figure 3.1) | — | mention complète sur la feuille ; « Adres van de installatie » à l'écran | ✅ mention ; ❓ libellé court |
+| Tension ; nature du courant | spanning ; aard van de stroom (3.1.2.1 a, p. 64 ; figure 3.1) | — | idem | ✅ |
+| Responsable de l'exécution des travaux (« du travail » dans la figure) | verantwoordelijke voor de uitvoering van het werk (3.1.2.1 a, p. 64 ; figure 3.1) | — | idem | ✅ |
+| Nom, qualité, numéro de TVA | naam, hoedanigheid, btw-nummer (figure 3.1 ; « BTW-nummer » en 3.1.2.1 a, « B.T.W.-nummer » en 6.4.6.4) | — | naam, hoedanigheid, btw-nummer | ✅ |
+| Délégué de l'organisme agréé | afgevaardigde van het erkend organisme (figure 3.1, p. 65) | — | idem | ✅ |
+| Signature et date ; pour réception et approbation | handtekening en datum (figure 3.1) ; voor ontvangst en goedkeuring (3.1.2.1 a, p. 64) | — | idem | ✅ |
+| Partie ancienne | « oude installatie » (3.1.2.1 a, p. 65) | — | « oude installatie » | ✅ |
+| Modification ou extension importante | belangrijke wijziging of belangrijke uitbreiding (2.11.2, p. 53) | — | idem | ✅ |
+| Code EAN | EAN-code (6.4.6.4 b.1 c, p. 206) | EAN ([OA]) | EAN-code | ✅ |
+
+#### Contrôle
+
+| Français | AREI NL (référence, page NL) | Usage flamand (source) | NL à employer | Statut |
+|---|---|---|---|---|
+| Organisme agréé | erkend organisme, défini comme « keuringsinstelling » (2.11.2, p. 53) | erkend organisme ([V1], [OA]) | erkend organisme | ✅ |
+| Agent-visiteur | agent-bezoeker (2.11.2, p. 53) | agent-bezoeker ([V1]) | agent-bezoeker | ✅ |
+| Contrôle de conformité avant mise en usage (« contrôle de réception ») | gelijkvormigheidscontrole vóór de ingebruikname (2.11.2, p. 53 ; titre du chapitre 6.4, p. i) | keuring ([OA] « Type keuring » ; [FL]) ; gelijkvormigheidsonderzoek ([OA], titre ; terme de l'ancien AREI, titre 8.4, p. ii) | keuring à l'écran ; terme AREI dans le glossaire | 🟡 |
+| Visite de contrôle | controlebezoek (2.11.2, p. 53 ; chapitre 6.5) | controlebezoek ([OA]) | controlebezoek | ✅ |
+| Rapport de contrôle | verslag (6.4.6, p. 206) ; controleverslag (3.1.2.1 a, p. 64) | verslag ([OA]) | verslag | ✅ |
+| Conforme ; non conforme | conform (6.4.6.4 b.6, p. 207) ; « in geval van conformiteit » (3.1.2.1 a) | « niet conform » ([OA]) | conform ; niet conform | ✅ ; 🟡 |
+| Infractions | inbreuken (6.4.6.4 b.5, p. 207) | inbreuken ([OA]) | inbreuken | ✅ |
+| Vérification (panneau d'Unifil, distinct du contrôle de l'organisme) | — | — | controle (« keuring » restant réservé à l'organisme) | ❓ |
+| Point à corriger ; à vérifier ; conseil | — | — | te corrigeren ; na te kijken ; tip | ❓ |
+
+#### Tableau, protections et arrivée
+
+| Français | AREI NL (référence, page NL) | Usage flamand (source) | NL à employer | Statut |
+|---|---|---|---|---|
+| Tableau de répartition et de manœuvre | schakel- en verdeelbord (2.23 B, p. 55 ; 3.1.2.3 a, p. 68) ; « borden » (6.4.6.4 b.3, p. 207) | verdeelbord ([OA], [V2]) ; zekeringkast, zekeringskast ([FL], [EM]) ; verdeelkast ([V2]) | verdeelbord | 🟡 |
+| Tableau principal | algemeen schakel- en verdeelbord (4.2.4.3 b, p. 104) ; hoofdschakel- en verdeelbord (5.3.5.1 b, p. 170) ; hoofdbord (6.4.6.4 b.2 b, p. 206) | hoofdschakelbord ([OA]) | hoofdbord | ✅ |
+| Sous-tableau | aucun terme dans les passages lus | onderverdeelbord (indice : résultats de recherche, pages non lues) | onderverdeelbord | ❓ |
+| Différentiel (dispositif de protection à courant différentiel-résiduel) | differentieelstroombeschermingsinrichting (2.6.4, p. 40 ; 2.23 D, p. 56) | differentieel ([V1], qui l'écrit « voor de eenvoud ») ; differentieelschakelaar ([OA], [V2], [EM]) ; verliesstroomschakelaar ([FL]) | differentieel | 🟡 |
+| Différentiel général (de tête) | algemene differentieelstroombeschermingsinrichting (5.3.5.5 e, p. 174) | algemene differentieelschakelaar, « ADS » ([OA]) ; hoofddifferentieelschakelaar ([EM]) | algemene differentieel | 🟡 |
+| Différentiel à haute sensibilité (30 mA au plus) | toestel met hoge gevoeligheid (2.6.4, p. 40) | bijkomende differentieelschakelaar, « BDS » ([OA]) | differentieel 30 mA | 🟡 |
+| Sensibilité (ΔIn) | gevoeligheid ; differentiële aanspreekstroom (2.6.4, p. 40 ; 2.23 D, p. 56) | — | gevoeligheid | ✅ |
+| Intensité nominale (In) | nominale stroom (2.6.2, p. 39) | — | nominale stroom | ✅ |
+| Type A, F, B | type A (2.23 D, p. 56) | — | type A | ✅ |
+| Disjoncteur | automatische schakelaar of vermogensschakelaar (2.23 D, p. 56) | automaat ([OA], [EM]) | automaat | 🟡 |
+| Petit disjoncteur | kleine vermogensschakelaar (2.23 D, p. 57 ; 5.3.5.5 e, p. 174) | — | (dossier) kleine vermogensschakelaar | ✅ |
+| Disjoncteur différentiel | aucun terme (le français non plus) ; dispositif décrit en 4.4.4.2 | differentieelautomaat (indice : catalogues de grossistes belges, pages non lues) | differentieelautomaat | ❓ |
+| Fusible | smeltzekering (2.23 D, p. 56 ; tableau 4.11, p. 121) | zekering ([OA], [EM]) | smeltzekering | ✅ |
+| Calibre | kaliber (titre du tableau 4.11, p. 121) ; colonnes : maximale nominale stroom | — | kaliber | ✅ |
+| Courbe B, C, D | curve (2.23 D, p. 57 : « 20A curve C ») | — | curve | ✅ |
+| Pouvoir de coupure | onderbrekingsvermogen (2.6.4, p. 40 ; 3.1.2.2 b, p. 68 ; 5.3.5.5 e, p. 174) | uitschakelvermogen, kortsluitonderbrekingsvermogen ([OA]) | onderbrekingsvermogen | ✅ |
+| Classe de limitation d'énergie 3 | energiebeperkingsklasse 3 (5.3.5.5 e, p. 174) | energiebeperkingsklasse ([OA]) | idem | ✅ |
+| Interrupteur-sectionneur général | algemene lastscheidingsschakelaar (5.3.5.1 b, p. 170) | algemene scheidingsschakelaar ([OA]) ; hoofdschakelaar ([FL]) | algemene lastscheidingsschakelaar | ✅ |
+| Parafoudre | aucun terme dans les passages lus ; chapitre 4.5 « Bescherming tegen overspanning » (p. 124) ; « overspanningsbegrenzer » (4.5.3, p. 125) vise le schéma IT, ce n'est pas le parafoudre | overspanningsbeveiliging (indice : catalogues Legrand et Hager, pages non lues) | overspanningsbeveiliging | ❓ |
+| Sectionneur de terre | aardingsonderbreker (2.23 B, p. 55 ; figure 2.20, p. 37) | aardingsonderbreker ([V2]) ; onderbrekingsinrichting, meetklem ([OA]) | aardingsonderbreker | ✅ |
+| Prise de terre | aardverbinding (définition, 2.5, p. 38) ; symbole « aardelektrode, aarding » (2.23 D, p. 57) ; aardelektrode (6.4.6.4 a et b.3, p. 206-207) | aardelektrode, aardingslus ([OA]) | aardelektrode | ✅ (écart, voir 10.3) |
+| Résistance de (dispersion de la) prise de terre | aardingsweerstand R_E (définition, 2.5, p. 38) ; spreidingsweerstand van de aardverbinding (titre de la figure 4.10, p. iv) ; … van de aardelektrode (6.4.6.4 b.4, p. 207) | — | aardingsweerstand | ✅ |
+| Compteur | kWh-teller (2.23 G, p. 61) ; meetinstallaties (1.2.2, p. 10) | teller ([OA], [V2]) ; digitale meter ([FL]) | teller (symbole : kWh-teller) | 🟡 |
+| Disjoncteur de branchement | bescherming van de aansluiting (6.4.6.4 b.2 c, p. 206) | « Bescherming van aansluiting » ([OA]) | bescherming van de aansluiting | ✅ |
+| Branchement, arrivée | aansluiting (1.2.2, p. 10 ; 6.4.6.4 b.2, p. 206) | — | aansluiting | ✅ |
+| Câble compteur → tableau principal | voedingskabel van het hoofdbord (6.4.6.4 b.2 b, p. 206) | voedingskabel ([OA]) | voedingskabel van het hoofdbord | ✅ |
+| Gestionnaire de réseau | netbeheerder (1.2.2, p. 10) ; distributienetbeheerder (5.3.5.1 b, p. 170) | GRD ([V2]) | netbeheerder | ✅ |
+| Coffret de branchement | aftakkast (2.23 B, p. 55) | — | aftakkast | ✅ |
+
+#### Circuits, points et commandes
+
+| Français | AREI NL (référence, page NL) | Usage flamand (source) | NL à employer | Statut |
+|---|---|---|---|---|
+| Circuit | stroombaan (définition, 2.6.1, p. 39) ; « kring » une fois (2.11.2, p. 53) | kring ([OA]) | kring | ✅ (occurrence p. 53 ; terme défini : stroombaan) |
+| Circuit élémentaire ; terminal ; principal | elementaire stroombaan ; eindstroombaan ; hoofdstroombaan (2.6.1, p. 39) | eindstroombanen ([OA]) | termes AREI dans le glossaire | ✅ |
+| Circuit dédié | (exclusief) toegekende stroombaan (2.6.1, p. 39 ; 5.2.1.2, p. 133) | — | aparte kring | ❓ |
+| Circuit mixte | aucun terme ; cas décrit en 5.3.5.2 b (p. 171) | — | gemengde kring | ❓ |
+| Départ qui alimente un sous-tableau | hoofdstroombaan (2.6.1, p. 39) ; voedingsstroombaan (3.1.3.2, p. 69) | — | voedingskring | ❓ |
+| Point (prise, point lumineux ou appareil) | aansluitpunt (2.23 G, p. 59) | — | punt | ❓ |
+| Socle de prise de courant | contactdoos (2.23 F, p. 58 ; 5.3.5.2, p. 171) ; « stopcontact » aussi employé (7.22.3, p. 252) | stopcontact ([OA], [EM]) | stopcontact à l'écran ; contactdoos dans le glossaire et la légende | ✅ |
+| Socle multiple | meervoudige contactdoos (2.23 F, p. 58) | — | idem | ✅ |
+| Contact de terre | aardingscontact (5.3.5.2 b, p. 171) ; symbole : « contact voor beschermingsgeleider » (2.23 F, p. 58) | aardingscontact, aardingspin ([OA]) | aardingscontact | ✅ |
+| Sécurité enfant | kinderbescherming (2.23 F, p. 58) | kinderbeveiliging ([OA]) | kinderbescherming | ✅ |
+| Étanche | half-waterdicht, waterdicht, hermetisch (2.23 F, p. 58) | — | waterdicht | ✅ |
+| Prise avec interrupteur | contactdoos met tweepolige schakelaar (2.23 F, p. 59) | — | met schakelaar | ✅ |
+| Prise data | datacontactdoos (2.23 F, p. 59) | — | datacontactdoos | ✅ |
+| Point lumineux | lichtpunt (3.1.2.1 a, p. 64 ; 2.23 G, p. 59) | — | lichtpunt | ✅ |
+| Appareil d'éclairage | verlichtingstoestel (2.23 G, p. 59 ; 5.3.5.2 b, p. 171) | — | idem | ✅ |
+| Applique murale | aansluitpunt voor wandverlichtingstoestel (2.23 G, p. 59) | — | wandlamp | ❓ |
+| Éclairage fluorescent | fluorescentieverlichtingstoestel (2.23 G, p. 59) | — | fluorescentielamp | ❓ |
+| Interrupteur | schakelaar (2.23 E, p. 57 ; 3.1.2.1 a, p. 64) | — | schakelaar | ✅ |
+| Interrupteur bipolaire | tweepolige schakelaar (2.23 E, p. 57) | — | idem | ✅ |
+| Va-et-vient | eenpolige wisselschakelaar (2.23 E, p. 57) | — | wisselschakelaar | ✅ |
+| Permutateur (commutateur intermédiaire) | kruisschakelaar (2.23 E, p. 57) | — | kruisschakelaar | ✅ |
+| Double allumage | eenpolige omschakelaar (dubbele aansteking) (2.23 E, p. 57) | — | dubbele aansteking | ✅ |
+| Gradateur, variateur | dimmer (2.23 E, p. 57) | — | dimmer | ✅ |
+| Bouton-poussoir | drukknop (2.23 E, p. 58) | — | drukknop | ✅ |
+| Télérupteur | impulsschakelaar (2.23 E, p. 58) | teleruptor ([EM], « teleruptor of impulsschakelaar ») | teleruptor | 🟡 |
+| Minuterie | tijdschakelaar (2.23 E, p. 58, symbole « t ») | trappenhuisautomaat (indice : catalogue Hager Belgique, page non lue) | trappenhuisautomaat | ❓ |
+| Interrupteur horaire | schakelklok, tijdschakelaar (2.23 E, p. 58) | — | schakelklok | ✅ |
+| Contacteur jour/nuit | aucun terme ; 5.3.5.1 c parle d'énergie livrée « tegen verschillende tarieven » (p. 171) | daluurcontactor (indice : catalogue Legrand, page non lue) | dag/nachtcontactor | ❓ |
+| Détecteur de mouvement | bewegingssensor (2.23 E, p. 58) | — | bewegingssensor | ✅ |
+| Thermostat | thermostaat (2.23 E, p. 58) | — | idem | ✅ |
+| Unité de commande (domotique) | sturingseenheid (3.1.2.1 a, p. 64 ; 2.23 J, p. 62) | — | idem | ✅ |
+| Boîte de dérivation ; boîte de connexion | aftakdoos ; verbindingsdoos (2.23 B, p. 55 ; 3.1.2.2 a, p. 67) | — | idem | ✅ |
+| Appareil fixe | vast toestel (2.8.2, p. 45) ; vaste machines en toestellen (3.1.2.2 a, p. 67) | — | vast toestel | ✅ |
+| Sources | bronnen : transformator, fotovoltaïsch paneel, omvormer, batterij (3.1.2.2 a, p. 67) | — | idem | ✅ |
+
+#### Câbles et réseau
+
+| Français | AREI NL (référence, page NL) | Usage flamand (source) | NL à employer | Statut |
+|---|---|---|---|---|
+| Canalisation | elektrische leiding (2.7.1, p. 41) | — | leiding | ✅ |
+| Câble | kabel (2.7.1, p. 41) | — | kabel | ✅ |
+| Conducteurs ; nombre de conducteurs | geleiders ; aantal geleiders (2.7.1, p. 41 ; 3.1.2.2 a, p. 67) | — | idem | ✅ |
+| Neutre ; conducteur de phase | nulgeleider ; lijngeleider (4.4.4, p. 124) | nulgeleider, lijngeleider ([V1]) | idem | ✅ |
+| Section | doorsnede (3.1.2.2 a, p. 67 ; tableau 4.11, p. 121) | sectie ([OA], [V2]) | doorsnede | ✅ |
+| Conducteur de protection (vert-jaune) | beschermingsgeleider (2.5, p. 38) | « geel/groene » ([V2]) | beschermingsgeleider (groen-geel) | ✅ ; ❓ « groen-geel » |
+| Mode de pose | plaatsingswijze (3.1.2.2 a, p. 67 ; 5.2.2, p. 135) | — | plaatsingswijze | ✅ |
+| Encastré | « in een wand » (2.23 C, p. 55) ; inbouw (figure 5.6, p. 136) ; verzonken (5.2.2.1 e, p. 136) | — | inbouw | ✅ |
+| Apparent | « op een wand » (2.23 C, p. 55) ; opbouw (5.2.2.1 d, p. 135) | — | opbouw | ✅ |
+| Dans un conduit (sous tube) | « in een buis » (2.23 C, p. 55) ; buis (2.7.2, p. 43) | — | in buis | ✅ |
+| Dans un conduit encastré | « in een buis in een wand » (2.23 C, p. 56) ; « in verzonken buizen » (5.2.2.1 e, p. 136) | — | in buis, inbouw | ❓ (libellé) |
+| Enterré, souterrain | ondergrondse elektrische leiding (2.23 C, p. 55) ; ingegraven (5.2.2.1 b, p. 135) | — | ingegraven | ✅ |
+| Aérien | elektrische luchtleiding (2.23 C, p. 55) ; luchtlijn (5.2.2.1 a, p. 135) | — | luchtleiding | ✅ |
+| Classe de réaction au feu | « klassen … met betrekking tot hun brandreactie » (titre du tableau 4.6, p. 115) ; classes Aca à Fca, fumée s1 à s3, acidité a1 à a3 | — | brandreactieklasse | ❓ (forme composée non lue) |
+| Longueur | lengte (3.1.2.2 b, p. 67) | — | lengte | ✅ |
+| TBTS | ZLVS, zeer lage veiligheidsspanning (2.4, p. 35 ; 5.3.5.2 b, p. 171) | — | ZLVS | ✅ |
+| Transformateur de séparation individuel (5.3.5.2 b) | individuele beschermingstransformator (5.3.5.2 b, p. 171) | — | idem | ✅ (écart, voir 10.3) |
+| Monophasé ; triphasé | eenfasig ; driefasig (2.23 A, p. 55) | — | idem | ✅ |
+| Courant alternatif ; continu | wisselstroom ; gelijkstroom (2.23 A, p. 55 ; 2.6.2, p. 39) | — | idem | ✅ |
+
+#### Lieux, appareils et sources
+
+| Français | AREI NL (référence, page NL) | Usage flamand (source) | NL à employer | Statut |
+|---|---|---|---|---|
+| Salle de bain | « ruimten die een bad en/of douche bevatten » (titre 7.1, p. 219) ; badkamer (légende de la figure 3.2, p. 66) | badkamer ([OA]) | badkamer | ✅ |
+| Volumes (salle de bain) | volumes, « volume 1 » (7.1.3.1, p. 220) | volume ([OA]) | volume | ✅ |
+| Cuisine ; buanderie ; séjour ; chambre ; hall ; garage | keuken ; wasplaats ; woonkamer - eetkamer ; slaapkamer ; inkom ; garage (légende de la figure 3.2, p. 66) | — | idem | ✅ |
+| Local ; emplacement ; unité d'habitation | lokaal ; plaats ; wooneenheid (5.3.5.2 b, p. 171) | — | idem | ✅ |
+| Borne de recharge | laadinrichting voor elektrische wegvoertuigen (2.23 G, p. 61) ; laadinrichting voor elektrisch voertuig (7.22.2, p. 252) | laadpaal (lu seulement dans « laadpaalcontactdoos », 7.22.2, p. 252) | laadpaal | 🟡 |
+| Photovoltaïque ; panneaux solaires | fotovoltaïsch paneel (2.23 H, p. 61) ; zonnepanelen, PV-modules (7.112, p. 273) | — | zonnepanelen | ✅ |
+| Onduleur | omvormer (2.6.3, p. 40 ; 2.23 H, p. 62 ; 7.112.4, p. 273) | — | omvormer | ✅ |
+| Batterie | batterij (3.1.2.2 a, p. 67) | — | batterij | ✅ |
+| Pompe à chaleur | aucun terme dans les passages lus | — | warmtepomp | ❓ |
+| Hotte | aucun terme | — | dampkap | ❓ |
+| Chauffe-eau électrique (G23) ; à accumulation (G24) | boiler ; boiler met accumulatie (2.23 G, p. 60) | — | idem | ✅ |
+| Appareil de chauffage ; radiateur électrique | verwarmingstoestel (2.23 G, p. 60) ; « elektrische radiator » (2.8.2, p. 45) | — | elektrische radiator | ✅ |
+| Cuisinière ; taque | elektrisch fornuis ; elektrische kookplaat (2.23 G, p. 61) | — | fornuis ; kookplaat | ✅ |
+| Four ; micro-ondes | elektrische oven ; microgolven (2.23 G, p. 61) | — | oven ; microgolfoven | ✅ ; ❓ microgolfoven |
+| Lave-linge ; sèche-linge ; lave-vaisselle | wasmachine ; droogkast ; afwasmachine (2.23 G, p. 61) | — | idem | ✅ |
+| Frigo ; congélateur | koelkast ; diepvriezer (2.23 G, p. 61) | — | idem | ✅ |
+| Ventilateur ; moteur ; sonnerie | ventilator ; motor ; bel (2.23 G, p. 60-61) | — | idem | ✅ |
+
+#### Mots du plan de position
+
+| Français | AREI NL (référence, page NL) | Usage flamand (source) | NL à employer | Statut |
+|---|---|---|---|---|
+| Niveau | « verdiepingen » (7.1.2, p. 220), sans définition | — | niveau | ❓ |
+| Rez-de-chaussée ; étage ; cave ; grenier | — | — | gelijkvloers ; verdieping ; kelder ; zolder | ❓ |
+| Pièce | lokaal, ruimte (5.3.5.2 b, p. 171 ; 7.1) | — | ruimte | ❓ |
+| Mur | muur ; wand (7.1.2, p. 220 ; 2.7.2, p. 44) | — | muur | ✅ |
+| Mur extérieur ; cloison | — | — | buitenmuur ; binnenmuur | ❓ |
+| Porte ; fenêtre | deur ; venster (7.1.2, p. 220) | — | deur ; venster | ✅ |
+| Porte de garage | — | — | garagepoort | ❓ |
+| Escalier | — | — | trap | ❓ |
+| Fond de plan | — | — | achtergrond | ❓ |
+
+### 10.2 Conventions d'écriture (proposition du 13 novembre 2026, à faire relire)
+
+- **Vouvoiement : « u », confirmé, avec réserve ❓.** Raisons : le français vouvoie ; le public mêle électriciens et particuliers, parfois âgés ; le dossier est un document officiel. Mais des sources flamandes lues tutoient : Fluvius s'adresse au particulier par « je » ([FL]) ; Volta tutoie les professionnels (« jouw differentieel », [V1]). Règle : préférer l'impératif sans pronom (« Klik op… », « Kies… »), qui convient aux deux ; quand un pronom est nécessaire, « u » et « uw », jamais mêlés à « je ». Les relecteurs tranchent.
+- **Majuscules.** Libellés et titres en majuscule initiale seulement (« Aantal geleiders », pas « Aantal Geleiders »). Minuscules pour les mois et les jours (« 15 september 2026 »), « type A », « curve C », « btw-nummer » (graphie de la figure 3.1). Majuscules pour les sigles et les noms : AREI, ZLVS, FOD Economie, Fluvius, « Boek 1 ».
+- **Nombres.** Virgule décimale : « 2,5 mm² », « 30,4 Ω », y compris dans les notations de câble écrites par Unifil (« XVB 3G2,5 Cca »), comme en français. L'AREI NL écrit « 1000 mA » (2.6.4, p. 40) et « 3000 A » (3.1.2.2 b, p. 67) sans séparateur, mais « 10.000 Hz » (1.2.1, p. 10) : pas de séparateur jusqu'à 9999 (« 2600 W », « 3000 A »), point au-delà.
+- **Unités.** Espace entre nombre et unité (« 30 mA », « 40 A », « 3 x 400 V + N ») ; symboles inchangés (A, mA, kA, V, W, kW, kWh, Ω, mm², m). L'AREI écrit « 30 ohm » en toutes lettres (titre de la figure 4.10) ; Unifil garde « Ω ».
+- **Dates et heures.** Date courte « 01/11/2026 » (forme de l'AREI, p. 3) ; date longue « 1 november 2026 », sans ordinal (la clé `date.first`, « 1er » en français, vaut « 1 » en néerlandais). Heure « 14:30 » ❓ (la forme flamande « 14.30 u » existe aussi).
+- **Ne pas traduire :** Unifil ; désignations de câbles (XVB, EXVB, XGB, VOB, VVB, H07V-U) ; classes de réaction au feu (Aca, B1ca, B2ca, Cca, Dca, Eca, Fca) et classifications s1, a1… ; lettres de courbe (B, C, D) et de type (A, F, B) ; lettres du disjoncteur (M, O, Δ) ; notation « 3G2,5 », « 4X10 », « x5 » ; repères des circuits et des points (A, A3) ; PE, N, L1 ; TT, TN, IT ; EAN ; l'extension `.unifil` ; les identifiants des symboles (D5, E7…). Traduire RGIE en **AREI** et TBTS en **ZLVS**.
+- **Touches du clavier** ❓ : Ctrl, Alt, Shift (« Maj »), Esc (« Échap »), Delete (« Suppr »), Enter (« Entrée »), spatiebalk (« Espace ») ; à faire confirmer sur un clavier belge.
+
+### 10.3 Écarts relevés (signalés, non tranchés)
+
+1. **Prise de terre** : le français a « prise de terre » ; le néerlandais définit *aardverbinding* (2.5, p. 38), intitule le symbole D7 « aardelektrode, aarding » (p. 57) et écrit tantôt « spreidingsweerstand van de aardverbinding » (figure 4.10), tantôt « … van de aardelektrode » (6.4.6.4 b.4, p. 207). Unifil emploie *aardelektrode* pour le symbole et *aardingsweerstand* (2.5) pour la valeur.
+2. **Minuterie et interrupteur horaire** : en NL, E16 s'appelle « tijdschakelaar » et E17 « schakelklok, tijdschakelaar » ; le même mot désigne deux symboles. Unifil évite « tijdschakelaar » seul.
+3. **Transformateur de séparation** : FR « transformateur de séparation » (F9, 5.3.5.2 b) ; NL « beschermingstransformator » (F9, p. 59 ; 5.3.5.2 b, p. 171), alors que 2.6.3 NL (p. 39-40) définit *scheidingstransformator* et *beschermingstransformator* comme deux appareils différents. Définitions FR de 2.6.3 non lues ❓ ; à soumettre au SPF Économie.
+4. **Schéma unifilaire** : l'AREI écrit *eendraadsschema*, *éendraadsschema* et *ééndraads-* ; le rapport d'organisme lu écrit *eendraadschema*. Unifil suit la forme majoritaire de l'AREI, *eendraadsschema*.
+5. **Tableau principal** : trois formes dans l'AREI (algemeen schakel- en verdeelbord, hoofdschakel- en verdeelbord, hoofdbord) ; Unifil retient *hoofdbord*.
+6. **Contrôle de conformité** : *gelijkvormigheidscontrole* (AREI version 07) ; le rapport d'organisme lu emploie encore *gelijkvormigheidsonderzoek* (terme de l'ancien AREI, cité au titre 8.4).
+7. **Différentiel** : Volta et l'organisme disent *differentieel(schakelaar)* ; Fluvius écrit *verliesstroomschakelaar*. Unifil retient *differentieel* et garde les deux autres comme mots de recherche.
+8. **Piège** : *aardgeleider* (conducteur de terre, 2.5, p. 38) n'est pas *beschermingsgeleider* (conducteur de protection). Ne jamais traduire « conducteur de protection » par « aardgeleider ».
+9. **Libellés français à revoir (hors de ce document)** : la clé `kind.boiler` (« Boiler ») porte le symbole G24, intitulé en français « chauffe-eau à accumulation », et `kind.water_heater` (« Chauffe-eau ») porte G23. En NL, G23 = « boiler » et G24 = « boiler met accumulatie » : traduire d'après le symbole, pas d'après le libellé français.
+
+### 10.4 Sources secondaires lues le 13 novembre 2026
+
+Indices d'usage, jamais preuves de la règle.
+
+- **[V1]** Volta, D. Hermans, « Opletten bij de keuze van de differentieel », version 08/2024, mise à jour 10/2025 : https://volta-org.be/media/rhnjpakz/opletten-bij-de-keuze-van-de-differentieel.pdf
+- **[V2]** Volta, « AREI en de realiteit van de werkvloer », PDF daté de juillet 2020 (métadonnées), qui cite encore l'ancien AREI : https://volta-org.be/media/iizm5hqb/arei_en_de_realiteit_van_de_werkvloer.pdf
+- **[OA]** Rapport de contrôle d'un organisme agréé, version néerlandaise (formulaire BTQDOC-ELE-016-6, 12 décembre 2023), publié avec une annonce immobilière. Référence volontairement sans adresse : le document contient des données personnelles.
+- **[FL]** Fluvius, page « uitzonderingsleverancier-indienststellen » : https://www.fluvius.be/nl/factuur-en-tarieven/uitzonderingsleverancier-indienststellen
+- **[EM]** Elektramat (commerce en ligne belge), base de connaissances : https://www.elektramat.be/kennisbank/hoe-werkt-een-teleruptor — rang de confiance le plus bas.
+
+### 10.5 Questions pour les relecteurs flamands (ouvertes au 13 novembre 2026)
+
+1. « u » ou « je » dans l'interface ?
+2. À l'écran : *kring* ou *stroombaan* ; *automaat* ; *differentieel*, *differentieelschakelaar* ou *verliesstroomschakelaar* ; *verdeelbord* ou *zekeringkast* ; *teller* ou *meter* ; *stopcontact* ou *contactdoos* ; *keuring* pour le contrôle de l'organisme ?
+3. Graphie du schéma : *eendraadsschema* (AREI) ou *eendraadschema* (rapport d'organisme) ?
+4. Sous-tableau : *onderverdeelbord* ? Départ qui l'alimente : *voedingskring* ? Disjoncteur différentiel : *differentieelautomaat* ? Circuit dédié : *aparte kring* ? Circuit mixte : *gemengde kring* ?
+5. Minuterie : *trappenhuisautomaat* ou *minuterie* ? Télérupteur : *teleruptor* ou *impulsschakelaar* ? Contacteur jour/nuit : *dag/nachtcontactor* ou *daluurcontactor* ? Double allumage : *dubbele aansteking* ou un autre mot d'usage ? Parafoudre : *overspanningsbeveiliging* ?
+6. Repère : *aanduiding* ? Cartouche : *titelblok* ? Panneau de vérification d'Unifil : *controle* ? Mentions « à corriger / à vérifier » : *te corrigeren / na te kijken* ?
+7. Plan : *niveau*, *gelijkvloers*, *ruimte*, *binnenmuur*, *venster* ou *raam*, *garagepoort*, *achtergrond* ?
+8. Appareils : *wandlamp*, *fluorescentielamp*, *microgolfoven*, *warmtepomp*, *dampkap*, *laadpaal* ; *brandreactieklasse* ; couleur *groen-geel* ou *geel-groen* ?
+9. Heure : « 14:30 » ou « 14.30 u » ? Noms des touches sur un clavier belge ?

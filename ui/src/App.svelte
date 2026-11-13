@@ -5,7 +5,8 @@
   import { onMount, tick, untrack } from 'svelte';
   import { share } from './lib/share';
   import { createBridge, FileError, type CoreBridge, type Project as OpenProject, type Recent } from './lib/bridge';
-  import { dictionary, t } from './lib/i18n';
+  import { dictionary, reference, t } from './lib/i18n';
+  import { locale } from './lib/locale.svelte';
   import { drawings, layingIcon, symbolSvg } from './lib/symbols.svelte';
   import Home, { type HomeActions } from './lib/Home.svelte';
   import Tour from './lib/Tour.svelte';
@@ -160,12 +161,24 @@
   // « Plus tard » : le rappel se tait pour le même délai, sans faire croire que le fichier a été téléchargé.
   let remindQuietUntil = 0;
 
+  // La langue change (Réglages) : l'écran suit seul, puisque `t()` la lit ; le cœur reçoit les textes de la nouvelle
+  // langue pour le dossier imprimé, et la page déclare sa langue (lecteurs d'écran, césure).
+  let textsLang = '';
+  $effect(() => {
+    const code = locale.code;
+    document.documentElement.lang = code;
+    if (!ready || !bridge || code === textsLang) return;
+    textsLang = code;
+    untrack(() => bridge!.send({ op: 'texts', texts: dictionary() })).then((reply) => { view = keep(reply.view); }).catch(() => {});
+  });
+
   onMount(async () => {
     bridge = await createBridge();
     // D'abord reprendre le projet gardé (web), puis seulement le reste.
     await bridge.init(today());
     // Le cœur écrit le dossier imprimé avec nos traductions : il ne contient aucun texte lui-même.
     view = keep((await bridge.send({ op: 'texts', texts: dictionary() })).view);
+    textsLang = locale.code;
     ready = true;
     if (textSize() !== 100) bridge.setZoom(textSize() / 100).catch(() => {});
     if (bridge.target === 'web' && !lastDownload()) setLastDownload(Date.now());
@@ -193,8 +206,8 @@
 
   /** Retour à l'accueil : le projet en cours est d'abord écrit dans son fichier, puis refermé. */
   /** Section de l'accueil à l'arrivée : « Mes projets », ou les modèles depuis la carte d'un projet vide. */
-  let homeStart = $state<'projects' | 'templates' | 'settings'>('projects');
-  async function goHome(start: 'projects' | 'templates' | 'settings' = 'projects') {
+  let homeStart = $state<'projects' | 'templates' | 'settings' | 'licence'>('projects');
+  async function goHome(start: 'projects' | 'templates' | 'settings' | 'licence' = 'projects') {
     homeStart = start;
     await flush();
     await bridge?.home().catch(() => {});
@@ -1320,7 +1333,7 @@
     picture={async (key) => (await bridge!.send({ op: 'picture', key })).file ?? ''} />
 {:else if step === 'dossier'}
   <Dossier {view} busy={pdfBusy} notice={pdfNotice} {message} onpdf={exportPdf}
-    onlicence={bridge.target === 'desktop' ? () => goHome('settings') : undefined}
+    onlicence={bridge.target === 'desktop' ? () => goHome('licence') : undefined}
     onpaper={(a3) => { pdfNotice = ''; run({ type: 'set_paper', a3 }); }} onfix={() => (step = 'installation')} />
 {:else}
   <main>
@@ -1769,7 +1782,7 @@
               {#each view.findings as f}
                 <button class="finding" class:warn={f.severity === 'warning'} onclick={() => { findingsOpen = false; if (f.code.startsWith('missing_')) step = 'project'; else if (f.code === 'points_to_place') openStep('plan'); selected = f.circuit !== null ? { t: 'circuit', id: f.circuit } : f.differential !== null ? { t: 'differential', id: f.differential } : null; }}>
                   <span>{t('finding.' + f.code, { letter: letterOf(f.circuit), value: f.value, limit: f.limit })}</span>
-                  <small>{f.reference ? t('findings.reference', { ref: f.reference }) : t('findings.consistency')}</small>
+                  <small>{f.reference ? t('findings.reference', { ref: reference(f.reference) }) : t('findings.consistency')}</small>
                 </button>
               {:else}
                 <p class="ok">{t('findings.none')}</p>

@@ -2,7 +2,7 @@
   // Page « RGIE » de l'accueil : le texte de référence, ce qui a changé récemment (rules::CHANGES) et les règles
   // qu'Unifil applique (rules::REFERENCE), chacune avec son article et son statut. Rien n'est chargé en ligne :
   // les liens ouvrent le texte officiel dans le navigateur, et seulement quand l'utilisateur clique.
-  import { t } from '../i18n';
+  import { reference, t } from '../i18n';
   import type { View } from '../types';
 
   let { view, tab = $bindable('news'), openSource }: { view: View; tab: 'news' | 'rules'; openSource: (url: string) => Promise<void> } = $props();
@@ -54,11 +54,11 @@
             <h3>{t('change.' + c.key)}</h3>
             <p>{t('change.' + c.key + '.text')}</p>
             <p class="refs">
-              {#if c.reference}<span class="ref">{c.reference}</span>{/if}
+              {#if c.reference}<span class="ref">{reference(c.reference)}</span>{/if}
               {#if c.in_force}<span class="ref">{t('news.inForce', { date: fmt(c.in_force) })}</span>{/if}
               {#if c.rule}<span class="ref">{t('news.rule', { rule: t('rule.' + c.rule) })}</span>{/if}
             </p>
-            {#if c.url}<p class="source">{t('news.source', { source: c.source })} — <a href={c.url} target="_blank" rel="noopener noreferrer" onclick={(e) => follow(e, c.url)}>{t('news.openSource')} ↗</a></p>{/if}
+            {#if c.url}<p class="source">{t('news.source', { source: reference(c.source) })} — <a href={c.url} target="_blank" rel="noopener noreferrer" onclick={(e) => follow(e, c.url)}>{t('news.openSource')} ↗</a></p>{/if}
           </div>
         </li>
       {/each}
@@ -69,10 +69,10 @@
       {#each view.reference.rules as r (r.code)}
         <li>
           <span class="rtitle">{t('rule.' + r.code)}{#if recent(r.since)}<span class="new">{t('learn.newRule')}</span>{/if}</span>
-          <span class="ref">{t('learn.ref', { ref: r.reference })}</span>
+          <span class="ref">{t('learn.ref', { ref: reference(r.reference) })}</span>
           {#if r.verified}<span class="ok">✓ {t('learn.verified')}</span>{:else}<span class="warn">{t('learn.toVerify')}</span>{/if}
           <a class="read" href={articleUrl(r.page)} target="_blank" rel="noopener noreferrer" onclick={(e) => follow(e, articleUrl(r.page))}
-            aria-label={t('rgie.readArticleLabel', { ref: r.reference, page: r.page })}>{t('rgie.readArticle', { page: r.page })} ↗</a>
+            aria-label={t('rgie.readArticleLabel', { ref: reference(r.reference), page: r.page })}>{t('rgie.readArticle', { page: r.page })} ↗</a>
         </li>
       {/each}
     </ul>

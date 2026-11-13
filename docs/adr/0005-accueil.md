@@ -65,11 +65,14 @@ Le premier écran d'accueil (nouveau, ouvrir, liste des récents) faisait « gro
 - le glossaire (les règles appliquées sont sur la page « RGIE ») ;
 - la visite guidée de l'écran Installation, en 4 étapes.
 
-**Réglages.**
-- **Mes informations :** responsable, qualité, TVA, écrits dans le cadre de chaque nouveau projet, qui n'est donc pas « modifié » à sa création.
-- **Taille du texte :** de 100 à 150 %, par le zoom natif de la webview sur desktop et le zoom CSS sur le web.
-- **Langue :** le français seul pour l'instant.
-- **À propos.**
+**Réglages.** Des onglets, comme Apprendre et RGIE (13 novembre 2026, demandé par l'utilisateur) : « Mes informations | Affichage | Ma licence | À propos ». « Ma licence » n'existe que sur desktop. Il n'y a plus de cartes encadrées : les rubriques d'un onglet sont séparées par un filet. Il y a une seule action pleine par onglet. L'icône de la barre latérale est une roue dentée, au même trait que les autres : l'ancien soleil se lisait comme de l'éclairage, voire du photovoltaïque, pour un électricien.
+- **Mes informations :** responsable, qualité, TVA, adresse, écrits dans le cadre de chaque nouveau projet, qui n'est donc pas « modifié » à sa création. Onglet ouvert d'office.
+- **Affichage :** la langue, français et néerlandais (testversie) depuis le 13 novembre 2026 (`docs/04-ux.md`, « Langue »), puis la taille du texte, de 100 à 150 %, par le zoom natif de la webview sur desktop et le zoom CSS sur le web. Ces deux réglages s'appliquent tout de suite.
+- **Ma licence** (desktop, `docs/adr/0008-licence.md`) : une ligne d'état (offre pro et titulaire, licence trop ancienne, ou offre gratuite) et sa phrase d'explication.
+  - La zone pour coller une clé est ouverte d'office en offre gratuite.
+  - Sinon, elle se déplie par « Changer de licence », à côté de « Retirer la licence de cet ordinateur ».
+  - « Saisir ma licence », à l'étape Dossier, ouvre directement cet onglet.
+- **À propos :** la version, la cible et l'offre, et la version du RGIE appliquée.
 
 **Ouvrir depuis le système.**
 - Glisser un `.unifil` sur la fenêtre : l'enveloppe reçoit le chemin ; le web lit le fichier glissé.
@@ -153,4 +156,4 @@ Non vérifié :
   - le chauffage électrique a ses propres circuits (erreur) ; chauffe-eau, pompe à chaleur, moteur et appareil fixe général, dédiés seulement à partir de 2600 W, donnent un avertissement s'ils partagent leur circuit ;
   - l'arrêté royal du 13 août 2026 est vérifié et noté au §7 ;
   - les modèles ne déclenchent plus aucun constat, avertissements compris (test) : la porte de garage du modèle « annexe » a son propre circuit.
-- Traductions NL et DE : le réglage de langue les attend.
+- Traductions : le néerlandais est fait le 13 novembre 2026 (`docs/04-ux.md`, « Langue ») ; l'allemand attend.

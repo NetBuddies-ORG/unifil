@@ -1,4 +1,7 @@
-// Aucun texte en dur dans les composants : tout passe par `t()`. FR d'abord ; NL et DE à ajouter ici.
+// Aucun texte en dur dans les composants : tout passe par `t()`. Le français fait foi ; le néerlandais est dans
+// `i18n-nl.ts`, avec les mêmes clés (`ui/scripts/check-i18n.mjs` le vérifie à chaque construction).
+import { nl, nlReferenceWords } from './i18n-nl';
+import { locale, type Lang } from './locale.svelte';
 
 const fr: Record<string, string> = {
   'app.title': 'Unifil',
@@ -301,8 +304,13 @@ const fr: Record<string, string> = {
   'settings.textSize': 'Taille du texte',
   'settings.textSizeSub': 'Agrandit toute l\'interface.',
   'settings.language': 'Langue',
-  'settings.languageSoon': 'Néerlandais et allemand : à venir.',
+  'settings.languageFr': 'Français',
+  'settings.languageNl': 'Nederlands (testversie)',
+  'settings.languageSub': 'L\'écran et les dossiers imprimés suivent cette langue. L\'allemand est à venir.',
+  'settings.languageTest': 'La traduction néerlandaise est en test : son vocabulaire n\'a pas encore été relu par des électriciens.',
   'settings.about': 'À propos',
+  'settings.display': 'Affichage',
+  'settings.tabs': 'Rubriques des réglages',
   'web.later': 'Plus tard',
   'web.reminder': 'Votre travail n\'est gardé que dans ce navigateur. Téléchargez le fichier pour le garder en sécurité.',
   'error.file_exists': 'Un fichier porte déjà ce nom dans ce dossier.',
@@ -893,6 +901,8 @@ const fr: Record<string, string> = {
   'dossier.free': 'Offre gratuite : vos PDF porteront la mention « Non valable pour le contrôle ».',
   'dossier.enterLicence': 'Saisir ma licence',
   'licence.title': 'Ma licence',
+  'licence.change': 'Changer de licence',
+  'licence.cancel': 'Annuler',
   'licence.pro': 'Offre pro · {holder}',
   'licence.proSub': 'Vos PDF sont prêts pour le contrôle, sans mention. Mises à jour comprises jusqu\'au {until}.',
   'licence.tooOld': 'Licence de {holder} : offre gratuite pour cette version',
@@ -910,10 +920,20 @@ const fr: Record<string, string> = {
   'error.licence_write_failed': 'La licence n\'a pas pu être enregistrée sur cet ordinateur.',
 };
 
-/** Toutes les traductions, envoyées au cœur pour écrire le dossier imprimé (feuilles et PDF). */
-export const dictionary = (): Record<string, string> => ({ ...fr });
+const dictionaries: Record<Lang, Record<string, string>> = { fr, nl };
+/** Le texte d'une clé dans la langue choisie ; le français quand la traduction manque. */
+const lookup = (key: string): string | undefined => dictionaries[locale.code][key] ?? fr[key];
+
+/** Toutes les traductions de la langue choisie, envoyées au cœur pour écrire le dossier imprimé (feuilles et PDF). */
+export const dictionary = (): Record<string, string> => ({ ...fr, ...dictionaries[locale.code] });
 
 export function t(key: string, params: Record<string, string | number> = {}): string {
-  const text = fr[key] ?? fr['error.generic'] ?? key;
-  return (key in fr ? text : key.startsWith('error.') ? fr['error.generic'] : key).replace(/\{(\w+)\}/g, (_, name: string) => String(params[name] ?? ''));
+  const text = lookup(key) ?? (key.startsWith('error.') ? lookup('error.generic') : undefined) ?? key;
+  return text.replace(/\{(\w+)\}/g, (_, name: string) => String(params[name] ?? ''));
+}
+
+/** Une référence réglementaire venue du cœur (« 4.4.1.4, tableau 4.11 », « AR du 13 août 2026 »), dans la langue
+ * choisie : le cœur l'écrit en français, comme le texte officiel qu'il cite. */
+export function reference(text: string): string {
+  return locale.code === 'nl' ? nlReferenceWords.reduce((s, [from, to]) => s.replace(from, to), text) : text;
 }
