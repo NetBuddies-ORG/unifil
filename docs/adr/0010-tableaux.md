@@ -93,4 +93,15 @@ Demandé par l'utilisateur le 13 novembre 2026, avec un schéma de dossier réel
 - **Le mode de pose du câble d'arrivée est dessiné** (marques de la famille C, exigées par 3.1.2.2 a). Le texte du câble passe de l'autre côté de la ligne.
 - La place réservée devant les colonnes du tableau principal s'élargit au besoin (`layout::supply_geo`), selon la longueur du texte du câble et la présence du parafoudre. La largeur utile d'une feuille en tient compte (`layout::sheets`).
 - Hors de ce lot, prévu pour un lot « arrivée complète » : le câble réseau côté rue, le disjoncteur de branchement (pouvoir de coupure, pôles), le cadre du gestionnaire de réseau, la classe feu du câble d'arrivée et la valeur de la résistance de terre.
-- Vérification : tests du cœur dans `layout.rs` (différentiel en ligne, plusieurs têtes, terre reliée, parafoudre, marques de pose). Vu à l'écran et dans l'aperçu du dossier sur le web le 13 novembre 2026, avec et sans parafoudre, avec une ou deux têtes. Le PDF enregistré n'a pas été ouvert, ni la fenêtre desktop.
+- Vérification : tests du cœur dans `layout.rs` (différentiel en ligne, plusieurs têtes, terre reliée, parafoudre, marques de pose). Vu à l'écran et dans l'aperçu du dossier sur le web le 13 novembre 2026, avec et sans parafoudre, avec une ou deux têtes.
+- Vérifié sur desktop le 13 novembre 2026 (macOS 27, Apple M4 Pro). `pnpm dev:desktop` démarre (sur le port 5183, le 5173 étant pris), mais il rouvrait le dernier projet de l'utilisateur. Les essais ont donc été faits avec `Unifil.app`, construit en local par `pnpm tauri build --bundles app` et lancé avec un dossier de configuration à part. Projet : une copie du projet de référence (un seul différentiel en tête, 63/0,3 A), avec le parafoudre coché. « Enregistrer le PDF » écrit un PDF de 12 pages. Il a été ouvert et rendu en image (PDFKit). La feuille 1 montre la même tête qu'à l'écran et que l'aperçu du dossier :
+  - le compteur, puis le câble EXVB 4X16 avec sa marque de pose (enterré) au-dessus de la ligne et son texte dessous ;
+  - le différentiel général couché sur la ligne, ses textes dessous, puis la descente vers la barre principale ;
+  - la barre prolongée à gauche jusqu'au fil de terre, puis le sectionneur de terre et la prise de terre ;
+  - le parafoudre, relié au fil de terre entre la barre et le sectionneur.
+- Cœur natif, mesuré avant et après ce changement (projet de référence, `perf/`, 200 mesures). Médianes : `layout::unifilaire` 0,078 → 0,079 ms, `layout::printed` 0,086 → 0,092 ms, `show` dans le bruit. La réponse grossit de 10 Ko (+2,2 %). Pas d'effet mesurable.
+- `cargo test -p unifil-desktop` : 15 tests passent.
+- Constats, non corrigés :
+  - La descente du différentiel général rejoint la barre à l'aplomb du premier départ (A, qui alimente le tableau garage) : on peut lire que le général n'alimente que A.
+  - Sous les départs voisins A et B, les renvois « Tableau « … » : page n » se chevauchent, à l'écran comme dans le PDF. Ce changement ne touche pas la largeur des colonnes ; le défaut ne vient donc a priori pas de lui.
+- Non vérifié sur desktop : plusieurs différentiels en tête, une tête sans parafoudre. Non vérifié sur Windows et Linux.

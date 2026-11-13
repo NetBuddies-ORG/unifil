@@ -127,23 +127,34 @@ async function open(p) {
   return { ms: end - chosen, symbols };
 }
 
-/** A click that sends a command: the laying of the selected circuit, alternating; pointer down until next paint. */
+/** A choice that sends a command: the laying of the selected circuit, alternating; choice until next paint. */
 async function clicks(p) {
-  // Select the first circuit of the diagram.
+  // Select the first circuit of the diagram; its panel shows the laying list, with the laying's icon beside it.
   const hit = await p.evaluate(`(() => { const h = document.querySelector('svg.screen rect.hit[data-t="circuit"]'); return h && __perf.center(h); })()`);
   if (!hit) throw new Error('aucun circuit à l’écran');
+  const LAYING = `document.querySelector('aside.panel .withicon select')`;
   const select = [];
   for (let i = 0; i < 3; i++) {
-    const done = p.evaluate(`__perf.until(() => !![...document.querySelectorAll('button[aria-pressed]')].length).then((t) => t - __perf.downs.at(-1))`);
+    const done = p.evaluate(`__perf.until(() => !!${LAYING}).then((t) => t - __perf.downs.at(-1))`);
     await click(p, hit.x, hit.y);
     select.push(await done);
   }
+  // The laying is a native <select>: its list cannot be driven with the mouse over the DevTools protocol. The value is
+  // set and `change` sent, as when an option is picked; timed from that event until the paint where the icon beside
+  // the list, drawn from the document the core sent back, shows the new laying.
   const out = [];
   for (let i = 0; i < CLICKS; i++) {
-    const label = i % 2 === 0 ? 'Apparent' : 'Encastré';
-    const done = p.evaluate(`__perf.until(() => __perf.button(${JSON.stringify(label)})?.getAttribute('aria-pressed') === 'true').then((t) => t - __perf.downs.at(-1))`);
-    await clickButton(p, label);
-    out.push(await done);
+    const value = i % 2 === 0 ? 'surface' : 'embedded';
+    out.push(await p.evaluate(`(() => {
+      const s = ${LAYING};
+      if (!s) throw new Error('liste « Pose du câble » introuvable');
+      const icon = () => document.querySelector('aside.panel .withicon svg')?.innerHTML;
+      const before = icon();
+      s.value = ${JSON.stringify(value)};
+      const t0 = performance.now();
+      s.dispatchEvent(new Event('change', { bubbles: true }));
+      return __perf.until(() => { const now = icon(); return now !== undefined && now !== before; }).then((t) => t - t0);
+    })()`));
     await sleep(100);
   }
   return { select, command: out };
@@ -271,7 +282,7 @@ try {
     console.log('  premier rendu (FCP)          ', s(r.startup.map((x) => x.fcp).filter((x) => x !== null)));
     console.log('ouverture (fichier choisi → 400 points affichés)', s(r.open.map((x) => x.ms)), `symboles : ${r.open[0].symbols}`);
     console.log('clic sur un circuit → panneau affiché', s(r.clicks.select));
-    console.log('clic « mode de pose » → schéma redessiné', s(r.clicks.command));
+    console.log('choix « pose du câble » (change) → affichage mis à jour', s(r.clicks.command));
     for (const g of r.gestures) console.log(`${g.name} : ${g.fps.toFixed(1)} i/s, pire ${g.worstFps.toFixed(1)} i/s, intervalles ${JSON.stringify(g.gap)}, >33 ms : ${g.over33}/${g.frames - 1}, images longues (LoAF ≥ 50 ms) : ${g.longFrames}, changements du DOM : ${g.domChanges}, événements : ${g.events}`);
     if (r.dropMs) console.log(`plan : relâcher un symbole → image suivante : ${r.dropMs.toFixed(1)} ms (vu de l'extérieur)`);
     console.log('repos 10 s :', JSON.stringify(r.idle));
