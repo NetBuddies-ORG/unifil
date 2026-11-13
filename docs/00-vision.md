@@ -18,17 +18,22 @@ Une application desktop légère qui permet de décrire une installation une seu
 | **Particulier rénovateur** | Réussir son contrôle sans connaître la norme | Aucune connaissance du vocabulaire, usage unique |
 | **Petite entreprise d'installation** | Logo, modèles, cohérence entre collègues | Plusieurs postes, Windows et Mac mélangés |
 
-## Concurrence (relevé de novembre 2026, à revérifier)
+## Concurrence (relevé du 13 novembre 2026)
+
+Étude complète, avec ses sources, la taille du marché et la stratégie proposée : `docs/recherche/2026-11-13-etude-de-marche.md`. Les prix de Trikker, Condui, Amperio et eendraadschema.app ont été revérifiés sur les sites des éditeurs le 13 novembre 2026. Le reste vient de recherches web et de forums.
 
 | Produit | Forme | Prix relevé | Forces | Faiblesses exploitables |
 |---|---|---|---|---|
-| **Trikker** | Desktop Windows (macOS en bêta) | 45 €/mois ou 360 €/an HTVA ; démo limitée à 5 circuits, 1 page de plan, filigrane | Référence du marché, lie unifilaire et position, connu des organismes | Abonnement jugé cher par les particuliers, Windows surtout, pas de contrôle de règles selon des comparatifs tiers |
-| **Schematicals** | Desktop | Jugé cher sur les forums | Génère l'unifilaire depuis le plan | Prix |
-| **Condui** | Web | Gratuit | Accessible | Dépend d'une connexion |
-| **eendraadschema.app** | Web | Gratuit jusqu'à 15 circuits, puis payant | Simple | Web, limites |
-| **QElectroTech** | Desktop open source | Gratuit | Multi-OS, bibliothèque RGIE communautaire | Outil de dessin générique : pas de modèle d'installation, pas de lien entre les deux documents, courbe d'apprentissage |
+| **Trikker** | Desktop Windows (macOS en bêta, Apple silicon seulement ; web annoncé) | 45 €/mois ou 360 €/an HTVA, un seul PC ; démo limitée à 5 circuits, 1 page de plan, filigrane ; gratuit pour l'enseignement | Référence du marché depuis plus de 15 ans, connu des organismes, formé dans les écoles | Activation en ligne, licence liée au PC, plus de licence perpétuelle ; aucune vérification de règles observée (`docs/07-releve-trikker.md`) |
+| **Condui** (lancé en août 2026) | Web installable, hors-ligne pour les projets locaux | Gratuit (PDF avec filigrane), 20 € par projet, 30 €/mois ou 300 €/an | Lie les deux documents, vérifie les règles en direct, importe les fichiers Trikker, FR/NL/DE | Produit récent, en ligne |
+| **Amperio** | Web, compte obligatoire | 39 €/mois au lancement (79 € ensuite), 29 € par projet pour un particulier | Lie les deux documents, vérifie les règles, dossier PDF complet, saisie vocale | En ligne, compte obligatoire |
+| **eendraadschema.app** (schemaunifilaire.app) | Web | Gratuit pour 1 schéma de 15 circuits sans filigrane, 24,99 € à vie, 299,90 €/an TVAC | Prix, NL/FR, facturation Peppol | Compte requis pour enregistrer |
+| **Schematicals** | Desktop Windows | 250 €/an ou 800 € à vie HTVA | Génère l'unifilaire depuis le plan | Windows seulement, licence par PC |
+| **Outils web gratuits** (gratiselektrischeschemas.be, Eendraadschema Community, rgiemaker.be) | Web | Gratuits | Suffisent à un particulier | Projets bénévoles ou d'éditeur inconnu, fiabilité variable |
+| **QElectroTech** | Desktop libre, multi-OS | Gratuit | Multi-OS | Outil de dessin générique : pas de modèle d'installation, pas de lien entre les deux documents |
+| **Hagercad, eDesign** (fabricants) | Desktop / web | Non trouvé | Tableau et devis d'une marque | Pas de plan de position |
 
-Ces informations viennent des sites des éditeurs, de comparatifs publiés par des concurrents et de forums (Bricozone, Bouwinfo). Elles sont à confirmer en testant chaque produit avant toute communication commerciale.
+Une saisie pour deux documents, la vérification des règles et le guidage ne distinguent plus le produit : plusieurs concurrents les ont. Ce qui le distingue encore : desktop hors-ligne sans compte ni activation en ligne, sur Windows, macOS et Linux, avec une licence non liée au PC et des versions acquises, et des règles citées avec leur article (à confirmer en essayant les concurrents). Ces informations sont à revérifier avant toute communication commerciale.
 
 ## Positionnement
 
