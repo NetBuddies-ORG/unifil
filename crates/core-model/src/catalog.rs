@@ -26,10 +26,13 @@ pub struct Kind {
     pub charger: bool,
     /// Not an appliance (junction box, data outlet): never counted on a circuit.
     pub passive: bool,
+    /// A control (family E): a switch, a dimmer, a push-button, a motion detector. It switches the lights after it
+    /// on its branch (`Branch::groups`), takes no number and never counts as a point.
+    pub switch: bool,
 }
 
 const fn k(key: &'static str, category: &'static str, official: Option<&'static str>) -> Kind {
-    Kind { key, category, official, socket: false, light: false, dedicated: false, heating: false, high_power: false, water: false, fixed: false, charger: false, passive: false }
+    Kind { key, category, official, socket: false, light: false, dedicated: false, heating: false, high_power: false, water: false, fixed: false, charger: false, passive: false, switch: false }
 }
 
 pub const KINDS: &[Kind] = &[
@@ -38,6 +41,8 @@ pub const KINDS: &[Kind] = &[
     Kind { light: true, ..k("light", "lighting", Some("G1")) },
     Kind { light: true, ..k("wall_light", "lighting", Some("G2")) },
     Kind { light: true, ..k("fluorescent", "lighting", Some("G3")) },
+    // A spot is a light point (G1) with the word "spot" written by it (`mention`), not a projector (G5 to G7).
+    Kind { light: true, ..k("spot", "lighting", Some("G1")) },
     Kind { dedicated: true, water: true, ..k("washing_machine", "kitchen", Some("G29")) },
     Kind { dedicated: true, water: true, ..k("dryer", "kitchen", Some("G30")) },
     Kind { dedicated: true, water: true, ..k("dishwasher", "kitchen", Some("G31")) },
@@ -58,26 +63,30 @@ pub const KINDS: &[Kind] = &[
     Kind { fixed: true, high_power: true, ..k("motor", "other", Some("G34")) },
     Kind { passive: true, ..k("junction_box", "other", Some("B4")) },
     Kind { fixed: true, high_power: true, ..k("appliance", "other", Some("G25")) },
+    // Controls (family E). The key is also the name of the drawing. A two-way switch (E7) is the whole chain:
+    // E7, E9 x `Point::intermediates`, E7.
+    Kind { switch: true, ..k("control_switch", "switches", Some("E1")) },
+    Kind { switch: true, ..k("control_bipolar", "switches", Some("E4")) },
+    Kind { switch: true, ..k("control_double", "switches", Some("E6")) },
+    Kind { switch: true, ..k("control_two_way", "switches", Some("E7")) },
+    Kind { switch: true, ..k("control_dimmer", "switches", Some("E10")) },
+    Kind { switch: true, ..k("control_pushbutton", "switches", Some("E13")) },
+    Kind { switch: true, ..k("control_detector", "switches", Some("E21")) },
 ];
 
-/// What switches a light (family E). `symbols` = how many switch symbols it puts on the position plan.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
-pub struct Control {
-    pub key: &'static str,
-    pub official: Option<&'static str>,
-    pub symbols: u8,
+/// A word written by the symbol of a kind drawn with another kind's symbol: a key of the interface's texts.
+pub fn mention(kind: &str) -> Option<&'static str> {
+    match kind {
+        "spot" => Some("mention.spot"),
+        _ => None,
+    }
 }
 
-pub const CONTROLS: &[Control] = &[
-    Control { key: "switch", official: Some("E1"), symbols: 1 },
-    Control { key: "two_way", official: Some("E7"), symbols: 2 },
-    Control { key: "intermediate", official: Some("E9"), symbols: 3 },
-    Control { key: "double", official: Some("E6"), symbols: 1 },
-    Control { key: "dimmer", official: Some("E10"), symbols: 1 },
-    Control { key: "pushbutton", official: Some("E13"), symbols: 1 },
-    Control { key: "detector", official: Some("E21"), symbols: 1 },
-    Control { key: "bipolar", official: Some("E4"), symbols: 1 },
-];
+/// Symbols a control puts on the plan: a two-way chain has its two two-way switches (`Placed::Point`) and its
+/// intermediates (`Placed::Intermediate`).
+pub fn control_symbols(kind: &str) -> u32 {
+    if kind == "control_two_way" { 2 } else { 1 }
+}
 
 /// Device sitting in the board, drawn on the feed of the point it drives.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
@@ -122,10 +131,6 @@ pub const LAYINGS: &[Laying] = &[
     Laying { key: "buried", official: "C2", below: false, conduit: false },
 ];
 
-pub fn control(key: &str) -> Option<&'static Control> {
-    CONTROLS.iter().find(|c| c.key == key)
-}
-
 pub fn device(key: &str) -> Option<&'static Device> {
     DEVICES.iter().find(|d| d.key == key)
 }
@@ -154,6 +159,8 @@ mod tests {
         for k in KINDS {
             assert!([k.dedicated, k.heating, k.high_power].iter().filter(|&&b| b).count() <= 1, "{}", k.key);
             assert!(!k.passive || !(k.socket || k.light || k.fixed || k.dedicated || k.heating || k.high_power), "{}", k.key);
+            assert!(!k.switch || !(k.socket || k.light || k.fixed || k.dedicated || k.heating || k.high_power || k.passive || k.water || k.charger), "{}", k.key);
+            assert_eq!(k.switch, k.category == "switches", "{}", k.key);
         }
     }
 }

@@ -44,7 +44,7 @@
     <g class="sy" transform={s.vertical ? `translate(${s.x} ${s.y}) rotate(-90) translate(-20 -26)` : `translate(${s.x} ${s.y}) scale(${s.scale})`}>{@html sceneSymbolSvg(s.kind, s.inline, s.per_box, s.opts)}</g>
   {/each}
   {#each scene.texts as x}
-    <text class:bold={x.bold} class:ref={!!x.page_ref} text-anchor={x.anchor} transform={x.vertical ? `translate(${x.x} ${x.y}) rotate(-90)` : `translate(${x.x} ${x.y})`}>{x.page_ref ? t(x.page_ref.key ?? (x.page_ref.to ? 'ref.to' : x.page_ref.detail ? 'ref.fromDetail' : 'ref.from'), { page: x.page_ref.page, detail: x.page_ref.detail }) : x.text}</text>
+    <text class:bold={x.bold} class:ref={!!x.page_ref} text-anchor={x.anchor} transform={x.vertical ? `translate(${x.x} ${x.y}) rotate(-90)` : `translate(${x.x} ${x.y})`}>{x.page_ref ? t(x.page_ref.key ?? (x.page_ref.to ? 'ref.to' : x.page_ref.detail ? 'ref.fromDetail' : 'ref.from'), { page: x.page_ref.page, detail: x.page_ref.detail }) : x.key ? t(x.key) : x.text}</text>
   {/each}
   {#each scene.breaks as b}
     <path class="break" d="M{b.x} 4 V{scene.height - 4}" />

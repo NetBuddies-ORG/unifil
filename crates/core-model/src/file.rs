@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::catalog;
 use crate::command::{length_ok, segment_ok, supply_ok, CoreError, BREAKERS_A, BREAKING_KA_X10, CONDUCTORS, RCBO_SENSITIVITIES_MA, DIFF_RATINGS_A, MAX_BOARDS, MAX_BOARD_DEPTH, SECTIONS_X10, SENSITIVITIES_MA};
-use crate::model::{Board, Document, Floor, Id, Meta, Placed, Upstream, ADDRESS_FIELDS, FORMAT_VERSION, MAX_BOARD_NAME, META_FIELDS};
+use crate::model::{Board, Document, Floor, Id, Meta, Placed, Point, Upstream, ADDRESS_FIELDS, FORMAT_VERSION, MAX_BOARD_NAME, MAX_ITEMS, META_FIELDS};
 use crate::picture::{self, Pictures};
 use crate::plan;
 
@@ -38,7 +38,8 @@ pub const OLDEST_FORMAT: u32 = 4;
 // so that a crafted file cannot make the app slow or exhaust its memory.
 const MAX_DIFFERENTIALS: usize = 64;
 const MAX_CIRCUITS: usize = 500;
-const MAX_POINTS: usize = 5_000;
+/// Elements of the installation, controls included: format 16 may add a switch before each light of an older file.
+const MAX_POINTS: usize = 10_000;
 const MAX_ID: Id = 1_000_000_000;
 
 #[derive(Serialize)]
@@ -213,14 +214,36 @@ fn envelope(text: &str) -> Result<FileIn, CoreError> {
 
 /// The document of a checked envelope, brought to the current format and checked, with its pictures.
 fn document(file: FileIn) -> Result<(Document, Pictures), CoreError> {
-    // Migrations from an older format go here, one step per version, before parsing.
-    let mut doc: Document = serde_json::from_value(file.document).map_err(|_| CoreError::FileDamaged)?;
-    doc.format = file.format;
-    upgrade(&mut doc)?;
+    let doc = parse(file.format, file.document)?;
     validate(&doc)?;
     let pictures = pictures(file.pictures).ok_or(CoreError::FileDamaged)?;
     validate_pictures(&doc, &pictures)?;
     Ok((doc, pictures))
+}
+
+/// A document as written, of format `format`, brought to the current format, not yet checked. The steps that change
+/// its shape run before parsing (`migrate`), the others on the parsed document (`upgrade`).
+fn parse(format: u32, mut value: serde_json::Value) -> Result<Document, CoreError> {
+    if format > FORMAT_VERSION {
+        return Err(CoreError::FileTooNew);
+    }
+    if format < OLDEST_FORMAT {
+        return Err(CoreError::FileDamaged);
+    }
+    if format < 16 {
+        crate::migrate::to_16(&mut value, MAX_POINTS)?;
+    }
+    let mut doc: Document = serde_json::from_value(value).map_err(|_| CoreError::FileDamaged)?;
+    doc.format = format;
+    upgrade(&mut doc)?;
+    Ok(doc)
+}
+
+/// A document kept by the shell (the browser's copy), as written, of any readable format: brought to the current
+/// one like a file. Not yet checked: the caller runs `validate`.
+pub fn from_value(value: serde_json::Value) -> Result<Document, CoreError> {
+    let format = value.get("format").and_then(serde_json::Value::as_u64).and_then(|n| u32::try_from(n).ok()).ok_or(CoreError::FileDamaged)?;
+    parse(format, value)
 }
 
 /// Brings a document of an older readable format (a file, or the browser's stored project) to the current one.
@@ -284,7 +307,7 @@ pub fn validate(doc: &Document) -> Result<(), CoreError> {
     if doc.format != FORMAT_VERSION || doc.next_id > MAX_ID {
         return bad;
     }
-    let points = doc.circuits.iter().map(|c| c.points.len()).sum::<usize>();
+    let points = doc.circuits.iter().map(|c| c.items().count()).sum::<usize>();
     if doc.differentials.is_empty() || doc.differentials.len() > MAX_DIFFERENTIALS || doc.circuits.len() > MAX_CIRCUITS || points > MAX_POINTS {
         return bad;
     }
@@ -294,7 +317,8 @@ pub fn validate(doc: &Document) -> Result<(), CoreError> {
     let ids_ok = doc.boards.iter().map(|b| b.id)
         .chain(doc.differentials.iter().map(|d| d.id))
         .chain(doc.circuits.iter().map(|c| c.id))
-        .chain(doc.circuits.iter().flat_map(|c| c.points.iter().map(|p| p.id)))
+        .chain(doc.circuits.iter().flat_map(|c| c.branches.iter().map(|b| b.id)))
+        .chain(doc.circuits.iter().flat_map(|c| c.items().map(|p| p.id)))
         .chain(doc.floors.iter().flat_map(|f| {
             std::iter::once(f.id).chain(f.walls.iter().map(|w| w.id)).chain(f.rooms.iter().map(|r| r.id)).chain(f.placements.iter().map(|p| p.id))
                 .chain(f.openings.iter().map(|o| o.id)).chain(f.stairs.iter().map(|s| s.id)).chain(f.furniture.iter().map(|m| m.id))
@@ -324,7 +348,7 @@ pub fn validate(doc: &Document) -> Result<(), CoreError> {
         let Some(feed) = b.feed.and_then(|f| doc.circuit(f)) else { return bad };
         let name_ok = !b.name.trim().is_empty() && b.name.chars().count() <= MAX_BOARD_NAME && names.insert(b.name.to_lowercase());
         let alone = doc.boards.iter().filter(|o| o.feed == b.feed).count() == 1;
-        if !name_ok || !alone || !feed.points.is_empty() {
+        if !name_ok || !alone || !feed.is_empty() {
             return bad;
         }
     }
@@ -362,30 +386,26 @@ pub fn validate(doc: &Document) -> Result<(), CoreError> {
             && c.conductors.is_none_or(|n| CONDUCTORS.contains(&n))
             && c.fire_class.as_deref().is_none_or(|f| catalog::FIRE_CLASSES.contains(&f))
             && length_ok(c.length_m)
-            && c.points.iter().all(|p| p.segment.as_ref().is_none_or(segment_ok));
+            && c.branches.len() <= crate::command::MAX_BRANCHES
+            && c.branches.iter().all(|b| {
+                let light = b.items.iter().any(Point::is_light);
+                (1..=MAX_ITEMS).contains(&b.items.len())
+                    && b.segment.as_ref().is_none_or(segment_ok)
+                    && b.device.as_deref().is_none_or(|key| catalog::device(key).is_some_and(|d| light || !d.light_only))
+            });
         if !circuit_ok {
             return bad;
         }
-        for p in &c.points {
+        for p in c.items() {
             let Some(kind) = catalog::kind(&p.kind) else { return bad };
-            let control_ok = match &p.control {
-                Some(key) => kind.light && catalog::control(key).is_some(),
-                None => true,
-            };
-            let device_ok = match &p.device {
-                Some(key) => catalog::device(key).is_some_and(|d| kind.light || !d.light_only),
-                None => true,
-            };
-            let shared_ok = p.switched_with.is_none_or(|w| crate::command::shared_switch_ok(c, p, w));
             let point_ok = (1..=8).contains(&p.quantity)
-                && shared_ok
-                && (1..=crate::command::MAX_INTERMEDIATES).contains(&p.intermediates)
                 && (1..=4).contains(&p.per_box)
                 && (p.per_box == 1 || kind.socket)
                 && (kind.socket || p.default_socket_options())
-                && (1..=6).contains(&p.buttons)
-                && control_ok
-                && device_ok;
+                && (!kind.switch || p.quantity == 1 && !p.side_by_side)
+                && if p.kind == "control_pushbutton" { (1..=6).contains(&p.buttons) } else { p.buttons == 1 }
+                && if p.kind == "control_two_way" { p.intermediates <= crate::command::MAX_INTERMEDIATES } else { p.intermediates == 0 }
+                && if p.kind == "control_double" { (1..=MAX_ITEMS as u8).contains(&p.split) } else { p.split == 1 };
             if !point_ok {
                 return bad;
             }
@@ -397,7 +417,7 @@ pub fn validate(doc: &Document) -> Result<(), CoreError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{Circuit, Differential, Point};
+    use crate::model::{Branch, Circuit, Differential, Point};
 
     fn sample() -> Document {
         let mut doc = Document::new();
@@ -405,10 +425,8 @@ mod tests {
         let id = doc.fresh_id();
         let mut c = Circuit::new(id, child);
         c.name = String::from("Cuisine");
-        let p = doc.fresh_id();
-        let mut light = Point::new(p, "light");
-        light.control = Some(String::from("two_way"));
-        c.points.push(light);
+        let (sw, p, b) = (doc.fresh_id(), doc.fresh_id(), doc.fresh_id());
+        c.branches.push(Branch::new(b, vec![Point::new(sw, "control_two_way"), Point::new(p, "light")]));
         doc.circuits.push(c);
         doc.meta.street = String::from("Rue de l'Exemple");
         doc.meta.house = String::from("12");
@@ -539,6 +557,85 @@ mod tests {
         assert_eq!(read(&other).unwrap_err(), CoreError::NotAProject);
     }
 
+    /// A file written by format 15 (before 17 November 2026): every kind of switch, lights switched with another
+    /// one, next to it or not, a cable of its own on both sides of a shared switch, symbols of switches on the plan.
+    const FORMAT_15: &str = include_str!("../tests/fixtures/format15_switches.unifil");
+
+    #[test]
+    fn a_format_15_file_opens_with_its_switches_on_the_branches_of_their_lights() {
+        use crate::model::{Placed, Segment};
+        let doc = read(FORMAT_15).unwrap();
+        let c = &doc.circuits[0];
+        let shape: Vec<Vec<(Id, &str)>> = c.branches.iter().map(|b| b.items.iter().map(|p| (p.id, p.kind.as_str())).collect()).collect();
+        assert_eq!(
+            shape,
+            vec![
+                vec![(40, "control_switch"), (10, "light"), (11, "wall_light")],
+                vec![(42, "control_two_way"), (12, "light"), (15, "light")],
+                vec![(44, "control_two_way"), (13, "light")],
+                vec![(14, "socket")],
+                vec![(16, "fluorescent")],
+                vec![(48, "control_pushbutton"), (17, "light")],
+            ],
+            "each point on its branch, its switch before it; a light switched with another one joins its branch"
+        );
+        assert_eq!(c.branches.iter().map(|b| b.id).collect::<Vec<_>>(), [41, 43, 45, 46, 47, 49]);
+        assert_eq!(doc.next_id, 50);
+        let p = |id: Id| doc.point(id).unwrap();
+        assert_eq!((p(42).intermediates, p(44).intermediates, p(48).buttons), (0, 3, 2));
+        assert_eq!((p(11).quantity, p(14).per_box, p(14).waterproof), (2, 2, true), "everything else stays");
+        // The cable and the board device go with the branch; the cable of a light that joined another one is lost.
+        assert_eq!(c.branches[2].segment, Some(Segment { cable: "XVB".into(), section_x10: 15, laying: "surface".into(), length_m: Some(12) }));
+        assert_eq!((c.branches[1].segment.as_ref(), c.branches[5].device.as_deref()), (None, Some("teleswitch")));
+        // Numbers: a switch takes none; only the light that joined a branch further up changes its number.
+        let l = crate::labels::compute(&doc);
+        let label = |id: Id| l.points[&id].as_str();
+        assert_eq!([label(10), label(11), label(12), label(15), label(13), label(14), label(16), label(17)], ["A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8"]);
+        assert_eq!([label(40), label(42), label(44), label(48)], ["A1, A2", "A3, A4", "A5", "A8"]);
+        // The symbols of the switches stand for the new switch elements, at the same places, under the same identifiers.
+        let what: Vec<(Id, Placed, i32, u16)> = doc.floors[0].placements.iter().map(|p| (p.id, p.what, p.x, p.angle)).collect();
+        assert_eq!(
+            what,
+            vec![
+                (30, Placed::Point { point: 44 }, 100, 0),
+                (31, Placed::Point { point: 44 }, 200, 0),
+                (32, Placed::Intermediate { point: 44 }, 300, 90),
+                (33, Placed::Intermediate { point: 44 }, 400, 0),
+                (34, Placed::Intermediate { point: 44 }, 500, 0),
+                (35, Placed::Point { point: 40 }, 600, 0),
+                (36, Placed::Point { point: 11 }, 700, 0),
+                (37, Placed::Board { board: 1 }, 800, 0),
+            ]
+        );
+        // A light that had no switch keeps none, and says so.
+        assert!(crate::rules::check(&doc).iter().any(|f| f.code == "light_without_switch" && f.value == 1));
+        // Written again, it reads back identical; the browser's copy of format 15 opens the same way.
+        assert_eq!(read(&write(&doc)).unwrap(), doc);
+        let stored: serde_json::Value = serde_json::from_str::<serde_json::Value>(FORMAT_15).unwrap()["document"].clone();
+        let mut validated = from_value(stored).unwrap();
+        validate(&validated).unwrap();
+        validated.format = doc.format;
+        assert_eq!(validated, doc);
+    }
+
+    #[test]
+    fn a_format_15_file_that_would_grow_too_large_or_names_an_unknown_switch_is_damaged() {
+        let mut v: serde_json::Value = serde_json::from_str(FORMAT_15).unwrap();
+        v["document"]["circuits"][0]["points"][0]["control"] = "toggle".into();
+        assert_eq!(read(&v.to_string()).unwrap_err(), CoreError::FileDamaged);
+        // A switch symbol of a light that has no switch.
+        let mut v: serde_json::Value = serde_json::from_str(FORMAT_15).unwrap();
+        v["document"]["floors"][0]["placements"][6]["what"] = serde_json::json!({ "t": "control", "point": 16 });
+        assert_eq!(read(&v.to_string()).unwrap_err(), CoreError::FileDamaged);
+        // Bounded before the switches are added: one more element per light.
+        let mut doc = serde_json::json!({ "next_id": 1, "circuits": [{ "points": [] }] });
+        let light = serde_json::json!({ "id": 0, "kind": "light", "quantity": 1, "control": "switch" });
+        let many: Vec<serde_json::Value> = (0..6).map(|i| { let mut l = light.clone(); l["id"] = i.into(); l }).collect();
+        doc["circuits"][0]["points"] = many.into();
+        assert_eq!(crate::migrate::to_16(&mut doc.clone(), 11), Err(CoreError::FileDamaged));
+        assert!(crate::migrate::to_16(&mut doc, 12).is_ok());
+    }
+
     #[test]
     fn a_file_from_a_newer_version_is_refused() {
         let newer = tamper(&sample(), |f| f["format"] = (FORMAT_VERSION + 1).into());
@@ -555,12 +652,35 @@ mod tests {
     fn a_file_breaking_an_invariant_is_damaged() {
         let doc = sample();
         let cases: Vec<Box<dyn Fn(&mut serde_json::Value)>> = vec![
-            Box::new(|f| f["document"]["circuits"][0]["points"][0]["kind"] = "toaster".into()),
+            Box::new(|f| f["document"]["circuits"][0]["branches"][0]["items"][1]["kind"] = "toaster".into()),
             Box::new(|f| f["document"]["circuits"][0]["breaker_a"] = 64.into()),
             Box::new(|f| f["document"]["circuits"][0]["differential"] = 999.into()),
-            Box::new(|f| f["document"]["circuits"][0]["points"][0]["quantity"] = 0.into()),
-            Box::new(|f| f["document"]["circuits"][0]["points"][0]["per_box"] = 2.into()),
-            Box::new(|f| f["document"]["circuits"][0]["points"][0]["id"] = 1.into()),
+            Box::new(|f| f["document"]["circuits"][0]["branches"][0]["items"][1]["quantity"] = 0.into()),
+            Box::new(|f| f["document"]["circuits"][0]["branches"][0]["items"][1]["per_box"] = 2.into()),
+            Box::new(|f| f["document"]["circuits"][0]["branches"][0]["items"][1]["id"] = 1.into()),
+            // Branches and their elements (format 16).
+            Box::new(|f| f["document"]["circuits"][0]["branches"][0]["id"] = 1.into()),
+            Box::new(|f| f["document"]["circuits"][0]["branches"][0]["items"] = serde_json::json!([])),
+            Box::new(|f| {
+                let light = f["document"]["circuits"][0]["branches"][0]["items"][1].clone();
+                let items = f["document"]["circuits"][0]["branches"][0]["items"].as_array_mut().unwrap();
+                for i in 0..8 {
+                    let mut p = light.clone();
+                    p["id"] = (800 + i).into();
+                    items.push(p);
+                }
+                f["document"]["next_id"] = 900.into();
+            }),
+            Box::new(|f| f["document"]["circuits"][0]["branches"][0]["items"][0]["quantity"] = 2.into()),
+            Box::new(|f| f["document"]["circuits"][0]["branches"][0]["items"][0]["side_by_side"] = true.into()),
+            Box::new(|f| f["document"]["circuits"][0]["branches"][0]["items"][0]["intermediates"] = 5.into()),
+            Box::new(|f| f["document"]["circuits"][0]["branches"][0]["items"][1]["intermediates"] = 1.into()),
+            Box::new(|f| f["document"]["circuits"][0]["branches"][0]["items"][0]["buttons"] = 2.into()),
+            Box::new(|f| f["document"]["circuits"][0]["branches"][0]["items"][1]["split"] = 2.into()),
+            Box::new(|f| f["document"]["circuits"][0]["branches"][0]["device"] = "toaster".into()),
+            Box::new(|f| f["document"]["circuits"][0]["branches"][0]["segment"] = serde_json::json!({ "cable": "XYZ", "section_x10": 25, "laying": "embedded" })),
+            // A switch symbol of format 15 in a document of format 16.
+            Box::new(|f| f["document"]["floors"][0]["placements"] = serde_json::json!([{ "id": 50, "what": { "t": "control", "point": 7 }, "x": 0, "y": 0 }])),
             Box::new(|f| f["document"]["next_id"] = 2.into()),
             Box::new(|f| f["document"]["differentials"][0]["parent"] = 1.into()),
             Box::new(|f| f["document"]["differentials"] = serde_json::json!([])),
@@ -648,16 +768,18 @@ mod tests {
         let child = doc.differentials[1].id;
         let id = doc.fresh_id();
         let mut c = Circuit::new(id, child);
-        c.points.push(Point::new(doc.next_id, "socket"));
-        doc.next_id += 1;
+        let (p, b) = (doc.fresh_id(), doc.fresh_id());
+        c.branches.push(Branch::new(b, vec![Point::new(p, "socket")]));
         doc.circuits.push(c);
         let old = tamper(&doc, |f| {
             f["format"] = 4.into();
             f["document"]["format"] = 4.into();
             for circuit in f["document"]["circuits"].as_array_mut().unwrap() {
-                for p in circuit["points"].as_array_mut().unwrap() {
-                    for key in ["earth", "child_safe", "waterproof", "switched"] {
-                        p.as_object_mut().unwrap().remove(key);
+                for b in circuit["branches"].as_array_mut().unwrap() {
+                    for p in b["items"].as_array_mut().unwrap() {
+                        for key in ["earth", "child_safe", "waterproof", "switched"] {
+                            p.as_object_mut().unwrap().remove(key);
+                        }
                     }
                 }
             }
@@ -669,7 +791,7 @@ mod tests {
     #[test]
     fn socket_options_on_another_point_are_a_damaged_file() {
         let doc = sample();
-        let text = tamper(&doc, |f| f["document"]["circuits"][0]["points"][0]["waterproof"] = true.into());
+        let text = tamper(&doc, |f| f["document"]["circuits"][0]["branches"][0]["items"][1]["waterproof"] = true.into());
         assert_eq!(read(&text).unwrap_err(), CoreError::FileDamaged);
     }
 
@@ -714,8 +836,8 @@ mod tests {
                 for key in ["curve", "breaking_ka_x10", "rcd", "conductors", "protective", "fire_class", "length_m"] {
                     c.remove(key);
                 }
-                for p in c["points"].as_array_mut().unwrap() {
-                    p.as_object_mut().unwrap().remove("segment");
+                for b in c["branches"].as_array_mut().unwrap() {
+                    b.as_object_mut().unwrap().remove("segment");
                 }
             }
         });
@@ -793,7 +915,7 @@ mod tests {
         use crate::command::{apply, Command};
         use crate::model::Placed;
         let mut doc = sample();
-        let (floor, point) = (doc.floors[0].id, doc.circuits[0].points[0].id);
+        let (floor, point) = (doc.floors[0].id, doc.circuits[0].points()[1].id);
         apply(&mut doc, &Command::AddWall { floor, x1: 0, y1: 0, x2: 400, y2: 0, kind: crate::model::WallKind::Partition }).unwrap();
         apply(&mut doc, &Command::AddRoom { floor, name: "Cuisine".into(), x: 200, y: 150 }).unwrap();
         apply(&mut doc, &Command::Place { floor, what: Placed::Point { point }, x: 200, y: 200, angle: 0 }).unwrap();

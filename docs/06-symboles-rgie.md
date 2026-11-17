@@ -118,11 +118,11 @@ Base commune : un trait horizontal qui descend à angle droit sur un **demi-cerc
 
 | Id | Intitulé officiel | Forme | U | P | V1 |
 |---|---|---|---|---|---|
-| G1 | Point lumineux | Croix en X au bout du trait | ● | ● | ● |
+| G1 | Point lumineux (couvre tout appareil d'éclairage, dont les spots : mention « spot ») | Croix en X au bout du trait | ● | ● | ● |
 | G2 | Applique murale | Croix en X à côté d'un trait vertical (le mur) | ● | ● | ● |
 | G3 | Éclairage à fluorescence | Long trait horizontal fermé par deux barres verticales | ● | ● | ● |
 | G4 | Trois tubes fluorescents | Trois traits parallèles entre deux barres, ou G3 barré d'une oblique avec « 3 » | ● | ● | |
-| G5 | Projecteur | Cercle barré d'une croix, entouré d'un arc | ● | ● | |
+| G5 | Projecteur (à réserver aux projecteurs ; pas pour un spot encastré) | Cercle barré d'une croix, entouré d'un arc | ● | ● | |
 | G6 | Projecteur à faisceau peu divergent | G5 avec deux flèches parallèles | ● | ● | |
 | G7 | Projecteur à faisceau divergent | G5 avec deux flèches qui s'écartent | ● | ● | |
 | G8 | Luminaire à interrupteur incorporé | Croix en X dont une branche se termine par une barbe | ● | ● | |
@@ -209,7 +209,7 @@ C'est le modèle de mise en page à reproduire.
 - Les points sont numérotés 1, 2, 3… le long du circuit en s'éloignant de la protection.
 - **Un circuit qui n'alimente qu'un appareil ne porte pas de numéro** : la lettre seule suffit.
 - **Un numéro de point lumineux peut couvrir plusieurs luminaires** : la mention « x2 », « x3 », « x5 » est écrite près du symbole.
-- L'interrupteur est dessiné **accroché au point lumineux qu'il commande** et n'a pas de numéro propre.
+- L'interrupteur est dessiné **sur la dérivation du point qu'il commande, entre le fil du circuit et le luminaire (en amont)**, jamais sur le fil commun du circuit ; la prise H4 reste sur le fil commun (relevé du 17 novembre 2026). Il n'a pas de numéro propre.
 - Va-et-vient (relevé du 11 novembre 2026) : les dérivations H2 et H3 portent chacune **deux symboles d'interrupteur** en série, un par interrupteur ; forme exacte (E7 ou E1) illisible à la résolution de l'image. Aucun intermédiaire ni double allumage dans la figure.
 - Un appareil fixe branché sur prise est dessiné comme une prise suivie du symbole de l'appareil.
 - La cuisinière passe par une boîte de connexion.

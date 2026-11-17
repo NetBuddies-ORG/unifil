@@ -2,10 +2,11 @@
 // tenu par `App.svelte`. Seuls un point et un tableau existent dans les deux vues (docs/adr/0009-plan-de-position.md).
 import type { Floor, Placed, Target } from './types';
 
-/** Ce qu'un symbole du plan représente dans l'unifilaire : un interrupteur mène à la lampe qu'il commande. */
+/** Ce qu'un symbole du plan représente dans l'unifilaire : un élément (une commande comprise), ou le va-et-vient
+ * d'un interrupteur intermédiaire. */
 export const placedTarget = (what: Placed): Target => (what.t === 'board' ? { t: 'board', id: what.board } : { t: 'point', id: what.point });
 
-/** Vrai si le symbole du plan représente cet élément de l'unifilaire (la lampe, ou l'un de ses interrupteurs). */
+/** Vrai si le symbole du plan représente cet élément de l'unifilaire (lui-même, ou l'un des intermédiaires d'un va-et-vient). */
 export function placedIs(what: Placed, target: Target | null): boolean {
   if (!target) return false;
   return what.t === 'board' ? target.t === 'board' && target.id === what.board : target.t === 'point' && target.id === what.point;

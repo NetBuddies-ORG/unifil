@@ -4,22 +4,27 @@
   // Discrets au repos, ils s'ouvrent en « Ajouter… » quand on survole ou choisit leur branche, ou au clavier.
   // Survolé, atteint au clavier ou menu ouvert, un « + » prolonge son fil en pointillés jusqu'à l'endroit où se
   // branchera l'élément ajouté (`Plus.preview`, donné par le cœur) : rien ne bouge, le fil laisse passer le pointeur.
-  // Les repères d'insertion (`Scene.inserts` pour un point, `Scene.circuit_inserts` pour un circuit) : « Insérer ici »
-  // sur la branche survolée ou choisie ; pendant un glisser, ils montrent où l'élément tombera.
+  // Les repères d'insertion (`Scene.item_inserts` entre deux éléments d'une dérivation, `Scene.inserts` entre deux
+  // dérivations, `Scene.circuit_inserts` pour un circuit) : « Insérer ici » sur la branche survolée ou choisie ; pendant
+  // un glisser, ils montrent où l'élément tombera.
   import { t } from './i18n';
   import type { Scene, Target } from './types';
 
   type Insert = Scene['inserts'][number];
+  type ItemInsert = Scene['item_inserts'][number];
   type CircuitInsert = Scene['circuit_inserts'][number];
   type DifferentialInsert = Scene['differential_inserts'][number];
   /** `target` : l'endroit où tombera l'élément glissé, ou celui dont le menu est ouvert. */
   export type Mark = 'hidden' | 'shown' | 'target';
 
-  let { scene, cam, open, preview = () => false, label, short, over = null, active = null, moving = false, hidePlus = false, pointMark, insertLabel, circuitMark, circuitInsertLabel, diffMark, oninsertdiff, holderBranch, diffBranch, onhover = () => {}, room = Infinity, onadd, oninsertcircuit }: {
+  let { scene, cam, open, shown = () => true, preview = () => false, label, short, over = null, active = null, moving = false, hidePlus = false, lineMark, insertLabel, itemMark, itemInsertLabel, circuitMark, circuitInsertLabel, diffMark, oninsertdiff, holderBranch, diffBranch, onhover = () => {}, room = Infinity, onadd, oninsertcircuit }: {
     scene: Scene;
     cam: { x: number; y: number; k: number };
     /** Le bouton affiche son libellé (branche survolée, choisie, ou encore vide). */
     open: (target: Target, index: number) => boolean;
+    /** Le bouton est affiché : ceux du bout des dérivations seulement sur leur circuit survolé ou choisi, pour ne pas
+     * couvrir le schéma de ronds. */
+    shown?: (target: Target, index: number) => boolean;
     /** Le fil fantôme s'affiche sans survol (branche encore vide). */
     preview?: (target: Target, index: number) => boolean;
     /** Phrase complète, lue par le lecteur d'écran. */
@@ -34,8 +39,12 @@
     moving?: boolean;
     /** Les « + » s'effacent pendant qu'on déplace un élément du schéma. */
     hidePlus?: boolean;
-    pointMark: (m: Insert) => Mark;
+    /** Repère entre deux dérivations d'un circuit. */
+    lineMark: (m: Insert) => Mark;
     insertLabel: (circuit: number, at: number) => string;
+    /** Repère entre deux éléments d'une dérivation. */
+    itemMark: (m: ItemInsert) => Mark;
+    itemInsertLabel: (branch: number, at: number) => string;
     circuitMark: (m: CircuitInsert) => Mark;
     circuitInsertLabel: (holder: number, at: number) => string;
     diffMark: (m: DifferentialInsert) => Mark;
@@ -47,7 +56,7 @@
     room?: number;
     /** La souris entre sur un bouton ou un repère : sa branche devient la branche survolée (`null` en le quittant). */
     onhover?: (target: Target | null) => void;
-    /** `at` : position d'insertion, pour un repère d'un circuit. */
+    /** `at` : position d'insertion, pour un repère d'un circuit (cible `circuit`) ou d'une dérivation (cible `branch`). */
     onadd: (target: Target, anchor: DOMRect, at?: number) => void;
     oninsertcircuit: (holder: number, at: number) => void;
   } = $props();
@@ -81,6 +90,7 @@
       </g>
     </svg>
     {#each scene.plus as p, i}
+      {#if shown(p.target, i) || same(active, p.target) || same(over, p.target)}
       <button class="slot" class:left={toLeft(p)} class:open={open(p.target, i)} class:over={same(over, p.target)} class:active={same(active, p.target)}
         style="left: {cam.x + p.x * cam.k}px; top: {cam.y + p.y * cam.k}px" data-t={p.target.t} data-id={p.target.id} data-branch="{p.target.t}:{p.target.id}"
         aria-label={label(p.target)} aria-haspopup="dialog" aria-expanded={same(active, p.target)}
@@ -90,10 +100,11 @@
         <span class="dot" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M8 3.5v9M3.5 8h9" /></svg></span>
         <span class="label" aria-hidden="true">{short(p.target)}</span>
       </button>
+      {/if}
     {/each}
   {/if}
   {#each scene.inserts as m (m.circuit + ':' + m.at)}
-    {@const mark = pointMark(m)}
+    {@const mark = lineMark(m)}
     {#if mark !== 'hidden'}
       <button class="ins" class:active={mark === 'target'} style="left: {cam.x + m.x * cam.k}px; top: {cam.y + m.y * cam.k}px; height: {insH}px; margin-top: {-insH / 2}px"
         data-t="circuit" data-id={m.circuit} data-branch="circuit:{m.circuit}" aria-label={insertLabel(m.circuit, m.at)} aria-haspopup="dialog" aria-expanded={mark === 'target' && !moving}
@@ -102,8 +113,23 @@
         <span class="label" aria-hidden="true">{moving ? t('move.dropHere') : t('add.insert')}</span>
       </button>
       {#if moving && mark === 'target'}
-        <!-- Entre deux rangées : une barre en travers du fil, là où le point viendra. -->
+        <!-- Entre deux rangées : une barre en travers du fil, là où la dérivation viendra. -->
         <span class="dropbar" style="left: {cam.x + (m.x - 16) * cam.k}px; top: {cam.y + m.y * cam.k - 1.5}px; width: {112 * cam.k}px; height: 3px" aria-hidden="true"></span>
+      {/if}
+    {/if}
+  {/each}
+  {#each scene.item_inserts as m (m.branch + ':' + m.at)}
+    {@const mark = itemMark(m)}
+    {#if mark !== 'hidden'}
+      <button class="ins" class:active={mark === 'target'} style="left: {cam.x + m.x * cam.k}px; top: {cam.y + m.y * cam.k}px; height: {insH}px; margin-top: {-insH / 2}px"
+        data-t="branch" data-id={m.branch} data-branch="branch:{m.branch}" aria-label={itemInsertLabel(m.branch, m.at)} aria-haspopup="dialog" aria-expanded={mark === 'target' && !moving}
+        tabindex={moving ? -1 : 0} onclick={(e) => { e.stopPropagation(); onadd({ t: 'branch', id: m.branch }, e.currentTarget.getBoundingClientRect(), m.at); }}>
+        <span class="mark" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M8 4.5v7M4.5 8h7" /></svg></span>
+        <span class="label" aria-hidden="true">{moving ? t('move.dropHere') : t('add.insert')}</span>
+      </button>
+      {#if moving && mark === 'target'}
+        <!-- Entre deux éléments : une barre qui coupe le fil, là où l'élément viendra. -->
+        <span class="dropbar" style="left: {cam.x + m.x * cam.k - 1.5}px; top: {cam.y + m.y * cam.k - 20 * cam.k}px; width: 3px; height: {40 * cam.k}px" aria-hidden="true"></span>
       {/if}
     {/if}
   {/each}

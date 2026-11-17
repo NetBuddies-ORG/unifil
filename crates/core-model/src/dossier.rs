@@ -269,6 +269,10 @@ fn plan_drawing(p: &mut Page, floor: &crate::model::Floor, scene: &plan::PlanSce
             let [lx, ly] = item.label_at;
             p.items.push(Item::Text { x: x + size * lx, y: y + size * ly + 3.3, text: item.label.clone(), size: 9.5, bold: true, anchor: item.label_anchor, color: INK, rotate: 0.0, alpha: 1.0 });
         }
+        // A word written by a symbol drawn with another kind's symbol: "spot" under its light point.
+        if let Some(key) = item.mention {
+            p.items.push(Item::Text { x, y: y + size / 2.0 + 9.0, text: tr(p.texts, key, &[]), size: 8.5, bold: false, anchor: "middle", color: INK, rotate: 0.0, alpha: 1.0 });
+        }
     }
 }
 
@@ -494,9 +498,9 @@ mod tests {
         let mut doc = Document::new();
         let child = doc.differentials[1].id;
         let mut c = crate::model::Circuit::new(10, child);
-        c.points.push(crate::model::Point::new(11, "socket")); // F6: official, no legend
-        c.points.push(crate::model::Point { earth: false, child_safe: false, waterproof: true, ..crate::model::Point::new(12, "socket") }); // F3 alone
-        c.points.push(crate::model::Point { waterproof: true, ..crate::model::Point::new(13, "socket") }); // earth + child + h: ours
+        c.push_alone(crate::model::Point::new(11, "socket")); // F6: official, no legend
+        c.push_alone(crate::model::Point { earth: false, child_safe: false, waterproof: true, ..crate::model::Point::new(12, "socket") }); // F3 alone
+        c.push_alone(crate::model::Point { waterproof: true, ..crate::model::Point::new(13, "socket") }); // earth + child + h: ours
         doc.circuits.push(c);
         let labels = crate::labels::compute(&doc);
         let pages = crate::layout::printed(&doc, &labels);
@@ -518,8 +522,8 @@ mod tests {
         let child = doc.differentials[1].id;
         apply(&mut doc, &Command::AddCircuit { differential: child }).unwrap();
         let c = doc.circuits[0].id;
-        apply(&mut doc, &Command::AddPoint { circuit: c, kind: "hood".into() }).unwrap();
-        let (floor, point) = (doc.floors[0].id, doc.circuits[0].points[0].id);
+        apply(&mut doc, &Command::AddBranch { circuit: c, kind: "hood".into() }).unwrap();
+        let (floor, point) = (doc.floors[0].id, doc.circuits[0].points()[0].id);
         // A room of 10 m by 8 m.
         for (x1, y1, x2, y2) in [(0, 0, 1000, 0), (1000, 0, 1000, 800), (1000, 800, 0, 800), (0, 800, 0, 0)] {
             apply(&mut doc, &Command::AddWall { floor, x1, y1, x2, y2, kind: crate::model::WallKind::Partition }).unwrap();
@@ -571,7 +575,7 @@ mod tests {
         let mut doc = Document::new();
         let child = doc.differentials[1].id;
         let mut c = crate::model::Circuit::new(10, child);
-        c.points.push(crate::model::Point::new(11, "hood"));
+        c.push_alone(crate::model::Point::new(11, "hood"));
         doc.circuits.push(c);
         let labels = crate::labels::compute(&doc);
         let pages = crate::layout::printed(&doc, &labels);
@@ -588,15 +592,15 @@ mod tests {
         let child = doc.differentials[1].id;
         apply(&mut doc, &Command::AddCircuit { differential: child }).unwrap();
         let c = doc.circuits[0].id;
-        apply(&mut doc, &Command::AddPoint { circuit: c, kind: "socket".into() }).unwrap();
-        apply(&mut doc, &Command::AddPoint { circuit: c, kind: "socket".into() }).unwrap();
+        apply(&mut doc, &Command::AddBranch { circuit: c, kind: "socket".into() }).unwrap();
+        apply(&mut doc, &Command::AddBranch { circuit: c, kind: "socket".into() }).unwrap();
         let ground = doc.floors[0].id;
         apply(&mut doc, &Command::AddFloor { name: "Cave".into(), after: None, walls_from: None }).unwrap();
         apply(&mut doc, &Command::AddFloor { name: "Grenier".into(), after: None, walls_from: None }).unwrap();
         let (cellar, attic) = (doc.floors[1].id, doc.floors[2].id);
         apply(&mut doc, &Command::MoveFloor { floor: cellar, up: false }).unwrap();
         apply(&mut doc, &Command::AddWall { floor: attic, x1: 0, y1: 0, x2: 400, y2: 0, kind: crate::model::WallKind::Partition }).unwrap();
-        let (a, b) = (doc.circuits[0].points[0].id, doc.circuits[0].points[1].id);
+        let (a, b) = (doc.circuits[0].points()[0].id, doc.circuits[0].points()[1].id);
         apply(&mut doc, &Command::Place { floor: ground, what: Placed::Point { point: a }, x: 100, y: 100, angle: 0 }).unwrap();
         apply(&mut doc, &Command::Place { floor: cellar, what: Placed::Point { point: b }, x: 100, y: 100, angle: 0 }).unwrap();
         let labels = crate::labels::compute(&doc);

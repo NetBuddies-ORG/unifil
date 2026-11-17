@@ -62,31 +62,49 @@ pub enum Command {
     SetFireClass { circuit: Id, fire_class: Option<String> },
     /// Metres, from 1 to `MAX_LENGTH_M`; `None` when not known.
     SetLength { circuit: Id, length_m: Option<u32> },
-    /// A cable of its own for the stretch leading to `point`; `None` goes back to the circuit's cable.
-    SetSegment { point: Id, segment: Option<Segment> },
+    /// A cable of its own for the branch; `None` goes back to the circuit's cable.
+    SetSegment { branch: Id, segment: Option<Segment> },
     RemoveCircuit { circuit: Id },
-    AddPoint { circuit: Id, kind: String },
-    /// Like `AddPoint`, but the new point takes position `at` in the circuit (0 = first; `at` = number of points = last).
-    InsertPoint { circuit: Id, kind: String, at: u32 },
-    /// Moves the point into `circuit` (its own or another), before the point now at position `at` (`at` = number
-    /// of points: last). Its symbols on the plan stay; its number follows its new place (3.1.2.1 a).
-    MovePoint { point: Id, circuit: Id, at: u32 },
+    /// A new branch at the end of `circuit`, holding one element of `kind` (the "+" on the circuit's wire).
+    AddBranch { circuit: Id, kind: String },
+    /// Like `AddBranch`, but the new branch takes position `at` in the circuit (0 = first; `at` = number of branches
+    /// = last).
+    InsertBranch { circuit: Id, kind: String, at: u32 },
+    /// Moves the whole branch, its cable and board device with it, into `circuit` (its own or another) before the
+    /// branch now at position `at` (`at` = number of branches: last). Its symbols on the plan stay; numbers follow.
+    MoveBranch { branch: Id, circuit: Id, at: u32 },
+    /// A copy of the branch right after it: same elements, cable and device, under new identifiers (to place).
+    DuplicateBranch { branch: Id },
+    RemoveBranch { branch: Id },
+    /// A new element of `kind` at the end of `branch` (the "+" at the end of a branch).
+    AddItem { branch: Id, kind: String },
+    /// Like `AddItem`, at position `at` of the branch (0 = first; `at` = number of elements = last).
+    InsertItem { branch: Id, kind: String, at: u32 },
+    /// Moves the element into `branch` (its own or another, in any circuit), before the element now at `at`. A
+    /// branch left empty goes in the same step.
+    MoveItem { point: Id, branch: Id, at: u32 },
+    /// Takes the element out of its branch into a new branch of its own, at position `at` of `circuit`. A branch left
+    /// empty goes in the same step.
+    DetachItem { point: Id, circuit: Id, at: u32 },
+    /// Removes the element; a branch left empty goes with it.
+    RemoveItem { point: Id },
     SetQuantity { point: Id, quantity: u32 },
     SetSideBySide { point: Id, on: bool },
     SetPerBox { point: Id, per_box: u8 },
     /// `option` is one of `SOCKET_OPTIONS`. Only sockets have options.
     SetSocketOption { point: Id, option: String, on: bool },
-    /// `None` removes the switch. Only lights are switched.
-    SetControl { point: Id, control: Option<String> },
+    /// Another kind of control for a control (a switch becomes a two-way switch…): its symbols on the plan stay
+    /// as far as they go. Its intermediates, buttons and outputs go back to their defaults.
+    SetSwitchKind { point: Id, kind: String },
+    /// Push-buttons of a `control_pushbutton`, 1 to 6.
     SetButtons { point: Id, buttons: u8 },
-    /// Intermediate switches of a two-way chain on a light switched by two-way switches: 0 is a plain two-way
-    /// pair ("two_way"), 1 to 4 a chain ("intermediate"). One step, undone at once.
+    /// Intermediate switches of a `control_two_way`: 0 (a plain pair) to `MAX_INTERMEDIATES`. Fewer intermediates
+    /// take the extra E9 off the plan in the same step.
     SetIntermediates { point: Id, intermediates: u8 },
-    /// `with`: another light of the same circuit, whose switch also switches this one; the light loses its own.
-    /// `None` gives it back a switch of its own.
-    SetSwitchedWith { point: Id, with: Option<Id> },
-    /// `None` removes the board device.
-    SetDevice { point: Id, device: Option<String> },
+    /// Lights on the first output of a `control_double`, 1 to `MAX_ITEMS`; the following ones are on its second.
+    SetSplit { point: Id, split: u8 },
+    /// `None` removes the board device of the branch.
+    SetDevice { branch: Id, device: Option<String> },
     SetSurge { on: bool },
     /// Everything that comes in, set at once (`supply_ok`): the cable from the meter to the main board and, when
     /// known, the operator's part (street cable, breaker), and the resistance of the earth electrode.
@@ -101,7 +119,6 @@ pub enum Command {
     /// The client lives where the installation is: its own address is emptied, in one step.
     ClearClientAddress,
     SetPaper { a3: bool },
-    RemovePoint { point: Id },
     // Position plan. Coordinates are whole centimetres, from 0 to `PLAN_MAX_CM`.
     /// A wall from (`x1`, `y1`) to (`x2`, `y2`), on its axis; an outside wall or a partition (the default).
     AddWall {
@@ -135,8 +152,9 @@ pub enum Command {
         #[serde(default)]
         angle: u16,
     },
-    /// A new point of `kind` at the end of `circuit` (like `AddPoint`), with its first symbol put on the plan
-    /// (like `Place`): one step, undone at once. A light comes with its switch, left to place.
+    /// A new branch at the end of `circuit` holding an element of `kind` (like `AddBranch`), with its first symbol
+    /// put on the plan (like `Place`): one step, undone at once. A light comes with a switch before it on its branch,
+    /// left to place.
     AddPointOnPlan {
         circuit: Id,
         kind: String,
@@ -262,6 +280,11 @@ pub enum CoreError {
     UnknownPlanItem,
     /// Everything this point has is already on the plan.
     AlreadyPlaced,
+    UnknownBranch,
+    /// A branch holds `model::MAX_ITEMS` elements.
+    BranchFull,
+    /// A circuit holds `MAX_BRANCHES` branches.
+    CircuitFull,
     /// The plan holds as many walls, room names, openings or stairs as it can.
     PlanFull,
     /// The plan holds `plan::MAX_FLOORS` levels.
@@ -392,15 +415,8 @@ pub fn apply(doc: &mut Document, cmd: &Command) -> Result<(), CoreError> {
             }
             let mut copy = doc.circuits[i].clone();
             copy.id = doc.fresh_id();
-            let mut renamed: Vec<(Id, Id)> = Vec::with_capacity(copy.points.len());
-            for p in &mut copy.points {
-                let id = doc.fresh_id();
-                renamed.push((p.id, id));
-                p.id = id;
-            }
-            // A light switched with another one of the circuit is switched with its copy.
-            for p in &mut copy.points {
-                p.switched_with = p.switched_with.and_then(|w| renamed.iter().find(|(old, _)| *old == w).map(|(_, new)| *new));
+            for b in &mut copy.branches {
+                renew_ids(doc, b);
             }
             doc.circuits.insert(i + 1, copy);
         }
@@ -489,11 +505,11 @@ pub fn apply(doc: &mut Document, cmd: &Command) -> Result<(), CoreError> {
             }
             doc.circuit_mut(*circuit).ok_or(CoreError::UnknownCircuit)?.length_m = *length_m;
         }
-        Command::SetSegment { point, segment } => {
+        Command::SetSegment { branch, segment } => {
             if segment.as_ref().is_some_and(|s| !segment_ok(s)) {
                 return Err(CoreError::InvalidValue);
             }
-            doc.point_mut(*point).ok_or(CoreError::UnknownPoint)?.segment = segment.clone();
+            doc.branch_mut(*branch).ok_or(CoreError::UnknownBranch)?.segment = segment.clone();
         }
         Command::RemoveCircuit { circuit } => {
             if doc.fed_board(*circuit).is_some() {
@@ -505,56 +521,120 @@ pub fn apply(doc: &mut Document, cmd: &Command) -> Result<(), CoreError> {
                 return Err(CoreError::UnknownCircuit);
             }
         }
-        Command::AddPoint { circuit, kind } => {
-            let at = doc.circuit_mut(*circuit).ok_or(CoreError::UnknownCircuit)?.points.len();
-            add_point(doc, *circuit, kind, at)?;
+        Command::AddBranch { circuit, kind } => {
+            let at = doc.circuit(*circuit).ok_or(CoreError::UnknownCircuit)?.branches.len();
+            add_branch(doc, *circuit, kind, at)?;
         }
-        Command::InsertPoint { circuit, kind, at } => {
-            if *at as usize > doc.circuit_mut(*circuit).ok_or(CoreError::UnknownCircuit)?.points.len() {
+        Command::InsertBranch { circuit, kind, at } => {
+            if *at as usize > doc.circuit(*circuit).ok_or(CoreError::UnknownCircuit)?.branches.len() {
                 return Err(CoreError::InvalidValue);
             }
-            add_point(doc, *circuit, kind, *at as usize)?;
+            add_branch(doc, *circuit, kind, *at as usize)?;
         }
-        Command::MovePoint { point, circuit, at } => {
-            let from = doc.circuits.iter().position(|c| c.points.iter().any(|p| p.id == *point)).ok_or(CoreError::UnknownPoint)?;
+        Command::MoveBranch { branch, circuit, at } => {
+            let from = doc.circuits.iter().position(|c| c.branches.iter().any(|b| b.id == *branch)).ok_or(CoreError::UnknownBranch)?;
             let to = doc.circuits.iter().position(|c| c.id == *circuit).ok_or(CoreError::UnknownCircuit)?;
             // The feed of a sub-board carries the board, nothing else.
             if doc.fed_board(*circuit).is_some() {
                 return Err(CoreError::BoardInUse);
             }
             let mut at = *at as usize;
-            if at > doc.circuits[to].points.len() {
+            if at > doc.circuits[to].branches.len() {
                 return Err(CoreError::InvalidValue);
             }
-            let j = doc.circuits[from].points.iter().position(|p| p.id == *point).ok_or(CoreError::UnknownPoint)?;
-            let mut p = doc.circuits[from].points.remove(j);
-            if from == to {
-                if j < at {
-                    at -= 1;
-                }
-            } else {
-                // A shared switch stays in its circuit: the light that leaves, and the lights it switched, each get a
-                // switch of their own back instead of being left without one.
-                if p.switched_with.take().is_some() {
-                    p.control = Some(String::from("switch"));
-                }
-                for q in &mut doc.circuits[from].points {
-                    if q.switched_with == Some(p.id) {
-                        q.switched_with = None;
-                        q.control = Some(String::from("switch"));
-                    }
-                }
+            if from != to && doc.circuits[to].branches.len() >= MAX_BRANCHES {
+                return Err(CoreError::CircuitFull);
             }
-            doc.circuits[to].points.insert(at, p);
+            let j = doc.circuits[from].branches.iter().position(|b| b.id == *branch).ok_or(CoreError::UnknownBranch)?;
+            let b = doc.circuits[from].branches.remove(j);
+            if from == to && j < at {
+                at -= 1;
+            }
+            doc.circuits[to].branches.insert(at, b);
+        }
+        Command::DuplicateBranch { branch } => {
+            let c = doc.circuits.iter().position(|c| c.branches.iter().any(|b| b.id == *branch)).ok_or(CoreError::UnknownBranch)?;
+            if doc.circuits[c].branches.len() >= MAX_BRANCHES {
+                return Err(CoreError::CircuitFull);
+            }
+            let j = doc.circuits[c].branches.iter().position(|b| b.id == *branch).ok_or(CoreError::UnknownBranch)?;
+            let mut copy = doc.circuits[c].branches[j].clone();
+            renew_ids(doc, &mut copy);
+            doc.circuits[c].branches.insert(j + 1, copy);
+        }
+        Command::RemoveBranch { branch } => {
+            let c = doc.circuits.iter_mut().find(|c| c.branches.iter().any(|b| b.id == *branch)).ok_or(CoreError::UnknownBranch)?;
+            c.branches.retain(|b| b.id != *branch);
+        }
+        Command::AddItem { branch, kind } => {
+            let at = doc.branch(*branch).ok_or(CoreError::UnknownBranch)?.items.len();
+            add_item(doc, *branch, kind, at)?;
+        }
+        Command::InsertItem { branch, kind, at } => {
+            if *at as usize > doc.branch(*branch).ok_or(CoreError::UnknownBranch)?.items.len() {
+                return Err(CoreError::InvalidValue);
+            }
+            add_item(doc, *branch, kind, *at as usize)?;
+        }
+        Command::MoveItem { point, branch, at } => {
+            let mut at = *at as usize;
+            let target = doc.branch(*branch).ok_or(CoreError::UnknownBranch)?;
+            if at > target.items.len() {
+                return Err(CoreError::InvalidValue);
+            }
+            let same = target.items.iter().position(|p| p.id == *point);
+            if same.is_some() && target.items.len() == 1 {
+                return Ok(());
+            }
+            if same.is_none() && target.items.len() >= MAX_ITEMS {
+                return Err(CoreError::BranchFull);
+            }
+            if same.is_some_and(|j| j < at) {
+                at -= 1;
+            }
+            let p = take_item(doc, *point)?;
+            // The branch may have gone with its last element only if it was another one: `target` still exists.
+            doc.branch_mut(*branch).ok_or(CoreError::UnknownBranch)?.items.insert(at, p);
+        }
+        Command::DetachItem { point, circuit, at } => {
+            if doc.fed_board(*circuit).is_some() {
+                return Err(CoreError::BoardInUse);
+            }
+            let c = doc.circuit(*circuit).ok_or(CoreError::UnknownCircuit)?;
+            let mut at = *at as usize;
+            if at > c.branches.len() {
+                return Err(CoreError::InvalidValue);
+            }
+            doc.point(*point).ok_or(CoreError::UnknownPoint)?;
+            // The branch it leaves goes when it was its only element: the places after it move up.
+            let from = c.branches.iter().position(|b| b.items.iter().any(|p| p.id == *point));
+            let alone = from.is_some_and(|j| c.branches[j].items.len() == 1);
+            if alone && from.is_some_and(|j| j < at) {
+                at -= 1;
+            }
+            if c.branches.len() - usize::from(alone) >= MAX_BRANCHES {
+                return Err(CoreError::CircuitFull);
+            }
+            let p = take_item(doc, *point)?;
+            let id = doc.fresh_id();
+            doc.circuit_mut(*circuit).ok_or(CoreError::UnknownCircuit)?.branches.insert(at, Branch::new(id, vec![p]));
+        }
+        Command::RemoveItem { point } => {
+            take_item(doc, *point)?;
         }
         Command::SetQuantity { point, quantity } => {
-            if !(1..=8).contains(quantity) {
+            let p = doc.point_mut(*point).ok_or(CoreError::UnknownPoint)?;
+            if !(1..=8).contains(quantity) || p.is_control() && *quantity != 1 {
                 return Err(CoreError::InvalidValue);
             }
-            doc.point_mut(*point).ok_or(CoreError::UnknownPoint)?.quantity = *quantity;
+            p.quantity = *quantity;
         }
         Command::SetSideBySide { point, on } => {
-            doc.point_mut(*point).ok_or(CoreError::UnknownPoint)?.side_by_side = *on;
+            let p = doc.point_mut(*point).ok_or(CoreError::UnknownPoint)?;
+            if p.is_control() && *on {
+                return Err(CoreError::InvalidValue);
+            }
+            p.side_by_side = *on;
         }
         Command::SetSocketOption { point, option, on } => {
             let p = doc.point_mut(*point).ok_or(CoreError::UnknownPoint)?;
@@ -578,72 +658,49 @@ pub fn apply(doc: &mut Document, cmd: &Command) -> Result<(), CoreError> {
             }
             p.per_box = *per_box;
         }
-        Command::SetControl { point, control } => {
-            if let Some(key) = control {
-                catalog::control(key).ok_or(CoreError::InvalidValue)?;
-            }
+        Command::SetSwitchKind { point, kind } => {
+            let k = catalog::kind(kind).ok_or(CoreError::UnknownKind)?;
             let p = doc.point_mut(*point).ok_or(CoreError::UnknownPoint)?;
-            if control.is_some() && !catalog::kind(&p.kind).is_some_and(|k| k.light) {
+            if !k.switch || !p.is_control() {
                 return Err(CoreError::InvalidValue);
             }
-            p.control = control.clone();
-        }
-        Command::SetIntermediates { point, intermediates } => {
-            let p = doc.point_mut(*point).ok_or(CoreError::UnknownPoint)?;
-            if *intermediates > MAX_INTERMEDIATES || !matches!(p.control.as_deref(), Some("two_way" | "intermediate")) {
-                return Err(CoreError::InvalidValue);
-            }
-            if *intermediates == 0 {
-                p.control = Some(String::from("two_way"));
-            } else {
-                p.control = Some(String::from("intermediate"));
-                p.intermediates = *intermediates;
-            }
-        }
-        Command::SetSwitchedWith { point, with } => {
-            let c = doc.circuits.iter().find(|c| c.points.iter().any(|p| p.id == *point)).ok_or(CoreError::UnknownPoint)?;
-            let is_light = |p: &Point| catalog::kind(&p.kind).is_some_and(|k| k.light);
-            let me = c.points.iter().find(|p| p.id == *point).ok_or(CoreError::UnknownPoint)?;
-            if let Some(w) = with {
-                let master = c.points.iter().find(|p| p.id == *w).ok_or(CoreError::InvalidValue)?;
-                // One switch, lights of its circuit; no chain of shared switches.
-                let leads_others = c.points.iter().any(|p| p.switched_with == Some(*point));
-                if *w == *point || !is_light(me) || !is_light(master) || master.control.is_none() || master.switched_with.is_some() || leads_others {
-                    return Err(CoreError::InvalidValue);
-                }
-            }
-            let p = doc.point_mut(*point).ok_or(CoreError::UnknownPoint)?;
-            p.switched_with = *with;
-            match with {
-                Some(_) => p.control = None,
-                None if p.control.is_none() => p.control = Some(String::from("switch")),
-                None => {}
+            if p.kind != *kind {
+                p.kind = kind.clone();
+                (p.buttons, p.intermediates, p.split) = (1, 0, 1);
             }
         }
         Command::SetButtons { point, buttons } => {
-            if !(1..=6).contains(buttons) {
+            let p = doc.point_mut(*point).ok_or(CoreError::UnknownPoint)?;
+            if !(1..=6).contains(buttons) || p.kind != "control_pushbutton" {
                 return Err(CoreError::InvalidValue);
             }
-            doc.point_mut(*point).ok_or(CoreError::UnknownPoint)?.buttons = *buttons;
+            p.buttons = *buttons;
         }
-        Command::SetDevice { point, device } => {
+        Command::SetIntermediates { point, intermediates } => {
+            let p = doc.point_mut(*point).ok_or(CoreError::UnknownPoint)?;
+            if *intermediates > MAX_INTERMEDIATES || p.kind != "control_two_way" {
+                return Err(CoreError::InvalidValue);
+            }
+            p.intermediates = *intermediates;
+        }
+        Command::SetSplit { point, split } => {
+            let p = doc.point_mut(*point).ok_or(CoreError::UnknownPoint)?;
+            if !(1..=MAX_ITEMS as u8).contains(split) || p.kind != "control_double" {
+                return Err(CoreError::InvalidValue);
+            }
+            p.split = *split;
+        }
+        Command::SetDevice { branch, device } => {
             let dev = match device {
                 Some(key) => Some(catalog::device(key).ok_or(CoreError::InvalidValue)?),
                 None => None,
             };
-            let p = doc.point_mut(*point).ok_or(CoreError::UnknownPoint)?;
-            let light = catalog::kind(&p.kind).is_some_and(|k| k.light);
-            if dev.is_some_and(|d| d.light_only) {
-                if !light {
-                    return Err(CoreError::InvalidValue);
-                }
-                // A teleswitch or a timer is driven by push-buttons.
-                if p.control.as_deref() != Some("pushbutton") {
-                    p.control = Some(String::from("pushbutton"));
-                    p.buttons = p.buttons.max(2);
-                }
+            let b = doc.branch_mut(*branch).ok_or(CoreError::UnknownBranch)?;
+            // A teleswitch or a timer drives lights.
+            if dev.is_some_and(|d| d.light_only) && !b.items.iter().any(Point::is_light) {
+                return Err(CoreError::InvalidValue);
             }
-            p.device = device.clone();
+            b.device = device.clone();
         }
         Command::SetSurge { on } => doc.surge = *on,
         Command::SetSupply { supply } => {
@@ -655,7 +712,7 @@ pub fn apply(doc: &mut Document, cmd: &Command) -> Result<(), CoreError> {
         Command::AddBoard { circuit, name } => {
             let name = board_name(name)?;
             let c = doc.circuit(*circuit).ok_or(CoreError::UnknownCircuit)?;
-            if !c.points.is_empty() || doc.fed_board(*circuit).is_some() || c.rcd.is_some() {
+            if !c.is_empty() || doc.fed_board(*circuit).is_some() || c.rcd.is_some() {
                 return Err(CoreError::BoardInUse);
             }
             let from = doc.board_of(c).ok_or(CoreError::UnknownBoard)?;
@@ -697,10 +754,6 @@ pub fn apply(doc: &mut Document, cmd: &Command) -> Result<(), CoreError> {
             }
         }
         Command::SetPaper { a3 } => doc.meta.a3 = *a3,
-        Command::RemovePoint { point } => {
-            let c = doc.circuits.iter_mut().find(|c| c.points.iter().any(|p| p.id == *point)).ok_or(CoreError::UnknownPoint)?;
-            c.points.retain(|p| p.id != *point);
-        }
         Command::AddWall { floor, x1, y1, x2, y2, kind } => {
             if !plan::in_plan(*x1, *y1) || !plan::in_plan(*x2, *y2) || plan::length_cm(*x1, *y1, *x2, *y2) < plan::MIN_WALL_CM as u32 {
                 return Err(CoreError::InvalidValue);
@@ -781,9 +834,14 @@ pub fn apply(doc: &mut Document, cmd: &Command) -> Result<(), CoreError> {
                 return Err(CoreError::InvalidValue);
             }
             floor_mut(doc, *floor)?;
-            let at = doc.circuit_mut(*circuit).ok_or(CoreError::UnknownCircuit)?.points.len();
-            add_point(doc, *circuit, kind, at)?;
-            let point = doc.circuit_mut(*circuit).ok_or(CoreError::UnknownCircuit)?.points[at].id;
+            let at = doc.circuit(*circuit).ok_or(CoreError::UnknownCircuit)?.branches.len();
+            add_branch(doc, *circuit, kind, at)?;
+            let b = doc.circuit(*circuit).ok_or(CoreError::UnknownCircuit)?.branches[at].id;
+            // A light put down on the plan comes with its switch, before it on its new branch, left to place.
+            if catalog::kind(kind).is_some_and(|k| k.light) {
+                add_item(doc, b, "control_switch", 0)?;
+            }
+            let point = doc.branch(b).and_then(|b| b.items.last()).map(|p| p.id).ok_or(CoreError::UnknownBranch)?;
             let id = doc.fresh_id();
             floor_mut(doc, *floor)?.placements.push(Placement { id, what: Placed::Point { point }, x: *x, y: *y, angle: *angle });
         }
@@ -1005,9 +1063,6 @@ pub fn apply(doc: &mut Document, cmd: &Command) -> Result<(), CoreError> {
     }
     // An opening lives in its wall: it goes with it, and stays inside it when the wall gets shorter.
     plan::tidy(doc);
-    // A light whose shared switch went away gets nothing back by itself: it is left without a switch, and says so
-    // through the verification of the switch it needs.
-    tidy_switches(doc);
     // A point that goes, or that has fewer items, takes its symbols off the plan in the same step.
     plan::prune(doc);
     Ok(())
@@ -1108,29 +1163,6 @@ fn room_name(name: &str) -> Result<String, CoreError> {
 /// Most intermediate switches in one two-way chain.
 pub const MAX_INTERMEDIATES: u8 = 4;
 
-/// True when `p` may be switched with the light `with` of circuit `c` (`Point::switched_with`).
-pub fn shared_switch_ok(c: &Circuit, p: &Point, with: Id) -> bool {
-    let is_light = |p: &Point| catalog::kind(&p.kind).is_some_and(|k| k.light);
-    c.points.iter().find(|m| m.id == with).is_some_and(|m| m.id != p.id && is_light(m) && m.control.is_some() && m.switched_with.is_none())
-        && is_light(p)
-        && p.control.is_none()
-}
-
-/// Drops the links to a shared switch that no longer holds: the other light went, lost its switch, or a light
-/// got a switch of its own back.
-fn tidy_switches(doc: &mut Document) {
-    for i in 0..doc.circuits.len() {
-        let snapshot = doc.circuits[i].clone();
-        for p in &mut doc.circuits[i].points {
-            if let Some(w) = p.switched_with {
-                if !shared_switch_ok(&snapshot, &snapshot.points.iter().find(|x| x.id == p.id).cloned().unwrap_or_else(|| p.clone()), w) {
-                    p.switched_with = None;
-                }
-            }
-        }
-    }
-}
-
 /// A length typed by hand: from 1 m to `MAX_LENGTH_M`, or unknown.
 pub fn length_ok(length_m: Option<u32>) -> bool {
     length_m.is_none_or(|m| (1..=MAX_LENGTH_M).contains(&m))
@@ -1202,21 +1234,59 @@ fn circuit_slot(doc: &Document, holder: Id, at: usize) -> Option<usize> {
     })
 }
 
-/// A new point of `kind` at position `at` of the circuit (`at` already checked).
-fn add_point(doc: &mut Document, circuit: Id, kind: &str, at: usize) -> Result<(), CoreError> {
-    let k = catalog::kind(kind).ok_or(CoreError::UnknownKind)?;
+/// Most branches on one circuit.
+pub const MAX_BRANCHES: usize = 64;
+
+/// A new element of `kind`, under a fresh identifier.
+fn new_item(doc: &mut Document, kind: &str) -> Result<Point, CoreError> {
+    catalog::kind(kind).ok_or(CoreError::UnknownKind)?;
+    let id = doc.fresh_id();
+    Ok(Point::new(id, kind))
+}
+
+/// A new branch holding one element of `kind`, at position `at` of the circuit (`at` already checked).
+fn add_branch(doc: &mut Document, circuit: Id, kind: &str, at: usize) -> Result<(), CoreError> {
     // The feed of a sub-board carries the board, nothing else.
     if doc.fed_board(circuit).is_some() {
         return Err(CoreError::BoardInUse);
     }
-    let id = doc.fresh_id();
-    let c = doc.circuit_mut(circuit).ok_or(CoreError::UnknownCircuit)?;
-    let mut p = Point::new(id, kind);
-    if k.light {
-        p.control = Some(String::from("switch")); // a new light comes with its switch
+    if doc.circuit(circuit).ok_or(CoreError::UnknownCircuit)?.branches.len() >= MAX_BRANCHES {
+        return Err(CoreError::CircuitFull);
     }
-    c.points.insert(at, p);
+    let p = new_item(doc, kind)?;
+    let id = doc.fresh_id();
+    doc.circuit_mut(circuit).ok_or(CoreError::UnknownCircuit)?.branches.insert(at, Branch::new(id, vec![p]));
     Ok(())
+}
+
+/// A new element of `kind` at position `at` of the branch (`at` already checked).
+fn add_item(doc: &mut Document, branch: Id, kind: &str, at: usize) -> Result<(), CoreError> {
+    if doc.branch(branch).ok_or(CoreError::UnknownBranch)?.items.len() >= MAX_ITEMS {
+        return Err(CoreError::BranchFull);
+    }
+    let p = new_item(doc, kind)?;
+    doc.branch_mut(branch).ok_or(CoreError::UnknownBranch)?.items.insert(at, p);
+    Ok(())
+}
+
+/// Takes the element out of its branch; the branch goes when it is left empty.
+fn take_item(doc: &mut Document, point: Id) -> Result<Point, CoreError> {
+    let c = doc.circuits.iter_mut().find(|c| c.items().any(|p| p.id == point)).ok_or(CoreError::UnknownPoint)?;
+    let j = c.branches.iter().position(|b| b.items.iter().any(|p| p.id == point)).ok_or(CoreError::UnknownPoint)?;
+    let k = c.branches[j].items.iter().position(|p| p.id == point).ok_or(CoreError::UnknownPoint)?;
+    let p = c.branches[j].items.remove(k);
+    if c.branches[j].items.is_empty() {
+        c.branches.remove(j);
+    }
+    Ok(p)
+}
+
+/// New identifiers for a copied branch and its elements.
+fn renew_ids(doc: &mut Document, b: &mut Branch) {
+    b.id = doc.fresh_id();
+    for p in &mut b.items {
+        p.id = doc.fresh_id();
+    }
 }
 
 #[cfg(test)]
@@ -1241,7 +1311,7 @@ mod tests {
         run(doc, Command::AddCircuit { differential: holder });
         let id = doc.circuits.last().unwrap().id;
         if let Some(kind) = kind {
-            run(doc, Command::AddPoint { circuit: id, kind: kind.into() });
+            run(doc, Command::AddBranch { circuit: id, kind: kind.into() });
         }
         id
     }
@@ -1255,6 +1325,16 @@ mod tests {
         (feed, doc.boards.last().unwrap().id)
     }
 
+    /// The branch holding `point`.
+    fn branch(doc: &Document, point: Id) -> Id {
+        doc.branch_of(point).unwrap().id
+    }
+
+    /// The branches of circuit `c`, each as the identifiers of its elements.
+    fn shape(doc: &Document, c: Id) -> Vec<Vec<Id>> {
+        doc.circuit(c).unwrap().branches.iter().map(|b| b.items.iter().map(|p| p.id).collect()).collect()
+    }
+
     fn codes(doc: &Document) -> Vec<&'static str> {
         rules::check(doc).into_iter().filter(|f| !rules::of_the_dossier(f.code)).map(|f| f.code).collect()
     }
@@ -1266,7 +1346,7 @@ mod tests {
         let busy = circuit(&mut doc, d, Some("socket"));
         assert_eq!(apply(&mut doc, &Command::AddBoard { circuit: busy, name: "Garage".into() }), Err(CoreError::BoardInUse));
         let (feed, board) = sub_board(&mut doc, d, "Garage");
-        assert_eq!(apply(&mut doc, &Command::AddPoint { circuit: feed, kind: "socket".into() }), Err(CoreError::BoardInUse));
+        assert_eq!(apply(&mut doc, &Command::AddBranch { circuit: feed, kind: "socket".into() }), Err(CoreError::BoardInUse));
         assert_eq!(apply(&mut doc, &Command::AddBoard { circuit: feed, name: "Atelier".into() }), Err(CoreError::BoardInUse));
         assert_eq!(apply(&mut doc, &Command::RemoveCircuit { circuit: feed }), Err(CoreError::BoardInUse));
         let other = circuit(&mut doc, d, None);
@@ -1485,7 +1565,7 @@ mod tests {
         let main = doc.main_board();
         let broken: Vec<Box<dyn Fn(&mut Document)>> = vec![
             // A feed with points.
-            Box::new(move |d| d.circuit_mut(feed).unwrap().points.push(Point::new(900, "socket"))),
+            Box::new(move |d| d.circuit_mut(feed).unwrap().push_alone(Point::new(900, "socket"))),
             // The sub-board fed by one of its own circuits.
             Box::new(move |d| d.boards[1].feed = Some(in_sub)),
             // A second main board.
@@ -1525,21 +1605,22 @@ mod tests {
     fn the_breaker_protects_the_smallest_section_of_the_run() {
         let mut doc = Document::new();
         let c = circuit(&mut doc, child_of_new(), Some("light"));
-        run(&mut doc, Command::AddPoint { circuit: c, kind: "light".into() });
-        let far = doc.circuit(c).unwrap().points[1].id;
+        run(&mut doc, Command::AddBranch { circuit: c, kind: "light".into() });
+        let far = doc.circuit(c).unwrap().points()[1].id;
         assert!(finding(&doc, "breaker_too_high").is_none(), "C20 on 2.5 mm²");
-        run(&mut doc, Command::SetSegment { point: far, segment: Some(segment("XVB", 15)) });
+        let far = branch(&doc, far);
+        run(&mut doc, Command::SetSegment { branch: far, segment: Some(segment("XVB", 15)) });
         let f = finding(&doc, "breaker_too_high").unwrap();
         assert_eq!((f.value, f.limit), (20, 16), "a 1.5 mm² stretch limits the breaker");
         run(&mut doc, Command::SetBreaker { circuit: c, amps: 16 });
         assert!(finding(&doc, "breaker_too_high").is_none(), "16 A: the limit");
         // Lighting alone may be 1.5 mm²; a socket on the circuit asks 2.5 mm² on every stretch (table 5.1).
         assert!(finding(&doc, "socket_section_too_small").is_none());
-        run(&mut doc, Command::AddPoint { circuit: c, kind: "socket".into() });
+        run(&mut doc, Command::AddBranch { circuit: c, kind: "socket".into() });
         assert_eq!(finding(&doc, "socket_section_too_small").unwrap().value, 15);
-        run(&mut doc, Command::SetSegment { point: far, segment: None });
+        run(&mut doc, Command::SetSegment { branch: far, segment: None });
         assert!(finding(&doc, "socket_section_too_small").is_none());
-        assert_eq!(apply(&mut doc, &Command::SetSegment { point: far, segment: Some(segment("XYZ", 25)) }), Err(CoreError::InvalidValue));
+        assert_eq!(apply(&mut doc, &Command::SetSegment { branch: far, segment: Some(segment("XYZ", 25)) }), Err(CoreError::InvalidValue));
     }
 
     #[test]
@@ -1614,73 +1695,145 @@ mod tests {
     #[test]
     fn one_switch_for_two_lights_is_labelled_with_both_and_placed_once() {
         let mut doc = Document::new();
-        let c = circuit(&mut doc, child_of_new(), Some("light"));
-        run(&mut doc, Command::AddPoint { circuit: c, kind: "light".into() });
-        run(&mut doc, Command::AddPoint { circuit: c, kind: "light".into() });
-        let ids: Vec<Id> = doc.circuit(c).unwrap().points.iter().map(|p| p.id).collect();
-        let (a2, a3) = (ids[1], ids[2]);
-        run(&mut doc, Command::SetSwitchedWith { point: a3, with: Some(a2) });
-        let p3 = doc.point(a3).unwrap();
-        assert_eq!((p3.control.clone(), p3.switched_with), (None, Some(a2)), "it loses its own switch");
+        let c = circuit(&mut doc, child_of_new(), Some("control_switch"));
+        let sw = point_ids(&doc, c)[0];
+        let br = branch(&doc, sw);
+        run(&mut doc, Command::AddItem { branch: br, kind: "light".into() });
+        assert_eq!(codes(&doc), ["one_lighting_circuit"], "a switch and its light: nothing else to say");
+        run(&mut doc, Command::AddItem { branch: br, kind: "spot".into() });
+        let [_, a1, a2] = point_ids(&doc, c)[..] else { panic!() };
         let l = labels::compute(&doc);
-        assert_eq!(l.controls[&a2], "A2, A3");
-        // Two switch symbols to place instead of three; the shared one carries both numbers.
-        assert_eq!(crate::plan::wanted(&doc, Placed::Control { point: a3 }), 0);
+        // The switch takes no number; each light has its own; the switch carries both.
+        assert_eq!((l.points[&a1].as_str(), l.points[&a2].as_str(), l.points[&sw].as_str()), ("A1", "A2", "A1, A2"));
+        // One switch symbol to place, written with both numbers, on the plan and under the switch.
+        assert_eq!(crate::plan::wanted(&doc, Placed::Point { point: sw }), 1);
         let plan = crate::plan::scene(&doc, &l, &doc.floors[0]);
-        assert!(plan.to_place.iter().any(|t| t.what == Placed::Control { point: a2 } && t.label == "A2, A3"));
-        assert!(layout::unifilaire(&doc, &l).texts.iter().any(|t| t.text == "A2, A3"));
-        // No chain of shared switches, no switch shared with a socket.
-        assert_eq!(apply(&mut doc, &Command::SetSwitchedWith { point: ids[0], with: Some(a3) }), Err(CoreError::InvalidValue));
-        assert_eq!(apply(&mut doc, &Command::SetSwitchedWith { point: a2, with: Some(ids[0]) }), Err(CoreError::InvalidValue), "A2 leads A3");
-        // The shared switch goes: the link goes with it, in the same step.
-        run(&mut doc, Command::SetControl { point: a2, control: None });
-        assert_eq!(doc.point(a3).unwrap().switched_with, None);
-        // Back to a switch of its own.
-        run(&mut doc, Command::SetControl { point: a2, control: Some("switch".into()) });
-        run(&mut doc, Command::SetSwitchedWith { point: a3, with: Some(a2) });
-        run(&mut doc, Command::SetSwitchedWith { point: a3, with: None });
-        assert_eq!(doc.point(a3).unwrap().control.as_deref(), Some("switch"));
+        assert!(plan.to_place.iter().any(|t| t.what == Placed::Point { point: sw } && t.label == "A1, A2" && t.name == "kind.control_switch"));
+        assert!(plan.to_place.iter().any(|t| t.what == Placed::Point { point: a2 } && t.mention == Some("mention.spot") && t.drawing == "spot"));
+        let scene = layout::unifilaire(&doc, &l);
+        assert!(scene.texts.iter().any(|t| t.text == "A1, A2"));
+        assert!(scene.texts.iter().any(|t| t.key == Some("mention.spot")));
+        // A control is one symbol, nothing more.
+        assert_eq!(apply(&mut doc, &Command::SetQuantity { point: sw, quantity: 2 }), Err(CoreError::InvalidValue));
+        assert_eq!(apply(&mut doc, &Command::SetSideBySide { point: sw, on: true }), Err(CoreError::InvalidValue));
         assert_eq!(file::read(&file::write(&doc)).unwrap(), doc);
+    }
+
+    #[test]
+    fn a_switch_switches_the_lights_right_after_it_on_its_branch() {
+        let mut doc = Document::new();
+        let c = circuit(&mut doc, child_of_new(), Some("control_switch"));
+        let br = branch(&doc, point_ids(&doc, c)[0]);
+        for kind in ["control_detector", "light", "socket", "light"] {
+            run(&mut doc, Command::AddItem { branch: br, kind: kind.into() });
+        }
+        let [sw, det, l1, socket, l2] = point_ids(&doc, c)[..] else { panic!() };
+        let groups = doc.branch(br).unwrap().groups();
+        assert_eq!(groups.len(), 1);
+        assert_eq!((groups[0].controls.clone(), groups[0].out1.clone()), (vec![sw, det], vec![l1]), "two controls in series, one light");
+        // The socket ends the group: the light after it is switched by nothing.
+        let l = labels::compute(&doc);
+        assert_eq!((l.points[&sw].as_str(), l.points[&det].as_str(), l.points[&socket].as_str(), l.points[&l2].as_str()), ("A1", "A1", "A2", "A3"));
+        assert_eq!(finding(&doc, "light_without_switch").map(|f| f.value), Some(1));
+        // A light moved behind another switch is switched by it.
+        run(&mut doc, Command::MoveItem { point: l2, branch: br, at: 3 });
+        assert_eq!(doc.branch(br).unwrap().groups()[0].out1, vec![l1, l2]);
+        assert!(finding(&doc, "light_without_switch").is_none());
+        assert_eq!(labels::compute(&doc).points[&sw], "A1, A2");
+        // A switch with no light after it switches nothing.
+        let d0 = child(&doc);
+        let other = circuit(&mut doc, d0, Some("control_dimmer"));
+        assert!(finding(&doc, "switch_controls_nothing").is_some());
+        assert_eq!(labels::compute(&doc).points[&point_ids(&doc, other)[0]], "");
+    }
+
+    #[test]
+    fn an_appliance_after_a_socket_is_plugged_into_it() {
+        let mut doc = Document::new();
+        let c = circuit(&mut doc, child_of_new(), Some("socket"));
+        let [socket] = point_ids(&doc, c)[..] else { panic!() };
+        let target = branch(&doc, socket);
+        run(&mut doc, Command::AddItem { branch: target, kind: "oven".into() });
+        let oven = point_ids(&doc, c)[1];
+        let l = labels::compute(&doc);
+        // No number of its own, the label of its socket; one point on its dedicated circuit.
+        assert_eq!((l.points[&socket].as_str(), l.points[&oven].as_str()), ("A", "A"));
+        assert!(finding(&doc, "dedicated_not_alone").is_none());
+        assert_eq!(crate::plan::wanted(&doc, Placed::Point { point: oven }), 1, "placed, with the label of its socket");
+        // Another socket on the circuit: two points, the oven is not alone any more.
+        run(&mut doc, Command::AddBranch { circuit: c, kind: "socket".into() });
+        assert_eq!(finding(&doc, "dedicated_not_alone").map(|f| f.value), Some(2));
+        // An oven on a branch of its own is a point.
+        let d0 = child(&doc);
+        let other = circuit(&mut doc, d0, Some("oven"));
+        assert_eq!(labels::compute(&doc).points[&point_ids(&doc, other)[0]], "B");
     }
 
     #[test]
     fn a_two_way_chain_draws_and_places_each_of_its_switches() {
         let mut doc = Document::new();
-        let c = circuit(&mut doc, child_of_new(), Some("light"));
-        let p = doc.circuit(c).unwrap().points[0].id;
+        let c = circuit(&mut doc, child_of_new(), Some("control_switch"));
+        let p = doc.circuit(c).unwrap().points()[0].id;
+        let target = branch(&doc, p);
+        run(&mut doc, Command::AddItem { branch: target, kind: "light".into() });
         assert_eq!(apply(&mut doc, &Command::SetIntermediates { point: p, intermediates: 2 }), Err(CoreError::InvalidValue), "a plain switch has no chain");
-        run(&mut doc, Command::SetControl { point: p, control: Some("two_way".into()) });
+        run(&mut doc, Command::SetSwitchKind { point: p, kind: "control_two_way".into() });
         let count = |doc: &Document, key: &str| layout::unifilaire(doc, &labels::compute(doc)).symbols.iter().filter(|s| s.kind == key).count();
-        assert_eq!((count(&doc, "control_two_way"), crate::plan::wanted(&doc, Placed::Control { point: p })), (2, 2));
+        assert_eq!((count(&doc, "control_two_way"), crate::plan::wanted(&doc, Placed::Point { point: p })), (2, 2));
         run(&mut doc, Command::SetIntermediates { point: p, intermediates: 3 });
-        assert_eq!(doc.point(p).unwrap().control.as_deref(), Some("intermediate"));
         assert_eq!((count(&doc, "control_two_way"), count(&doc, "control_intermediate")), (2, 3), "E7, E9 x 3, E7");
-        assert_eq!(crate::plan::wanted(&doc, Placed::Control { point: p }), 5);
-        // Fewer intermediates take the extra symbols off the plan in the same step.
+        assert_eq!(crate::plan::wanted(&doc, Placed::Intermediate { point: p }), 3);
+        // Fewer intermediates take the extra E9 off the plan in the same step; the two E7 stay.
         let floor = doc.floors[0].id;
-        for x in 0..5 {
-            run(&mut doc, Command::Place { floor, what: Placed::Control { point: p }, x: 100 + x * 100, y: 100, angle: 0 });
+        for x in 0..2 {
+            run(&mut doc, Command::Place { floor, what: Placed::Point { point: p }, x: 100 + x * 100, y: 100, angle: 0 });
         }
-        run(&mut doc, Command::SetIntermediates { point: p, intermediates: 0 });
-        assert_eq!((doc.point(p).unwrap().control.as_deref(), crate::plan::placed(&doc, Placed::Control { point: p })), (Some("two_way"), 2));
+        for x in 0..3 {
+            run(&mut doc, Command::Place { floor, what: Placed::Intermediate { point: p }, x: 400 + x * 100, y: 100, angle: 0 });
+        }
+        let scene = crate::plan::scene(&doc, &labels::compute(&doc), &doc.floors[0]);
+        assert_eq!(scene.items.iter().filter(|i| i.drawing == "control_intermediate").count(), 3);
+        run(&mut doc, Command::SetIntermediates { point: p, intermediates: 1 });
+        assert_eq!((crate::plan::placed(&doc, Placed::Point { point: p }), crate::plan::placed(&doc, Placed::Intermediate { point: p })), (2, 1));
         assert_eq!(apply(&mut doc, &Command::SetIntermediates { point: p, intermediates: 5 }), Err(CoreError::InvalidValue));
+        // Back to a plain switch: one symbol, its intermediates gone.
+        run(&mut doc, Command::SetSwitchKind { point: p, kind: "control_switch".into() });
+        assert_eq!((doc.point(p).unwrap().intermediates, crate::plan::placed(&doc, Placed::Point { point: p }), crate::plan::placed(&doc, Placed::Intermediate { point: p })), (0, 1, 0));
+        assert_eq!(apply(&mut doc, &Command::SetSwitchKind { point: p, kind: "socket".into() }), Err(CoreError::InvalidValue));
+        let light = point_ids(&doc, c)[1];
+        assert_eq!(apply(&mut doc, &Command::SetSwitchKind { point: light, kind: "control_switch".into() }), Err(CoreError::InvalidValue));
+        assert_eq!(file::read(&file::write(&doc)).unwrap(), doc);
     }
 
     #[test]
-    fn a_double_switch_is_for_two_different_points() {
+    fn a_double_switch_has_two_outputs() {
         let mut doc = Document::new();
-        let c = circuit(&mut doc, child_of_new(), Some("light"));
-        run(&mut doc, Command::AddPoint { circuit: c, kind: "light".into() });
-        let ids: Vec<Id> = doc.circuit(c).unwrap().points.iter().map(|p| p.id).collect();
-        run(&mut doc, Command::SetControl { point: ids[0], control: Some("double".into()) });
-        assert!(finding(&doc, "double_switch_one_point").is_some());
-        run(&mut doc, Command::SetSwitchedWith { point: ids[1], with: Some(ids[0]) });
+        let c = circuit(&mut doc, child_of_new(), Some("control_double"));
+        let e6 = point_ids(&doc, c)[0];
+        let br = branch(&doc, e6);
+        run(&mut doc, Command::AddItem { branch: br, kind: "light".into() });
+        assert!(finding(&doc, "double_switch_one_point").is_some(), "nothing on its second output");
+        run(&mut doc, Command::AddItem { branch: br, kind: "light".into() });
+        run(&mut doc, Command::AddItem { branch: br, kind: "wall_light".into() });
         assert!(finding(&doc, "double_switch_one_point").is_none());
-        assert_eq!(labels::compute(&doc).controls[&ids[0]], "A1, A2");
+        let [_, a, b, w] = point_ids(&doc, c)[..] else { panic!() };
+        let g = &doc.branch(br).unwrap().groups()[0];
+        assert_eq!((g.out1.clone(), g.out2.clone()), (vec![a], vec![b, w]), "the first light on output 1 by default");
+        run(&mut doc, Command::SetSplit { point: e6, split: 2 });
+        let g = &doc.branch(br).unwrap().groups()[0];
+        assert_eq!((g.out1.clone(), g.out2.clone()), (vec![a, b], vec![w]));
+        assert_eq!(labels::compute(&doc).points[&e6], "A1, A2, A3");
+        // The second output is drawn on a line of its own.
+        let scene = layout::unifilaire(&doc, &labels::compute(&doc));
+        let y = |id: Id| scene.hits.iter().find(|h| h.target == layout::Target { t: "point", id }).unwrap().y;
+        assert_eq!((y(a), y(b), y(w) - y(a)), (y(e6), y(e6), 60.0));
+        assert_eq!(apply(&mut doc, &Command::SetSplit { point: e6, split: 0 }), Err(CoreError::InvalidValue));
+        assert_eq!(apply(&mut doc, &Command::SetSplit { point: a, split: 1 }), Err(CoreError::InvalidValue));
+        assert_eq!(file::read(&file::write(&doc)).unwrap(), doc);
     }
 
     fn point_ids(doc: &Document, c: Id) -> Vec<Id> {
-        doc.circuit(c).unwrap().points.iter().map(|p| p.id).collect()
+        doc.circuit(c).unwrap().points().into_iter().map(|p| p.id).collect()
     }
 
     fn circuit_ids(doc: &Document) -> Vec<Id> {
@@ -1691,14 +1844,15 @@ mod tests {
     fn a_duplicated_circuit_follows_its_original_with_new_points_still_to_place() {
         let mut doc = Document::new();
         let d = child(&doc);
-        let a = circuit(&mut doc, d, Some("light"));
-        run(&mut doc, Command::AddPoint { circuit: a, kind: "light".into() });
-        run(&mut doc, Command::AddPoint { circuit: a, kind: "socket".into() });
+        let a = circuit(&mut doc, d, Some("control_switch"));
+        let br = branch(&doc, point_ids(&doc, a)[0]);
+        run(&mut doc, Command::AddItem { branch: br, kind: "light".into() });
+        run(&mut doc, Command::AddBranch { circuit: a, kind: "socket".into() });
         run(&mut doc, Command::RenameCircuit { circuit: a, name: "Salon".into() });
         run(&mut doc, Command::SetBreaker { circuit: a, amps: 16 });
         let ids = point_ids(&doc, a);
-        run(&mut doc, Command::SetSwitchedWith { point: ids[1], with: Some(ids[0]) });
-        run(&mut doc, Command::SetSegment { point: ids[2], segment: Some(segment("XVB", 25)) });
+        let target = branch(&doc, ids[2]);
+        run(&mut doc, Command::SetSegment { branch: target, segment: Some(segment("XVB", 25)) });
         let b = circuit(&mut doc, d, Some("socket"));
         let floor = doc.floors[0].id;
         run(&mut doc, Command::Place { floor, what: Placed::Point { point: ids[0] }, x: 100, y: 100, angle: 0 });
@@ -1709,14 +1863,15 @@ mod tests {
         assert_eq!((order[0], order[2]), (a, b), "the copy comes right after its original");
         let copy = doc.circuit(order[1]).unwrap().clone();
         let original = doc.circuit(a).unwrap();
-        assert_eq!((copy.name.as_str(), copy.breaker_a, copy.differential, copy.points.len()), ("Salon", 16, d, 3));
-        assert!(copy.points.iter().all(|p| !ids.contains(&p.id)), "new identifiers");
-        assert_eq!(copy.points[1].switched_with, Some(copy.points[0].id), "switched with its own copy");
-        assert_eq!(copy.points[2].segment, original.points[2].segment);
+        assert_eq!((copy.name.as_str(), copy.breaker_a, copy.differential, copy.points().len(), copy.branches.len()), ("Salon", 16, d, 3, 2));
+        assert!(copy.points().into_iter().all(|p| !ids.contains(&p.id)), "new identifiers");
+        assert!(copy.branches.iter().all(|b| original.branches.iter().all(|o| o.id != b.id)));
+        assert_eq!(copy.branches[1].segment, original.branches[1].segment);
         let l = labels::compute(&doc);
         assert_eq!((l.circuits[&a].as_str(), l.circuits[&copy.id].as_str(), l.circuits[&b].as_str()), ("A", "B", "C"));
+        assert_eq!(l.points[&copy.points()[0].id], "B1", "the copy of the switch switches the copy of the light");
         assert_eq!(doc.floors[0].placements.len(), placed, "nothing of the copy on the plan yet");
-        assert_eq!(crate::plan::placed(&doc, Placed::Point { point: copy.points[0].id }), 0);
+        assert_eq!(crate::plan::placed(&doc, Placed::Point { point: copy.points()[0].id }), 0);
         assert_eq!(file::read(&file::write(&doc)).unwrap(), doc);
         // A feed is not copied: it would feed the same board twice.
         let (feed, _) = sub_board(&mut doc, d, "Garage");
@@ -1724,59 +1879,99 @@ mod tests {
     }
 
     #[test]
-    fn a_point_moves_within_its_circuit_and_takes_its_new_number() {
+    fn a_branch_moves_within_its_circuit_and_its_points_take_their_new_numbers() {
         let mut doc = Document::new();
         let c = circuit(&mut doc, child_of_new(), Some("light"));
-        run(&mut doc, Command::AddPoint { circuit: c, kind: "socket".into() });
+        run(&mut doc, Command::AddBranch { circuit: c, kind: "socket".into() });
         let [light, socket] = point_ids(&doc, c)[..] else { panic!() };
-        run(&mut doc, Command::SetSegment { point: socket, segment: Some(segment("XVB", 25)) });
+        let sb = branch(&doc, socket);
+        run(&mut doc, Command::SetSegment { branch: sb, segment: Some(segment("XVB", 25)) });
         let floor = doc.floors[0].id;
         run(&mut doc, Command::Place { floor, what: Placed::Point { point: socket }, x: 100, y: 100, angle: 0 });
         // The socket before the light.
-        run(&mut doc, Command::MovePoint { point: socket, circuit: c, at: 0 });
+        run(&mut doc, Command::MoveBranch { branch: sb, circuit: c, at: 0 });
         assert_eq!(point_ids(&doc, c), [socket, light]);
         let l = labels::compute(&doc);
         assert_eq!((l.points[&socket].as_str(), l.points[&light].as_str()), ("A1", "A2"));
-        assert!(doc.point(socket).unwrap().segment.is_some(), "its own cable goes with it");
+        assert!(doc.branch(sb).unwrap().segment.is_some(), "its own cable goes with it");
         assert_eq!(crate::plan::placed(&doc, Placed::Point { point: socket }), 1, "still on the plan");
-        // Down again: "before the point at 2" is after the light. Its own place is no move at all.
-        run(&mut doc, Command::MovePoint { point: socket, circuit: c, at: 2 });
+        // Down again: "before the branch at 2" is after the light. Its own place is no move at all.
+        run(&mut doc, Command::MoveBranch { branch: sb, circuit: c, at: 2 });
         assert_eq!(point_ids(&doc, c), [light, socket]);
-        run(&mut doc, Command::MovePoint { point: socket, circuit: c, at: 1 });
+        run(&mut doc, Command::MoveBranch { branch: sb, circuit: c, at: 1 });
         assert_eq!(point_ids(&doc, c), [light, socket]);
-        assert_eq!(apply(&mut doc, &Command::MovePoint { point: socket, circuit: c, at: 3 }), Err(CoreError::InvalidValue));
+        assert_eq!(apply(&mut doc, &Command::MoveBranch { branch: sb, circuit: c, at: 3 }), Err(CoreError::InvalidValue));
+        assert_eq!(apply(&mut doc, &Command::MoveBranch { branch: 9_999, circuit: c, at: 0 }), Err(CoreError::UnknownBranch));
     }
 
     #[test]
-    fn a_point_moves_to_another_circuit_but_never_onto_a_feed() {
+    fn elements_move_between_branches_and_an_emptied_branch_goes() {
         let mut doc = Document::new();
         let d = child(&doc);
-        let a = circuit(&mut doc, d, Some("light"));
-        run(&mut doc, Command::AddPoint { circuit: a, kind: "light".into() });
-        run(&mut doc, Command::AddPoint { circuit: a, kind: "light".into() });
-        let ids = point_ids(&doc, a);
-        run(&mut doc, Command::SetSwitchedWith { point: ids[1], with: Some(ids[0]) });
-        run(&mut doc, Command::SetSwitchedWith { point: ids[2], with: Some(ids[0]) });
+        let a = circuit(&mut doc, d, Some("control_switch"));
+        let br = branch(&doc, point_ids(&doc, a)[0]);
+        run(&mut doc, Command::AddItem { branch: br, kind: "light".into() });
+        run(&mut doc, Command::AddBranch { circuit: a, kind: "light".into() });
+        let [sw, l1, l2] = point_ids(&doc, a)[..] else { panic!() };
+        // Onto the switch's branch, after its light: one branch left.
+        run(&mut doc, Command::MoveItem { point: l2, branch: br, at: 2 });
+        assert_eq!(shape(&doc, a), vec![vec![sw, l1, l2]]);
+        // Inserted before the switch: it is not switched any more.
+        run(&mut doc, Command::MoveItem { point: l2, branch: br, at: 0 });
+        assert_eq!(shape(&doc, a), vec![vec![l2, sw, l1]]);
+        assert!(finding(&doc, "light_without_switch").is_some());
+        // Taken out on a branch of its own, in another circuit; then back.
         let b = circuit(&mut doc, d, Some("socket"));
-        // The light that leads the shared switch leaves: the lights it switched get a switch of their own.
-        run(&mut doc, Command::MovePoint { point: ids[0], circuit: b, at: 1 });
-        assert_eq!(point_ids(&doc, a), [ids[1], ids[2]]);
-        assert_eq!(point_ids(&doc, b)[1], ids[0]);
-        for p in [ids[1], ids[2]] {
-            let p = doc.point(p).unwrap();
-            assert_eq!((p.switched_with, p.control.as_deref()), (None, Some("switch")));
+        run(&mut doc, Command::DetachItem { point: l2, circuit: b, at: 0 });
+        assert_eq!((shape(&doc, a), shape(&doc, b)[0].clone()), (vec![vec![sw, l1]], vec![l2]));
+        run(&mut doc, Command::DetachItem { point: l2, circuit: b, at: 2 });
+        assert_eq!(shape(&doc, b)[1], vec![l2], "its emptied branch went first: the last place");
+        run(&mut doc, Command::MoveItem { point: l2, branch: br, at: 2 });
+        assert_eq!(shape(&doc, b).len(), 1, "its branch, left empty, went in the same step");
+        // Its own place is no move at all; a full branch takes nothing more.
+        run(&mut doc, Command::MoveItem { point: l2, branch: br, at: 3 });
+        assert_eq!(shape(&doc, a), vec![vec![sw, l1, l2]]);
+        for _ in 0..5 {
+            run(&mut doc, Command::AddItem { branch: br, kind: "light".into() });
         }
-        // A light switched by another one leaves with a switch of its own too.
-        run(&mut doc, Command::SetSwitchedWith { point: ids[2], with: Some(ids[1]) });
-        run(&mut doc, Command::MovePoint { point: ids[2], circuit: b, at: 0 });
-        let moved = doc.point(ids[2]).unwrap();
-        assert_eq!((moved.switched_with, moved.control.as_deref()), (None, Some("switch")));
-        assert!(codes(&doc).is_empty(), "{:?}", codes(&doc));
+        assert_eq!(apply(&mut doc, &Command::AddItem { branch: br, kind: "light".into() }), Err(CoreError::BranchFull));
+        let socket = shape(&doc, b)[0][0];
+        assert_eq!(apply(&mut doc, &Command::MoveItem { point: socket, branch: br, at: 0 }), Err(CoreError::BranchFull));
+        // Never onto a feed.
         let (feed, _) = sub_board(&mut doc, d, "Garage");
-        let before = doc.clone();
-        assert_eq!(apply(&mut doc, &Command::MovePoint { point: ids[1], circuit: feed, at: 0 }), Err(CoreError::BoardInUse));
-        assert_eq!(apply(&mut before.clone(), &Command::MovePoint { point: 9_999, circuit: b, at: 0 }), Err(CoreError::UnknownPoint));
-        assert_eq!(file::read(&file::write(&before)).unwrap(), before);
+        assert_eq!(apply(&mut doc, &Command::DetachItem { point: l1, circuit: feed, at: 0 }), Err(CoreError::BoardInUse));
+        assert_eq!(apply(&mut doc, &Command::MoveBranch { branch: br, circuit: feed, at: 0 }), Err(CoreError::BoardInUse));
+        // Removing the last element removes its branch.
+        run(&mut doc, Command::RemoveItem { point: socket });
+        assert!(doc.circuit(b).unwrap().is_empty());
+        assert_eq!(file::read(&file::write(&doc)).unwrap(), doc);
+    }
+
+    #[test]
+    fn a_branch_is_duplicated_and_removed_whole() {
+        let mut doc = Document::new();
+        let c = circuit(&mut doc, child_of_new(), Some("control_switch"));
+        let br = branch(&doc, point_ids(&doc, c)[0]);
+        run(&mut doc, Command::AddItem { branch: br, kind: "light".into() });
+        run(&mut doc, Command::SetDevice { branch: br, device: Some("timer".into()) });
+        run(&mut doc, Command::DuplicateBranch { branch: br });
+        let copy = doc.circuit(c).unwrap().branches[1].clone();
+        assert_eq!((copy.items.len(), copy.device.as_deref()), (2, Some("timer")));
+        assert_ne!(copy.id, br);
+        assert!(finding(&doc, "device_needs_pushbuttons").is_some(), "a timer is driven by push-buttons");
+        let sw = copy.items[0].id;
+        run(&mut doc, Command::SetSwitchKind { point: sw, kind: "control_pushbutton".into() });
+        run(&mut doc, Command::SetButtons { point: sw, buttons: 3 });
+        assert_eq!(apply(&mut doc, &Command::SetButtons { point: copy.items[1].id, buttons: 3 }), Err(CoreError::InvalidValue));
+        run(&mut doc, Command::RemoveBranch { branch: br });
+        assert_eq!(doc.circuit(c).unwrap().branches.len(), 1);
+        assert!(finding(&doc, "device_needs_pushbuttons").is_none());
+        // A timer drives lights only.
+        run(&mut doc, Command::AddBranch { circuit: c, kind: "socket".into() });
+        let sb = doc.circuit(c).unwrap().branches[1].id;
+        assert_eq!(apply(&mut doc, &Command::SetDevice { branch: sb, device: Some("timer".into()) }), Err(CoreError::InvalidValue));
+        run(&mut doc, Command::SetDevice { branch: sb, device: Some("contactor".into()) });
+        assert_eq!(file::read(&file::write(&doc)).unwrap(), doc);
     }
 
     #[test]
@@ -1816,7 +2011,7 @@ mod tests {
         let b = circuit(&mut doc, d, Some("socket"));
         run(&mut doc, Command::InsertCircuit { differential: d, at: 1 });
         let new = circuit_ids(&doc)[1];
-        assert!(new != a && new != b && doc.circuit(new).unwrap().points.is_empty());
+        assert!(new != a && new != b && doc.circuit(new).unwrap().is_empty());
         assert_eq!(circuit_ids(&doc), [a, new, b]);
         run(&mut doc, Command::InsertCircuit { differential: d, at: 0 });
         assert_eq!(circuit_ids(&doc)[1..], [a, new, b]);
@@ -1910,8 +2105,8 @@ mod tests {
         let child = doc.differentials[1].id;
         run(&mut doc, Command::AddCircuit { differential: child });
         let c = doc.circuits[0].id;
-        run(&mut doc, Command::AddPoint { circuit: c, kind: "light".into() });
-        let light = doc.circuits[0].points[0].id;
+        run(&mut doc, Command::AddBranch { circuit: c, kind: "light".into() });
+        let light = doc.circuits[0].points()[0].id;
         run(&mut doc, Command::SetQuantity { point: light, quantity: 3 });
         let ground = doc.floors[0].id;
         run(&mut doc, Command::AddWall { floor: ground, x1: 0, y1: 0, x2: 400, y2: 0, kind: WallKind::Partition });

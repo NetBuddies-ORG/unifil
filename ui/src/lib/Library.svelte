@@ -4,11 +4,10 @@
   // Un symbole se glisse sur le schéma ; un clic l'ajoute à l'endroit sélectionné.
   import { t } from './i18n';
   import { symbolSvg } from './symbols.svelte';
-  import type { Control, Device, Kind } from './types';
+  import type { Device, Kind } from './types';
 
-  let { catalog, controls, devices, onpick, ondragstart, oncollapse }: {
+  let { catalog, devices, onpick, ondragstart, oncollapse }: {
     catalog: Kind[];
-    controls: Control[];
     devices: Device[];
     onpick: (key: string) => void;
     ondragstart: (key: string, event: PointerEvent) => void;
@@ -16,20 +15,20 @@
     oncollapse: () => void;
   } = $props();
 
-  const CATEGORIES = ['protection', 'sockets', 'lighting', 'controls', 'kitchen', 'heating', 'energy', 'board', 'other'];
+  const CATEGORIES = ['protection', 'sockets', 'lighting', 'switches', 'kitchen', 'heating', 'energy', 'board', 'other'];
   let query = $state('');
   /** La famille affichée : toujours une, jamais toutes repliées. */
   let open = $state('sockets');
 
   const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
-  // Les clés des commandes et des appareils de tableau portent un préfixe, comme leurs symboles.
+  // Les commandes (interrupteurs…) sont des éléments du catalogue (catégorie `switches`) ; les appareils de tableau
+  // portent le préfixe de leur symbole.
   function keysOf(category: string): string[] {
     if (category === 'protection') return ['differential', 'circuit', 'surge_arrester'];
-    if (category === 'controls') return controls.map((c) => 'control_' + c.key);
     if (category === 'board') return devices.map((d) => 'device_' + d.key);
     return catalog.filter((k) => k.category === category).map((k) => k.key);
   }
-  const NOTES: Record<string, string> = { controls: 'library.noteControls', board: 'library.noteBoard' };
+  const NOTES: Record<string, string> = { switches: 'library.noteControls', board: 'library.noteBoard' };
   const all = $derived(CATEGORIES.flatMap(keysOf));
   const hits = $derived(query.trim() ? all.filter((key) => norm(t('kind.' + key)).includes(norm(query.trim()))) : []);
 </script>

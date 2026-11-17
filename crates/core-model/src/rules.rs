@@ -117,6 +117,7 @@ pub const REFERENCE: Reference = Reference {
 /// An entry that was not read in the official text stays `verified: false` and says so on screen; the summaries
 /// (`change.*` texts) only say what was read.
 pub const CHANGES: &[Change] = &[
+    Change { key: "unifil_branches", kind: "unifil", date: "2026-11-17", in_force: None, reference: "3.1.2.1 a, 3.1.2.2 a, 5.3.5.2 b, tableau 2.23 E", source: "Unifil", url: "", verified: true, rule: None },
     Change { key: "unifil_address", kind: "unifil", date: "2026-11-11", in_force: None, reference: "3.1.2.1 a", source: "Unifil", url: "", verified: true, rule: Some("title_block") },
     Change { key: "unifil_switches", kind: "unifil", date: "2026-11-11", in_force: None, reference: "3.1.2.1 a, 3.1.2.3 a, tableau 2.23 E", source: "Unifil", url: "", verified: true, rule: None },
     Change { key: "unifil_cables", kind: "unifil", date: "2026-11-11", in_force: None, reference: "4.4.1.4, 5.2.1.2, 5.2.7.2, 5.4.3.6", source: "Unifil", url: "", verified: true, rule: Some("missing_protective_conductor") },
@@ -206,13 +207,17 @@ pub fn of_the_dossier(code: &str) -> bool {
     code.starts_with("missing_") || code == "points_to_place"
 }
 
+/// Kinds of every element of the circuit, appliances plugged into a socket included: a washing machine on a
+/// socket still needs its 30 mA and its own circuit.
 fn kinds(c: &Circuit) -> impl Iterator<Item = &'static Kind> + '_ {
-    c.points.iter().filter_map(|p| catalog::kind(&p.kind))
+    c.items().filter_map(|p| catalog::kind(&p.kind))
 }
 
-/// Points that draw current: sockets, lights, appliances. Junction boxes and data outlets never count.
+/// Points that draw current, one per number: sockets, lights, appliances. Junction boxes and data outlets never
+/// count; neither do controls (a light with its switch is one point) nor an appliance plugged into a socket (the
+/// socket counts).
 fn loads(c: &Circuit) -> impl Iterator<Item = (&Point, &'static Kind)> + '_ {
-    c.points.iter().filter_map(|p| catalog::kind(&p.kind).map(|k| (p, k))).filter(|(_, k)| !k.passive)
+    c.loads().filter_map(|p| catalog::kind(&p.kind).map(|k| (p, k))).filter(|(_, k)| !k.passive)
 }
 
 pub fn check(doc: &Document) -> Vec<Finding> {
@@ -310,7 +315,7 @@ pub fn check(doc: &Document) -> Vec<Finding> {
     // separation transformer. The model knows neither exception, and the general symbol (F1) does not say the
     // socket has no earth: a warning, counted once per circuit. Data sockets are not concerned.
     for c in &doc.circuits {
-        let bare: u32 = c.points.iter().filter(|p| catalog::kind(&p.kind).is_some_and(|k| k.socket) && !p.earth).map(|p| p.quantity).sum();
+        let bare: u32 = c.items().filter(|p| catalog::kind(&p.kind).is_some_and(|k| k.socket) && !p.earth).map(|p| p.quantity).sum();
         if bare > 0 {
             warnings.push(Finding { severity: Severity::Warning, code: "socket_without_earth", reference: "5.3.5.2 b", verified: true, circuit: Some(c.id), differential: None, value: bare, limit: 0 });
         }
@@ -331,16 +336,28 @@ pub fn check(doc: &Document) -> Vec<Finding> {
     // Consistency checks of the drawing. They are not RGIE rules: no article, `verified: false`, shown as warnings.
     for c in &doc.circuits {
         let warn = |code: &'static str| Finding { severity: Severity::Warning, code, reference: "", verified: false, circuit: Some(c.id), differential: None, value: 0, limit: 0 };
-        if c.points.iter().any(|p| p.device.as_deref().and_then(catalog::device).is_some_and(|d| d.light_only) && p.control.as_deref() != Some("pushbutton")) {
+        if c.branches.iter().any(|b| b.device.as_deref().and_then(catalog::device).is_some_and(|d| d.light_only) && !b.items.iter().any(|p| p.kind == "control_pushbutton")) {
             out.push(warn("device_needs_pushbuttons"));
         }
         if c.cable == "VOB" && !catalog::laying(&c.laying).is_some_and(|l| l.conduit) {
             out.push(warn("wires_need_conduit"));
         }
-        // Table 2.23 E: a double switch switches two circuits separately, so two different points. Drawn on one point
-        // that no other point shares, it switches one group only.
-        if c.points.iter().any(|p| p.control.as_deref() == Some("double") && !c.points.iter().any(|x| x.switched_with == Some(p.id))) {
+        // Table 2.23 E: a double switch switches two circuits separately: something on each of its two outputs.
+        let groups: Vec<Group> = c.branches.iter().flat_map(Branch::groups).collect();
+        let double = |g: &Group| g.controls.iter().any(|id| c.items().any(|p| p.id == *id && p.kind == "control_double"));
+        if groups.iter().any(|g| double(g) && g.out2.is_empty()) {
             out.push(warn("double_switch_one_point"));
+        }
+        // A control followed by no light on its branch switches nothing (a socket or an appliance ends what it
+        // switches).
+        if groups.iter().any(|g| g.out1.is_empty()) {
+            out.push(warn("switch_controls_nothing"));
+        }
+        // A light with no control before it on its branch (3.1.2.2 a asks the switches on the diagram).
+        let switched: Vec<Id> = groups.iter().flat_map(|g| g.lights().copied().collect::<Vec<_>>()).collect();
+        let bare = c.loads().filter(|p| p.is_light() && !switched.contains(&p.id)).count() as u32;
+        if bare > 0 {
+            out.push(Finding { value: bare, ..warn("light_without_switch") });
         }
         // Fewer conductors than the circuit's live conductors, plus its protective conductor.
         if let Some(n) = c.conductors {
@@ -379,7 +396,7 @@ pub fn check(doc: &Document) -> Vec<Finding> {
     // appliances and the junction boxes named on the single-line diagram. The dossier can still be written while
     // some are missing (an existing project keeps working): a warning that counts what is left to place.
     let to_place = plan::remaining(doc);
-    if to_place > 0 && doc.circuits.iter().any(|c| !c.points.is_empty()) {
+    if to_place > 0 && doc.circuits.iter().any(|c| !c.is_empty()) {
         out.push(Finding { severity: Severity::Warning, code: "points_to_place", reference: "3.1.2.3 a", verified: true, circuit: None, differential: None, value: to_place, limit: 0 });
     }
     // 5.3.5.2 b: at least two separate lighting circuits "pour les unités d'habitation qui comprennent plus de deux
@@ -405,10 +422,10 @@ mod tests {
         let child = d.differentials[1].id;
         apply(&mut d, &Command::AddCircuit { differential: child }).unwrap();
         let c = d.circuits[0].id;
-        apply(&mut d, &Command::AddPoint { circuit: c, kind: "socket".into() }).unwrap();
+        apply(&mut d, &Command::AddBranch { circuit: c, kind: "socket".into() }).unwrap();
         // The socket and the board.
         assert_eq!(to_place(&d), Some((Severity::Warning, 2, "3.1.2.3 a")));
-        let (floor, point) = (d.floors[0].id, d.circuits[0].points[0].id);
+        let (floor, point) = (d.floors[0].id, d.circuits[0].points()[0].id);
         apply(&mut d, &Command::Place { floor, what: Placed::Point { point }, x: 100, y: 100, angle: 0 }).unwrap();
         let board = d.main_board();
         apply(&mut d, &Command::Place { floor, what: Placed::Board { board }, x: 300, y: 100, angle: 0 }).unwrap();
@@ -436,7 +453,7 @@ mod tests {
             for (kind, quantity) in *points {
                 let mut p = Point::new(doc.fresh_id(), kind);
                 p.quantity = *quantity;
-                c.points.push(p);
+                c.push_alone(p);
             }
             doc.circuits.push(c);
         }
@@ -529,13 +546,13 @@ mod tests {
         let mut d = Document::new();
         let child = d.differentials[1].id;
         let mut c = Circuit::new(10, child);
-        c.points.push(Point::new(11, "socket"));
-        c.points.push(Point::new(12, "data_socket"));
+        c.push_alone(Point::new(11, "socket"));
+        c.push_alone(Point::new(12, "data_socket"));
         d.circuits.push(c);
         let earth = |d: &Document| check(d).into_iter().find(|f| f.code == "socket_without_earth").map(|f| (f.severity, f.value, f.reference, f.verified));
         assert_eq!(earth(&d), None);
-        d.circuits[0].points[0].earth = false;
-        d.circuits[0].points[0].quantity = 3;
+        d.circuits[0].branches[0].items[0].earth = false;
+        d.circuits[0].branches[0].items[0].quantity = 3;
         assert_eq!(earth(&d), Some((Severity::Warning, 3, "5.3.5.2 b", true)));
         assert_eq!(check(&d).iter().filter(|f| f.code == "socket_without_earth").count(), 1);
     }

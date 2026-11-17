@@ -8,6 +8,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::catalog;
 use crate::command::{apply, Command, CoreError};
 use crate::dossier::{tr, Texts};
 use crate::model::{DifferentialType, Document, Network};
@@ -193,9 +194,14 @@ pub fn build(doc: &mut Document, key: &str, texts: &Texts) -> Result<(), CoreErr
         }
         for (kind, n, quantity) in circuit.points {
             for _ in 0..*n {
-                run(doc, Command::AddPoint { circuit: id, kind: (*kind).into() })?;
+                // Each point on a branch of its own; a light with its switch before it.
+                run(doc, Command::AddBranch { circuit: id, kind: (*kind).into() })?;
+                let branch = doc.circuits.last().and_then(|c| c.branches.last()).map(|b| b.id).ok_or(CoreError::UnknownBranch)?;
+                let point = doc.branch(branch).and_then(|b| b.items.last()).map(|p| p.id).ok_or(CoreError::UnknownPoint)?;
+                if catalog::kind(kind).is_some_and(|k| k.light) {
+                    run(doc, Command::InsertItem { branch, kind: "control_switch".into(), at: 0 })?;
+                }
                 if *quantity > 1 {
-                    let point = doc.circuits.last().and_then(|c| c.points.last()).map(|p| p.id).ok_or(CoreError::UnknownPoint)?;
                     run(doc, Command::SetQuantity { point, quantity: *quantity })?;
                 }
             }
@@ -211,7 +217,7 @@ pub fn build(doc: &mut Document, key: &str, texts: &Texts) -> Result<(), CoreErr
 
 /// The built-in templates, then the personal ones in the order the shell gave them.
 pub fn infos(personal: &[Stored]) -> Vec<Info> {
-    let points = |doc: &Document| doc.circuits.iter().map(|c| c.points.len() as u32).sum();
+    let points = |doc: &Document| doc.circuits.iter().map(|c| c.loads().count() as u32).sum();
     let builtin = TEMPLATES.iter().map(|t| {
         let mut doc = Document::new();
         let _ = build(&mut doc, t.key, &Texts::new());

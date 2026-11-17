@@ -59,7 +59,7 @@ mod tests {
         let child = doc.differentials[1].id;
         let mut c = crate::model::Circuit::new(10, child);
         c.name = String::from("<b>Cuisine</b>");
-        c.points.push(crate::model::Point::new(11, "socket"));
+        c.push_alone(crate::model::Point::new(11, "socket"));
         doc.circuits.push(c);
         let svg = svg(&doc);
         assert!(svg.starts_with("<svg xmlns=") && svg.ends_with("</svg>"));

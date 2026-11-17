@@ -142,8 +142,7 @@ pub fn mount(doc: &Document, what: Placed) -> Option<Mount> {
     let (turn, offset_cm) = match what {
         // From the face of the wall: the distances from the axis of a 15 cm wall, as before format 14, less 7.5 cm.
         Placed::Board { .. } => (0, 13),
-        // Away from the wall by its own size: a switch is read next to the door, not on the wall line.
-        Placed::Control { .. } => (0, 31),
+        Placed::Intermediate { .. } => return kind_mount("control_two_way"),
         Placed::Point { point } => return kind_mount(&doc.point(point)?.kind),
     };
     Some(Mount { turn, offset_cm })
@@ -157,6 +156,8 @@ pub fn kind_mount(kind: &str) -> Option<Mount> {
         "socket" => (0, 17),
         "data_socket" => (90, 21),
         "wall_light" => (270, 19),
+        // Away from the wall by its own size: a switch is read next to the door, not on the wall line.
+        k if catalog::kind(k).is_some_and(|k| k.switch) => (0, 31),
         _ => return None,
     };
     Some(Mount { turn, offset_cm })
@@ -179,18 +180,9 @@ pub fn length_cm(x1: i32, y1: i32, x2: i32, y2: i32) -> u32 {
 pub fn wanted(doc: &Document, what: Placed) -> u32 {
     match what {
         Placed::Board { board } => u32::from(doc.board(board).is_some()),
-        Placed::Point { point } => doc.point(point).filter(|p| catalog::kind(&p.kind).is_some()).map_or(0, |p| p.quantity),
-        Placed::Control { point } => doc
-            .point(point)
-            .filter(|p| catalog::kind(&p.kind).is_some_and(|k| k.light))
-            .and_then(|p| p.control.as_deref().and_then(catalog::control).map(|c| control_symbols(c, p)))
-            .unwrap_or(0),
+        Placed::Point { point } => doc.point(point).filter(|p| catalog::kind(&p.kind).is_some()).map_or(0, |p| if p.is_control() { catalog::control_symbols(&p.kind) } else { p.quantity }),
+        Placed::Intermediate { point } => doc.point(point).filter(|p| p.kind == "control_two_way").map_or(0, |p| p.intermediates as u32),
     }
-}
-
-/// Switches a light's control puts on the plan: a two-way chain has its two two-way switches and its intermediates.
-pub fn control_symbols(c: &catalog::Control, p: &crate::model::Point) -> u32 {
-    if c.key == "intermediate" { 2 + p.intermediates as u32 } else { c.symbols as u32 }
 }
 
 /// How many symbols of `what` are on the plan, all levels together.
@@ -286,6 +278,9 @@ pub struct ItemView {
     /// Degrees, clockwise, around its centre.
     pub angle: u16,
     pub mount: Option<Mount>,
+    /// Text key of a word written by the symbol (`catalog::mention`): "spot".
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mention: Option<&'static str>,
     /// Where the label is written, from the centre, in symbol sizes, and how it is anchored there
     /// (`start`, `middle`, `end`): away from the wall for what hangs on one.
     pub label_at: [f32; 2],
@@ -650,6 +645,9 @@ pub struct ToPlace {
     pub label: String,
     /// Text key of its name: `kind.<key>`, or `plan.board`.
     pub name: String,
+    /// Text key of a word written by the symbol (`catalog::mention`): "spot".
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mention: Option<&'static str>,
     pub remaining: u32,
     pub total: u32,
     pub mount: Option<Mount>,
@@ -701,18 +699,21 @@ fn drawing(doc: &Document, what: Placed) -> (String, String) {
             }
             None => (String::from("appliance"), String::from("kind.appliance")),
         },
-        Placed::Control { point } => {
-            let key = doc.point(point).and_then(|p| p.control.clone()).unwrap_or_else(|| String::from("switch"));
-            (format!("control_{key}"), format!("kind.control_{key}"))
-        }
+        Placed::Intermediate { .. } => (String::from("control_intermediate"), String::from("kind.control_intermediate")),
+    }
+}
+
+fn mention(doc: &Document, what: Placed) -> Option<&'static str> {
+    match what {
+        Placed::Point { point } => doc.point(point).and_then(|p| catalog::mention(&p.kind)),
+        _ => None,
     }
 }
 
 fn label(labels: &Labels, what: Placed) -> String {
     match what {
         Placed::Board { board } => labels.boards.get(&board).cloned().unwrap_or_default(),
-        Placed::Point { point } => labels.points.get(&point).cloned().unwrap_or_default(),
-        Placed::Control { point } => labels.controls.get(&point).or_else(|| labels.points.get(&point)).cloned().unwrap_or_default(),
+        Placed::Point { point } | Placed::Intermediate { point } => labels.points.get(&point).cloned().unwrap_or_default(),
     }
 }
 
@@ -720,10 +721,10 @@ fn label(labels: &Labels, what: Placed) -> String {
 pub fn everything(doc: &Document) -> Vec<Placed> {
     let mut out: Vec<Placed> = doc.ordered_boards().iter().map(|b| Placed::Board { board: b.id }).collect();
     for c in doc.ordered_circuits() {
-        for p in &c.points {
+        for p in c.items() {
             out.push(Placed::Point { point: p.id });
-            if wanted(doc, Placed::Control { point: p.id }) > 0 {
-                out.push(Placed::Control { point: p.id });
+            if wanted(doc, Placed::Intermediate { point: p.id }) > 0 {
+                out.push(Placed::Intermediate { point: p.id });
             }
         }
     }
@@ -807,7 +808,7 @@ pub fn scene(doc: &Document, labels: &Labels, floor: &Floor) -> PlanScene {
             let (drawing, name) = drawing(doc, p.what);
             let mount = mount(doc, p.what);
             let (label_at, label_anchor) = label_place(mount, p.angle);
-            ItemView { id: p.id, what: p.what, x: p.x, y: p.y, drawing, label: label(labels, p.what), name, angle: p.angle, mount, label_at, label_anchor }
+            ItemView { id: p.id, what: p.what, x: p.x, y: p.y, drawing, label: label(labels, p.what), name, angle: p.angle, mount, mention: mention(doc, p.what), label_at, label_anchor }
         })
         .collect();
     let to_place: Vec<ToPlace> = everything(doc)
@@ -816,7 +817,7 @@ pub fn scene(doc: &Document, labels: &Labels, floor: &Floor) -> PlanScene {
             let total = wanted(doc, what);
             let remaining = total.saturating_sub(placed(doc, what));
             let (drawing, name) = drawing(doc, what);
-            (remaining > 0).then(|| ToPlace { what, drawing, label: label(labels, what), name, remaining, total, mount: mount(doc, what) })
+            (remaining > 0).then(|| ToPlace { what, drawing, label: label(labels, what), name, mention: mention(doc, what), remaining, total, mount: mount(doc, what) })
         })
         .collect();
     PlanScene {
@@ -848,10 +849,17 @@ mod tests {
         let child = doc.differentials[1].id;
         apply(&mut doc, &Command::AddCircuit { differential: child }).unwrap();
         let c = doc.circuits[0].id;
-        apply(&mut doc, &Command::AddPoint { circuit: c, kind: "light".into() }).unwrap();
-        let p = doc.circuits[0].points[0].id;
+        apply(&mut doc, &Command::AddBranch { circuit: c, kind: "control_switch".into() }).unwrap();
+        let b = doc.circuits[0].branches[0].id;
+        apply(&mut doc, &Command::AddItem { branch: b, kind: "light".into() }).unwrap();
+        let p = doc.circuits[0].points()[1].id;
         let floor = doc.floors[0].id;
         (doc, p, floor)
+    }
+
+    /// The switch before the light of `doc_with_light`.
+    fn switch(doc: &Document) -> Id {
+        doc.circuits[0].points()[0].id
     }
 
     #[test]
@@ -859,7 +867,7 @@ mod tests {
         let (mut doc, p, floor) = doc_with_light();
         apply(&mut doc, &Command::SetQuantity { point: p, quantity: 3 }).unwrap();
         let what = Placed::Point { point: p };
-        assert_eq!((wanted(&doc, what), wanted(&doc, Placed::Control { point: p })), (3, 1));
+        assert_eq!((wanted(&doc, what), wanted(&doc, Placed::Point { point: switch(&doc) })), (3, 1));
         // Board, three lights, one switch.
         assert_eq!(remaining(&doc), 5);
         for i in 0..3 {
@@ -881,13 +889,14 @@ mod tests {
         for x in [100, 200] {
             apply(&mut doc, &Command::Place { floor, what: Placed::Point { point: p }, x, y: 100, angle: 0 }).unwrap();
         }
-        apply(&mut doc, &Command::Place { floor, what: Placed::Control { point: p }, x: 300, y: 100, angle: 0 }).unwrap();
+        let sw = switch(&doc);
+        apply(&mut doc, &Command::Place { floor, what: Placed::Point { point: sw }, x: 300, y: 100, angle: 0 }).unwrap();
         apply(&mut doc, &Command::SetQuantity { point: p, quantity: 1 }).unwrap();
         assert_eq!(doc.floors[0].placements.len(), 2, "the second light is gone, the first one keeps its place");
         assert_eq!(doc.floors[0].placements[0].x, 100);
-        apply(&mut doc, &Command::SetControl { point: p, control: None }).unwrap();
+        apply(&mut doc, &Command::RemoveItem { point: sw }).unwrap();
         assert_eq!(doc.floors[0].placements.len(), 1);
-        apply(&mut doc, &Command::RemovePoint { point: p }).unwrap();
+        apply(&mut doc, &Command::RemoveItem { point: p }).unwrap();
         assert!(doc.floors[0].placements.is_empty());
     }
 
@@ -895,11 +904,13 @@ mod tests {
     fn the_switch_carries_the_label_of_the_light_and_follows_the_diagram() {
         let (mut doc, p, floor) = doc_with_light();
         let c = doc.circuits[0].id;
-        apply(&mut doc, &Command::AddPoint { circuit: c, kind: "socket".into() }).unwrap();
-        apply(&mut doc, &Command::Place { floor, what: Placed::Control { point: p }, x: 300, y: 100, angle: 0 }).unwrap();
+        apply(&mut doc, &Command::AddBranch { circuit: c, kind: "socket".into() }).unwrap();
+        let sw = switch(&doc);
+        apply(&mut doc, &Command::Place { floor, what: Placed::Point { point: sw }, x: 300, y: 100, angle: 0 }).unwrap();
         let labels = crate::labels::compute(&doc);
         let s = scene(&doc, &labels, &doc.floors[0]);
-        assert_eq!((s.items[0].label.as_str(), s.items[0].drawing.as_str()), ("A1", "control_switch"));
+        assert_eq!((s.items[0].label.as_str(), s.items[0].drawing.as_str(), s.items[0].name.as_str()), ("A1", "control_switch", "kind.control_switch"));
+        let _ = p;
     }
 
     #[test]
@@ -1188,11 +1199,11 @@ mod tests {
     fn what_hangs_on_a_wall_says_so_and_keeps_its_angle() {
         let (mut doc, light, floor) = doc_with_light();
         let c = doc.circuits[0].id;
-        apply(&mut doc, &Command::AddPoint { circuit: c, kind: "socket".into() }).unwrap();
-        let socket = doc.circuits[0].points[1].id;
+        apply(&mut doc, &Command::AddBranch { circuit: c, kind: "socket".into() }).unwrap();
+        let socket = doc.circuits[0].points()[2].id;
         assert_eq!(mount(&doc, Placed::Point { point: light }), None);
         assert_eq!(mount(&doc, Placed::Point { point: socket }), Some(Mount { turn: 0, offset_cm: 17 }));
-        assert!(mount(&doc, Placed::Control { point: light }).is_some());
+        assert!(mount(&doc, Placed::Point { point: switch(&doc) }).is_some());
         apply(&mut doc, &Command::Place { floor, what: Placed::Point { point: socket }, x: 500, y: 524, angle: 90 }).unwrap();
         let placement = doc.floors[0].placements[0].id;
         let labels = crate::labels::compute(&doc);
@@ -1201,7 +1212,8 @@ mod tests {
         // Turned a quarter turn, its wall side is on the right: the label is written on its left.
         assert_eq!((s.items[0].label_at.map(|v| (v * 10.0).round() as i32), s.items[0].label_anchor), ([-6, 0], "end"));
         assert_eq!(label_place(None, 0), ([0.45, 0.4], "start"));
-        assert!(s.to_place.iter().all(|t| t.mount.is_some() == !matches!(t.what, Placed::Point { .. })));
+        // The board, the switch and the socket hang on a wall; the ceiling light does not.
+        assert!(s.to_place.iter().all(|t| t.mount.is_some() == (t.what != Placed::Point { point: light })));
         apply(&mut doc, &Command::MovePlacement { placement, x: 600, y: 524, angle: 180 }).unwrap();
         assert_eq!(doc.floors[0].placements[0].angle, 180);
         assert_eq!(apply(&mut doc, &Command::MovePlacement { placement, x: 600, y: 524, angle: 360 }).unwrap_err(), CoreError::InvalidValue);

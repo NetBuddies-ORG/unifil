@@ -20,7 +20,8 @@
   const symbols = $derived.by((): Sym[] => {
     const all: Sym[] = [
       ...view.catalog.map((k) => ({ key: k.key, name: t('kind.' + k.key), official: k.official, svg: symbolSvg(k.key) })),
-      ...view.controls.map((c) => ({ key: 'control_' + c.key, name: t('kind.control_' + c.key), official: c.official, svg: symbolSvg('control_' + c.key) })),
+      // L'interrupteur intermédiaire (E9) n'est pas un élément à poser : il vient avec un va-et-vient.
+      { key: 'control_intermediate', name: t('kind.control_intermediate'), official: 'E9', svg: symbolSvg('control_intermediate') },
       ...view.devices.map((d) => ({ key: 'device_' + d.key, name: t('kind.device_' + d.key), official: d.official, svg: symbolSvg('device_' + d.key) })),
       ...view.layings.map((l) => ({ key: 'laying_' + l.key, name: t('laying.' + l.key), official: l.official, svg: layingIcon(l.key) })),
     ];

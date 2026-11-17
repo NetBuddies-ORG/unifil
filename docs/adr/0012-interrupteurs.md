@@ -1,7 +1,7 @@
 # ADR 0012 — Une lampe peut partager l'interrupteur d'une autre lampe de son circuit, et un va-et-vient compte ses interrupteurs intermédiaires
 
 - Date : 11 novembre 2026.
-- Statut : réalisé et vérifié en local (cœur, version web dans le navigateur sous macOS). La fenêtre desktop n'a pas été vérifiée à l'écran.
+- Statut : réalisé et vérifié en local (cœur, version web dans le navigateur sous macOS). La fenêtre desktop n'a pas été vérifiée à l'écran. Modèle et dessin remplacés par l'[ADR 0024](0024-interrupteurs-sur-le-fil.md) (17 novembre 2026) : la commande devient un élément de la dérivation, posé avant ses luminaires ; le repère « A2, A3 » et la chaîne E7, n × E9, E7 restent.
 - Remplace : rien.
 - Complète : [ADR 0003](0003-fichier-unifil.md) (format 9 du fichier), [ADR 0011](0011-cable-et-protection.md).
 

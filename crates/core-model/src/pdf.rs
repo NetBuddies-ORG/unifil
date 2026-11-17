@@ -516,7 +516,10 @@ fn scene(c: &mut Canvas, scene: &Scene, texts: &Texts) {
                 let key = r.key.unwrap_or(if r.to { "ref.to" } else if r.detail.is_empty() { "ref.from" } else { "ref.fromDetail" });
                 (dossier::tr(texts, key, &[("page", r.page.to_string()), ("detail", r.detail.clone())]), Style::Oblique)
             }
-            None => (t.text.clone(), if t.bold { Style::Bold } else { Style::Regular }),
+            None => match t.key {
+                Some(key) => (dossier::tr(texts, key, &[]), Style::Regular),
+                None => (t.text.clone(), if t.bold { Style::Bold } else { Style::Regular }),
+            },
         };
         let size = if t.bold { 13.0 } else { 11.0 };
         c.text(t.x, t.y, &text, size, style, t.anchor, if t.vertical { -90.0 } else { 0.0 });
@@ -710,7 +713,7 @@ mod tests {
         let child = doc.differentials[1].id;
         let mut circuit = crate::model::Circuit::new(10, child);
         for (id, kind) in [(11, "socket"), (12, "light"), (13, "microwave"), (14, "hood")] {
-            circuit.points.push(crate::model::Point::new(id, kind));
+            circuit.push_alone(crate::model::Point::new(id, kind));
         }
         doc.circuits.push(circuit);
         let labels = crate::labels::compute(&doc);

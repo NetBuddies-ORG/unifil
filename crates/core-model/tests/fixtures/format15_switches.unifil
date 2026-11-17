@@ -1,0 +1,49 @@
+{
+  "app": "unifil",
+  "format": 15,
+  "document": {
+    "format": 15,
+    "next_id": 40,
+    "meta": { "street": "Rue de l'Exemple", "house": "12", "postcode": "4000", "city": "Liège", "client": "", "responsible": "", "quality": "", "vat": "", "organism": "", "number": "", "version": "1", "date": "", "a3": false },
+    "network": "tri400_n",
+    "supply": { "cable": "XVB", "section_x10": 100, "laying": "embedded" },
+    "surge": false,
+    "boards": [{ "id": 1, "name": "", "feed": null }],
+    "differentials": [
+      { "id": 2, "sensitivity_ma": 300, "kind": "A", "rating_a": 40, "parent": null, "board": 1 },
+      { "id": 3, "sensitivity_ma": 30, "kind": "A", "rating_a": 40, "parent": 2, "board": 1 }
+    ],
+    "circuits": [
+      {
+        "id": 5, "name": "Salon", "differential": 3, "breaker_a": 16, "section_x10": 15, "three_phase": false,
+        "points": [
+          { "id": 10, "kind": "light", "quantity": 1, "control": "switch", "buttons": 1, "intermediates": 1, "switched_with": null, "device": null },
+          { "id": 11, "kind": "wall_light", "quantity": 2, "control": null, "buttons": 1, "intermediates": 1, "switched_with": 10, "device": null },
+          { "id": 12, "kind": "light", "quantity": 1, "control": "two_way", "buttons": 1, "intermediates": 1, "switched_with": null, "device": null },
+          { "id": 13, "kind": "light", "quantity": 1, "control": "intermediate", "buttons": 1, "intermediates": 3, "switched_with": null, "device": null,
+            "segment": { "cable": "XVB", "section_x10": 15, "laying": "surface", "length_m": 12 } },
+          { "id": 14, "kind": "socket", "quantity": 2, "per_box": 2, "control": null, "buttons": 1, "intermediates": 1, "switched_with": null, "device": null, "earth": true, "child_safe": true, "waterproof": true, "switched": false },
+          { "id": 15, "kind": "light", "quantity": 1, "control": null, "buttons": 1, "intermediates": 1, "switched_with": 12, "device": null,
+            "segment": { "cable": "XVB", "section_x10": 25, "laying": "embedded", "length_m": null } },
+          { "id": 16, "kind": "fluorescent", "quantity": 1, "control": null, "buttons": 1, "intermediates": 1, "switched_with": null, "device": null },
+          { "id": 17, "kind": "light", "quantity": 1, "control": "pushbutton", "buttons": 2, "intermediates": 1, "switched_with": null, "device": "teleswitch" }
+        ]
+      }
+    ],
+    "floors": [
+      {
+        "id": 4, "name": "",
+        "placements": [
+          { "id": 30, "what": { "t": "control", "point": 13 }, "x": 100, "y": 100, "angle": 0 },
+          { "id": 31, "what": { "t": "control", "point": 13 }, "x": 200, "y": 100, "angle": 0 },
+          { "id": 32, "what": { "t": "control", "point": 13 }, "x": 300, "y": 100, "angle": 90 },
+          { "id": 33, "what": { "t": "control", "point": 13 }, "x": 400, "y": 100, "angle": 0 },
+          { "id": 34, "what": { "t": "control", "point": 13 }, "x": 500, "y": 100, "angle": 0 },
+          { "id": 35, "what": { "t": "control", "point": 10 }, "x": 600, "y": 100, "angle": 0 },
+          { "id": 36, "what": { "t": "point", "point": 11 }, "x": 700, "y": 100, "angle": 0 },
+          { "id": 37, "what": { "t": "board", "board": 1 }, "x": 800, "y": 100, "angle": 0 }
+        ]
+      }
+    ]
+  }
+}

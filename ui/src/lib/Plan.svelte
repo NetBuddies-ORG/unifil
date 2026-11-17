@@ -215,11 +215,11 @@
   const targetInfo = $derived.by(() => {
     if (!target) return null;
     if (target.t === 'board') return view.document.boards.some((b) => b.id === target.id) ? { name: 'plan.board', label: view.labels.boards[String(target.id)] ?? '' } : null;
-    const p = view.document.circuits.flatMap((c) => c.points).find((x) => x.id === target.id);
+    const p = view.document.circuits.flatMap((c) => c.branches.flatMap((b) => b.items)).find((x) => x.id === target.id);
     return p ? { name: 'kind.' + p.kind, label: view.labels.points[String(target.id)] ?? '' } : null;
   });
-  /** Sa ligne dans « À placer » (la lampe elle-même, pas ses interrupteurs), s'il n'est posé nulle part. */
-  const targetEntry = $derived(target && plan ? plan.to_place.find((e) => e.what.t !== 'control' && placedIs(e.what, target)) : undefined);
+  /** Sa ligne dans « À placer » (l'élément lui-même, pas les interrupteurs intermédiaires d'un va-et-vient), s'il n'est posé nulle part. */
+  const targetEntry = $derived(target && plan ? plan.to_place.find((e) => e.what.t !== 'intermediate' && placedIs(e.what, target)) : undefined);
   /** Un symbole choisi sur le plan devient l'élément choisi de l'unifilaire ; tout autre choix le rend. */
   function share(item: number | null) {
     const what = item === null ? undefined : plan?.items.find((i) => i.id === item)?.what;
@@ -236,7 +236,7 @@
     const want = target;
     if (want?.t !== 'point') return;
     untrack(() => {
-      const c = view.document.circuits.find((x) => x.points.some((p) => p.id === want.id));
+      const c = view.document.circuits.find((x) => x.branches.some((b) => b.items.some((p) => p.id === want.id)));
       if (c && pointCircuits.some((x) => x.id === c.id)) addCircuit = c.id;
     });
   });
@@ -381,11 +381,14 @@
     addCircuit = circuit;
     // « Utilisés récemment » ne se relit qu'à l'ouverture de la section : la liste ne bouge pas sous la main.
     onadded(kind);
-    const added = view.document.circuits.find((c) => c.id === circuit)?.points.at(-1);
-    if (!added) return;
+    // Le point ajouté ouvre une nouvelle dérivation, la dernière du circuit ; une lampe y arrive après son interrupteur.
+    const branch = view.document.circuits.find((c) => c.id === circuit)?.branches.at(-1);
+    const added = branch?.items.at(-1);
+    if (!branch || !added) return;
     onselect({ t: 'point', id: added.id });
-    const what: Placed = { t: 'control', point: added.id };
-    if (current()?.to_place.some((e) => same(e.what, what))) armed = what;
+    const before = branch.items.length > 1 ? branch.items[0] : null;
+    const what: Placed | null = before ? { t: 'point', point: before.id } : null;
+    if (what && current()?.to_place.some((e) => same(e.what, what))) armed = what;
   }
 
   const startPan = (e: PointerEvent) => { drag = { t: 'pan', x0: e.clientX, y0: e.clientY, cx: cam!.x, cy: cam!.y }; };
@@ -746,7 +749,7 @@
               {:else}
                 <p class="done"><i></i>{t('plan.allPlaced')}</p>
               {/each}
-              {#if !view.document.circuits.some((c) => c.points.length)}<p class="note">{t('plan.nothing')}</p>{/if}
+              {#if !view.document.circuits.some((c) => c.branches.length)}<p class="note">{t('plan.nothing')}</p>{/if}
             {/if}
           </section>
           <!-- Ajouter un point : le type, puis un clic sur le plan ; le circuit est choisi d'avance (docs/04-ux.md). -->
@@ -935,6 +938,8 @@
               <rect class="halo" x={p.x - size / 2 - px(3)} y={p.y - size / 2 - px(3)} width={size + px(6)} height={size + px(6)} rx={px(4)} />
               <g class="sy" transform="translate({p.x - size / 2} {p.y - size / 2}) scale({size / 40}) rotate({p.angle} 20 20)" style="stroke-width: {Math.max(1.6, (1.4 * 40) / (size * cam.k))}">{@html draw(item.drawing)}</g>
               {#if item.label}<text class="label" x={p.x + size * item.label_at[0]} y={p.y + size * item.label_at[1] + Math.max(18, px(12)) * 0.35} font-size={Math.max(18, px(12))} text-anchor={item.label_anchor}>{item.label}</text>{/if}
+              <!-- Le mot écrit sous un symbole emprunté à un autre élément (« spot » sous un point lumineux), comme sur la feuille. -->
+              {#if item.mention}<text class="mention" x={p.x} y={p.y + size / 2 + Math.max(16, px(10))} font-size={Math.max(16, px(10))} text-anchor="middle">{t(item.mention)}</text>{/if}
             </g>
           {/each}
 
@@ -1277,6 +1282,7 @@
   .also { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
   .also .link { min-height: 0; padding: 0; border: 0; background: transparent; color: var(--accent); font-size: 13px; font-weight: 600; text-decoration: underline; }
   .label { fill: #1b2330; font-family: var(--font); font-weight: 650; font-variant-numeric: tabular-nums; pointer-events: none; }
+  .mention { fill: #1b2330; font-family: var(--font); font-weight: 450; pointer-events: none; }
   .ghost { opacity: .45; pointer-events: none; }
   .handle { fill: #fff; stroke: var(--accent); cursor: move; }
 

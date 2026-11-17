@@ -2,6 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::catalog;
+
 pub type Id = u32;
 
 /// Supply network at the meter.
@@ -192,13 +194,14 @@ fn default_laying() -> String {
     String::from("embedded")
 }
 
-/// One point exists once; both views draw it.
+/// One element of a branch (`Branch::items`): a socket, a light, an appliance, or a control (switch, detector…)
+/// drawn on the branch before the lights it switches. It exists once; both views draw it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Point {
     pub id: Id,
     /// Key of `catalog::KINDS`.
     pub kind: String,
-    /// Identical items sharing the same label (for a socket: identical boxes).
+    /// Identical items sharing the same label (for a socket: identical boxes). Always 1 for a control.
     pub quantity: u32,
     /// Draw the identical items side by side instead of one symbol with "x3".
     #[serde(default)]
@@ -206,22 +209,16 @@ pub struct Point {
     /// Socket outlets in the same box (1 to 4). Only meaningful for sockets.
     #[serde(default = "one")]
     pub per_box: u8,
-    /// What switches this light: key of `catalog::CONTROLS`. The switch carries the label of the point it controls.
-    #[serde(default)]
-    pub control: Option<String>,
-    /// Number of push-buttons when `control` is "pushbutton".
+    /// Number of push-buttons of a `control_pushbutton` (1 to 6); 1 for anything else.
     #[serde(default = "one")]
     pub buttons: u8,
-    /// Intermediate switches between the two two-way switches when `control` is "intermediate" (1 to 4).
-    #[serde(default = "one")]
+    /// Intermediate switches of a `control_two_way` (0 to 4): E7, E9 x n, E7. 0 for anything else.
+    #[serde(default)]
     pub intermediates: u8,
-    /// A light switched by the switch of another light of the same circuit: it has no switch of its own, and only
-    /// that one is drawn and placed.
-    #[serde(default)]
-    pub switched_with: Option<Id>,
-    /// Board device this point goes through: key of `catalog::DEVICES`.
-    #[serde(default)]
-    pub device: Option<String>,
+    /// Lights on the first output of a `control_double` (1 to 8); the others are on its second output. 1 for
+    /// anything else.
+    #[serde(default = "one")]
+    pub split: u8,
     // Socket options. They only mean something on a socket; every other point keeps the defaults.
     /// Earth contact drawn (F4). A socket drawn without it is reported (5.3.5.2 b).
     #[serde(default = "yes")]
@@ -235,14 +232,11 @@ pub struct Point {
     /// Built-in two-pole switch (F7).
     #[serde(default)]
     pub switched: bool,
-    /// The cable that leads to this point when it is not the circuit's.
-    #[serde(default)]
-    pub segment: Option<Segment>,
 }
 
 impl Point {
     pub fn new(id: Id, kind: &str) -> Self {
-        Point { id, kind: kind.to_string(), quantity: 1, side_by_side: false, per_box: 1, control: None, buttons: 1, intermediates: 1, switched_with: None, device: None, earth: true, child_safe: true, waterproof: false, switched: false, segment: None }
+        Point { id, kind: kind.to_string(), quantity: 1, side_by_side: false, per_box: 1, buttons: 1, intermediates: 0, split: 1, earth: true, child_safe: true, waterproof: false, switched: false }
     }
 
     /// The socket options that are on, as letters in a fixed order: `e` earth, `c` child protection,
@@ -255,9 +249,135 @@ impl Point {
     pub fn default_socket_options(&self) -> bool {
         self.earth && self.child_safe && !self.waterproof && !self.switched
     }
+
+    /// A switch, a dimmer, a push-button, a motion detector…: it switches the lights after it on its branch.
+    pub fn is_control(&self) -> bool {
+        catalog::kind(&self.kind).is_some_and(|k| k.switch)
+    }
+
+    pub fn is_light(&self) -> bool {
+        catalog::kind(&self.kind).is_some_and(|k| k.light)
+    }
 }
 
-/// A circuit: one breaker, one cable, its points. A circuit that feeds a sub-board (`Board::feed`) has no point.
+/// What an element is on its branch, from its kind and its place (`Branch::roles`); never stored.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "t", rename_all = "snake_case")]
+pub enum Role {
+    /// A switch or another control: no number of its own, it carries the labels of the lights it switches
+    /// (3.1.2.1 a).
+    Control,
+    /// An appliance right after a socket of its branch: plugged into it. No number of its own, not counted as a
+    /// point; it carries the label of its socket.
+    Plugged { socket: Id },
+    /// Everything else: a numbered point.
+    Load,
+}
+
+/// Lights switched together on a branch: a run of controls in series, then the run of lights right after them.
+/// A double switch (E6) puts its first `split` lights on its first output, the others on its second.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Group {
+    pub controls: Vec<Id>,
+    pub out1: Vec<Id>,
+    pub out2: Vec<Id>,
+}
+
+impl Group {
+    pub fn lights(&self) -> impl Iterator<Item = &Id> {
+        self.out1.iter().chain(self.out2.iter())
+    }
+}
+
+/// Most elements on one branch.
+pub const MAX_ITEMS: usize = 8;
+
+/// A line leaving the wire of its circuit, with its elements one after the other, as they are wired: a switch then
+/// the light it switches, a socket then the appliance plugged into it (figure 3.1). Never empty.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Branch {
+    pub id: Id,
+    pub items: Vec<Point>,
+    /// The cable of this branch when it is not the circuit's.
+    #[serde(default)]
+    pub segment: Option<Segment>,
+    /// Board device this branch goes through: key of `catalog::DEVICES`, drawn between the circuit and the branch.
+    #[serde(default)]
+    pub device: Option<String>,
+}
+
+impl Branch {
+    pub fn new(id: Id, items: Vec<Point>) -> Self {
+        Branch { id, items, segment: None, device: None }
+    }
+
+    /// The role of each element, in order.
+    pub fn roles(&self) -> Vec<Role> {
+        let mut out: Vec<Role> = Vec::with_capacity(self.items.len());
+        for (i, p) in self.items.iter().enumerate() {
+            let k = catalog::kind(&p.kind);
+            let role = if k.is_some_and(|k| k.switch) {
+                Role::Control
+            } else if i > 0 && k.is_some_and(|k| !k.socket && !k.light && !k.passive) && out[i - 1] == Role::Load && self.items[i - 1].kind == "socket" {
+                Role::Plugged { socket: self.items[i - 1].id }
+            } else {
+                Role::Load
+            };
+            out.push(role);
+        }
+        out
+    }
+
+    /// The groups of lights switched together, in order. A control followed by no light makes a group without
+    /// lights.
+    pub fn groups(&self) -> Vec<Group> {
+        let mut out = Vec::new();
+        let n = self.items.len();
+        let mut i = 0;
+        while i < n {
+            if !self.items[i].is_control() {
+                i += 1;
+                continue;
+            }
+            let mut g = Group::default();
+            let mut split: Option<usize> = None;
+            while i < n && self.items[i].is_control() {
+                let p = &self.items[i];
+                if p.kind == "control_double" {
+                    split = Some(p.split.max(1) as usize);
+                }
+                g.controls.push(p.id);
+                i += 1;
+            }
+            let mut lights = Vec::new();
+            while i < n && self.items[i].is_light() {
+                lights.push(self.items[i].id);
+                i += 1;
+            }
+            match split {
+                Some(k) if k < lights.len() => {
+                    g.out2 = lights.split_off(k);
+                    g.out1 = lights;
+                }
+                _ => g.out1 = lights,
+            }
+            out.push(g);
+        }
+        out
+    }
+
+    /// The group whose lights include `point`, or whose controls do.
+    pub fn group_of(&self, point: Id) -> Option<Group> {
+        self.groups().into_iter().find(|g| g.controls.contains(&point) || g.lights().any(|l| *l == point))
+    }
+
+    /// The elements that take a number, in order.
+    pub fn loads(&self) -> impl Iterator<Item = &Point> {
+        self.items.iter().zip(self.roles()).filter(|(_, r)| *r == Role::Load).map(|(p, _)| p)
+    }
+}
+
+/// A circuit: one breaker, one cable, its branches. A circuit that feeds a sub-board (`Board::feed`) has none.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Circuit {
     pub id: Id,
@@ -296,7 +416,8 @@ pub struct Circuit {
     /// Typed by hand, for the list of materials; not printed on the diagram.
     #[serde(default)]
     pub length_m: Option<u32>,
-    pub points: Vec<Point>,
+    /// The lines leaving its wire, in order (format 16; before, each point was a branch of its own).
+    pub branches: Vec<Branch>,
 }
 
 fn default_breaking() -> u32 {
@@ -321,13 +442,45 @@ impl Circuit {
             protective: true,
             fire_class: None,
             length_m: None,
-            points: vec![],
+            branches: vec![],
         }
     }
 
     /// The smallest cross-section on the way to any point: the breaker protects the whole run (4.4.1.4).
     pub fn smallest_section(&self) -> u32 {
-        self.points.iter().filter_map(|p| p.segment.as_ref()).map(|s| s.section_x10).fold(self.section_x10, u32::min)
+        self.branches.iter().filter_map(|b| b.segment.as_ref()).map(|s| s.section_x10).fold(self.section_x10, u32::min)
+    }
+
+    /// Every element of every branch, in drawing order.
+    pub fn items(&self) -> impl Iterator<Item = &Point> {
+        self.branches.iter().flat_map(|b| b.items.iter())
+    }
+
+    /// The elements that take a number (`Role::Load`), in order: their rank is their number (3.1.2.1 a).
+    pub fn loads(&self) -> impl Iterator<Item = &Point> {
+        self.branches.iter().flat_map(|b| b.loads().collect::<Vec<_>>())
+    }
+
+    /// The elements of an appliance plugged into a socket (`Role::Plugged`), with their socket.
+    pub fn plugged(&self) -> Vec<(&Point, Id)> {
+        let mut out = Vec::new();
+        for b in &self.branches {
+            for (p, r) in b.items.iter().zip(b.roles()) {
+                if let Role::Plugged { socket } = r {
+                    out.push((p, socket));
+                }
+            }
+        }
+        out
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.branches.is_empty()
+    }
+
+    /// The branch holding `point`.
+    pub fn branch_of(&self, point: Id) -> Option<&Branch> {
+        self.branches.iter().find(|b| b.items.iter().any(|p| p.id == point))
     }
 
     /// The residual current function of its own breaker, at 30 mA or less.
@@ -563,8 +716,9 @@ pub enum Placed {
     },
     /// One of the identical items of a point.
     Point { point: Id },
-    /// One of the switches (or push-buttons) of a light.
-    Control { point: Id },
+    /// One of the intermediate switches (E9) of a two-way chain (`control_two_way`): its two two-way switches are
+    /// `Point` (format 16; before, every switch of a light was `Control { point }` of that light).
+    Intermediate { point: Id },
 }
 
 /// A symbol on the plan; `x`, `y` is its centre.
@@ -724,6 +878,12 @@ pub struct Document {
     pub floors: Vec<Floor>,
 }
 
+/// 16 (17 November 2026): a circuit is a list of branches (`Circuit::branches`), each a list of elements drawn one
+/// after the other (`Branch::items`); a switch is an element of its own, before the lights it switches
+/// (`Branch::groups`); the spot (`spot`); the cable and the board device of a branch (`Branch::segment`, `device`);
+/// the intermediates of a two-way chain placed apart (`Placed::Intermediate`). A format 15 file opens with each point
+/// on a branch of its own, its switch before it (`file::migrate`); a light switched with another one joins its
+/// branch.
 /// 15 (13 November 2026): the whole supply (`Supply::street`, `meter_breaking_ka_x10`, `conductors`, `fire_class`,
 /// `earth_ohm_x10`). A format 14 file opens as it was: nothing of it stated, the meter drawn alone.
 /// 14 (12 November 2026): outside walls and partitions (`Wall::kind`, 30 and 10 cm). A format 13 file opens with
@@ -750,7 +910,7 @@ pub struct Document {
 /// level: every point is still to place.
 /// 5 (11 November 2026): socket options on a point. A format 4 file opens as it was: its sockets get the
 /// default options (earth and child protection), which is how they were drawn.
-pub const FORMAT_VERSION: u32 = 15;
+pub const FORMAT_VERSION: u32 = 16;
 
 /// A differential, or a sub-board's feed: what a circuit hangs on, and what a differential sits under.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -819,11 +979,29 @@ impl Document {
     }
 
     pub fn point(&self, id: Id) -> Option<&Point> {
-        self.circuits.iter().flat_map(|c| c.points.iter()).find(|p| p.id == id)
+        self.circuits.iter().flat_map(|c| c.items()).find(|p| p.id == id)
     }
 
     pub fn point_mut(&mut self, id: Id) -> Option<&mut Point> {
-        self.circuits.iter_mut().flat_map(|c| c.points.iter_mut()).find(|p| p.id == id)
+        self.circuits.iter_mut().flat_map(|c| c.branches.iter_mut()).flat_map(|b| b.items.iter_mut()).find(|p| p.id == id)
+    }
+
+    pub fn branch(&self, id: Id) -> Option<&Branch> {
+        self.circuits.iter().flat_map(|c| c.branches.iter()).find(|b| b.id == id)
+    }
+
+    pub fn branch_mut(&mut self, id: Id) -> Option<&mut Branch> {
+        self.circuits.iter_mut().flat_map(|c| c.branches.iter_mut()).find(|b| b.id == id)
+    }
+
+    /// The circuit holding the branch `id`.
+    pub fn circuit_of_branch(&self, id: Id) -> Option<&Circuit> {
+        self.circuits.iter().find(|c| c.branches.iter().any(|b| b.id == id))
+    }
+
+    /// The branch holding the point `id`.
+    pub fn branch_of(&self, point: Id) -> Option<&Branch> {
+        self.circuits.iter().find_map(|c| c.branch_of(point))
     }
 
     /// What a circuit hangs on: a differential, or a sub-board.
@@ -924,5 +1102,19 @@ impl Document {
 impl Default for Document {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+impl Circuit {
+    /// Every element, in order (tests).
+    pub fn points(&self) -> Vec<&Point> {
+        self.items().collect()
+    }
+
+    /// Puts `p` alone on a new branch (tests): the branch takes an identifier far from those of the document.
+    pub fn push_alone(&mut self, p: Point) {
+        let id = p.id + 500_000;
+        self.branches.push(Branch::new(id, vec![p]));
     }
 }

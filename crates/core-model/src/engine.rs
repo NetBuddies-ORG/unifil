@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use crate::command::{apply, Command, CoreError};
 use std::collections::BTreeMap;
 
-use crate::catalog::{self, Control, Device, Kind, Laying};
+use crate::catalog::{self, Device, Kind, Laying};
 use crate::dossier::{self, Sheet, Texts};
 use crate::file;
 use crate::pdf;
@@ -87,7 +87,8 @@ pub enum Request {
     /// its levels, by key, kept apart by the shell; a level whose picture is missing or wrong loses it, the rest
     /// of the work stays.
     Load {
-        document: Document,
+        /// Kept as written, of any readable format: brought to the current one like a file (`file::from_value`).
+        document: serde_json::Value,
         #[serde(default)]
         pictures: BTreeMap<String, String>,
     },
@@ -171,7 +172,6 @@ pub struct View {
     /// screen and the PDF.
     pub symbols: BTreeMap<String, String>,
     pub catalog: &'static [Kind],
-    pub controls: &'static [Control],
     pub devices: &'static [Device],
     pub cables: &'static [&'static str],
     pub layings: &'static [Laying],
@@ -275,7 +275,6 @@ impl Engine {
             pages,
             rows,
             catalog: catalog::KINDS,
-            controls: catalog::CONTROLS,
             devices: catalog::DEVICES,
             cables: catalog::CABLES,
             layings: catalog::LAYINGS,
@@ -322,7 +321,8 @@ impl Engine {
                     self.undo.push(std::mem::replace(&mut self.doc, next));
                 }
             }
-            Request::Load { mut document, pictures } => {
+            Request::Load { document, pictures } => {
+                let mut document = file::from_value(document)?;
                 // Picture by picture: a damaged one costs only the background of its level.
                 let pictures: Pictures = pictures.into_iter().filter_map(|(k, d)| file::picture_ok(&k, &d).map(|p| (k, p))).collect();
                 for f in &mut document.floors {
@@ -330,7 +330,6 @@ impl Engine {
                         f.background = None;
                     }
                 }
-                file::upgrade(&mut document)?;
                 file::validate(&document)?;
                 self.undo.clear();
                 self.redo.clear();
@@ -535,13 +534,119 @@ mod tests {
         e.document().circuits.last().unwrap().id
     }
 
+    /// A small, deterministic random sequence (xorshift): property tests without a dependency.
+    struct Rng(u64);
+
+    impl Rng {
+        fn next(&mut self) -> u64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            self.0
+        }
+
+        fn below(&mut self, n: usize) -> usize {
+            if n == 0 { 0 } else { (self.next() % n as u64) as usize }
+        }
+
+        fn pick<T: Copy>(&mut self, from: &[T]) -> Option<T> {
+            (!from.is_empty()).then(|| from[self.below(from.len())])
+        }
+    }
+
+    /// A command on the branches of `doc`, often valid, sometimes not: identifiers taken from the document or made up.
+    fn random_command(doc: &Document, rng: &mut Rng) -> Command {
+        let circuits: Vec<Id> = doc.circuits.iter().map(|c| c.id).collect();
+        let branches: Vec<Id> = doc.circuits.iter().flat_map(|c| c.branches.iter().map(|b| b.id)).collect();
+        let points: Vec<Id> = doc.circuits.iter().flat_map(|c| c.items().map(|p| p.id)).collect();
+        let kinds: Vec<&str> = catalog::KINDS.iter().map(|k| k.key).collect();
+        let switches: Vec<&str> = catalog::KINDS.iter().filter(|k| k.switch).map(|k| k.key).collect();
+        let circuit = rng.pick(&circuits).unwrap_or(9_999);
+        let branch = rng.pick(&branches).unwrap_or(9_999);
+        let point = rng.pick(&points).unwrap_or(9_999);
+        let at = rng.below(6) as u32;
+        // Lights and switches more often than the rest: they are what this lot is about.
+        let kind = String::from(match rng.below(4) {
+            0 => rng.pick(&kinds).unwrap_or("light"),
+            1 => rng.pick(&switches).unwrap_or("control_switch"),
+            2 => "light",
+            _ => "socket",
+        });
+        let floor = doc.floors[0].id;
+        match rng.below(20) {
+            0 => Command::AddCircuit { differential: doc.differentials[1].id },
+            1 => Command::AddBranch { circuit, kind },
+            2 => Command::InsertBranch { circuit, kind, at },
+            3 | 4 => Command::AddItem { branch, kind },
+            5 => Command::InsertItem { branch, kind, at },
+            6 => Command::MoveBranch { branch, circuit, at },
+            7 | 8 => Command::MoveItem { point, branch, at },
+            9 => Command::DetachItem { point, circuit, at },
+            10 => Command::DuplicateBranch { branch },
+            11 => Command::RemoveBranch { branch },
+            12 => Command::RemoveItem { point },
+            13 => Command::SetSwitchKind { point, kind },
+            14 => Command::SetIntermediates { point, intermediates: rng.below(6) as u8 },
+            15 => Command::SetSplit { point, split: rng.below(4) as u8 },
+            16 => Command::SetQuantity { point, quantity: rng.below(4) as u32 },
+            17 => Command::SetDevice { branch, device: rng.pick(&[None, Some("teleswitch"), Some("contactor")]).flatten().map(String::from) },
+            18 => Command::Place { floor, what: if rng.below(3) == 0 { Placed::Intermediate { point } } else { Placed::Point { point } }, x: 100 + at as i32 * 50, y: 100, angle: 0 },
+            _ => Command::DuplicateCircuit { circuit },
+        }
+    }
+
+    #[test]
+    fn any_sequence_of_branch_commands_keeps_the_document_valid_and_undoes_exactly() {
+        let mut done = 0;
+        for seed in 1..=40u64 {
+            let mut rng = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15));
+            let mut e = engine();
+            add_circuit(&mut e);
+            for step in 0..60 {
+                let before = e.document().clone();
+                let command = random_command(&before, &mut rng);
+                let applied = e.handle(Request::Apply { command: command.clone() });
+                let after = e.document().clone();
+                if applied.is_err() {
+                    assert_eq!(after, before, "seed {seed}, step {step}: a refused {command:?} changes nothing");
+                    continue;
+                }
+                // Every invariant holds, nothing is lost through the file, no branch is ever empty.
+                file::validate(&after).unwrap_or_else(|err| panic!("seed {seed}, step {step}: {command:?} broke an invariant: {err:?}"));
+                assert_eq!(file::read(&file::write(&after)).unwrap(), after, "seed {seed}, step {step}");
+                assert!(after.circuits.iter().flat_map(|c| &c.branches).all(|b| !b.items.is_empty()));
+                done += 1;
+                // Undone, then done again: exactly the two documents.
+                if after != before {
+                    e.handle(Request::Undo).unwrap();
+                    assert_eq!(e.document(), &before, "seed {seed}, step {step}: undo of {command:?}");
+                    e.handle(Request::Redo).unwrap();
+                    assert_eq!(e.document(), &after, "seed {seed}, step {step}: redo of {command:?}");
+                }
+            }
+        }
+        // Enough commands went through for the test to say something (measured on 17 November 2026: 993 of 2 400).
+        assert!(done > 800, "only {done} commands applied");
+    }
+
+    #[test]
+    fn the_browser_s_copy_of_format_15_opens_like_the_file() {
+        let fixture = include_str!("../tests/fixtures/format15_switches.unifil");
+        let stored = serde_json::from_str::<serde_json::Value>(fixture).unwrap()["document"].clone();
+        let mut e = engine();
+        e.handle(Request::Load { document: stored, pictures: BTreeMap::new() }).unwrap();
+        assert_eq!(e.document(), &file::read(fixture).unwrap());
+        // Something that is no document at all.
+        assert_eq!(e.handle(Request::Load { document: serde_json::json!({ "format": "x" }), pictures: BTreeMap::new() }).unwrap_err(), CoreError::FileDamaged);
+    }
+
     #[test]
     fn removing_a_point_takes_it_off_the_plan_and_undo_puts_both_back() {
         let mut e = engine();
         show(&mut e, Screen::Plan);
         let c = add_circuit(&mut e);
-        e.handle(Request::Apply { command: Command::AddPoint { circuit: c, kind: "socket".into() } }).unwrap();
-        let (floor, point) = (e.document().floors[0].id, e.document().circuits[0].points[0].id);
+        e.handle(Request::Apply { command: Command::AddBranch { circuit: c, kind: "socket".into() } }).unwrap();
+        let (floor, point) = (e.document().floors[0].id, e.document().circuits[0].points()[0].id);
         assert_eq!(e.view().plans[0].remaining, 2, "the socket and the board");
         e.handle(Request::Apply { command: Command::Place { floor, what: Placed::Point { point }, x: 120, y: 80, angle: 0 } }).unwrap();
         let plan = &e.view().plans[0];
@@ -550,10 +655,10 @@ mod tests {
         let board = e.document().main_board();
         let reply = e.dispatch(&format!(r#"{{"op":"apply","command":{{"type":"place","floor":{floor},"what":{{"t":"board","board":{board}}},"x":300,"y":80}}}}"#));
         assert!(reply.contains("\"ok\":true") && e.view().plans[0].remaining == 0, "{floor}");
-        e.handle(Request::Apply { command: Command::RemovePoint { point } }).unwrap();
+        e.handle(Request::Apply { command: Command::RemoveItem { point } }).unwrap();
         assert_eq!(e.view().plans[0].items.len(), 1, "only the board is left");
         e.handle(Request::Undo).unwrap();
-        assert_eq!((e.document().circuits[0].points.len(), e.view().plans[0].items.len()), (1, 2));
+        assert_eq!((e.document().circuits[0].points().len(), e.view().plans[0].items.len()), (1, 2));
     }
 
     #[test]
@@ -561,13 +666,13 @@ mod tests {
         let mut e = engine();
         show(&mut e, Screen::Plan);
         let c = add_circuit(&mut e);
-        e.handle(Request::Apply { command: Command::AddPoint { circuit: c, kind: "socket".into() } }).unwrap();
+        e.handle(Request::Apply { command: Command::AddBranch { circuit: c, kind: "socket".into() } }).unwrap();
         let floor = e.document().floors[0].id;
         let before = e.document().clone();
         let socket = Command::AddPointOnPlan { circuit: c, kind: "socket".into(), floor, x: 200, y: 100, angle: 90 };
         e.handle(Request::Apply { command: socket }).unwrap();
-        let point = e.document().circuits[0].points[1].id;
-        assert_eq!(e.document().circuits[0].points[1].kind, "socket", "at the end of its circuit");
+        let point = e.document().circuits[0].points()[1].id;
+        assert_eq!(e.document().circuits[0].points()[1].kind, "socket", "at the end of its circuit");
         let plan = &e.view().plans[0];
         assert_eq!((plan.items.len(), plan.items[0].what, plan.items[0].angle), (1, Placed::Point { point }, 90));
         assert_eq!((plan.items[0].label.as_str(), e.view().labels.points[&point].as_str()), ("A2", "A2"), "the same label in both views");
@@ -578,11 +683,14 @@ mod tests {
         e.handle(Request::Undo).unwrap();
         assert_eq!(e.document(), &before, "one step: the point and its symbol go together");
 
-        // A light comes with its switch, which is left to place.
+        // A light comes with its switch before it on a new branch; the switch is left to place.
         let light = Command::AddPointOnPlan { circuit: c, kind: "light".into(), floor, x: 300, y: 300, angle: 0 };
         e.handle(Request::Apply { command: light }).unwrap();
-        let lamp = e.document().circuits[0].points[1].id;
-        assert!(e.view().plans[0].to_place.iter().any(|t| t.what == Placed::Control { point: lamp }));
+        let branch = e.document().circuits[0].branches.last().unwrap().clone();
+        let [switch, lamp] = [branch.items[0].id, branch.items[1].id];
+        assert_eq!(branch.items[0].kind, "control_switch");
+        assert_eq!(e.view().plans[0].items.last().map(|i| i.what), Some(Placed::Point { point: lamp }), "the light is put down");
+        assert!(e.view().plans[0].to_place.iter().any(|t| t.what == Placed::Point { point: switch }));
 
         // Refused, nothing changes: outside the plan, a bad angle, an unknown kind, level or circuit, the feed of a sub-board.
         let after = e.document().clone();
@@ -611,10 +719,10 @@ mod tests {
     fn a_single_point_takes_the_letter_alone() {
         let mut e = engine();
         let c = add_circuit(&mut e);
-        e.handle(Request::Apply { command: Command::AddPoint { circuit: c, kind: "cooker".into() } }).unwrap();
-        let p = e.document().circuits[0].points[0].id;
+        e.handle(Request::Apply { command: Command::AddBranch { circuit: c, kind: "cooker".into() } }).unwrap();
+        let p = e.document().circuits[0].points()[0].id;
         assert_eq!(e.view().labels.points[&p], "A");
-        e.handle(Request::Apply { command: Command::AddPoint { circuit: c, kind: "socket".into() } }).unwrap();
+        e.handle(Request::Apply { command: Command::AddBranch { circuit: c, kind: "socket".into() } }).unwrap();
         assert_eq!(e.view().labels.points[&p], "A1");
     }
 
@@ -623,16 +731,15 @@ mod tests {
         let mut e = engine();
         let c = add_circuit(&mut e);
         for kind in ["socket", "socket"] {
-            e.handle(Request::Apply { command: Command::AddPoint { circuit: c, kind: kind.into() } }).unwrap();
+            e.handle(Request::Apply { command: Command::AddBranch { circuit: c, kind: kind.into() } }).unwrap();
         }
-        let second = e.document().circuits[0].points[1].id;
-        e.handle(Request::Apply { command: Command::InsertPoint { circuit: c, kind: "light".into(), at: 1 } }).unwrap();
-        let kinds: Vec<&str> = e.document().circuits[0].points.iter().map(|p| p.kind.as_str()).collect();
+        let second = e.document().circuits[0].points()[1].id;
+        e.handle(Request::Apply { command: Command::InsertBranch { circuit: c, kind: "light".into(), at: 1 } }).unwrap();
+        let kinds: Vec<&str> = e.document().circuits[0].points().into_iter().map(|p| p.kind.as_str()).collect();
         assert_eq!(kinds, ["socket", "light", "socket"]);
-        assert_eq!(e.document().circuits[0].points[1].control.as_deref(), Some("switch"), "a light comes with its switch");
         assert_eq!(e.view().labels.points[&second], "A3");
         // Past the end: refused, nothing changes.
-        let err = e.handle(Request::Apply { command: Command::InsertPoint { circuit: c, kind: "socket".into(), at: 4 } }).unwrap_err();
+        let err = e.handle(Request::Apply { command: Command::InsertBranch { circuit: c, kind: "socket".into(), at: 4 } }).unwrap_err();
         assert_eq!(err, CoreError::InvalidValue);
         e.handle(Request::Undo).unwrap();
         assert_eq!(e.view().labels.points[&second], "A2");
@@ -721,33 +828,33 @@ mod tests {
     fn an_unknown_kind_is_refused_and_changes_nothing() {
         let mut e = engine();
         let c = add_circuit(&mut e);
-        let err = e.handle(Request::Apply { command: Command::AddPoint { circuit: c, kind: "toaster".into() } }).unwrap_err();
+        let err = e.handle(Request::Apply { command: Command::AddBranch { circuit: c, kind: "toaster".into() } }).unwrap_err();
         assert_eq!(err, CoreError::UnknownKind);
-        assert!(e.document().circuits[0].points.is_empty());
+        assert!(e.document().circuits[0].is_empty());
     }
 
     #[test]
     fn a_washing_machine_sharing_its_circuit_is_reported() {
         let mut e = engine();
         let c = add_circuit(&mut e);
-        e.handle(Request::Apply { command: Command::AddPoint { circuit: c, kind: "washing_machine".into() } }).unwrap();
+        e.handle(Request::Apply { command: Command::AddBranch { circuit: c, kind: "washing_machine".into() } }).unwrap();
         assert!(findings(&e).is_empty());
-        e.handle(Request::Apply { command: Command::AddPoint { circuit: c, kind: "socket".into() } }).unwrap();
+        e.handle(Request::Apply { command: Command::AddBranch { circuit: c, kind: "socket".into() } }).unwrap();
         assert!(e.view().findings.iter().any(|f| f.code == "dedicated_not_alone"));
     }
 
     #[test]
-    fn a_teleswitch_switches_the_light_to_pushbuttons() {
+    fn a_teleswitch_on_a_branch_is_driven_by_pushbuttons() {
         let mut e = engine();
         let c = add_circuit(&mut e);
-        e.handle(Request::Apply { command: Command::AddPoint { circuit: c, kind: "light".into() } }).unwrap();
-        let p = e.document().circuits[0].points[0].id;
-        assert_eq!(e.document().circuits[0].points[0].control.as_deref(), Some("switch"));
-        e.handle(Request::Apply { command: Command::SetDevice { point: p, device: Some("teleswitch".into()) } }).unwrap();
-        let point = &e.document().circuits[0].points[0];
-        assert_eq!((point.control.as_deref(), point.buttons), (Some("pushbutton"), 2));
-        // Back to a plain switch: the drawing is inconsistent and says so, without citing the RGIE.
-        e.handle(Request::Apply { command: Command::SetControl { point: p, control: Some("switch".into()) } }).unwrap();
+        e.handle(Request::Apply { command: Command::AddBranch { circuit: c, kind: "control_pushbutton".into() } }).unwrap();
+        let branch = e.document().circuits[0].branches[0].id;
+        e.handle(Request::Apply { command: Command::AddItem { branch, kind: "light".into() } }).unwrap();
+        e.handle(Request::Apply { command: Command::SetDevice { branch, device: Some("teleswitch".into()) } }).unwrap();
+        assert!(!e.view().findings.iter().any(|x| x.code == "device_needs_pushbuttons"));
+        // A plain switch instead: the drawing is inconsistent and says so, without citing the RGIE.
+        let p = e.document().circuits[0].points()[0].id;
+        e.handle(Request::Apply { command: Command::SetSwitchKind { point: p, kind: "control_switch".into() } }).unwrap();
         let f = e.view().findings;
         assert!(f.iter().any(|x| x.code == "device_needs_pushbuttons" && x.reference.is_empty() && !x.verified));
     }
@@ -756,9 +863,9 @@ mod tests {
     fn a_teleswitch_on_a_socket_is_refused() {
         let mut e = engine();
         let c = add_circuit(&mut e);
-        e.handle(Request::Apply { command: Command::AddPoint { circuit: c, kind: "socket".into() } }).unwrap();
-        let p = e.document().circuits[0].points[0].id;
-        let err = e.handle(Request::Apply { command: Command::SetDevice { point: p, device: Some("teleswitch".into()) } }).unwrap_err();
+        e.handle(Request::Apply { command: Command::AddBranch { circuit: c, kind: "socket".into() } }).unwrap();
+        let branch = e.document().circuits[0].branches[0].id;
+        let err = e.handle(Request::Apply { command: Command::SetDevice { branch, device: Some("teleswitch".into()) } }).unwrap_err();
         assert_eq!(err, CoreError::InvalidValue);
     }
 
@@ -820,9 +927,9 @@ mod tests {
         let mut e = engine();
         let c = add_circuit(&mut e);
         for _ in 0..2 {
-            e.handle(Request::Apply { command: Command::AddPoint { circuit: c, kind: "socket".into() } }).unwrap();
+            e.handle(Request::Apply { command: Command::AddBranch { circuit: c, kind: "socket".into() } }).unwrap();
         }
-        let p = e.document().circuits[0].points[0].id;
+        let p = e.document().circuits[0].points()[0].id;
         e.handle(Request::Apply { command: Command::SetQuantity { point: p, quantity: 3 } }).unwrap();
         let row = &e.view().rows[0];
         assert_eq!((row.letter.as_str(), row.cable.as_str(), row.poles), ("A", "XVB 3G2,5", 2));
@@ -880,18 +987,18 @@ mod tests {
         let mut e = engine();
         let mut bad = Document::new();
         bad.differentials.clear();
-        assert_eq!(e.handle(Request::Load { document: bad, pictures: BTreeMap::new() }).unwrap_err(), CoreError::FileDamaged);
+        assert_eq!(e.handle(Request::Load { document: serde_json::to_value(&bad).unwrap(), pictures: BTreeMap::new() }).unwrap_err(), CoreError::FileDamaged);
         assert!(!e.view().can_undo);
         let mut kept = Document::new();
         kept.meta.street = "Rue de l'Exemple".into();
-        e.handle(Request::Load { document: kept.clone(), pictures: BTreeMap::new() }).unwrap();
+        e.handle(Request::Load { document: serde_json::to_value(&kept).unwrap(), pictures: BTreeMap::new() }).unwrap();
         assert_eq!(e.document(), &kept);
         assert!(!e.view().can_undo && e.view().dirty, "restored, not yet in a file");
         // What the browser kept before format 11: the address on one line, shared out when it is taken back.
         let mut old = Document::new();
         old.format = 10;
         old.meta.address = "Rue de l'Exemple 12, 4000 Liège".into();
-        e.handle(Request::Load { document: old, pictures: BTreeMap::new() }).unwrap();
+        e.handle(Request::Load { document: serde_json::to_value(&old).unwrap(), pictures: BTreeMap::new() }).unwrap();
         let m = &e.document().meta;
         assert_eq!((m.address.as_str(), m.street.as_str(), m.house.as_str(), m.postcode.as_str(), m.city.as_str()), ("", "Rue de l'Exemple", "12", "4000", "Liège"));
     }
@@ -1021,25 +1128,25 @@ mod tests {
     fn socket_options_are_set_by_command_and_only_on_sockets() {
         let mut e = engine();
         let c = add_circuit(&mut e);
-        e.handle(Request::Apply { command: Command::AddPoint { circuit: c, kind: "socket".into() } }).unwrap();
-        e.handle(Request::Apply { command: Command::AddPoint { circuit: c, kind: "fridge".into() } }).unwrap();
-        let (socket, fridge) = (e.document().circuits[0].points[0].id, e.document().circuits[0].points[1].id);
+        e.handle(Request::Apply { command: Command::AddBranch { circuit: c, kind: "socket".into() } }).unwrap();
+        e.handle(Request::Apply { command: Command::AddBranch { circuit: c, kind: "fridge".into() } }).unwrap();
+        let (socket, fridge) = (e.document().circuits[0].points()[0].id, e.document().circuits[0].points()[1].id);
         // A new socket is drawn as before: earth contact and child protection.
-        assert_eq!(e.document().circuits[0].points[0].socket_flags(), "ec");
+        assert_eq!(e.document().circuits[0].points()[0].socket_flags(), "ec");
         let plain = e.view().scene.symbols.iter().find(|s| s.kind == "socket").unwrap().opts.clone();
         assert_eq!(plain, "ec");
 
         let set = |option: &str, on: bool| Request::Apply { command: Command::SetSocketOption { point: socket, option: option.into(), on } };
         e.handle(set("waterproof", true)).unwrap();
         e.handle(set("earth", false)).unwrap();
-        assert_eq!(e.document().circuits[0].points[0].socket_flags(), "cw");
+        assert_eq!(e.document().circuits[0].points()[0].socket_flags(), "cw");
         let view = e.view();
         assert_eq!(view.scene.symbols.iter().find(|s| s.kind == "socket").unwrap().opts, "cw");
         assert!(view.symbols.contains_key("inline:socket/1:cw"), "the drawing of the variant is sent");
         e.handle(Request::Undo).unwrap();
-        assert_eq!(e.document().circuits[0].points[0].socket_flags(), "ecw");
+        assert_eq!(e.document().circuits[0].points()[0].socket_flags(), "ecw");
         e.handle(Request::Redo).unwrap();
-        assert_eq!(e.document().circuits[0].points[0].socket_flags(), "cw");
+        assert_eq!(e.document().circuits[0].points()[0].socket_flags(), "cw");
 
         let before = e.document().clone();
         let on_fridge = Request::Apply { command: Command::SetSocketOption { point: fridge, option: "waterproof".into(), on: true } };
@@ -1061,9 +1168,9 @@ mod tests {
     fn nine_sockets_on_a_circuit_are_reported() {
         let mut e = engine();
         let c = add_circuit(&mut e);
-        e.handle(Request::Apply { command: Command::AddPoint { circuit: c, kind: "socket".into() } }).unwrap();
-        e.handle(Request::Apply { command: Command::AddPoint { circuit: c, kind: "socket".into() } }).unwrap();
-        let p = e.document().circuits[0].points[0].id;
+        e.handle(Request::Apply { command: Command::AddBranch { circuit: c, kind: "socket".into() } }).unwrap();
+        e.handle(Request::Apply { command: Command::AddBranch { circuit: c, kind: "socket".into() } }).unwrap();
+        let p = e.document().circuits[0].points()[0].id;
         e.handle(Request::Apply { command: Command::SetQuantity { point: p, quantity: 8 } }).unwrap();
         assert!(e.view().findings.iter().any(|f| f.code == "too_many_sockets" && f.value == 9));
     }
@@ -1122,13 +1229,13 @@ mod tests {
     fn the_plan_screen_gets_the_level_shown_alone_and_counts_every_level() {
         let mut e = engine();
         let c = add_circuit(&mut e);
-        e.handle(Request::Apply { command: Command::AddPoint { circuit: c, kind: "socket".into() } }).unwrap();
+        e.handle(Request::Apply { command: Command::AddBranch { circuit: c, kind: "socket".into() } }).unwrap();
         let mut doc = e.document().clone();
         let second = doc.fresh_id();
         doc.floors.push(crate::model::Floor::new(second));
-        e.handle(Request::Load { document: doc, pictures: BTreeMap::new() }).unwrap();
+        e.handle(Request::Load { document: serde_json::to_value(&doc).unwrap(), pictures: BTreeMap::new() }).unwrap();
         let first = e.document().floors[0].id;
-        let point = e.document().circuits[0].points[0].id;
+        let point = e.document().circuits[0].points()[0].id;
         e.handle(Request::Apply { command: Command::Place { floor: second, what: Placed::Point { point }, x: 120, y: 80, angle: 0 } }).unwrap();
         e.handle(Request::Show { screen: Screen::Plan, floor: Some(second) }).unwrap();
         let plans = e.view().plans;
@@ -1200,10 +1307,10 @@ mod tests {
         let doc = e.document().clone();
         let key = doc.floors[0].background.as_ref().unwrap().picture.clone();
         let mut web = engine();
-        web.handle(Request::Load { document: doc.clone(), pictures: BTreeMap::from([(key.clone(), data)]) }).unwrap();
+        web.handle(Request::Load { document: serde_json::to_value(&doc).unwrap(), pictures: BTreeMap::from([(key.clone(), data)]) }).unwrap();
         assert_eq!(web.document(), &doc);
         let mut lost = engine();
-        lost.handle(Request::Load { document: doc, pictures: BTreeMap::new() }).unwrap();
+        lost.handle(Request::Load { document: serde_json::to_value(&doc).unwrap(), pictures: BTreeMap::new() }).unwrap();
         assert!(lost.document().floors[0].background.is_none());
         // Not a picture, or a level that does not exist: nothing changes.
         assert_eq!(e.handle(Request::Background { floor, data: "PHN2Zz4=".into() }).unwrap_err(), CoreError::PictureNotSupported);

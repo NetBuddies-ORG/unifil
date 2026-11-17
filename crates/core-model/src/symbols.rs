@@ -115,7 +115,8 @@ fn fixed(key: &str) -> Option<String> {
         // Breaker with a residual current function (table 2.23 D): both marks on one device. Explained in the legend.
         "rcbo" => format!(r#"<path d="M16 4 V10 M16 36 V30 L7 10"/>{}{}{}"#, dot(7.0, 10.0, 2.6), txt("C", 29.0, 17.0, 10.0), txt("ΔI", 29.0, 30.0, 10.0)),
         "data_socket" => r#"<path d="M6 20 H18 M27 10 H18 V30 H27"/>"#.into(),
-        "light" => r#"<path d="M10 10 L30 30 M30 10 L10 30"/>"#.into(),
+        // A spot is drawn as a light point (G1); the word "spot" is written by it (`catalog::mention`).
+        "light" | "spot" => r#"<path d="M10 10 L30 30 M30 10 L10 30"/>"#.into(),
         "wall_light" => r#"<path d="M8 12 L24 28 M24 12 L8 28 M32 6 V34"/>"#.into(),
         "fluorescent" => r#"<path d="M6 20 H34 M6 13 V27 M34 13 V27"/>"#.into(),
         "cooker" => format!("{BOX}{}{}{}", dot(14.0, 14.0, 2.6), dot(26.0, 14.0, 2.6), dot(26.0, 26.0, 2.6)),
@@ -246,9 +247,8 @@ pub fn name(kind: &str, inline: bool, per_box: u8, opts: &str) -> String {
 /// Every drawing the interface needs whatever the document, by `name`; plus `icon:laying` (laying buttons).
 pub fn all() -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
-    let mut keys: Vec<String> = ["meter", "earth", "earth_switch", "contact", "operator", "differential", "circuit", "rcbo", "surge_arrester", "board"].iter().map(|k| k.to_string()).collect();
+    let mut keys: Vec<String> = ["meter", "earth", "earth_switch", "contact", "operator", "differential", "circuit", "rcbo", "surge_arrester", "board", "control_intermediate"].iter().map(|k| k.to_string()).collect();
     keys.extend(catalog::KINDS.iter().map(|k| k.key.to_string()));
-    keys.extend(catalog::CONTROLS.iter().map(|c| format!("control_{}", c.key)));
     keys.extend(catalog::DEVICES.iter().map(|d| format!("device_{}", d.key)));
     keys.extend(catalog::LAYINGS.iter().map(|l| format!("laying_{}", l.key)));
     for key in keys {
@@ -268,7 +268,7 @@ pub fn all() -> BTreeMap<String, String> {
 /// whatever the number of possible combinations.
 pub fn for_document(doc: &crate::model::Document) -> BTreeMap<String, String> {
     let mut out = all();
-    for p in doc.circuits.iter().flat_map(|c| c.points.iter()).filter(|p| p.kind == "socket" && !p.default_socket_options()) {
+    for p in doc.circuits.iter().flat_map(|c| c.items()).filter(|p| p.kind == "socket" && !p.default_socket_options()) {
         let opts = p.socket_flags();
         out.entry(name("socket", true, p.per_box, &opts)).or_insert_with(|| on_diagram("socket", true, p.per_box, &opts));
         out.entry(name("socket", false, p.per_box, &opts)).or_insert_with(|| upright_with("socket", p.per_box, &opts));
@@ -286,9 +286,7 @@ mod tests {
         for k in catalog::KINDS.iter().filter(|k| k.key != "socket") {
             assert!(fixed(k.key).is_some(), "{}", k.key);
         }
-        for c in catalog::CONTROLS {
-            assert!(fixed(&format!("control_{}", c.key)).is_some(), "{}", c.key);
-        }
+        assert!(fixed("control_intermediate").is_some());
         for d in catalog::DEVICES {
             assert!(fixed(&format!("device_{}", d.key)).is_some(), "{}", d.key);
         }
@@ -334,9 +332,9 @@ mod tests {
         let base = for_document(&doc).len();
         let child = doc.differentials[1].id;
         let mut c = crate::model::Circuit::new(10, child);
-        c.points.push(crate::model::Point { waterproof: true, ..crate::model::Point::new(11, "socket") });
-        c.points.push(crate::model::Point { waterproof: true, ..crate::model::Point::new(12, "socket") });
-        c.points.push(crate::model::Point::new(13, "socket"));
+        let wet = || crate::model::Point { waterproof: true, ..crate::model::Point::new(11, "socket") };
+        c.branches.push(crate::model::Branch::new(14, vec![wet(), crate::model::Point { id: 12, ..wet() }]));
+        c.branches.push(crate::model::Branch::new(15, vec![crate::model::Point::new(13, "socket")]));
         doc.circuits.push(c);
         let table = for_document(&doc);
         assert_eq!(table.len(), base + 2, "one variant, upright (also its legend drawing) and along the wire");

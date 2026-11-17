@@ -35,7 +35,8 @@ pub struct Row {
 pub fn rows(doc: &Document, labels: &Labels) -> Vec<Row> {
     doc.ordered_circuits().into_iter().map(|c| {
         let mut content: Vec<(String, u32)> = Vec::new();
-        for p in &c.points {
+        // Controls are drawn on the diagram, not listed: what the circuit feeds is listed.
+        for p in c.items().filter(|p| !p.is_control()) {
             match content.iter_mut().find(|(k, _)| *k == p.kind) {
                 Some(entry) => entry.1 += p.quantity,
                 None => content.push((p.kind.clone(), p.quantity)),

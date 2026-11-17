@@ -5,7 +5,7 @@
 use serde::Serialize;
 
 use crate::catalog;
-use crate::labels::Labels;
+use crate::labels::{self, Labels};
 use crate::model::*;
 
 /// Width of a circuit column with plain points: room for the symbol and, before the next wire, for its row numbers.
@@ -18,8 +18,15 @@ const Y_BREAKER: f32 = 162.0;
 const Y_POINTS: f32 = 318.0;
 /// Pitch between two points of a circuit: leaves room for the "x3" of a pushbutton under its symbol.
 const ROW_H: f32 = 60.0;
-/// Extra width of a row whose light has its switch drawn after it (symbol at scale 0.5).
-const CONTROL_W: f32 = 18.0;
+/// Width taken on a branch by one switch symbol (drawn at `CONTROL_SCALE`).
+const CONTROL_W: f32 = 24.0;
+const CONTROL_SCALE: f32 = 0.6;
+/// Space between the switches of one chain (two-way, intermediates): drawn touching, they read as one blot.
+const CONTROL_SPACING: f32 = 8.0;
+/// Room between two elements of a branch.
+const ITEM_GAP: f32 = 8.0;
+/// Where the first element of a branch starts, right of the circuit's wire (after its board device).
+const BRANCH_START: f32 = 12.0;
 /// Advance between two identical symbols drawn side by side.
 const SYM_W: f32 = 36.0;
 /// Extra length of a socket symbol per additional outlet in the same box (symbol pitch 10 x scale 0.85).
@@ -30,7 +37,7 @@ const DEVICE_W: f32 = 28.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub struct Target {
-    /// "meter", "board", "differential", "circuit", "point" or "surge".
+    /// "meter", "board", "differential", "circuit", "branch", "point" or "surge".
     pub t: &'static str,
     pub id: Id,
 }
@@ -65,6 +72,10 @@ pub struct Text {
     /// Set instead of `text` for a cross-reference between sheets: the UI writes the translated sentence.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub page_ref: Option<PageRef>,
+    /// Set instead of `text` for a word of the interface written by a symbol (`catalog::mention`): the UI writes
+    /// its translation, the PDF the one sent by `Request::Texts`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub key: Option<&'static str>,
 }
 
 /// "Continued on sheet n" (`to`) or "continued from sheet n"; `detail` names what continues (a differential).
@@ -166,16 +177,29 @@ fn column_preview(x: f32, y: f32, r: f32, y_bottom: f32) -> Vec<Line> {
     vec![ghost(x + r, y, xn, y), ghost(xn, y, xn, y_bottom)]
 }
 
-/// A place in a circuit where a point can be inserted (`Command::InsertPoint`) or dropped (`Command::MovePoint`):
-/// before the first point, between two points, or after the last one.
+/// A place in a circuit where a branch can be inserted (`Command::InsertBranch`) or dropped (`Command::MoveBranch`,
+/// `Command::DetachItem`): before the first branch, between two branches, or after the last one.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Insert {
     pub x: f32,
     pub y: f32,
     pub circuit: Id,
-    /// Position the new point takes in the circuit.
+    /// Position the new branch takes in the circuit.
     pub at: u32,
-    /// After the last point, where the circuit's "+" stands: only a place to drop onto.
+    /// After the last branch, where the circuit's "+" stands: only a place to drop onto.
+    pub end: bool,
+}
+
+/// A place on a branch where an element can be inserted (`Command::InsertItem`) or dropped (`Command::MoveItem`):
+/// before its first element, between two elements, or after the last one.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct ItemInsert {
+    pub x: f32,
+    pub y: f32,
+    pub branch: Id,
+    /// Position the new element takes on the branch.
+    pub at: u32,
+    /// After the last element, where the branch's "+" stands: only a place to drop onto.
     pub end: bool,
 }
 
@@ -219,8 +243,10 @@ pub struct Scene {
     pub symbols: Vec<Symbol>,
     pub hits: Vec<Hit>,
     pub plus: Vec<Plus>,
-    /// Places for a point in a circuit, while editing only.
+    /// Places for a branch in a circuit, while editing only.
     pub inserts: Vec<Insert>,
+    /// Places for an element on a branch, while editing only.
+    pub item_inserts: Vec<ItemInsert>,
     /// Places for a circuit on a bus, while editing only.
     pub circuit_inserts: Vec<CircuitInsert>,
     /// Places for a differential, while editing only.
@@ -299,29 +325,94 @@ fn columns(doc: &Document) -> (Vec<Col<'_>>, Vec<Block<'_>>) {
     (cols, blocks)
 }
 
-/// Symbols drawn for this point on its row, and the advance between them.
-fn device_w(p: &Point) -> f32 {
-    if p.device.as_deref().and_then(catalog::device).is_some() { DEVICE_W } else { 0.0 }
+/// Room taken between the circuit's wire and the branch by its board device.
+fn device_w(b: &Branch) -> f32 {
+    if b.device.as_deref().and_then(catalog::device).is_some() { DEVICE_W } else { 0.0 }
 }
 
-/// The switches drawn after a light, in series on its feed (3.1.2.2 a asks the switches; figure 3.1 draws each one
-/// of a two-way pair): a two-way chain is its two two-way switches with its intermediates between them.
+/// The switch symbols of a control, in series on its branch (3.1.2.2 a asks the switches; figure 3.1 draws each
+/// one of a two-way pair): a two-way chain is its two two-way switches with its intermediates between them.
 fn control_keys(p: &Point) -> Vec<&'static str> {
-    match p.control.as_deref().and_then(catalog::control) {
-        Some(c) if c.key == "two_way" => vec!["two_way", "two_way"],
-        Some(c) if c.key == "intermediate" => {
-            let mut keys = vec!["two_way"];
-            keys.extend(std::iter::repeat_n("intermediate", p.intermediates.clamp(1, 4) as usize));
-            keys.push("two_way");
+    match p.kind.as_str() {
+        "control_two_way" => {
+            let mut keys = vec!["control_two_way"];
+            keys.extend(std::iter::repeat_n("control_intermediate", p.intermediates.min(4) as usize));
+            keys.push("control_two_way");
             keys
         }
-        Some(c) => vec![c.key],
-        None => vec![],
+        k => catalog::kind(k).filter(|k| k.switch).map_or(vec![], |k| vec![k.key]),
     }
 }
 
-fn control_w(p: &Point) -> f32 {
-    control_keys(p).len() as f32 * CONTROL_W
+/// Width of a chain of `n` switch symbols, spaced by `CONTROL_SPACING`.
+fn control_span(n: usize) -> f32 {
+    n as f32 * CONTROL_W + n.saturating_sub(1) as f32 * CONTROL_SPACING
+}
+
+/// Where the branch's wire meets a load's symbol, from the symbol's left edge: in from the left, out to the
+/// next element. A light (G1) is "a cross at the end of the wire": the wire reaches its centre and leaves from it,
+/// so that two lights in a row are joined by one wire, not by short dashes. A boxed device is reached at its
+/// frame (7 to 33 in its 40 box).
+fn load_attach(kind: &str) -> (f32, f32) {
+    match kind {
+        "light" | "spot" => (20.0 * SYM_SCALE, 20.0 * SYM_SCALE),
+        _ => (7.0 * SYM_SCALE, 33.0 * SYM_SCALE),
+    }
+}
+
+/// Height of the contact of a switch symbol in its 40 x 40 box: the wire of the branch runs through it.
+fn control_cy(key: &str) -> f32 {
+    match key {
+        "control_switch" | "control_bipolar" | "control_dimmer" => 28.0,
+        "control_double" => 30.0,
+        _ => 20.0,
+    }
+}
+
+/// Where an element of a branch is drawn, from the circuit's wire: `x` its left edge, `w` its width, on the
+/// branch's first line (`row` 0) or on the second output of a double switch (`row` 1).
+#[derive(Clone, Debug, PartialEq)]
+struct ItemGeo {
+    x: f32,
+    w: f32,
+    row: usize,
+}
+
+/// The elements of a branch one after the other. The lights on the second output of a double switch go on a second
+/// line, below the first, from right after the double switch.
+fn branch_geo(b: &Branch) -> (Vec<ItemGeo>, usize) {
+    let second: Vec<Id> = b.groups().into_iter().flat_map(|g| g.out2).collect();
+    let mut out = Vec::with_capacity(b.items.len());
+    let mut cursor = [BRANCH_START + device_w(b), 0.0];
+    for p in &b.items {
+        let w = if p.is_control() {
+            control_span(control_keys(p).len())
+        } else {
+            let (n, adv, extra) = span_of(p);
+            (n - 1) as f32 * adv + extra + SYM_W
+        };
+        let row = usize::from(second.contains(&p.id));
+        if row == 1 && cursor[1] == 0.0 {
+            cursor[1] = cursor[0];
+        }
+        out.push(ItemGeo { x: cursor[row], w, row });
+        cursor[row] += w + ITEM_GAP;
+        if p.kind == "control_double" {
+            cursor[1] = cursor[0];
+        }
+    }
+    let rows = 1 + usize::from(!second.is_empty());
+    (out, rows)
+}
+
+/// Lines taken by the branches of a circuit.
+fn circuit_rows(c: &Circuit) -> usize {
+    c.branches.iter().map(|b| branch_geo(b).1).sum()
+}
+
+/// Right end of a branch's drawing, from the circuit's wire.
+fn branch_end(b: &Branch) -> f32 {
+    branch_geo(b).0.iter().map(|g| g.x + g.w).fold(BRANCH_START + SYM_W, f32::max)
 }
 
 fn span_of(p: &Point) -> (u32, f32, f32) {
@@ -354,7 +445,8 @@ fn col_width(doc: &Document, col: &Col) -> f32 {
             COL_W.max(8.0 + widest + TEXT_GAP)
         }),
         Col::Circuit(c) => {
-            let widest = c.points.iter().map(|p| { let (n, adv, extra) = span_of(p); device_w(p) + (n - 1) as f32 * adv + extra + control_w(p) + segment_w(doc, c, p) }).fold(0.0, f32::max);
+            // A branch longer than one symbol widens its column by the difference.
+            let widest = c.branches.iter().map(|b| branch_end(b) - (BRANCH_START + SYM_W) + segment_w(doc, c, b)).fold(0.0, f32::max);
             COL_W + widest
         }
     }
@@ -393,8 +485,8 @@ pub fn segment_text(doc: &Document, c: &Circuit, s: &Segment) -> String {
 }
 
 /// Width taken after a point's symbols by the text of its own cable.
-fn segment_w(doc: &Document, c: &Circuit, p: &Point) -> f32 {
-    p.segment.as_ref().map_or(0.0, |s| 14.0 + segment_text(doc, c, s).chars().count() as f32 * 6.0)
+fn segment_w(doc: &Document, c: &Circuit, b: &Branch) -> f32 {
+    b.segment.as_ref().map_or(0.0, |s| 14.0 + segment_text(doc, c, s).chars().count() as f32 * 6.0)
 }
 
 /// The cable from the meter to the main board, without its earth conductor ("X", as in figure 3.1: "XVB 4X10
@@ -665,7 +757,7 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
     }
     xs.push(acc);
     let x_right = acc;
-    let rows = cols.iter().enumerate().filter(|(i, _)| in_range(*i)).map(|(_, c)| match c { Col::Circuit(c) => c.points.len(), Col::Empty(_) => 0 }).max().unwrap_or(0).max(1);
+    let rows = cols.iter().enumerate().filter(|(i, _)| in_range(*i)).map(|(_, c)| match c { Col::Circuit(c) => circuit_rows(c), Col::Empty(_) => 0 }).max().unwrap_or(0).max(1);
     let mut s = Scene {
         // While editing, room for the ghost of a differential added after the last one.
         width: x_right + if interactive { PREVIEW_STEP + 24.0 } else { 20.0 },
@@ -676,9 +768,9 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
     };
 
     let wire = |s: &mut Scene, x1: f32, y1: f32, x2: f32, y2: f32, class: &'static str| s.lines.push(Line { x1, y1, x2, y2, class });
-    let text = |s: &mut Scene, x: f32, y: f32, t: String, anchor: &'static str, vertical: bool, bold: bool| s.texts.push(Text { x, y, text: t, anchor, vertical, bold, page_ref: None });
+    let text = |s: &mut Scene, x: f32, y: f32, t: String, anchor: &'static str, vertical: bool, bold: bool| s.texts.push(Text { x, y, text: t, anchor, vertical, bold, page_ref: None, key: None });
     let page_ref = |s: &mut Scene, x: f32, y: f32, to: bool, page: u32, detail: String, anchor: &'static str, key: Option<&'static str>| {
-        s.texts.push(Text { x, y, text: String::new(), anchor, vertical: false, bold: false, page_ref: Some(PageRef { to, page, detail, key }) })
+        s.texts.push(Text { x, y, text: String::new(), anchor, vertical: false, bold: false, page_ref: Some(PageRef { to, page, detail, key }), key: None })
     };
     let symbol = |s: &mut Scene, x: f32, y: f32, scale: f32, kind: &str| s.symbols.push(Symbol { x, y, scale, kind: kind.into(), inline: false, per_box: 1, vertical: false, opts: String::new() });
     let poles = doc.network.poles();
@@ -938,7 +1030,9 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
         let fed = doc.fed_board(c.id);
         // An empty circuit still runs past its laying marks and cable name; its "+" then sits where the first point
         // will go. A feed runs down to the board it feeds.
-        let y_end = if fed.is_some() { Y_POINTS - 20.0 } else if c.points.is_empty() { Y_POINTS - 34.0 } else { Y_POINTS + (c.points.len() - 1) as f32 * ROW_H };
+        // The wire ends on the line of the last branch (the first line of a branch with two).
+        let lines: Vec<usize> = c.branches.iter().scan(0, |acc, b| { let at = *acc; *acc += branch_geo(b).1; Some(at) }).collect();
+        let y_end = if fed.is_some() { Y_POINTS - 20.0 } else { lines.last().map_or(Y_POINTS - 34.0, |l| Y_POINTS + *l as f32 * ROW_H) };
         wire(&mut s, x, y_bus_of(c.differential), x, Y_BREAKER, "wire");
         s.contacts.push(Contact { x, y: Y_BREAKER });
         wire(&mut s, x, Y_BREAKER + 30.0, x, y_end, "wire");
@@ -973,63 +1067,115 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
             continue;
         }
 
-        for (j, p) in c.points.iter().enumerate() {
-            let y = Y_POINTS + j as f32 * ROW_H;
-            let (count, advance, extra) = span_of(p);
-            let inline = catalog::kind(&p.kind).is_some_and(|k| k.socket);
-            // A socket continues the wire: the stub reaches its stem and runs through the sockets of the row.
-            let feed = if inline { (count - 1) as f32 * advance + 5.1 } else { 0.0 };
-            let off = device_w(p);
-            wire(&mut s, x, y, x + 12.0 + off + feed, y, "wire");
-            for r in 0..count {
-                s.symbols.push(Symbol { x: x + 12.0 + off + r as f32 * advance, y: y - 17.0, scale: SYM_SCALE, kind: p.kind.clone(), inline, per_box: p.per_box.clamp(1, 4), vertical: false, opts: if inline { p.socket_flags() } else { String::new() } });
+        let numbers = labels::numbers(c);
+        for (bi, br) in c.branches.iter().enumerate() {
+            let y = Y_POINTS + lines[bi] as f32 * ROW_H;
+            let (geo, _) = branch_geo(br);
+            let off = device_w(br);
+            let groups = br.groups();
+            let mut out = [0.0f32, 0.0f32];
+            let mut row_y = [y, y + ROW_H];
+            let mut started = [true, false];
+            for (p, g) in br.items.iter().zip(&geo) {
+                let (gx, yy) = (x + g.x, row_y[g.row]);
+                if g.row == 1 && !started[1] {
+                    // The second output of a double switch leaves it downwards, then runs along the second line.
+                    let from = out[0];
+                    wire(&mut s, x + from, y, x + from, yy, "wire");
+                    out[1] = from;
+                    started[1] = true;
+                }
+                let lead = out[g.row];
+                if p.is_control() {
+                    let keys = control_keys(p);
+                    // The wire runs through the contacts of the switches.
+                    wire(&mut s, x + lead, yy, gx + g.w, yy, "wire");
+                    for (k, key) in keys.iter().enumerate() {
+                        s.symbols.push(Symbol { x: gx + k as f32 * (CONTROL_W + CONTROL_SPACING), y: yy - control_cy(key) * CONTROL_SCALE, scale: CONTROL_SCALE, kind: key.to_string(), inline: false, per_box: 1, vertical: false, opts: String::new() });
+                    }
+                    let under = gx + g.w / 2.0;
+                    let served = groups.iter().find(|gr| gr.controls.contains(&p.id)).map_or(0, |gr| gr.lights().count());
+                    if p.kind == "control_pushbutton" && p.buttons > 1 {
+                        text(&mut s, under, yy + 24.0, format!("x{}", p.buttons), "middle", false, false);
+                    } else if served >= 2 {
+                        // A switch that switches several points says which.
+                        text(&mut s, under, yy + 24.0, labels.points.get(&p.id).cloned().unwrap_or_default(), "middle", false, false);
+                    }
+                    out[g.row] = g.x + g.w;
+                    // A double switch: its second output leaves from its middle.
+                    if p.kind == "control_double" {
+                        out[1] = g.x + g.w / 2.0;
+                        started[1] = false;
+                        row_y[1] = yy + ROW_H;
+                    }
+                } else {
+                    let (count, advance, extra) = span_of(p);
+                    let inline = catalog::kind(&p.kind).is_some_and(|k| k.socket);
+                    // A socket continues the wire: the wire reaches its stem and runs through the sockets of the row.
+                    let (into, from) = load_attach(&p.kind);
+                    let feed = if inline { (count - 1) as f32 * advance + 5.1 } else { into };
+                    wire(&mut s, x + lead, yy, gx + feed, yy, "wire");
+                    for r in 0..count {
+                        s.symbols.push(Symbol { x: gx + r as f32 * advance, y: yy - 17.0, scale: SYM_SCALE, kind: p.kind.clone(), inline, per_box: p.per_box.clamp(1, 4), vertical: false, opts: if inline { p.socket_flags() } else { String::new() } });
+                    }
+                    if p.quantity > 1 && count == 1 {
+                        text(&mut s, gx + 30.0 + extra, yy - 12.0, format!("x{}", p.quantity), "start", false, false);
+                    }
+                    if let Some(key) = catalog::mention(&p.kind) {
+                        s.texts.push(Text { x: gx + 17.0, y: yy + 28.0, text: String::new(), anchor: "middle", vertical: false, bold: false, page_ref: None, key: Some(key) });
+                    }
+                    // The next element is fed from the symbol, not from the end of its slot: no gap in the wire.
+                    // A socket keeps feeding from the end of its row (`g.w`), as before.
+                    out[g.row] = if inline { g.x + g.w } else { g.x + (count - 1) as f32 * advance + from };
+                }
+                s.hits.push(Hit { x: gx - 2.0, y: yy - 25.0, w: g.w + 4.0, h: 50.0, target: Target { t: "point", id: p.id } });
             }
-            if let Some(dev) = p.device.as_deref().and_then(catalog::device) {
-                // The board device sits on the feed, between the circuit and the symbol.
+            if let Some(dev) = br.device.as_deref().and_then(catalog::device) {
+                // The board device sits on the branch, between the circuit and its first element.
                 s.masks.push(Mask { x: x + 2.25, y: y - 6.0, w: 25.5, h: 12.0 });
                 s.symbols.push(Symbol { x, y: y - 15.0, scale: 0.75, kind: format!("device_{}", dev.key), inline: false, per_box: 1, vertical: false, opts: String::new() });
             }
-            let keys = control_keys(p);
-            if !keys.is_empty() {
-                let wide = (count - 1) as f32 * advance;
-                for (k, key) in keys.iter().enumerate() {
-                    s.symbols.push(Symbol { x: x + 40.0 + off + wide + k as f32 * CONTROL_W, y: y - 6.0, scale: 0.5, kind: format!("control_{key}"), inline: false, per_box: 1, vertical: false, opts: String::new() });
-                }
-                let under = x + 50.0 + off + wide + (keys.len() - 1) as f32 * CONTROL_W / 2.0;
-                if keys == ["pushbutton"] && p.buttons > 1 {
-                    text(&mut s, under, y + 24.0, format!("x{}", p.buttons), "middle", false, false);
-                } else if let Some(shared) = labels.controls.get(&p.id) {
-                    // A switch that also switches other lights of the circuit says which.
-                    text(&mut s, under, y + 24.0, shared.clone(), "middle", false, false);
+            // The numbers of its points, left of the circuit's wire, when the circuit has more than one.
+            if numbers.len() > 1 {
+                let own: Vec<String> = br.loads().filter_map(|p| numbers.get(&p.id)).map(|n| n.to_string()).collect();
+                if !own.is_empty() {
+                    text(&mut s, x - 6.0, y + 4.0, own.join(", "), "end", false, false);
                 }
             }
-            if c.points.len() > 1 {
-                text(&mut s, x - 6.0, y + 4.0, (j + 1).to_string(), "end", false, false);
+            let end = geo.iter().filter(|g| g.row == 0).map(|g| g.x + g.w).fold(BRANCH_START + off, f32::max);
+            if let Some(seg) = &br.segment {
+                // Its own cable, written after its elements.
+                text(&mut s, x + end + 8.0, y + 4.0, segment_text(doc, c, seg), "start", false, false);
             }
-            if let Some(seg) = &p.segment {
-                // Its own cable, written after its symbols.
-                let after = x + 12.0 + off + (count - 1) as f32 * advance + extra + SYM_W + control_w(p) + 8.0;
-                text(&mut s, after, y + 4.0, segment_text(doc, c, seg), "start", false, false);
+            // The branch itself: the stretch between the circuit's wire and its first element.
+            s.hits.push(Hit { x: x - 30.0, y: y - 25.0, w: 30.0 + BRANCH_START + off, h: 50.0, target: Target { t: "branch", id: br.id } });
+            if interactive {
+                // Places between its elements, on their own line; the last one where its "+" stands.
+                for (k, g) in geo.iter().enumerate() {
+                    s.item_inserts.push(ItemInsert { x: x + g.x - ITEM_GAP / 2.0, y: if g.row == 0 { y } else { y + ROW_H }, branch: br.id, at: k as u32, end: false });
+                }
+                let x_plus = x + end + 14.0 + segment_w(doc, c, br);
+                s.item_inserts.push(ItemInsert { x: x_plus, y, branch: br.id, at: br.items.len() as u32, end: true });
+                if br.items.len() < MAX_ITEMS {
+                    s.plus.push(Plus { x: x_plus, y, r: 9.0, target: Target { t: "branch", id: br.id }, preview: vec![ghost(x + end, y, x_plus - 9.0, y)] });
+                }
             }
-            if p.quantity > 1 && count == 1 {
-                text(&mut s, x + 42.0 + off + extra, y - 12.0, format!("x{}", p.quantity), "start", false, false);
-            }
-            s.hits.push(Hit { x: x - 30.0, y: y - 25.0, w: cw - 8.0, h: 50.0, target: Target { t: "point", id: p.id } });
         }
         if interactive {
             wire(&mut s, x, y_end, x, y_end + 22.0, "ghost");
-            // The new point takes the next row: the wire goes on below the "+" and turns towards its symbol.
-            let (y_plus, y_new) = (y_end + 34.0, Y_POINTS + c.points.len() as f32 * ROW_H);
+            // The new branch takes the next line: the wire goes on below the "+" and turns towards its symbol.
+            let total = circuit_rows(c);
+            let (y_plus, y_new) = (y_end + 34.0, Y_POINTS + total as f32 * ROW_H);
             let mut preview = Vec::new();
             if y_new > y_plus + 12.0 {
                 preview.push(ghost(x, y_plus + 12.0, x, y_new));
             }
             preview.push(ghost(x + if y_new > y_plus + 12.0 { 0.0 } else { 12.0 }, y_new, x + 30.0, y_new));
             s.plus.push(Plus { x, y: y_plus, r: 12.0, target, preview });
-            let n = c.points.len();
-            for j in 0..=n {
-                // Before the first point: on the wire just above its row, clear of the cable name written higher up.
-                let y = if j == n { y_end + 34.0 } else if j == 0 { Y_POINTS - 26.0 } else { Y_POINTS + (j as f32 - 0.5) * ROW_H };
+            let n = c.branches.len();
+            for (j, line) in lines.iter().map(Some).chain([None]).enumerate() {
+                // Before the first branch: on the wire just above its line, clear of the cable name written higher up.
+                let y = match line { None => y_end + 34.0, Some(_) if j == 0 => Y_POINTS - 26.0, Some(l) => Y_POINTS + (*l as f32 - 0.5) * ROW_H };
                 s.inserts.push(Insert { x, y, circuit: c.id, at: j as u32, end: j == n });
             }
         }
@@ -1057,16 +1203,16 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
         if c.rcd.is_some() {
             note(String::from("rcbo"));
         }
-        for p in &c.points {
+        for d in c.branches.iter().filter_map(|b| b.device.as_deref().and_then(catalog::device)).filter(|d| d.official.is_none()) {
+            note(format!("device_{}", d.key));
+        }
+        for p in c.items() {
             if catalog::kind(&p.kind).is_some_and(|k| k.official.is_none()) {
                 note(p.kind.clone());
             }
             // A socket combining options the table only shows alone is a symbol of ours.
             if catalog::kind(&p.kind).is_some_and(|k| k.socket) && !crate::symbols::official_socket(&p.socket_flags()) {
                 note(crate::symbols::socket_legend_key(&p.socket_flags()));
-            }
-            if let Some(d) = p.device.as_deref().and_then(catalog::device).filter(|d| d.official.is_none()) {
-                note(format!("device_{}", d.key));
             }
         }
     }
@@ -1126,7 +1272,7 @@ mod tests {
         let mut doc = Document::new();
         let child = doc.differentials[1].id;
         let mut circuit = Circuit::new(10, child);
-        circuit.points.push(Point::new(11, "socket"));
+        circuit.push_alone(Point::new(11, "socket"));
         doc.circuits.push(circuit);
         let scene = unifilaire(&doc, &labels::compute(&doc));
         assert!(scene.plus.iter().all(|p| !p.preview.is_empty() && p.preview.iter().all(|l| l.class == "ghost")));
@@ -1173,10 +1319,10 @@ mod tests {
         let mut doc = Document::new();
         let child = doc.differentials[1].id;
         let mut circuit = Circuit::new(10, child);
-        circuit.points.push(Point { quantity: 3, ..Point::new(11, "socket") });
+        circuit.push_alone(Point { quantity: 3, ..Point::new(11, "socket") });
         doc.circuits.push(circuit);
         let narrow = unifilaire(&doc, &labels::compute(&doc));
-        doc.circuits[0].points[0].side_by_side = true;
+        doc.circuits[0].branches[0].items[0].side_by_side = true;
         let wide = unifilaire(&doc, &labels::compute(&doc));
         assert_eq!(narrow.symbols.iter().filter(|s| s.kind == "socket").count(), 1);
         assert_eq!(wide.symbols.iter().filter(|s| s.kind == "socket").count(), 3);
@@ -1203,7 +1349,7 @@ mod tests {
         let child = doc.differentials[1].id;
         let mut circuit = Circuit::new(10, child);
         for id in 11..14 {
-            circuit.points.push(Point::new(id, "socket"));
+            circuit.push_alone(Point::new(id, "socket"));
         }
         doc.circuits.push(circuit);
         let scene = unifilaire(&doc, &labels::compute(&doc));
@@ -1264,21 +1410,93 @@ mod tests {
     }
 
     #[test]
-    fn a_switched_light_widens_its_column_so_the_next_circuit_stays_clear() {
+    fn a_switch_before_its_light_widens_its_column_so_the_next_circuit_stays_clear() {
         let mut doc = Document::new();
         let child = doc.differentials[1].id;
         let mut circuit = Circuit::new(10, child);
-        circuit.points.push(Point::new(11, "light"));
+        circuit.push_alone(Point::new(11, "light"));
         doc.circuits.push(circuit);
         doc.circuits.push(Circuit::new(20, child));
         let plain = unifilaire(&doc, &labels::compute(&doc));
-        doc.circuits[0].points[0].control = Some("switch".into());
+        doc.circuits[0].branches[0].items.insert(0, Point::new(12, "control_switch"));
         let switched = unifilaire(&doc, &labels::compute(&doc));
-        assert_eq!(switched.width - plain.width, CONTROL_W);
-        // The switch ends before the next circuit's wire, with room for its row numbers.
-        let next = switched.hits.iter().find(|h| h.target.t == "circuit" && h.target.id == 20).unwrap().x + 30.0;
+        assert_eq!(switched.width - plain.width, CONTROL_W + ITEM_GAP);
+        // The switch comes first on the branch, its contact on the wire; the light after it.
         let switch = switched.symbols.iter().find(|s| s.kind == "control_switch").unwrap();
-        assert!(switch.x + 20.0 + 24.0 <= next, "switch at {} too close to the next wire at {next}", switch.x);
+        let light = switched.symbols.iter().find(|s| s.kind == "light").unwrap();
+        assert!(switch.x < light.x);
+        let y_branch = switched.hits.iter().find(|h| h.target == Target { t: "point", id: 11 }).unwrap().y + 25.0;
+        assert_eq!(switch.y + 28.0 * CONTROL_SCALE, y_branch);
+        // The light ends before the next circuit's wire, with room for its row numbers.
+        let next = switched.hits.iter().find(|h| h.target.t == "circuit" && h.target.id == 20).unwrap().x + 30.0;
+        assert!(light.x + 34.0 + 24.0 <= next, "light at {} too close to the next wire at {next}", light.x);
+    }
+
+    #[test]
+    fn a_branch_draws_its_elements_one_after_the_other_with_places_between_them() {
+        let mut doc = Document::new();
+        let child = doc.differentials[1].id;
+        let mut c = Circuit::new(10, child);
+        c.branches.push(Branch::new(30, vec![Point::new(11, "control_switch"), Point::new(12, "light"), Point::new(13, "light")]));
+        c.push_alone(Point::new(14, "socket"));
+        doc.circuits.push(c);
+        let scene = unifilaire(&doc, &labels::compute(&doc));
+        let hit = |id: Id| scene.hits.iter().find(|h| h.target == Target { t: "point", id }).unwrap().clone();
+        let (s, a, b, p) = (hit(11), hit(12), hit(13), hit(14));
+        assert!(s.x + s.w <= a.x + 4.0 && a.x + a.w <= b.x + 4.0, "in the order they are wired");
+        assert_eq!((s.y, a.y, b.y, p.y - s.y), (s.y, s.y, s.y, ROW_H), "one line per branch");
+        // The numbers of a branch's points, left of the circuit's wire; the switch carries both.
+        assert!(scene.texts.iter().any(|t| t.text == "1, 2" && t.anchor == "end"));
+        assert!(scene.texts.iter().any(|t| t.text == "3"));
+        assert!(scene.texts.iter().any(|t| t.text == "A1, A2"));
+        // A "+" at the end of each branch, places between its elements, one per branch on the circuit's wire.
+        assert_eq!(scene.plus.iter().filter(|p| p.target.t == "branch").count(), 2);
+        assert_eq!(scene.item_inserts.iter().filter(|i| i.branch == 30).map(|i| i.at).collect::<Vec<_>>(), [0, 1, 2, 3]);
+        assert_eq!(scene.inserts.iter().map(|i| i.at).collect::<Vec<_>>(), [0, 1, 2]);
+        assert!(scene.hits.iter().any(|h| h.target == Target { t: "branch", id: 30 }));
+        // Nothing of it on paper.
+        let page = &printed(&doc, &labels::compute(&doc))[0];
+        assert!(page.plus.is_empty() && page.item_inserts.is_empty());
+    }
+
+    #[test]
+    fn lights_in_a_row_are_joined_by_one_wire_and_a_chain_of_switches_is_spaced() {
+        let mut doc = Document::new();
+        let child = doc.differentials[1].id;
+        let mut c = Circuit::new(10, child);
+        let mut two_way = Point::new(11, "control_two_way");
+        two_way.intermediates = 1;
+        c.branches.push(Branch::new(30, vec![two_way, Point::new(12, "light"), Point::new(13, "spot")]));
+        doc.circuits.push(c);
+        let scene = unifilaire(&doc, &labels::compute(&doc));
+        let lamp = |id: Id| scene.hits.iter().find(|h| h.target == Target { t: "point", id }).unwrap().clone();
+        let (a, b) = (lamp(12), lamp(13));
+        // Hits start 2 left of the symbol: the centre of a cross is 17 right of the symbol's edge.
+        let (ca, cb) = (a.x + 2.0 + 20.0 * SYM_SCALE, b.x + 2.0 + 20.0 * SYM_SCALE);
+        let y = a.y + 25.0;
+        assert!(scene.lines.iter().any(|l| l.y1 == y && l.y2 == y && l.x1.min(l.x2) <= ca + 0.01 && l.x1.max(l.x2) >= cb - 0.01),
+            "one wire from the centre of the first cross to the centre of the next");
+        // E7, E9, E7: spaced, not touching.
+        let xs: Vec<f32> = scene.symbols.iter().filter(|s| s.kind.starts_with("control_")).map(|s| s.x).collect();
+        assert_eq!(xs.len(), 3);
+        assert!(xs.windows(2).all(|w| w[1] - w[0] >= CONTROL_W + CONTROL_SPACING - 0.01));
+    }
+
+    #[test]
+    fn the_longest_branch_still_fits_a_sheet() {
+        let mut doc = Document::new();
+        let child = doc.differentials[1].id;
+        let mut c = Circuit::new(10, child);
+        // A two-way chain with four intermediates, then lights side by side: far more than a real branch.
+        let items: Vec<Point> = (0..MAX_ITEMS as Id).map(|i| Point { quantity: 2, side_by_side: true, ..Point::new(11 + i, "light") }).collect();
+        let mut b = Branch::new(30, items);
+        b.items[0] = Point { intermediates: 4, ..Point::new(11, "control_two_way") };
+        b.segment = Some(Segment { cable: "XVB".into(), section_x10: 25, laying: "embedded".into(), length_m: None });
+        b.device = Some("contactor".into());
+        c.branches.push(b);
+        doc.circuits.push(c);
+        let w = col_width(&doc, &Col::Circuit(&doc.circuits[0]));
+        assert!(w <= PAGE_W / MIN_SCALE - supply_geo(&doc).lead - 40.0, "a column of {w} could not be printed");
     }
 
     /// Where an earth symbol takes its wire (top of its stem).

@@ -22,12 +22,18 @@ export interface Supply {
   /** En dixièmes d'ohm. */
   earth_ohm_x10: number | null;
 }
-export interface Point { id: Id; kind: string; quantity: number; side_by_side: boolean; per_box: number; control: string | null; buttons: number; intermediates: number; switched_with: Id | null; device: string | null; earth: boolean; child_safe: boolean; waterproof: boolean; switched: boolean; segment: Segment | null }
+/** Un élément d'une dérivation (format 16) : prise, luminaire, appareil, ou commande (`control_*`) posée avant les
+ * luminaires qu'elle commande. `buttons` : boutons d'un `control_pushbutton` (1 ailleurs) ; `intermediates` : E9 d'un
+ * `control_two_way` (0 à 4, 0 ailleurs) ; `split` : luminaires sur la première sortie d'un `control_double` (1 ailleurs). */
+export interface Point { id: Id; kind: string; quantity: number; side_by_side: boolean; per_box: number; buttons: number; intermediates: number; split: number; earth: boolean; child_safe: boolean; waterproof: boolean; switched: boolean }
+/** Une dérivation : une ligne qui part du fil du circuit, ses éléments à la suite (jamais vide, 8 au plus). Le câble propre
+ * et l'appareil de tableau sont ceux de la dérivation. */
+export interface Branch { id: Id; items: Point[]; segment: Segment | null; device: string | null }
 export type SocketOption = 'earth' | 'child_safe' | 'waterproof' | 'switched';
 export interface Circuit {
   id: Id; name: string; differential: Id; breaker_a: number; section_x10: number; three_phase: boolean; cable: string; laying: string;
   curve: Curve; breaking_ka_x10: number; rcd: Rcd | null; conductors: number | null; protective: boolean; fire_class: string | null; length_m: number | null;
-  points: Point[];
+  branches: Branch[];
 }
 export interface Meta { street: string; house: string; postcode: string; city: string; country: string; client: string; client_street: string; client_house: string; client_postcode: string; client_city: string; client_country: string; responsible: string; quality: string; vat: string; responsible_street: string; responsible_house: string; responsible_postcode: string; responsible_city: string; responsible_country: string; organism: string; number: string; version: string; date: string; a3: boolean }
 // Plan de position : tout est en centimètres entiers, de 0 à 10 000 (plan.rs, model.rs).
@@ -35,8 +41,9 @@ export interface Meta { street: string; house: string; postcode: string; city: s
 export type WallKind = 'exterior' | 'partition';
 export interface Wall { id: Id; x1: number; y1: number; x2: number; y2: number; kind: WallKind }
 export interface Room { id: Id; name: string; x: number; y: number }
-/** Ce qu'un symbole du plan représente : un tableau, un des éléments d'un point, un des interrupteurs d'une lampe. */
-export type Placed = { t: 'board'; board: Id } | { t: 'point'; point: Id } | { t: 'control'; point: Id };
+/** Ce qu'un symbole du plan représente : un tableau, un des éléments d'un point (une commande comprise : les deux E7
+ * d'un va-et-vient), ou un des interrupteurs intermédiaires (E9) d'un `control_two_way`. */
+export type Placed = { t: 'board'; board: Id } | { t: 'point'; point: Id } | { t: 'intermediate'; point: Id };
 export interface Placement { id: Id; what: Placed; x: number; y: number; angle: number }
 export type OpeningKind = 'door' | 'window' | 'garage';
 /** Une ouverture appartient à un mur : `at` est la distance du départ du mur à son bord le plus proche. */
@@ -55,8 +62,9 @@ export interface Document { format: number; next_id: Id; meta: Meta; network: Ne
 /** Un niveau du plan prêt à dessiner (plan.rs) : l'écran et la feuille imprimée partent des mêmes données. */
 /** Comment un symbole se colle à un mur : `turn` degrés amènent son côté mur en haut, son centre est à `offset_cm` de l'axe du mur. */
 export interface Mount { turn: number; offset_cm: number }
-export interface PlanItem { id: Id; what: Placed; x: number; y: number; drawing: string; label: string; name: string; angle: number; mount: Mount | null; label_at: [number, number]; label_anchor: 'start' | 'middle' | 'end' }
-export interface ToPlace { what: Placed; drawing: string; label: string; name: string; remaining: number; total: number; mount: Mount | null }
+/** `mention` : clé du mot écrit près du symbole (`mention.spot`). */
+export interface PlanItem { id: Id; what: Placed; x: number; y: number; drawing: string; label: string; name: string; angle: number; mount: Mount | null; mention?: string; label_at: [number, number]; label_anchor: 'start' | 'middle' | 'end' }
+export interface ToPlace { what: Placed; drawing: string; label: string; name: string; mention?: string; remaining: number; total: number; mount: Mount | null }
 export type Stroke = [number, number][];
 /** Le mur est effacé de (x1, y1) à (x2, y2), puis `lines` se tracent en trait fin. */
 export interface PlanOpening { id: Id; wall: Id; kind: OpeningKind; at: number; width_cm: number; x1: number; y1: number; x2: number; y2: number; /** Épaisseur de son mur. */ wall_cm: number; lines: Stroke[] }
@@ -98,6 +106,8 @@ export interface Kind {
   fixed: boolean;
   charger: boolean;
   passive: boolean;
+  /** Une commande (famille E, clés `control_*`) : sans numéro, elle commande les luminaires qui la suivent sur sa dérivation. */
+  switch: boolean;
 }
 
 export interface Finding {
@@ -112,8 +122,7 @@ export interface Finding {
 }
 
 // Scène de l'unifilaire calculée par le cœur : l'interface dessine ces primitives telles quelles.
-export type TargetType = 'meter' | 'board' | 'differential' | 'circuit' | 'point' | 'surge';
-export interface Control { key: string; official: string | null; symbols: number }
+export type TargetType = 'meter' | 'board' | 'differential' | 'circuit' | 'branch' | 'point' | 'surge';
 export interface Device { key: string; official: string | null; light_only: boolean }
 export interface Laying { key: string; official: string; below: boolean; conduit: boolean }
 export interface Target { t: TargetType; id: Id }
@@ -123,14 +132,19 @@ export interface Scene {
   lines: { x1: number; y1: number; x2: number; y2: number; class: 'wire' | 'bus' | 'ghost' }[];
   contacts: { x: number; y: number }[];
   masks: { x: number; y: number; w: number; h: number }[];
-  texts: { x: number; y: number; text: string; anchor: 'start' | 'middle' | 'end'; vertical: boolean; bold: boolean; page_ref?: { to: boolean; page: number; detail: string; key?: 'ref.board' | 'ref.feed' } }[];
+  /** `key` remplace `text` : un mot de l'interface écrit près d'un symbole (`mention.spot`), à traduire. */
+  texts: { x: number; y: number; text: string; anchor: 'start' | 'middle' | 'end'; vertical: boolean; bold: boolean; page_ref?: { to: boolean; page: number; detail: string; key?: 'ref.board' | 'ref.feed' }; key?: string }[];
   symbols: { x: number; y: number; scale: number; kind: string; inline: boolean; per_box: number; vertical: boolean; opts: string }[];
   hits: { x: number; y: number; w: number; h: number; target: Target }[];
-  /** `preview` : le fil fantôme qui mène, depuis ce « + », là où se branchera l'élément ajouté. */
+  /** `preview` : le fil fantôme qui mène, depuis ce « + », là où se branchera l'élément ajouté. Cible `circuit` : nouvelle
+   * dérivation (`add_branch`) ; cible `branch` : nouvel élément au bout de la dérivation (`add_item`). */
   plus: { x: number; y: number; r: number; target: Target; preview: { x1: number; y1: number; x2: number; y2: number; class: 'ghost' }[] }[];
-  /** Places for a point in a circuit (`insert_point`, `move_point`), while editing only. `end` : après le dernier
-   * point, là où se trouve le « + » du circuit (seulement pour y déposer). */
+  /** Places d'une dérivation dans un circuit (`insert_branch`, `move_branch`, `detach_item`), en édition seulement. `end` :
+   * après la dernière, là où se trouve le « + » du circuit (seulement pour y déposer). */
   inserts: { x: number; y: number; circuit: Id; at: number; end: boolean }[];
+  /** Places d'un élément sur une dérivation (`insert_item`, `move_item`), en édition seulement. `end` : après le dernier,
+   * là où se trouve le « + » de la dérivation (seulement pour y déposer). */
+  item_inserts: { x: number; y: number; branch: Id; at: number; end: boolean }[];
   /** Places for a circuit on a bus (`insert_circuit`, `move_circuit`), while editing only. */
   circuit_inserts: { x: number; y: number; holder: Id; board: Id; at: number; end: boolean }[];
   /** Places for a differential (`insert_differential`, `move_differential`) : parmi les têtes d'un tableau
@@ -187,7 +201,9 @@ export interface View {
   document: Document;
   /** L'adresse de l'installation sur une ligne, composée par le cœur : sert à nommer le projet. */
   address: string;
-  labels: { circuits: Record<string, string>; points: Record<string, string>; boards: Record<string, string>; controls: Record<string, string> };
+  /** `points` : tout élément. Une commande porte les repères des luminaires qu'elle commande (« A1, A2 », vide si aucun),
+   * un appareil branché sur une prise le repère de sa prise. */
+  labels: { circuits: Record<string, string>; points: Record<string, string>; boards: Record<string, string> };
   scene: Scene;
   pages: Scene[];
   rows: Row[];
@@ -197,7 +213,6 @@ export interface View {
   /** Dessins des symboles par nom : source unique de l'écran et du PDF. */
   symbols: Record<string, string>;
   catalog: Kind[];
-  controls: Control[];
   devices: Device[];
   cables: string[];
   layings: Laying[];
@@ -226,18 +241,26 @@ export type Command =
   | { type: 'set_section'; circuit: Id; section_x10: number }
   | { type: 'set_three_phase'; circuit: Id; on: boolean }
   | { type: 'remove_circuit'; circuit: Id }
-  | { type: 'add_point'; circuit: Id; kind: string }
-  | { type: 'insert_point'; circuit: Id; kind: string; at: number }
-  | { type: 'move_point'; point: Id; circuit: Id; at: number }
+  | { type: 'add_branch'; circuit: Id; kind: string }
+  | { type: 'insert_branch'; circuit: Id; kind: string; at: number }
+  | { type: 'move_branch'; branch: Id; circuit: Id; at: number }
+  | { type: 'duplicate_branch'; branch: Id }
+  | { type: 'remove_branch'; branch: Id }
+  | { type: 'add_item'; branch: Id; kind: string }
+  | { type: 'insert_item'; branch: Id; kind: string; at: number }
+  | { type: 'move_item'; point: Id; branch: Id; at: number }
+  | { type: 'detach_item'; point: Id; circuit: Id; at: number }
+  | { type: 'remove_item'; point: Id }
   | { type: 'set_quantity'; point: Id; quantity: number }
   | { type: 'set_side_by_side'; point: Id; on: boolean }
   | { type: 'set_per_box'; point: Id; per_box: number }
   | { type: 'set_socket_option'; point: Id; option: SocketOption; on: boolean }
   | { type: 'set_cable'; circuit: Id; cable: string }
   | { type: 'set_laying'; circuit: Id; laying: string }
-  | { type: 'set_control'; point: Id; control: string | null }
+  | { type: 'set_switch_kind'; point: Id; kind: string }
   | { type: 'set_buttons'; point: Id; buttons: number }
-  | { type: 'set_device'; point: Id; device: string | null }
+  | { type: 'set_split'; point: Id; split: number }
+  | { type: 'set_device'; branch: Id; device: string | null }
   | { type: 'set_curve'; circuit: Id; curve: Curve }
   | { type: 'set_breaking_capacity'; circuit: Id; breaking_ka_x10: number }
   | { type: 'set_rcbo'; circuit: Id; rcd: Rcd | null }
@@ -245,9 +268,8 @@ export type Command =
   | { type: 'set_protective_conductor'; circuit: Id; on: boolean }
   | { type: 'set_fire_class'; circuit: Id; fire_class: string | null }
   | { type: 'set_length'; circuit: Id; length_m: number | null }
-  | { type: 'set_segment'; point: Id; segment: Segment | null }
+  | { type: 'set_segment'; branch: Id; segment: Segment | null }
   | { type: 'set_intermediates'; point: Id; intermediates: number }
-  | { type: 'set_switched_with'; point: Id; with: Id | null }
   | { type: 'set_surge'; on: boolean }
   | { type: 'set_supply'; supply: Supply }
   | { type: 'add_board'; circuit: Id; name: string }
@@ -256,7 +278,6 @@ export type Command =
   | { type: 'set_meta'; field: string; value: string }
   | { type: 'clear_client_address' }
   | { type: 'set_paper'; a3: boolean }
-  | { type: 'remove_point'; point: Id }
   | { type: 'add_wall'; floor: Id; x1: number; y1: number; x2: number; y2: number; kind: WallKind }
   | { type: 'set_wall_kind'; wall: Id; kind: WallKind }
   | { type: 'set_wall_length'; wall: Id; length_cm: number }
@@ -298,7 +319,8 @@ export type Request =
   | { op: 'undo' }
   | { op: 'redo' }
   /** `pictures` : les images des fonds, par clé, gardées à part par le navigateur. */
-  | { op: 'load'; document: Document; pictures?: Record<string, string> }
+  /** `document` : tel que gardé, de n'importe quel format lisible (un format 15 est mis à jour comme un fichier). */
+  | { op: 'load'; document: unknown; pictures?: Record<string, string> }
   /** Met une image (JPEG ou PNG en base64) sous le niveau, en une étape annulable. */
   | { op: 'background'; floor: Id; data: string }
   /** Répond l'image gardée sous cette clé, en adresse `data:` dans `file`. */

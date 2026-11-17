@@ -39,8 +39,8 @@
     }
     return out;
   });
-  /** Le circuit choisi, ou celui du point choisi sur le schéma. */
-  const current = $derived(selected?.t === 'circuit' ? selected.id : selected?.t === 'point' ? view.document.circuits.find((c) => c.points.some((p) => p.id === selected!.id))?.id ?? null : null);
+  /** Le circuit choisi, ou celui de l'élément ou de la dérivation choisis sur le schéma. */
+  const current = $derived(selected?.t === 'circuit' ? selected.id : selected?.t === 'point' ? view.document.circuits.find((c) => c.branches.some((b) => b.items.some((p) => p.id === selected!.id)))?.id ?? null : selected?.t === 'branch' ? view.document.circuits.find((c) => c.branches.some((b) => b.id === selected!.id))?.id ?? null : null);
 
   const content = (row: Row) => row.feeds ? t('list.feeds', { board: row.feeds })
     : row.content.length ? row.content.map(([key, n]) => (n > 1 ? `${n} × ` : '') + t('kind.' + key)).join(', ') : t('list.empty');
