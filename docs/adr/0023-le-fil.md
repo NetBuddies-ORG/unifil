@@ -2,7 +2,7 @@
 
 - Date : 13 novembre 2026.
 - Statut : décidé ; premier lot réalisé et vérifié en local (web seulement).
-- Remplace : le « Système visuel » de l'[ADR 0005](0005-accueil.md) (un seul bleu, aucune ombre, rayon de 6 px, colonne de navigation à l'accueil, bascule liste ou grille).
+- Remplace : le « Système visuel » de l'[ADR 0005](0005-accueil.md) (un seul bleu, aucune ombre, rayon de 6 px, colonne de navigation à l'accueil sur fond gris, bascule liste ou grille). La navigation de l'accueil revient dans une colonne, en verre, le 17 novembre 2026 (« Quatrième lot »).
 - Complète : [ADR 0022](0022-barre-du-projet.md) (barre du projet).
 
 ## Contexte
@@ -16,12 +16,12 @@ L'utilisateur a demandé, le 13 novembre 2026, une refonte complète de l'appare
 **Couleur.**
 
 - Blanc et papier clair ; l'**encre noire** pour agir (bouton plein, liens, cadres de sélection). La variable `--accent` garde son nom et vaut l'encre.
-- Un seul accent, **volt** (`--volt`, `#d6ff3f`), qui dit « sous tension » : étape active, élément choisi, focus, ligne survolée. Jamais un texte ni un trait sur blanc, toujours un fond sous de l'encre ou un halo.
+- Un seul accent, **volt** (`--volt`), qui dit « sous tension » : étape active, élément choisi, focus ; rien au survol des listes (le trait retiré le 17 novembre 2026). Jamais un texte sur blanc, toujours un fond sous de l'encre ou un halo. Il était lime (`#d6ff3f`) ; l'utilisateur a préféré le bleu le 17 novembre 2026 : `#4c9dff`, fond pâle `--accent-bg` `#e3efff` (encre sur volt : 7,6:1). Seule la teinte change, pas son rôle. L'étape en cours est une pastille bleu pâle (`--accent-bg`), texte à l'encre et rond en bleu vif : sur le bleu vif, le texte noir et le compteur rouge se lisaient mal (17 novembre 2026).
 - Le rouge, le vert et l'ambre gardent leur sens (à corriger, prêt, à vérifier).
 
 **Forme.**
 
-- Un outil de bureau : barre en haut, bibliothèque à gauche, travail au centre, fiche à droite, barre d'état en bas. Chaque chose a sa place fixe.
+- Un outil de bureau : à l'accueil, une colonne de sections à gauche ; dans un projet, barre en haut, bibliothèque à gauche, travail au centre, fiche à droite, barre d'état en bas. Chaque chose a sa place fixe.
 - Les panneaux sont détachés du bord et les uns des autres de 8 px (`--gap`), arrondis à 14 px (`--radius-lg`) ; les commandes à 10 px (`--radius`).
 - Le **verre** (`.glass`) pour ce qui flotte : barres, bibliothèque, fiche. Son fond reste presque opaque, pour rester lisible sans flou.
 - Une ombre douce sous le verre est permise ; pas d'ombre ailleurs.
@@ -30,11 +30,11 @@ L'utilisateur a demandé, le 13 novembre 2026, une refonte complète de l'appare
 
 **Mouvement.** Il explique : la pastille glisse d'une étape à l'autre, la fiche arrive depuis le bord, un bouton s'enfonce. Rien de tout cela si le système demande de limiter les animations.
 
-Retiré, à ne pas réintroduire : le bleu d'interface, la colonne de navigation de l'accueil, la vue en grille des projets et sa bascule.
+Retiré, à ne pas réintroduire : le bleu d'interface comme couleur d'action (boutons et liens restent à l'encre ; le bleu n'est plus que la teinte du volt depuis le 17 novembre 2026), la vue en grille des projets et sa bascule.
 
 ## Premier lot (réalisé)
 
-- `ui/src/app.css` : couleurs, verre, rayons, boutons, focus, lumière d'ambiance.
+- `ui/src/app.css` : couleurs, verre, rayons, boutons, focus, lumière d'ambiance (le halo du haut à gauche est retiré le 17 novembre 2026, à la demande de l'utilisateur ; reste celui du bas à droite).
 - Accueil : une barre de verre (logo, Projets, Modèles, Apprendre, RGIE, Réglages) à la place de la colonne ; les projets en liste seule, sur une feuille blanche.
 - Barre du projet : logo et « Mes projets », le fil des étapes avec sa pastille, les flèches et le bouton d'enregistrement.
 - Espace de travail : bibliothèque en verre, travail sur une feuille, fiche en verre posée sur le schéma ; chaque étape sur sa feuille.
@@ -56,6 +56,16 @@ Décidé par l'utilisateur le 13 novembre 2026 : la fiche ne s'ouvre que pour un
 - À l'étape Installation, la bibliothèque flotte sur le schéma, en verre, et le schéma passe dessous. Tout ce qui cadre la vue tient compte de sa largeur (`libInset` dans `App.svelte`) : « Tout voir », le zoom au bouton, la mise à la vue d'un élément choisi, le défilement près des bords pendant un glisser, les messages centrés. Ouvrir ou replier la bibliothèque recadre. Rien n'est visé quand on glisse au-dessus d'elle.
 - La barre d'état court sur toute la largeur, sous la bibliothèque.
 - Menus et bulles en verre : menu d'ajout, menu du clic droit, liste des constats, aide, menu d'un projet.
+
+## Quatrième lot (17 novembre 2026)
+
+L'utilisateur a demandé le menu de l'accueil à gauche plutôt qu'en haut : une colonne fait « application », une barre d'onglets en haut fait « navigation web ». Ses choix : chaque section avec son icône et son nom ; la section choisie sur un fond gris, sans trait coloré.
+
+- `Home.svelte` : une colonne de verre de 208 px, détachée du bord de 8 px en haut, à gauche et en bas, comme la bibliothèque. Le logo et « Unifil » en haut ; Projets et Modèles, un filet, Apprendre et RGIE (son point tant qu'une nouveauté n'est pas lue) ; Réglages en bas, la version en petit dessous. Boutons de 40 px de haut.
+- Hypothèses retenues sans réponse contraire : la colonne garde sa largeur à toutes les tailles de fenêtre (pas de repli en icônes seules, que `docs/04-ux.md` interdit) ; « Ouvrir… », « Nouveau projet » et les en-têtes de page ne changent pas ; même colonne sur desktop et sur le web.
+- La barre d'un projet ouvert reste en haut : les étapes sont une suite, pas une navigation.
+- Onglets : un seul style partout, la pastille blanche posée sur le gris des onglets de l'accueil. « Schéma | Liste des circuits » (étape Installation, avant en noir) et les niveaux du Plan (avant en bleu pâle) le reprennent (`.seg` dans `App.svelte` et `Plan.svelte`).
+- Vérifié à l'écran sur le web (`pnpm dev:web`) : Projets et Réglages ; en néerlandais avec le texte à 150 % dans une fenêtre de 960 × 600, « Instellingen » et les autres libellés tiennent sans être coupés. Pas vérifié sur desktop. Sur le web, à 150 %, la page entière défile d'un tiers de sa hauteur : le zoom du navigateur (`setZoom` dans `bridge.ts`) agrandit aussi `#app` (`100vh`). Défaut antérieur à ce lot, qui touche aussi l'étape Installation ; à corriger à part.
 
 ## Reste à faire
 

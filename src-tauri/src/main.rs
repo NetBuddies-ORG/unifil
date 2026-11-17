@@ -370,12 +370,26 @@ fn open_source(url: String) -> Result<(), String> {
     if !is_source(&url) {
         return Err(String::from("invalid_url"));
     }
+    browse(&url)
+}
+
+/// The author's site, shown in "À propos". Fixed here: the webview passes no address.
+const AUTHOR_SITE: &str = "https://alexianmoins.be";
+
+/// Opens the author's site in the default browser (the app itself makes no request).
+#[tauri::command]
+fn open_author_site() -> Result<(), String> {
+    browse(AUTHOR_SITE)
+}
+
+/// The system opener, with the address as its one argument.
+fn browse(url: &str) -> Result<(), String> {
     let spawned = if cfg!(target_os = "macos") {
-        Process::new("open").arg(&url).spawn()
+        Process::new("open").arg(url).spawn()
     } else if cfg!(target_os = "windows") {
-        Process::new("rundll32").arg("url.dll,FileProtocolHandler").arg(&url).spawn()
+        Process::new("rundll32").arg("url.dll,FileProtocolHandler").arg(url).spawn()
     } else {
-        Process::new("xdg-open").arg(&url).spawn()
+        Process::new("xdg-open").arg(url).spawn()
     };
     spawned.map(|_| ()).map_err(|_| String::from("open_failed"))
 }
@@ -980,7 +994,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             dispatch, startup, home, recent_projects, open_recent, forget_recent, pin_recent, rename_recent, duplicate_recent,
             reveal_recent, locate_recent, open_source, set_zoom, get_profile, set_profile, new_project, open_project, save_project, save_project_as, export_pdf,
-            list_templates, save_template, rename_template, delete_template, licence, set_licence, remove_licence,
+            list_templates, save_template, rename_template, delete_template, open_author_site, licence, set_licence, remove_licence,
             resume_recovery, discard_recovery
         ])
         .setup(|app| {

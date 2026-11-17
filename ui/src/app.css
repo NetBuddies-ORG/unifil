@@ -17,14 +17,15 @@
   --font: "Inter Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
   --mono: "JetBrains Mono", "Cascadia Code", ui-monospace, Consolas, monospace;
   /* Surfaces et filets */
-  --paper: #f4f4f1; --panel: #ffffff; --hover: #f0f0ed; --line: #e6e6e2; --line-strong: #cdcdc8;
+  /* Papier éclairci le 17 novembre 2026 (avant : #f4f4f1, jugé trop gris par l'utilisateur). */
+  --paper: #f8f8f6; --panel: #ffffff; --hover: #f0f0ed; --line: #e6e6e2; --line-strong: #cdcdc8;
   /* Texte : principal, secondaire, discret (tous au moins 4,5:1 sur blanc) */
   --text: #0c0d10; --text-2: #3b3f48; --muted: #646973;
   /* L'encre pour agir (boutons pleins, liens, cadres de sélection). `--accent` garde son nom : c'est la couleur
      de l'action, désormais noire. */
   --accent: #0c0d10;
-  /* Volt : jamais un texte ni un trait sur blanc (illisible), toujours un fond sous de l'encre. */
-  --volt: #d6ff3f; --accent-bg: #f0ffb5;
+  /* Volt, bleu depuis le 17 novembre 2026 (avant : lime #d6ff3f) : un fond sous de l'encre ou un halo, jamais un texte sur blanc (contraste 2,8:1). L'encre dessus : 7,6:1. */
+  --volt: #4c9dff; --accent-bg: #e3efff;
   --err: #b3261e; --err-bg: #fdecea; --ok: #1d6f42; --ok-bg: #e4f4ea; --warn: #9a6200;
   --radius: 10px; --radius-lg: 14px;
   /* Écart entre les panneaux, et entre un panneau et le bord de la fenêtre. */
@@ -37,10 +38,10 @@
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
 body { font: 15px/1.45 var(--font); letter-spacing: -0.008em; color: var(--text); background: var(--paper); -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
-/* Lumière d'ambiance : deux halos très pâles, pour que le verre ait quelque chose à réfracter sur une page claire. */
-body::before, body::after { content: ""; position: fixed; z-index: -1; width: 55vmax; height: 55vmax; border-radius: 50%; filter: blur(90px); opacity: .45; pointer-events: none; }
-body::before { left: -24vmax; top: -32vmax; background: rgba(214, 255, 63, .5); }
-body::after { right: -26vmax; bottom: -34vmax; background: rgba(120, 140, 255, .13); }
+/* Lumière d'ambiance : un halo très pâle en bas à droite, pour que le verre ait quelque chose à réfracter sur une page
+   claire. Le halo d'accent en haut à gauche est retiré : il se lisait comme une tache (demande de l'utilisateur,
+   17 novembre 2026). */
+body::after { content: ""; position: fixed; z-index: -1; width: 55vmax; height: 55vmax; border-radius: 50%; filter: blur(90px); opacity: .45; pointer-events: none; right: -26vmax; bottom: -34vmax; background: rgba(120, 140, 255, .13); }
 button, select, input { font: inherit; letter-spacing: inherit; color: inherit; }
 button { min-height: 40px; padding: 0 14px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--panel); font-weight: 500; cursor: pointer; }
 button:hover { background: var(--hover); }

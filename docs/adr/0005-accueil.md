@@ -73,7 +73,7 @@ Le premier écran d'accueil (nouveau, ouvrir, liste des récents) faisait « gro
   - La zone pour coller une clé est ouverte d'office en offre gratuite.
   - Sinon, elle se déplie par « Changer de licence », à côté de « Retirer la licence de cet ordinateur ».
   - « Saisir ma licence », à l'étape Dossier, ouvre directement cet onglet.
-- **À propos :** la version, la cible et l'offre, et la version du RGIE appliquée.
+- **À propos :** la version, la cible et l'offre, la phase bêta (« gratuit pendant la bêta », sans « gratuit » sous une licence pro), l'auteur et son site, et la version du RGIE appliquée. Le bas de la colonne de l'accueil le résume : version, « Bêta gratuite », « Conçu par Alexian Moins » (17 novembre 2026). Simple annonce : l'offre ne change pas, le PDF sans licence garde sa mention ([ADR 0008](0008-licence.md)). Le site s'ouvre dans le navigateur du système (`open_author_site`, adresse fixée en Rust ; `ui/src/lib/about.ts`).
 
 **Ouvrir depuis le système.**
 - Glisser un `.unifil` sur la fenêtre : l'enveloppe reçoit le chemin ; le web lit le fichier glissé.

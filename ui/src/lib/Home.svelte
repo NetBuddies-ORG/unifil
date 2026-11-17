@@ -24,9 +24,9 @@
 </script>
 
 <script lang="ts">
-  // Écran d'accueil, au lancement et par « Mes projets ». Une barre latérale fine : le travail (Projets, Modèles),
-  // puis la connaissance (Apprendre, RGIE), Réglages tout en bas ; et la page de la section choisie
-  // (docs/adr/0005-accueil.md).
+  // Écran d'accueil, au lancement et par « Mes projets ». Une colonne de verre à gauche : le travail (Projets,
+  // Modèles), puis la connaissance (Apprendre, RGIE), Réglages tout en bas ; et la page de la section choisie
+  // (docs/adr/0005-accueil.md, docs/adr/0023-le-fil.md).
   import { reference, t } from './i18n';
   import type { CoreBridge } from './bridge';
   import type { View } from './types';
@@ -36,6 +36,7 @@
   import Rgie from './home/Rgie.svelte';
   import Settings from './home/Settings.svelte';
   import { seenNews, setSeenNews } from './prefs';
+  import { AUTHOR, BETA } from './about';
 
   let { bridge, view, recents, canNew, message, unclean, recovery = null, start = 'projects', actions }: {
     bridge: CoreBridge;
@@ -93,7 +94,9 @@
 </script>
 
 <div class="home">
-  <header class="bar glass">
+  <!-- Une colonne de verre à gauche, comme un outil de bureau (demande de l'utilisateur, 17 novembre 2026) :
+       chaque section avec son icône et son nom, jamais l'icône seule (docs/04-ux.md). -->
+  <aside class="rail glass">
     <div class="brand">
       <svg class="logo" viewBox="0 0 32 32" aria-hidden="true">
         <!-- Même dessin que l'icône de l'application (src-tauri/icons/source/icon.svg), à l'encre ; le contact est « sous tension ». -->
@@ -102,29 +105,28 @@
         <circle cx="9.4" cy="10.3" r="2.6" />
       </svg>
       <span class="name">Unifil</span>
-      <span class="ver mono">{__APP_VERSION__}</span>
     </div>
-    <span class="sepv" aria-hidden="true"></span>
 
     {#snippet item(key: Section)}
       <button class="nav" class:on={section === key} aria-current={section === key ? 'page' : undefined}
         onclick={() => go(key, key === 'rgie' && unseen ? 'news' : undefined)}>
-        <span>{t('home.nav.' + key)}</span>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d={ICON[key]} /></svg>
+        <span class="label">{t('home.nav.' + key)}</span>
         {#if key === 'rgie' && unseen}<span class="dot" title={t('news.unseen')} aria-label={t('news.unseen')}></span>{/if}
       </button>
     {/snippet}
 
     <nav>
-      {#each GROUPS as group}
+      {#each GROUPS as group, i}
+        {#if i > 0}<hr />{/if}
         {#each group as key}{@render item(key)}{/each}
       {/each}
+      <span class="grow"></span>
+      {@render item('settings')}
     </nav>
-    <span class="grow"></span>
-    <button class="nav gear" class:on={section === 'settings'} aria-current={section === 'settings' ? 'page' : undefined} onclick={() => go('settings')}>
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d={ICON.settings} /></svg>
-      <span>{t('home.nav.settings')}</span>
-    </button>
-  </header>
+    <!-- Version, phase et auteur, en petit (17 novembre 2026). « gratuite » disparaît sous une licence pro. -->
+    <p class="ver"><span class="mono">{__APP_VERSION__}</span>{#if BETA} · {t(view.entitlements.watermark ? 'home.betaFree' : 'home.beta')}{/if}<br />{t('home.author', { name: AUTHOR })}</p>
+  </aside>
 
   <main class="body">
     {#if section === 'projects'}
@@ -151,24 +153,25 @@
 </div>
 
 <style>
-  /* Une barre de verre en haut (logo, sections, réglages), puis la page. */
-  .home { display: flex; flex-direction: column; min-height: 0; }
-  .bar { flex: none; display: flex; align-items: center; gap: 4px; height: var(--bar); margin: var(--gap) var(--gap) 0; padding: 0 6px 0 12px; }
-  .brand { flex: none; display: flex; align-items: center; gap: 9px; }
+  /* Une colonne de verre à gauche (logo, sections, réglages), détachée du bord comme la bibliothèque, puis la page. */
+  .home { flex: 1; display: flex; min-height: 0; }
+  .rail { flex: none; display: flex; flex-direction: column; width: 208px; margin: var(--gap) 0 var(--gap) var(--gap); padding: 12px 8px 8px; }
+  .brand { flex: none; display: flex; align-items: center; gap: 9px; height: 32px; margin: 0 0 16px; padding: 0 8px; }
   .logo { width: 26px; height: 26px; flex: none; }
   .logo rect { fill: var(--accent); }
   .logo path { fill: none; stroke: #fff; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
   .logo circle { fill: var(--volt); }
   .name { font-size: 15px; font-weight: 660; letter-spacing: -0.03em; }
-  .ver { color: var(--muted); }
-  .sepv { flex: none; width: 1px; height: 20px; margin: 0 10px; background: var(--line); }
+  nav { flex: 1; display: flex; flex-direction: column; gap: 2px; min-height: 0; }
+  nav hr { width: calc(100% - 16px); margin: 8px auto; border: 0; border-top: 1px solid var(--line); }
   .grow { flex: 1; }
-  nav { display: flex; gap: 2px; }
-  .nav { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 12px; border: 0; border-radius: var(--radius); background: transparent; color: var(--muted); font-weight: 540; }
+  .nav { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 0 10px; border: 0; border-radius: var(--radius); background: transparent; color: var(--muted); font-weight: 540; text-align: left; }
+  .nav .label { min-width: 0; overflow-wrap: anywhere; }
   .nav svg { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
   .nav:hover { background: transparent; color: var(--text); }
   .nav.on { background: rgba(12, 13, 16, .06); color: var(--text); font-weight: 600; }
-  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--volt); box-shadow: 0 0 0 1.5px var(--accent); }
+  .dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--volt); box-shadow: 0 0 0 1.5px var(--accent); }
+  .ver { margin: 0; padding: 6px 10px 2px; color: var(--muted); font-size: 12px; line-height: 1.5; }
   .body { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
   .scroll { flex: 1; min-height: 0; overflow: auto; }
 </style>

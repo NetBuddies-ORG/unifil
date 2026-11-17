@@ -175,11 +175,12 @@
 <style>
   .page { max-width: 1120px; padding: 0 32px 40px; }
   /* Le même champ que sur la page Projets. */
-  .filter { display: flex; align-items: center; gap: 10px; height: 40px; max-width: 480px; margin: 0 0 20px; padding: 0 12px; border-radius: var(--radius); background: rgba(12, 13, 16, .055); }
+  .filter { display: flex; align-items: center; gap: 10px; height: 40px; max-width: 480px; margin: 0 0 20px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--panel); transition: border-color .12s, box-shadow .12s; }
   .filter svg { flex: none; width: 18px; height: 18px; fill: none; stroke: var(--muted); stroke-width: 1.6; stroke-linecap: round; }
   .filter input { flex: 1; min-width: 0; min-height: 0; height: 100%; padding: 0; border: 0; border-radius: 0; background: transparent; }
   .filter input:focus-visible { outline: none; box-shadow: none; }
-  .filter:focus-within { box-shadow: 0 0 0 2px var(--accent), 0 0 0 5px var(--volt); }
+  /* Un champ comme les autres : blanc, bord fin ; en écrivant, le bord passe au bleu (2 px), sans double anneau (demande de l'utilisateur, 17 novembre 2026). */
+  .filter:focus-within { border-color: var(--volt); box-shadow: 0 0 0 1px var(--volt); }
   section + section { margin-top: 28px; }
   h2 { display: flex; align-items: baseline; gap: 12px; margin: 0 0 4px; font-size: 13px; font-weight: 600; color: var(--text-2); }
   .sub { color: var(--muted); max-width: 720px; margin: 0; }
@@ -189,8 +190,6 @@
   .grid { list-style: none; margin: 12px 0 0; padding: 0; border-radius: var(--radius-lg); background: var(--panel); box-shadow: 0 0 0 1px var(--line); overflow: hidden; }
   .grid > li { position: relative; }
   .grid > li + li { border-top: 1px solid var(--line); }
-  .grid > li::before { content: ""; position: absolute; z-index: 1; left: 0; top: 14px; height: 32px; width: 3px; border-radius: 2px; background: var(--volt); box-shadow: 0 0 0 1px var(--accent); opacity: 0; transition: opacity .12s ease; pointer-events: none; }
-  .grid > li:has(.card:hover:not(:disabled))::before, .grid > li:has(.card:focus-visible)::before { opacity: 1; }
   .card { display: grid; grid-template-columns: 72px minmax(0, 1fr) auto; column-gap: 16px; row-gap: 2px; align-items: center; width: 100%; min-height: 0; padding: 10px 16px; border: 0; border-radius: 0; background: transparent; font-weight: 400; text-align: left; }
   .card:hover:not(:disabled) { background: rgba(12, 13, 16, .035); }
   .big { grid-column: 1; grid-row: 1 / span 3; position: relative; display: grid; place-items: center; width: 72px; height: 48px; border: 1px solid var(--line); border-radius: 6px; background: #fff; overflow: hidden; }

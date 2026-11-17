@@ -1154,11 +1154,12 @@
      affiché. Beaucoup de niveaux : la bascule défile, les actions restent visibles. */
   .bar { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 6px 24px 6px 12px; border-bottom: 1px solid var(--line); background: var(--panel); }
   .spacer { flex: 1; }
-  .seg { flex: 0 1 auto; min-width: 0; display: flex; overflow-x: auto; border: 1px solid var(--line-strong); border-radius: var(--radius); }
-  .seg button { flex: none; min-height: 32px; padding: 0 12px; white-space: nowrap; border: 0; border-radius: 0; background: transparent; font-size: 13px; color: var(--text-2); }
-  .seg button + button { border-left: 1px solid var(--line); }
-  .seg button:hover { background: var(--hover); }
-  .seg button.on { background: var(--accent-bg); color: var(--accent); font-weight: 600; }
+  /* Mêmes onglets qu'à l'accueil (Réglages, Apprendre, RGIE) et dans les deux étapes : une pastille blanche sur le gris
+     (17 novembre 2026 ; avant, noir à l'étape Installation et bleu pâle au Plan). */
+  .seg { flex: 0 1 auto; min-width: 0; display: flex; gap: 2px; padding: 2px; overflow-x: auto; border-radius: var(--radius); background: rgba(12, 13, 16, .055); }
+  .seg button { flex: none; min-height: 30px; padding: 0 12px; white-space: nowrap; border: 0; border-radius: 8px; background: transparent; font-size: 13px; color: var(--muted); font-weight: 540; }
+  .seg button:hover { background: transparent; color: var(--text); }
+  .seg button.on { background: #fff; color: var(--text); font-weight: 620; box-shadow: 0 0 0 1px var(--line), 0 2px 6px -2px rgba(12, 13, 16, .25); }
   .act { flex: none; min-height: 32px; padding: 0 8px; white-space: nowrap; border: 0; background: transparent; font-size: 13px; color: var(--accent); }
   .act:hover:not(:disabled) { background: var(--hover); }
   .act:disabled { color: var(--muted); }

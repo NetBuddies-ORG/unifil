@@ -3,6 +3,7 @@
 // Fichier `.unifil` : docs/adr/0003-fichier-unifil.md. Écran d'accueil : docs/adr/0005-accueil.md.
 
 import { emptyProfile } from './types';
+import { AUTHOR_SITE } from './about';
 import type { Document, Entitlements, LicenceInfo, Profile, Reply, Request, StoredTemplate, TemplateInfo } from './types';
 
 /** Le projet ouvert : la réponse du cœur et le nom de son fichier (`null` sur le web). */
@@ -112,6 +113,8 @@ export interface CoreBridge {
   /** Ouvre une source officielle du RGIE (`rules::SOURCE_SITES`) dans le navigateur. Desktop : refusée par Rust
    * si l'adresse n'est pas sur un site officiel. */
   openSource(url: string): Promise<void>;
+  /** Ouvre le site de l'auteur (`AUTHOR_SITE`, about.ts) dans le navigateur. */
+  openAuthorSite(): Promise<void>;
   /** Desktop : la licence de cet ordinateur (docs/adr/0008-licence.md). La clé est vérifiée par Rust, qui donne
    * l'offre au cœur ; l'interface ne fait que la transmettre, puis redemande la vue. */
   licence?(): Promise<LicenceInfo>;
@@ -230,6 +233,7 @@ async function desktop(): Promise<CoreBridge> {
     thumbnail: async () => (await send({ op: 'thumbnail' })).file ?? '',
     setZoom: (scale) => call<void>('set_zoom', { scale }),
     openSource: (url) => call<void>('open_source', { url }),
+    openAuthorSite: () => call<void>('open_author_site'),
     licence: () => call<LicenceInfo>('licence'),
     setLicence: (key) => call<LicenceInfo>('set_licence', { key }),
     removeLicence: () => call<LicenceInfo>('remove_licence'),
@@ -447,6 +451,7 @@ async function web(): Promise<CoreBridge> {
     setZoom: async (scale) => { document.documentElement.style.zoom = String(Math.min(1.5, Math.max(1, scale))); },
     // Nouvel onglet, sans accès à cette page (`noopener`) ni adresse d'origine transmise (`noreferrer`).
     openSource: async (url) => { window.open(url, '_blank', 'noopener,noreferrer'); },
+    openAuthorSite: async () => { window.open(AUTHOR_SITE, '_blank', 'noopener,noreferrer'); },
   };
 }
 

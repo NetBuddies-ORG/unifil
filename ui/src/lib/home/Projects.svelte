@@ -65,9 +65,17 @@
     const q = query.trim().toLocaleLowerCase(locale);
     return q ? recents.filter((r) => [r.address, r.client, r.name, r.folder, r.number].some((x) => x.toLocaleLowerCase(locale).includes(q))) : recents;
   });
-  // Épinglés, aujourd'hui, cette semaine, plus anciens (la liste arrive déjà dans cet ordre).
+  /** Minuit du lundi de la semaine en cours : en Belgique, la semaine commence le lundi. */
+  function weekStart(): number {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7)).getTime();
+  }
+  // Épinglés, aujourd'hui, cette semaine, plus anciens (la liste arrive déjà dans cet ordre). « Cette semaine » est la
+  // semaine du calendrier, depuis lundi, pas les sept derniers jours : un jeudi de la semaine passée n'y est pas
+  // (signalé par l'utilisateur le 17 novembre 2026).
   const groups = $derived.by(() => {
-    const of = (r: Recent) => (r.pinned ? 'pinned' : r.modified === null || !r.exists ? 'older' : daysAgo(r.modified) === 0 ? 'today' : daysAgo(r.modified) < 7 ? 'week' : 'older');
+    const monday = weekStart();
+    const of = (r: Recent) => (r.pinned ? 'pinned' : r.modified === null || !r.exists ? 'older' : daysAgo(r.modified) === 0 ? 'today' : day(new Date(r.modified * 1000)) >= monday ? 'week' : 'older');
     return ['pinned', 'today', 'week', 'older'].map((key) => ({ key, items: shown.filter((r) => of(r) === key) })).filter((g) => g.items.length);
   });
 
@@ -77,11 +85,16 @@
     menu = { r, x: Math.min(b.right, window.innerWidth - 8), y: up ? b.top - 4 : b.bottom + 4, up };
   }
   async function act(run: () => Promise<unknown> | void) {
-    menu = null;
     localError = '';
     try {
-      await run();
+      // Lancer l'action avant de fermer le menu : elle lit le projet visé (`{@const r = menu.r}`) au clic. Fermé
+      // d'abord, le menu valait `null` à cette lecture, et chaque action finissait en « Cette action n'a pas pu être
+      // faite » (signalé sur « Retirer de la liste », 17 novembre 2026).
+      const running = run();
+      menu = null;
+      await running;
     } catch (e) {
+      menu = null;
       localError = fileError(e);
     }
   }
@@ -313,11 +326,12 @@
 
   /* En-tête */
   /* Recherche : une ligne pleine largeur sous l'en-tête, sans cadre, comme un filtre de tableau. */
-  .filter { flex: none; display: flex; align-items: center; gap: 10px; height: 40px; max-width: 480px; margin: 0 32px 12px; padding: 0 12px; border-radius: var(--radius); background: rgba(12, 13, 16, .055); }
+  .filter { flex: none; display: flex; align-items: center; gap: 10px; height: 40px; max-width: 480px; margin: 0 32px 12px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--panel); transition: border-color .12s, box-shadow .12s; }
   .filter svg { flex: none; width: 18px; height: 18px; fill: none; stroke: var(--muted); stroke-width: 1.6; stroke-linecap: round; }
   .filter input { flex: 1; min-width: 0; min-height: 0; height: 100%; padding: 0; border: 0; border-radius: 0; background: transparent; }
   .filter input:focus-visible { outline: none; box-shadow: none; }
-  .filter:focus-within { box-shadow: 0 0 0 2px var(--accent), 0 0 0 5px var(--volt); }
+  /* Un champ comme les autres : blanc, bord fin ; en écrivant, le bord passe au bleu (2 px), sans double anneau (demande de l'utilisateur, 17 novembre 2026). */
+  .filter:focus-within { border-color: var(--volt); box-shadow: 0 0 0 1px var(--volt); }
   /* Messages */
   .msg { margin: 0 0 12px; padding: 10px 12px; border-radius: var(--radius); background: var(--err-bg); color: var(--err); }
   .banner { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; padding: 8px 8px 8px 16px; border-radius: var(--radius-lg); background: var(--accent-bg); }
@@ -341,10 +355,7 @@
   .row { position: relative; display: flex; align-items: center; padding-right: 12px; border-bottom: 1px solid var(--line); transition: background .12s; }
   .rows:last-child .row:last-child { border-bottom: 0; }
   .row:hover, .row:focus-within { background: rgba(12, 13, 16, .035); }
-  /* La ligne survolée est « sous tension » : un trait volt, cerné d'encre pour rester visible sur blanc. Il apparaît
-     en fondu, sans s'étirer : l'étirement à ressort rebondissait et se lisait comme un défaut (13 novembre 2026). */
-  .row::before { content: ""; position: absolute; left: 0; top: 14px; bottom: 14px; width: 3px; border-radius: 2px; background: var(--volt); box-shadow: 0 0 0 1px var(--accent); opacity: 0; transition: opacity .12s ease; }
-  .row:hover::before, .row:focus-within::before { opacity: 1; }
+  /* Pas de trait coloré au survol : le fond gris suffit (retiré à la demande de l'utilisateur, 17 novembre 2026). */
   .row .open { flex: 1; min-width: 0; height: 60px; min-height: 0; padding: 0 12px 0 16px; border: 0; border-radius: 0; background: transparent; font-weight: 400; text-align: left; }
   .c-project { display: flex; align-items: center; gap: 12px; min-width: 0; }
   .thumb { flex: none; width: 48px; height: 34px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 6px; background: #fff; overflow: hidden; }

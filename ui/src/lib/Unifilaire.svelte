@@ -80,9 +80,9 @@
   .hit { fill: transparent; cursor: pointer; outline: none; }
   .hit:hover { fill: rgba(12, 13, 16, .04); }
   .hit:focus-visible { stroke: var(--accent); stroke-width: 2; }
-  .hit.drop { fill: rgba(214, 255, 63, .25); stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 5 4; }
-  .hit.over { fill: rgba(214, 255, 63, .7); stroke: var(--accent); stroke-width: 2; stroke-dasharray: none; }
-  .selbox { fill: rgba(214, 255, 63, .38); stroke: var(--accent); stroke-width: 1.5; }
+  .hit.drop { fill: rgba(76, 157, 255, .25); stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 5 4; }
+  .hit.over { fill: rgba(76, 157, 255, .7); stroke: var(--accent); stroke-width: 2; stroke-dasharray: none; }
+  .selbox { fill: rgba(76, 157, 255, .38); stroke: var(--accent); stroke-width: 1.5; }
   .selbox.moved { stroke-dasharray: 5 4; }
   /* L'éclair sur l'élément ajouté est volt : à l'encre, c'était un pavé gris (13 novembre 2026). */
   .flash { fill: var(--volt); opacity: 0; animation: flash 1.1s ease-out; pointer-events: none; }

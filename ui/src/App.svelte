@@ -2009,13 +2009,16 @@
   /* La pastille glisse d'une étape à l'autre, sans ressort. Les boutons gardent la même graisse et le même fond dans
      tous les états : leur largeur ne bouge pas pendant le glissement (sinon la pastille visait une cible mouvante,
      13 novembre 2026). */
-  .steps .thumb { position: absolute; top: 0; height: 36px; border-radius: 18px; background: var(--volt); }
+  /* Pastille bleu pâle, texte à l'encre : sur le bleu vif, le texte noir et le compteur rouge se lisaient mal
+     (demande de l'utilisateur, 17 novembre 2026). Le rond de l'étape en cours garde le bleu vif. */
+  .steps .thumb { position: absolute; top: 0; height: 36px; border-radius: 18px; background: var(--accent-bg); }
   .steps.ready .thumb { transition: left .26s var(--ease), width .26s var(--ease); }
   .steps button { position: relative; display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 14px; border: 0; border-radius: 18px; background: transparent; color: var(--muted); font-size: 14px; font-weight: 560; transition: color .2s ease; }
   .steps button:hover { background: transparent; color: var(--text); }
   .steps button.done, .steps button.on { color: var(--text); }
   .steps .node { flex: none; width: 9px; height: 9px; border-radius: 50%; border: 2px solid currentColor; background: #fff; transition: background-color .2s ease; }
   .steps button.done .node, .steps button.on .node { background: var(--accent); border-color: var(--accent); }
+  .steps button.on .node { background: var(--volt); border-color: var(--volt); }
   /* Fenêtre étroite ou écran vertical : « Mes projets » se réduit au logo, puis seule l'étape en cours garde son nom
      (les autres restent des nœuds sur le fil, avec leur nom au survol et pour le lecteur d'écran). */
   @media (max-width: 1180px) { .steps button { gap: 6px; padding: 0 9px; } .right .save { padding: 0 10px 0 8px; } .right { gap: 4px; } .bar { gap: 12px; } .back .lbl { display: none; } .back { padding: 0 6px !important; } }
@@ -2046,11 +2049,12 @@
   .work.wide { grid-column: 1; }
   /* Schéma ou liste des circuits : même barre et même bascule que les outils de l'étape Plan. */
   .viewbar { display: flex; align-items: center; gap: 16px; min-height: 48px; padding: 6px 24px 6px 12px; border-bottom: 1px solid var(--line); background: var(--panel); }
-  .seg { flex: none; display: flex; border: 1px solid var(--line-strong); border-radius: var(--radius); overflow: hidden; }
-  .seg button { min-height: 32px; padding: 0 12px; white-space: nowrap; border: 0; border-radius: 0; background: transparent; font-size: 13px; color: var(--text-2); }
-  .seg button + button { border-left: 1px solid var(--line); }
-  .seg button:hover { background: var(--hover); }
-  .seg button.on { background: var(--accent); color: #fff; font-weight: 600; }
+  /* Mêmes onglets qu'à l'accueil (Réglages, Apprendre, RGIE) et dans les deux étapes : une pastille blanche sur le gris
+     (17 novembre 2026 ; avant, noir à l'étape Installation et bleu pâle au Plan). */
+  .seg { flex: none; display: flex; gap: 2px; padding: 2px; border-radius: var(--radius); background: rgba(12, 13, 16, .055); }
+  .seg button { flex: none; min-height: 30px; padding: 0 12px; white-space: nowrap; border: 0; border-radius: 8px; background: transparent; font-size: 13px; color: var(--muted); font-weight: 540; }
+  .seg button:hover { background: transparent; color: var(--text); }
+  .seg button.on { background: #fff; color: var(--text); font-weight: 620; box-shadow: 0 0 0 1px var(--line), 0 2px 6px -2px rgba(12, 13, 16, .25); }
   .viewbar .count { flex: none; font-size: 13px; font-weight: 600; color: var(--text-2); }
   .viewbar .hint { min-width: 0; font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .listwrap { position: absolute; top: 0; left: 0; bottom: 0; overflow: auto; background: var(--panel); }

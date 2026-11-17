@@ -9,6 +9,7 @@
   import { emptyProfile, type LicenceInfo, type Profile, type View } from '../types';
   import { TEXT_SIZES, setTextSize, textSize } from '../prefs';
   import { LANGS, locale, setLanguage } from '../locale.svelte';
+  import { AUTHOR, AUTHOR_SITE_LABEL, BETA } from '../about';
 
   type SettingsTab = 'profile' | 'display' | 'licence' | 'about';
 
@@ -166,6 +167,9 @@
   {:else if tab === 'about'}
     <section>
       <p>Unifil · {t('home.version', { v: __APP_VERSION__ })} · {t('target.' + bridge.target)}{#if bridge.target === 'desktop'} · {t(view.entitlements.watermark ? 'offer.free' : 'offer.pro')}{/if}</p>
+      {#if BETA}<p>{t(view.entitlements.watermark ? 'about.betaFree' : 'about.beta')}</p>{/if}
+      <!-- Le site s'ouvre dans le navigateur du système ; l'application n'envoie aucune requête. -->
+      <p>{t('about.author', { name: AUTHOR })} <button type="button" class="link" onclick={() => bridge.openAuthorSite()}>{AUTHOR_SITE_LABEL}</button></p>
       <p class="sub">{t('rgie.book', { book: reference(view.reference.book), version: view.reference.version, date: view.reference.date.split('-').reverse().join('/') })}</p>
     </section>
   {/if}
