@@ -14,7 +14,7 @@
 - `qa-performance` — tests, budgets de performance, vérification multi-OS.
 - `securite` — revue de sécurité du diff (OWASP Top 10:2025, configuration des agents), en lecture seule.
 
-Skills du dépôt : `/new-adr` (nouvelle décision dans `docs/adr/`), `/known-pitfall` (noter un piège après un bug).
+Skills du dépôt : `/new-adr` (nouvelle décision dans `docs/adr/`), `/known-pitfall` (noter un piège après un bug), `/grill-me` (interroger une demande ou un plan, une question à la fois).
 
 ## Analyser avant de développer
 
@@ -24,6 +24,7 @@ Demandé par l'utilisateur le 11 novembre 2026 : on pose les questions avant de 
 - **Comment :** lancer l'agent `analyste` avec la demande telle que l'utilisateur l'a écrite. Il rend une note : faits déjà décidés, questions (cinq au plus, chacune avec une réponse proposée), hypothèses, périmètre, critères d'acceptation.
 - **Ensuite :** poser ses questions à l'utilisateur, en une fois, et attendre ses réponses. Ne rien développer tant qu'une question marquée bloquante est sans réponse. Annoncer les hypothèses retenues en une ligne, pour qu'il puisse les corriger.
 - **Si l'analyste rend « prêt à développer » :** commencer directement, en rappelant le périmètre et les critères d'acceptation retenus.
+- **Une question à la fois :** si l'utilisateur dit « grill me » ou demande d'être challengé, ou pour une décision lourde (format de fichier, contrat du cœur, modèle de données), utiliser `/grill-me` à la place de l'analyste. Ce skill du dépôt l'emporte sur `interview-me` du plugin agent-skills.
 - L'utilisateur peut dire « sans analyse » pour passer outre sur une demande.
 
 ## Ni déploiement ni publication

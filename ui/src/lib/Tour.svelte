@@ -59,7 +59,7 @@
 
 <style>
   .veil { position: fixed; inset: 0; z-index: 60; pointer-events: auto; }
-  .spot { position: fixed; border-radius: var(--radius); box-shadow: 0 0 0 9999px rgba(17, 24, 39, .5); outline: 2px solid var(--accent); transition: all .2s ease; }
+  .spot { position: fixed; border-radius: var(--radius); box-shadow: 0 0 0 9999px rgba(17, 24, 39, .5); outline: 2px solid var(--accent); transition: left .2s var(--ease), top .2s var(--ease), width .2s var(--ease), height .2s var(--ease); }
   .card { position: fixed; z-index: 61; width: 360px; padding: 16px 20px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--panel); box-shadow: 0 12px 32px rgba(17, 24, 39, .2); }
   .card:focus { outline: none; }
   .count { margin: 0; font-size: 13px; font-weight: 600; color: var(--accent); }
