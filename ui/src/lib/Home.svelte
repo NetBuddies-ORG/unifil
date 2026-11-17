@@ -93,40 +93,42 @@
 </script>
 
 <div class="home">
-  <aside class="side">
+  <header class="bar glass">
     <div class="brand">
       <svg class="logo" viewBox="0 0 32 32" aria-hidden="true">
-        <!-- Même dessin que l'icône de l'application (src-tauri/icons/source/icon.svg). -->
-        <rect width="32" height="32" rx="3.75" />
+        <!-- Même dessin que l'icône de l'application (src-tauri/icons/source/icon.svg), à l'encre ; le contact est « sous tension ». -->
+        <rect width="32" height="32" rx="7" />
         <path d="M16 4.6V10.3M20.6 16H26.2M9.4 10.3L16 21.6V27.5" />
-        <circle cx="9.4" cy="10.3" r="2.3" />
+        <circle cx="9.4" cy="10.3" r="2.6" />
       </svg>
       <span class="name">Unifil</span>
-      <span class="ver">{__APP_VERSION__}</span>
+      <span class="ver mono">{__APP_VERSION__}</span>
     </div>
+    <span class="sepv" aria-hidden="true"></span>
 
     {#snippet item(key: Section)}
       <button class="nav" class:on={section === key} aria-current={section === key ? 'page' : undefined}
         onclick={() => go(key, key === 'rgie' && unseen ? 'news' : undefined)}>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d={ICON[key]} /></svg>
         <span>{t('home.nav.' + key)}</span>
         {#if key === 'rgie' && unseen}<span class="dot" title={t('news.unseen')} aria-label={t('news.unseen')}></span>{/if}
       </button>
     {/snippet}
 
     <nav>
-      {#each GROUPS as group, g}
-        {#if g > 0}<hr />{/if}
+      {#each GROUPS as group}
         {#each group as key}{@render item(key)}{/each}
       {/each}
     </nav>
-
-    <nav class="bottom">{@render item('settings')}</nav>
-  </aside>
+    <span class="grow"></span>
+    <button class="nav gear" class:on={section === 'settings'} aria-current={section === 'settings' ? 'page' : undefined} onclick={() => go('settings')}>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d={ICON.settings} /></svg>
+      <span>{t('home.nav.settings')}</span>
+    </button>
+  </header>
 
   <main class="body">
     {#if section === 'projects'}
-      <Projects {bridge} {view} {recents} {canNew} {message} {unclean} {recovery} {actions} />
+      <Projects {bridge} {view} {recents} {canNew} {message} {unclean} {recovery} {actions} ontemplates={() => (section = 'templates')} />
     {:else}
       <header class="topbar">
         <h1>{t(TITLE[section])}</h1>
@@ -149,25 +151,24 @@
 </div>
 
 <style>
-  /* Deux colonnes séparées par un filet : la navigation et la page. */
-  .home { display: grid; grid-template-columns: 224px minmax(0, 1fr); min-height: 0; background: var(--panel); }
-  .side { display: flex; flex-direction: column; min-height: 0; background: var(--paper); border-right: 1px solid var(--line); }
-  .brand { flex: none; display: flex; align-items: center; gap: 10px; height: var(--bar); padding: 0 16px; border-bottom: 1px solid var(--line); }
-  .logo { width: 28px; height: 28px; flex: none; }
+  /* Une barre de verre en haut (logo, sections, réglages), puis la page. */
+  .home { display: flex; flex-direction: column; min-height: 0; }
+  .bar { flex: none; display: flex; align-items: center; gap: 4px; height: var(--bar); margin: var(--gap) var(--gap) 0; padding: 0 6px 0 12px; }
+  .brand { flex: none; display: flex; align-items: center; gap: 9px; }
+  .logo { width: 26px; height: 26px; flex: none; }
   .logo rect { fill: var(--accent); }
   .logo path { fill: none; stroke: #fff; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
-  .logo circle { fill: #fff; }
-  .name { font-size: 16px; font-weight: 650; letter-spacing: -0.015em; }
-  .ver { margin-left: auto; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
-  nav { display: grid; gap: 2px; padding: 8px; }
-  .nav { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 0 8px; border: 0; border-radius: var(--radius); background: transparent; color: var(--text-2); font-weight: 500; text-align: left; }
-  .nav svg { width: 18px; height: 18px; flex: none; fill: none; stroke: var(--muted); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
-  .nav:hover { background: #eceff3; }
-  .nav.on { background: #e4e8ee; color: var(--text); font-weight: 600; }
-  .nav.on svg { stroke: var(--text); }
-  nav hr { border: 0; border-top: 1px solid var(--line); margin: 6px 8px; }
-  .bottom { margin-top: auto; border-top: 1px solid var(--line); }
-  .dot { width: 6px; height: 6px; margin-left: auto; margin-right: 4px; border-radius: 50%; background: var(--accent); }
-  .body { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  .logo circle { fill: var(--volt); }
+  .name { font-size: 15px; font-weight: 660; letter-spacing: -0.03em; }
+  .ver { color: var(--muted); }
+  .sepv { flex: none; width: 1px; height: 20px; margin: 0 10px; background: var(--line); }
+  .grow { flex: 1; }
+  nav { display: flex; gap: 2px; }
+  .nav { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 12px; border: 0; border-radius: var(--radius); background: transparent; color: var(--muted); font-weight: 540; }
+  .nav svg { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+  .nav:hover { background: transparent; color: var(--text); }
+  .nav.on { background: rgba(12, 13, 16, .06); color: var(--text); font-weight: 600; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--volt); box-shadow: 0 0 0 1.5px var(--accent); }
+  .body { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
   .scroll { flex: 1; min-height: 0; overflow: auto; }
 </style>

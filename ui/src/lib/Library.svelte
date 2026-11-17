@@ -1,5 +1,6 @@
 <script lang="ts">
-  // Bibliothèque latérale : liste par catégories (une seule ouverte), recherche sans accents.
+  // Bibliothèque latérale (docs/adr/0023-le-fil.md) : un rail de familles, chacune dessinée par son premier symbole,
+  // et la liste de la famille choisie ; une recherche sans accents porte sur toutes les familles.
   // Un symbole se glisse sur le schéma ; un clic l'ajoute à l'endroit sélectionné.
   import { t } from './i18n';
   import { symbolSvg } from './symbols.svelte';
@@ -17,6 +18,7 @@
 
   const CATEGORIES = ['protection', 'sockets', 'lighting', 'controls', 'kitchen', 'heating', 'energy', 'board', 'other'];
   let query = $state('');
+  /** La famille affichée : toujours une, jamais toutes repliées. */
   let open = $state('sockets');
 
   const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
@@ -39,54 +41,58 @@
   </button>
 {/snippet}
 
-<div class="head">
-  <div class="title">
-    <h2>{t('library.title')}</h2>
-    <button class="quiet fold" title={t('library.hide')} aria-label={t('library.hide')} onclick={oncollapse}>
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>
-    </button>
-  </div>
-  <input type="search" bind:value={query} placeholder={t('library.search')} aria-label={t('library.search')} />
-  <p class="hint">{t('library.hint')}</p>
-</div>
-<div class="body">
-  {#if query.trim()}
-    {#each hits as key (key)}{@render item(key)}{:else}<p class="hint">{t('library.none')}</p>{/each}
-  {:else}
+<div class="shell">
+  <!-- Le rail : une icône par famille (son premier symbole), le nom au survol et pour le lecteur d'écran. -->
+  <nav class="rail" aria-label={t('library.title')}>
     {#each CATEGORIES as category}
-      <section>
-        <button class="cat" class:open={open === category} aria-expanded={open === category} onclick={() => (open = open === category ? '' : category)}>
-          <svg class="chev" class:open={open === category} viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>{t('category.' + category)}<span class="count">{keysOf(category).length}</span>
-        </button>
-        {#if open === category}
-          {#if NOTES[category]}<p class="hint note">{t(NOTES[category])}</p>{/if}
-          {#each keysOf(category) as key (key)}{@render item(key)}{/each}
-        {/if}
-      </section>
+      {@const first = keysOf(category)[0]}
+      <button class="fam" class:on={!query.trim() && open === category} aria-pressed={!query.trim() && open === category}
+        title={t('category.' + category)} aria-label={t('category.' + category)} onclick={() => { query = ''; open = category; }}>
+        {#if first}<svg viewBox="0 0 40 40" aria-hidden="true"><g class="sy">{@html symbolSvg(first)}</g></svg>{/if}
+      </button>
     {/each}
-  {/if}
+  </nav>
+  <div class="col">
+    <div class="head">
+      <h2>{query.trim() ? t('library.title') : t('category.' + open)}</h2>
+      <button class="quiet fold" title={t('library.hide')} aria-label={t('library.hide')} onclick={oncollapse}>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>
+      </button>
+    </div>
+    <input type="search" bind:value={query} placeholder={t('library.search')} aria-label={t('library.search')} />
+    <div class="body">
+      {#if query.trim()}
+        {#each hits as key (key)}{@render item(key)}{:else}<p class="hint">{t('library.none')}</p>{/each}
+      {:else}
+        {#if NOTES[open]}<p class="hint note">{t(NOTES[open])}</p>{/if}
+        {#each keysOf(open) as key (key)}{@render item(key)}{/each}
+      {/if}
+    </div>
+  </div>
 </div>
 
 <style>
-  .head { padding: 16px 16px 12px; border-bottom: 1px solid var(--line); }
-  .title { display: flex; align-items: center; justify-content: space-between; margin: -6px -8px 6px 0; }
-  h2 { margin: 0; font-size: 13px; font-weight: 600; color: var(--text-2); }
+  /* Le rail à gauche, la liste à droite ; la colonne garde toute la hauteur du panneau. */
+  .shell { flex: 1; min-height: 0; display: grid; grid-template-columns: 52px minmax(0, 1fr); }
+  .rail { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 0; border-right: 1px solid var(--line); overflow: auto; }
+  .fam { position: relative; flex: none; display: grid; place-items: center; width: 40px; height: 40px; min-height: 0; padding: 0; border: 0; border-radius: var(--radius); background: transparent; color: var(--text); }
+  .fam:hover { background: rgba(12, 13, 16, .06); }
+  .fam svg { width: 28px; height: 28px; }
+  /* La famille choisie : à l'encre, avec un repère volt sur le bord. */
+  .fam.on { background: var(--accent); color: #fff; }
+  .fam.on::after { content: ""; position: absolute; left: -7px; top: 12px; width: 3px; height: 16px; border-radius: 2px; background: var(--volt); box-shadow: 0 0 0 1px var(--accent); }
+  .col { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  .head { display: flex; align-items: center; justify-content: space-between; height: 44px; padding: 0 6px 0 14px; }
+  h2 { margin: 0; font-size: 14px; font-weight: 620; letter-spacing: -0.015em; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .fold { display: grid; place-items: center; width: 32px; min-height: 32px; padding: 0; }
   .fold svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-  input { width: 100%; min-height: 36px; }
+  input { flex: none; margin: 0 10px 8px; min-height: 36px; border: 0; background: rgba(12, 13, 16, .055); }
   .hint { margin: 8px 0 0; font-size: 13px; color: var(--muted); }
-  .body { flex: 1; overflow: auto; padding: 0 8px 12px; }
-  .body > .hint { padding: 8px; }
+  .body { flex: 1; overflow: auto; padding: 0 6px 12px; }
+  .body > .hint { padding: 0 8px; }
   .note { margin: 0 8px 6px; }
-  section { border-bottom: 1px solid var(--line); }
-  .cat { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px; padding: 0 8px; border: 0; border-radius: 0; background: var(--panel); font-weight: 600; text-align: left; color: var(--text-2); }
-  .cat:hover { background: var(--panel); color: var(--text); }
-  .cat.open { color: var(--text); }
-  .chev { flex: none; width: 14px; height: 14px; fill: none; stroke: var(--muted); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transition: transform .12s ease; }
-  .chev.open { transform: rotate(90deg); }
-  .count { margin-left: auto; font-size: 13px; font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; }
-  .item { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 40px; padding: 2px 8px; border-color: transparent; background: transparent; font-weight: 400; text-align: left; cursor: grab; user-select: none; touch-action: none; }
-  .item:hover { background: var(--hover); border-color: transparent; }
+  .item { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 40px; padding: 2px 8px; border-color: transparent; border-radius: var(--radius); background: transparent; font-weight: 400; text-align: left; cursor: grab; user-select: none; touch-action: none; }
+  .item:hover { background: rgba(12, 13, 16, .055); border-color: transparent; }
   .item svg { width: 28px; height: 28px; flex: none; }
   .item span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .sy { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }

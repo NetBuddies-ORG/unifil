@@ -37,6 +37,21 @@
       "port": 4174
     },
     {
+      "name": "propositions",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "-I",
+        "-m",
+        "http.server",
+        "4176",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "docs/propositions"
+      ],
+      "port": 4176
+    },
+    {
       "name": "site",
       "runtimeExecutable": "python",
       "runtimeArgs": [

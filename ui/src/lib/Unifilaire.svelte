@@ -78,13 +78,14 @@
   .sy :global(.fill) { fill: #1b2330; }
   .sy :global(text) { fill: #1b2330; stroke: none; font-family: system-ui, "Segoe UI", sans-serif; }
   .hit { fill: transparent; cursor: pointer; outline: none; }
-  .hit:hover { fill: rgba(31, 85, 214, .05); }
+  .hit:hover { fill: rgba(12, 13, 16, .04); }
   .hit:focus-visible { stroke: var(--accent); stroke-width: 2; }
-  .hit.drop { fill: rgba(31, 85, 214, .06); stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 5 4; }
-  .hit.over { fill: rgba(31, 85, 214, .18); stroke: var(--accent); stroke-width: 2; stroke-dasharray: none; }
-  .selbox { fill: rgba(31, 85, 214, .07); stroke: var(--accent); stroke-width: 1.5; }
+  .hit.drop { fill: rgba(214, 255, 63, .25); stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 5 4; }
+  .hit.over { fill: rgba(214, 255, 63, .7); stroke: var(--accent); stroke-width: 2; stroke-dasharray: none; }
+  .selbox { fill: rgba(214, 255, 63, .38); stroke: var(--accent); stroke-width: 1.5; }
   .selbox.moved { stroke-dasharray: 5 4; }
-  .flash { fill: var(--accent); opacity: 0; animation: flash 1.1s ease-out; pointer-events: none; }
-  @keyframes flash { 0% { opacity: .22; } 100% { opacity: 0; } }
+  /* L'éclair sur l'élément ajouté est volt : à l'encre, c'était un pavé gris (13 novembre 2026). */
+  .flash { fill: var(--volt); opacity: 0; animation: flash 1.1s ease-out; pointer-events: none; }
+  @keyframes flash { 0% { opacity: .85; } 100% { opacity: 0; } }
   @media (prefers-reduced-motion: reduce) { .flash { animation: none; } }
 </style>

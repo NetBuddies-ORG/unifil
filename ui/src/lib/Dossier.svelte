@@ -70,7 +70,7 @@
 </div>
 
 <style>
-  .wrap { display: grid; grid-template-rows: auto 1fr; min-height: 0; }
+  .wrap { display: grid; grid-template-rows: auto 1fr; min-height: 0; border-radius: var(--radius-lg); background: var(--panel); box-shadow: 0 0 0 1px var(--line); overflow: hidden; }
   /* Barre d'outils du dossier : l'état à gauche, le format et l'unique action pleine à droite. */
   .bar { display: flex; align-items: center; gap: 16px; min-height: 48px; padding: 6px 24px; border-bottom: 1px solid var(--line); background: var(--panel); }
   .bar label { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; color: var(--muted); }

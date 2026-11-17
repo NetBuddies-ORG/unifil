@@ -70,29 +70,7 @@
   <div class="form">
     <h1>{t('project.title')}</h1>
     <p class="sub">{t('project.sub')}</p>
-
-    <h2>{t('project.file')}</h2>
-    {#if target === 'web'}
-      <p class="where">{t('file.where.web')}</p>
-    {:else if fileName}
-      <p class="where">{t('file.where.desktop', { name: fileName })}</p>
-    {/if}
-    <div class="actions">
-      <button onclick={onsavecopy}>{target === 'desktop' ? t('file.saveAs') : t('file.download')}</button>
-    </div>
     {#if message}<p class="msg" role="alert">{message}</p>{/if}
-
-    <h2>{t('project.template')}</h2>
-    <p class="where">{t('project.templateSub')}</p>
-    <form class="tpl" onsubmit={saveTemplate}>
-      <label class="f">
-        <span>{t('project.templateName')}</span>
-        <input bind:value={templateName} placeholder={suggested} maxlength="60" oninput={() => { templateDone = ''; templateError = ''; }} />
-      </label>
-      <button type="submit" disabled={templateBusy}>{t('project.templateSave')}</button>
-    </form>
-    {#if templateDone}<p class="done" role="status">{templateDone}</p>{/if}
-    {#if templateError}<p class="msg" role="alert">{templateError}</p>{/if}
 
     <h2>{t('project.installation')}</h2>
     {@render addressFields('', 'meta.address', true)}
@@ -116,15 +94,40 @@
       {@render field('organism')}
     </div>
     <button class="primary" onclick={onnext}>{t('project.next')}</button>
+
+    <!-- Après ce qu'on vient remplir : le fichier, puis le modèle (13 novembre 2026). Sur le web, le bouton
+         « Télécharger le fichier » est celui de la barre du projet ; il n'est pas répété ici. -->
+    <h2 id="project-file">{t('project.file')}</h2>
+    {#if target === 'web'}
+      <p class="where">{t('file.where.web')}</p>
+    {:else}
+      {#if fileName}<p class="where">{t('file.where.desktop', { name: fileName })}</p>{/if}
+      <div class="actions">
+        <button onclick={onsavecopy}>{t('file.saveAs')}</button>
+      </div>
+    {/if}
+
+    <h2>{t('project.template')}</h2>
+    <p class="where">{t('project.templateSub')}</p>
+    <form class="tpl" onsubmit={saveTemplate}>
+      <label class="f">
+        <span>{t('project.templateName')}</span>
+        <input bind:value={templateName} placeholder={suggested} maxlength="60" oninput={() => { templateDone = ''; templateError = ''; }} />
+      </label>
+      <button type="submit" disabled={templateBusy}>{t('project.templateSave')}</button>
+    </form>
+    {#if templateDone}<p class="done" role="status">{templateDone}</p>{/if}
+    {#if templateError}<p class="msg" role="alert">{templateError}</p>{/if}
   </div>
 </div>
 
 <style>
-  /* Une page blanche, alignée à gauche sur la marge de 24 px : des sections séparées par des filets, pas de carte. */
-  .scroll { overflow: auto; background: var(--panel); }
-  .form { max-width: 720px; padding: 24px 24px 40px; }
+  /* Une page blanche, des sections séparées par des filets, pas de carte. Le formulaire est au milieu de la page :
+     aligné à gauche, il laissait les deux tiers d'un grand écran vides (13 novembre 2026). */
+  .scroll { overflow: auto; background: var(--panel); border-radius: var(--radius-lg); box-shadow: 0 0 0 1px var(--line); }
+  .form { max-width: 720px; margin: 0 auto; padding: 32px 24px 48px; }
   h1 { margin: 0 0 4px; font-size: 18px; font-weight: 650; letter-spacing: -0.015em; }
-  h2 { margin: 24px 0 0; padding-top: 20px; border-top: 1px solid var(--line); font-size: 13px; font-weight: 600; color: var(--text-2); }
+  h2 { scroll-margin-top: 8px; margin: 24px 0 0; padding-top: 20px; border-top: 1px solid var(--line); font-size: 13px; font-weight: 600; color: var(--text-2); }
   .sub { margin: 0; color: var(--muted); }
   .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
   .f { display: block; margin: 12px 0; font-size: 13px; font-weight: 500; color: var(--muted); }

@@ -29,9 +29,19 @@
   const replyError = (r: Reply) => (r.ok ? '' : t('error.' + (r.error?.code ?? 'generic')));
   const picture = (svg: string) => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
   const count = (tp: TemplateInfo) => t(tp.circuits === 1 ? 'templates.countOne' : 'templates.count', { c: tp.circuits, p: tp.points });
-  const builtin = $derived(templates.filter((x) => !x.personal));
-  const mine = $derived(templates.filter((x) => x.personal));
-  const house = $derived(builtin.find((x) => x.key === 'house'));
+  // Recherche (13 novembre 2026) : sur le nom et la description, sans tenir compte des accents ni de la casse.
+  // Un modèle ne garde ni client ni adresse (docs/adr/0007-modeles-personnels.md) : on ne cherche que ce qu'il porte.
+  let query = $state('');
+  const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const q = $derived(norm(query.trim()));
+  const has = (...texts: string[]) => !q || texts.some((x) => norm(x).includes(q));
+  const allBuiltin = $derived(templates.filter((x) => !x.personal));
+  const allMine = $derived(templates.filter((x) => x.personal));
+  const builtin = $derived(allBuiltin.filter((x) => has(t('template.' + x.key), t('template.' + x.key + '.desc'))));
+  const mine = $derived(allMine.filter((x) => has(x.personal!.name)));
+  const exampleOf = $derived(allBuiltin.find((x) => x.key === 'house'));
+  const house = $derived(exampleOf && has(t('templates.example'), t('templates.exampleDesc')) ? exampleOf : undefined);
+  const nothing = $derived(!!q && !mine.length && !builtin.length && !house);
 
   function startRename(tp: TemplateInfo, p: PersonalTemplate) {
     deleting = null;
@@ -121,9 +131,16 @@
   {#if message}<p class="msg" role="alert">{message}</p>{/if}
   {#if local}<p class="msg" role="alert">{local}</p>{/if}
 
+  <label class="filter">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6" /><path d="M15 15l5 5" /></svg>
+    <input type="search" bind:value={query} placeholder={t('templates.search')} aria-label={t('templates.search')} />
+  </label>
+  {#if nothing}<p class="sub">{t('templates.noMatch')}</p>{/if}
+
   <!-- Les modèles personnels d'abord dès qu'il y en a : c'est d'eux qu'un installateur repart le plus souvent. -->
   {#if mine.length > 0}{@render personal()}{/if}
 
+  {#if !q || builtin.length || house}
   <section aria-labelledby="tpl-builtin">
     <h2 id="tpl-builtin">{t('templates.builtin')}</h2>
     <p class="sub">{t('templates.sub')}</p>
@@ -150,40 +167,49 @@
       {/each}
     </ul>
   </section>
+  {/if}
 
-  {#if mine.length === 0 && templates.length > 0}{@render personal()}{/if}
+  {#if mine.length === 0 && templates.length > 0 && !q}{@render personal()}{/if}
 </div>
 
 <style>
-  .page { max-width: 1120px; padding: 20px 24px 40px; }
-  section + section { margin-top: 32px; padding-top: 20px; border-top: 1px solid var(--line); }
+  .page { max-width: 1120px; padding: 0 32px 40px; }
+  /* Le même champ que sur la page Projets. */
+  .filter { display: flex; align-items: center; gap: 10px; height: 40px; max-width: 480px; margin: 0 0 20px; padding: 0 12px; border-radius: var(--radius); background: rgba(12, 13, 16, .055); }
+  .filter svg { flex: none; width: 18px; height: 18px; fill: none; stroke: var(--muted); stroke-width: 1.6; stroke-linecap: round; }
+  .filter input { flex: 1; min-width: 0; min-height: 0; height: 100%; padding: 0; border: 0; border-radius: 0; background: transparent; }
+  .filter input:focus-visible { outline: none; box-shadow: none; }
+  .filter:focus-within { box-shadow: 0 0 0 2px var(--accent), 0 0 0 5px var(--volt); }
+  section + section { margin-top: 28px; }
   h2 { display: flex; align-items: baseline; gap: 12px; margin: 0 0 4px; font-size: 13px; font-weight: 600; color: var(--text-2); }
   .sub { color: var(--muted); max-width: 720px; margin: 0; }
   .note { color: var(--muted); margin: 0 0 16px; }
   .msg { margin: 0 0 16px; background: var(--err-bg); color: var(--err); border-radius: var(--radius); padding: 10px 12px; }
-  .grid { list-style: none; margin: 16px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 16px; }
-  .card { display: flex; flex-direction: column; align-items: stretch; gap: 4px; width: 100%; height: 100%; padding: 0 0 14px; text-align: left; border-radius: var(--radius); overflow: hidden; background: var(--panel); }
-  .card > :not(.big) { padding: 0 14px; }
-  .card:hover:not(:disabled) { border-color: var(--accent); box-shadow: 0 6px 20px rgba(17, 24, 39, .08); }
-  .card:hover:not(:disabled) .name { color: var(--accent); }
-  .big { position: relative; display: grid; place-items: center; aspect-ratio: 16 / 10; margin-bottom: 10px; background: #fff; border-bottom: 1px solid var(--line); }
-  .big img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; padding: 10px; }
-  .badge { position: absolute; top: 8px; left: 8px; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: var(--radius); background: var(--accent); color: #fff; }
-  .name { font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
-  .desc { font-size: 15px; color: var(--muted); }
-  .count { font-size: 14px; color: var(--text); opacity: .75; margin-top: 4px; }
-  .verify { font-size: 13px; color: #8a5a00; background: #fff4d6; margin: 6px 14px 0 !important; padding: 6px 8px !important; border-radius: 6px; }
+  /* Une liste, jamais une grille (demande de l'utilisateur, 13 novembre 2026) : une ligne par modèle, comme les projets. */
+  .grid { list-style: none; margin: 12px 0 0; padding: 0; border-radius: var(--radius-lg); background: var(--panel); box-shadow: 0 0 0 1px var(--line); overflow: hidden; }
+  .grid > li { position: relative; }
+  .grid > li + li { border-top: 1px solid var(--line); }
+  .grid > li::before { content: ""; position: absolute; z-index: 1; left: 0; top: 14px; height: 32px; width: 3px; border-radius: 2px; background: var(--volt); box-shadow: 0 0 0 1px var(--accent); opacity: 0; transition: opacity .12s ease; pointer-events: none; }
+  .grid > li:has(.card:hover:not(:disabled))::before, .grid > li:has(.card:focus-visible)::before { opacity: 1; }
+  .card { display: grid; grid-template-columns: 72px minmax(0, 1fr) auto; column-gap: 16px; row-gap: 2px; align-items: center; width: 100%; min-height: 0; padding: 10px 16px; border: 0; border-radius: 0; background: transparent; font-weight: 400; text-align: left; }
+  .card:hover:not(:disabled) { background: rgba(12, 13, 16, .035); }
+  .big { grid-column: 1; grid-row: 1 / span 3; position: relative; display: grid; place-items: center; width: 72px; height: 48px; border: 1px solid var(--line); border-radius: 6px; background: #fff; overflow: hidden; }
+  .big img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; padding: 4px; }
+  .badge { display: none; }
+  .name { grid-column: 2; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+  .desc { grid-column: 2; font-size: 13px; color: var(--muted); }
+  .count { grid-column: 3; grid-row: 1; justify-self: end; font: 500 12.5px var(--mono); letter-spacing: 0; color: var(--muted); white-space: nowrap; }
+  .verify { grid-column: 3; justify-self: end; max-width: 280px; font-size: 12.5px; color: #8a5a00; background: #fff4d6; padding: 2px 8px; border-radius: 6px; text-align: right; }
 
   /* Un modèle personnel : la carte et sa ligne d'outils dans un même cadre. */
-  .mine { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; background: var(--panel); }
-  .mine:has(.card:hover:not(:disabled)) { border-color: var(--accent); }
-  .mine .card { flex: 1; border: 0; border-radius: 0; box-shadow: none !important; }
-  .state { display: inline-flex; align-items: center; gap: 8px; margin-top: 4px; font-size: 13px; font-weight: 500; color: var(--text-2); }
+  .mine { display: flex; flex-direction: column; }
+  .state { grid-column: 3; justify-self: end; display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; color: var(--text-2); white-space: nowrap; }
   .state i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: #9aa3af; }
   .state.ok i { background: var(--ok); }
   .state.warn i { background: #d97706; }
-  .personal { font-size: 13px; color: var(--muted); }
-  .tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; padding: 8px 14px; border-top: 1px solid var(--line); }
+  .personal { grid-column: 2; font-size: 13px; color: var(--muted); }
+  /* Les outils d'un modèle personnel, sous son texte. */
+  .tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; padding: 0 16px 10px 104px; }
   .tools input { flex: 1 0 100%; min-width: 0; min-height: 32px; }
   .tools button { min-height: 32px; font-size: 13px; }
   .tools .primary, .tools .danger { padding: 0 12px; }

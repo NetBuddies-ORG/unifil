@@ -965,8 +965,15 @@
           {/if}
         </svg>
 
-        {#if !plan.walls.length && !plan.items.length && !plan.rooms.length && !plan.stairs.length && !plan.furniture.length && !(bg && !bgHidden) && !wallFrom && !armed && tool !== 'point'}
-          <div class="empty"><b>{t('plan.empty')}</b><span>{t('plan.emptyText')}</span></div>
+        {#if !plan.walls.length && !plan.items.length && !plan.rooms.length && !plan.stairs.length && !plan.furniture.length && !(bg && !bgHidden) && !wallFrom && !armed && tool === 'select'}
+          <!-- Un écran vide offre le bouton pour commencer (docs/04-ux.md, « Vide »). Dès qu'un outil est pris, il s'efface. -->
+          <div class="empty">
+            <b>{t('plan.empty')}</b><span>{t('plan.emptyText')}</span>
+            <p>
+              <button class="primary" onclick={() => { fold(true); chosen = 'build'; choose('wall'); }}>{t('plan.emptyWall')}</button>
+              <button onclick={() => { fold(true); chosen = 'place'; }}>{t('plan.emptyPlace')}</button>
+            </p>
+          </div>
         {/if}
 
         {#if naming}
@@ -1141,7 +1148,7 @@
 {/if}
 
 <style>
-  .wrap { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  .wrap { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-radius: var(--radius-lg); background: var(--panel); box-shadow: 0 0 0 1px var(--line); overflow: hidden; }
   .wrap > .body { flex: 1; }
   /* Une seule barre, comme celle de l'étape Installation : les niveaux en bascule, puis les actions sur le niveau
      affiché. Beaucoup de niveaux : la bascule défile, les actions restent visibles. */
@@ -1275,6 +1282,7 @@
   .empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 24px; text-align: center; pointer-events: none; }
   .empty b { font-size: 15px; font-weight: 650; }
   .empty span { max-width: 420px; font-size: 13px; color: var(--muted); }
+  .empty p { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 16px 0 0; pointer-events: auto; }
   .naming { position: absolute; width: 200px; min-height: 32px; transform: translate(-50%, -50%); font-size: 14px; }
   .card { position: absolute; top: 12px; right: 12px; width: 264px; padding: 16px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--panel); }
   .card h2 { display: flex; align-items: baseline; gap: 8px; margin: 0 0 8px; font-size: 15px; font-weight: 650; }

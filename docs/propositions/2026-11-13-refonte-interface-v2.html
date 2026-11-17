@@ -1,0 +1,566 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Unifil — proposition de refonte, version 2 (13 novembre 2026)</title>
+<!--
+  PROPOSITION, pas une décision : maquette autonome, sans réseau, sans lien avec le code de ui/.
+  Direction « Le fil », version 2 après le retour de l'utilisateur du 13 novembre 2026 :
+  - cela reste une application de bureau, un outil : barre d'outils, bibliothèque et fiche ancrées, barre d'état ;
+  - le logo reste l'interrupteur de l'application actuelle.
+  Rien ici n'est porté dans l'application.
+-->
+<style>
+  :root {
+    --paper: #f4f4f1; --white: #fff; --ink: #0c0d10; --ink-2: #3b3f48; --muted: #767b86; --hair: rgba(12, 13, 16, .09); --fill: rgba(12, 13, 16, .055);
+    --ok: #16794a; --err: #c8321f;
+    --font: "Inter Variable", "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+    --mono: "JetBrains Mono", "Cascadia Code", ui-monospace, Consolas, monospace;
+    --spring: cubic-bezier(.2, .9, .25, 1.12); --ease: cubic-bezier(.2, .7, .2, 1);
+    --gap: 8px; --bar: 48px; --left: 292px; --right: 300px; --status: 36px; --r: 14px;
+  }
+  /* Trois accents à comparer. L'accent dit « sous tension » : étape active, élément choisi, focus. Jamais une action. */
+  [data-accent="volt"]   { --accent: #d6ff3f; --on-accent: #0c0d10; --halo: #d6ff3f; --tint: rgba(214, 255, 63, .5); }
+  [data-accent="cobalt"] { --accent: #2b3bff; --on-accent: #fff;    --halo: rgba(43, 59, 255, .26); --tint: rgba(43, 59, 255, .14); }
+  [data-accent="minium"] { --accent: #ff5a1f; --on-accent: #0c0d10; --halo: rgba(255, 90, 31, .36); --tint: rgba(255, 90, 31, .18); }
+
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { font: 14px/1.35 var(--font); letter-spacing: -.008em; color: var(--ink); background: var(--paper); overflow: hidden; -webkit-font-smoothing: antialiased; }
+  button, input { font: inherit; letter-spacing: inherit; color: inherit; }
+  button { border: 0; background: none; cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; box-shadow: 0 0 0 5px var(--halo); }
+  .mono { font-family: var(--mono); font-size: 12px; letter-spacing: 0; }
+
+  .ambient { position: fixed; inset: 0; pointer-events: none; }
+  .ambient::before, .ambient::after { content: ""; position: absolute; width: 55vmax; height: 55vmax; border-radius: 50%; filter: blur(90px); opacity: .45; transition: background .6s; }
+  .ambient::before { left: -24vmax; top: -32vmax; background: var(--tint); }
+  .ambient::after { right: -26vmax; bottom: -34vmax; background: rgba(120, 140, 255, .13); }
+
+  /* Verre : les panneaux sont ancrés comme dans un outil, mais détachés du bord de 8 px ; le travail passe dessous. */
+  .glass { background: rgba(255, 255, 255, .72); backdrop-filter: blur(24px) saturate(1.7); -webkit-backdrop-filter: blur(24px) saturate(1.7);
+    border-radius: var(--r); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .9), inset 0 1px 0 #fff, 0 0 0 1px var(--hair), 0 12px 32px -16px rgba(20, 22, 40, .26); }
+
+  .btn { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; border-radius: 9px; font-weight: 540; white-space: nowrap; transition: transform .2s var(--spring), background .15s, box-shadow .15s; }
+  .btn:hover { background: var(--fill); }
+  .btn:active { transform: scale(.96); }
+  .btn.ink { background: var(--ink); color: #fff; }
+  .btn.ink:hover { box-shadow: 0 0 0 3px var(--halo); }
+  .btn.line { box-shadow: inset 0 0 0 1px rgba(12, 13, 16, .16); }
+  .ico { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 9px; transition: background .15s, transform .2s var(--spring); }
+  .ico:hover { background: var(--fill); }
+  .ico:active { transform: scale(.9); }
+  svg.i { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); flex: none; }
+  .dot.err { background: var(--err); }
+  .sepv { width: 1px; height: 20px; margin: 0 6px; background: var(--hair); flex: none; }
+  kbd { font: 11px var(--mono); padding: 2px 5px; border-radius: 5px; background: var(--fill); color: var(--muted); }
+
+  /* Logo : l'interrupteur de l'application actuelle, à l'encre ; son contact est « sous tension ». */
+  .logo { display: inline-flex; align-items: center; gap: 9px; font-size: 15px; font-weight: 660; letter-spacing: -.03em; }
+  .logo svg, svg.logo { width: 26px; height: 26px; }
+  .logo rect { fill: var(--ink); }
+  .logo path { fill: none; stroke: #fff; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+  .logo circle { fill: var(--accent); transition: fill .4s; }
+
+  .screen { position: fixed; inset: 0; transition: opacity .35s var(--ease), transform .5s var(--ease); }
+  [data-screen="home"] .work, [data-screen="work"] .home { opacity: 0; pointer-events: none; }
+  [data-screen="home"] .work { transform: scale(1.015); }
+  [data-screen="work"] .home { transform: scale(.985); }
+
+  .bar { position: absolute; left: var(--gap); right: var(--gap); top: var(--gap); height: var(--bar); display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; padding: 0 8px 0 12px; z-index: 5; }
+  .bar .l, .bar .r { display: flex; align-items: center; gap: 2px; min-width: 0; }
+  .bar .r { justify-content: flex-end; }
+
+  /* ───────── Accueil ───────── */
+  .tabs { display: flex; gap: 2px; }
+  .tabs button { height: 32px; padding: 0 12px; border-radius: 9px; color: var(--muted); font-weight: 540; }
+  .tabs button.on { background: var(--fill); color: var(--ink); }
+  .tabs button:not(.on):hover { color: var(--ink); }
+  .search { color: var(--muted); font-weight: 460; }
+  .page { position: absolute; inset: calc(var(--bar) + var(--gap)) 0 0; overflow: auto; padding: 28px 32px 110px; }
+  .head { display: flex; align-items: center; gap: 12px; margin-bottom: 20px; }
+  .head h1 { flex: 1; margin: 0; font-size: 26px; font-weight: 680; letter-spacing: -.035em; }
+  .head h1 small { margin-left: 10px; font: 500 13px var(--mono); color: var(--muted); letter-spacing: 0; }
+  /* Une liste, pas une grille : une ligne par projet, des colonnes alignées, comme dans un explorateur de fichiers. */
+  .table { border-radius: var(--r); background: var(--white); box-shadow: 0 0 0 1px var(--hair); overflow: hidden; }
+  .thead, .prow { display: grid; grid-template-columns: 56px minmax(0, 2.2fr) minmax(0, 1.3fr) minmax(0, 1.2fr) 120px 40px; align-items: center; gap: 0 16px; padding: 0 14px; }
+  .thead { height: 36px; font-size: 11.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); border-bottom: 1px solid var(--hair); }
+  .group { height: 32px; display: flex; align-items: center; gap: 8px; padding: 0 14px; font-size: 12.5px; font-weight: 600; color: var(--ink-2); background: rgba(12, 13, 16, .025); border-bottom: 1px solid var(--hair); }
+  .group small { font: 500 12px var(--mono); color: var(--muted); }
+  .prow { position: relative; width: 100%; height: 56px; text-align: left; border-bottom: 1px solid var(--hair); transition: background .12s; animation: rise .4s var(--ease) backwards; animation-delay: calc(var(--n) * 40ms); }
+  .prow:last-child { border-bottom: 0; }
+  .prow:hover { background: rgba(12, 13, 16, .035); }
+  .prow::before { content: ""; position: absolute; left: 0; top: 12px; bottom: 12px; width: 3px; border-radius: 2px; background: var(--accent); box-shadow: 0 0 0 1px var(--ink); transform: scaleY(0); transition: transform .3s var(--spring); }
+  .prow:hover::before, .prow:focus-visible::before { transform: scaleY(1); }
+  .prow .thumb { width: 56px; height: 38px; border-radius: 6px; box-shadow: 0 0 0 1px var(--hair); background: #fff; display: grid; place-items: center; }
+  .prow .thumb svg { width: 72%; height: 72%; fill: none; stroke: var(--ink); stroke-width: 3.5; stroke-linecap: round; }
+  .prow:hover .thumb path { stroke-dasharray: 1; stroke-dashoffset: 1; animation: draw .7s var(--ease) forwards; }
+  .prow b { font-weight: 600; letter-spacing: -.015em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .prow span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .prow .cl, .prow .dt { color: var(--ink-2); }
+  .prow .dt { font: 500 12.5px var(--mono); letter-spacing: 0; color: var(--muted); }
+  .prow .st { display: flex; align-items: center; gap: 8px; }
+  .prow .go { justify-self: end; color: var(--muted); opacity: 0; transform: translateX(-6px); transition: opacity .15s, transform .3s var(--spring); }
+  .prow:hover .go { opacity: 1; transform: none; }
+
+  /* ───────── Projet ouvert ───────── */
+  .canvas { position: absolute; inset: 0; background-color: var(--white); background-image: radial-gradient(rgba(12, 13, 16, .14) 1px, transparent 1px); background-size: 20px 20px; }
+  .stage { position: absolute; left: calc(var(--left) + 2 * var(--gap)); right: calc(var(--right) + 2 * var(--gap)); top: calc(var(--bar) + 2 * var(--gap)); bottom: calc(var(--status) + 2 * var(--gap));
+    display: grid; place-items: center; opacity: 0; pointer-events: none; transform: translateY(8px); transition: opacity .3s var(--ease), transform .45s var(--ease), left .45s var(--ease), right .45s var(--ease); }
+  [data-step="projet"] .s-projet, [data-step="installation"] .s-installation, [data-step="plan"] .s-plan, [data-step="dossier"] .s-dossier { opacity: 1; pointer-events: auto; transform: none; }
+  [data-step="projet"] .stage { left: var(--gap); right: var(--gap); }
+  [data-step="dossier"] .stage { left: var(--gap); }
+  .stage > svg { width: 100%; height: 100%; }
+
+  .name { display: flex; align-items: center; gap: 9px; height: 32px; padding: 0 10px; border-radius: 9px; min-width: 0; }
+  .name b { font-weight: 600; letter-spacing: -.015em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .name small { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); white-space: nowrap; }
+
+  /* Le fil : quatre nœuds sur un conducteur ; le trait noir va jusqu'à l'étape active, seule « sous tension ». */
+  .wire { position: relative; display: flex; align-items: center; height: 36px; }
+  .wire::before { content: ""; position: absolute; left: 18px; right: 18px; top: 50%; height: 2px; margin-top: -1px; background: rgba(12, 13, 16, .14); }
+  .wire .live { position: absolute; left: 18px; top: 50%; height: 2px; margin-top: -1px; background: var(--ink); width: var(--live, 0px); transition: width .55s var(--ease); }
+  .wire .thumb { position: absolute; top: 2px; height: 32px; border-radius: 16px; background: var(--accent); left: var(--x, 0px); width: var(--w, 0px); transition: left .5s var(--spring), width .5s var(--spring), background .4s; }
+  .wire button { position: relative; display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 13px; margin: 0 5px; border-radius: 16px; font-weight: 540; color: var(--muted); background: rgba(255, 255, 255, .92); transition: color .3s, background .3s; }
+  .wire button::before { content: ""; width: 8px; height: 8px; border-radius: 50%; border: 2px solid currentColor; background: #fff; transition: background .3s; }
+  .wire button.done { color: var(--ink); }
+  .wire button.done::before { background: var(--ink); }
+  .wire button.on { color: var(--on-accent); background: transparent; font-weight: 600; }
+  .wire button.on::before { background: var(--on-accent); border-color: var(--on-accent); }
+
+  /* Bibliothèque : un rail de familles et la liste de la famille choisie. Un clic ajoute au circuit choisi. */
+  .lib { position: absolute; left: var(--gap); top: calc(var(--bar) + 2 * var(--gap)); bottom: calc(var(--status) + 2 * var(--gap)); width: var(--left); display: grid; grid-template-columns: 52px 1fr; z-index: 3; overflow: hidden; transition: transform .45s var(--ease), opacity .3s; }
+  [data-step="projet"] .lib, [data-step="dossier"] .lib { transform: translateX(calc(-100% - 16px)); opacity: 0; pointer-events: none; }
+  .rail { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 0; border-right: 1px solid var(--hair); }
+  .rail button { position: relative; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 10px; transition: background .15s, transform .2s var(--spring); }
+  .rail button:hover { background: var(--fill); }
+  .rail button.on { background: var(--ink); color: #fff; }
+  .rail button.on::after { content: ""; position: absolute; left: -7px; top: 11px; width: 3px; height: 16px; border-radius: 2px; background: var(--accent); box-shadow: 0 0 0 1px var(--ink); }
+  .rail svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+  .list { display: flex; flex-direction: column; min-height: 0; }
+  .list header { display: flex; align-items: center; height: 44px; padding: 0 8px 0 14px; font-weight: 620; letter-spacing: -.015em; }
+  .list header span { flex: 1; }
+  .list .find { margin: 0 10px 8px; height: 32px; padding: 0 10px; border: 0; border-radius: 9px; background: var(--fill); font-size: 13px; }
+  .list .find::placeholder { color: var(--muted); }
+  .rows { flex: 1; overflow: auto; padding: 0 6px 8px; }
+  .rows button { display: flex; align-items: center; gap: 12px; width: 100%; height: 40px; padding: 0 8px; border-radius: 9px; font-weight: 480; text-align: left; transition: background .12s, transform .2s var(--spring); animation: rise .35s var(--ease) backwards; animation-delay: calc(var(--n) * 28ms); }
+  .rows button:hover { background: var(--fill); }
+  .rows button:active { transform: scale(.97); }
+  .rows svg { flex: none; width: 26px; height: 26px; overflow: visible; }
+  .rows svg * { fill: none; stroke: var(--ink); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .rows kbd { margin-left: auto; opacity: 0; transition: opacity .15s; }
+  .rows button:hover kbd { opacity: 1; }
+
+  /* Fiche : toujours là, comme dans un outil. Sans rien de choisi, elle décrit l'installation. */
+  .insp { position: absolute; right: var(--gap); top: calc(var(--bar) + 2 * var(--gap)); bottom: calc(var(--status) + 2 * var(--gap)); width: var(--right); z-index: 3; display: flex; flex-direction: column; overflow: hidden; transition: transform .45s var(--ease), opacity .3s; }
+  [data-step="projet"] .insp { transform: translateX(calc(100% + 16px)); opacity: 0; pointer-events: none; }
+  .insp header { display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 14px; font-weight: 620; letter-spacing: -.015em; border-bottom: 1px solid var(--hair); }
+  .insp header em { font-style: normal; display: grid; place-items: center; min-width: 24px; height: 24px; padding: 0 6px; border-radius: 7px; background: var(--accent); color: var(--on-accent); font: 600 12px var(--mono); transition: background .4s; }
+  .body { flex: 1; overflow: auto; padding: 6px 14px 14px; animation: swap .35s var(--ease); }
+  .sec { margin: 14px 0 6px; font-size: 11.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+  .row { display: grid; grid-template-columns: 92px 1fr; align-items: center; gap: 8px; min-height: 40px; }
+  .row > span:first-child { color: var(--muted); font-size: 13px; }
+  .row b { font: 500 13px var(--mono); letter-spacing: 0; }
+  .row input { width: 100%; height: 32px; padding: 0 10px; border: 0; border-radius: 9px; background: var(--fill); font-weight: 520; }
+  .seg { display: flex; padding: 2px; border-radius: 9px; background: var(--fill); }
+  .seg button { flex: 1; height: 28px; border-radius: 7px; font: 500 12px var(--mono); letter-spacing: 0; color: var(--ink-2); transition: background .2s, color .2s, box-shadow .2s; }
+  .seg button.on { background: #fff; color: var(--ink); font-weight: 600; box-shadow: 0 0 0 1px var(--hair), 0 2px 6px -2px rgba(12, 13, 16, .25); }
+  .foot { display: flex; gap: 6px; padding: 10px 14px; border-top: 1px solid var(--hair); }
+  .foot .btn { flex: 1; justify-content: center; }
+  .foot .del { color: var(--err); }
+
+  /* Barre d'état : la vérification, ce qui est choisi, la vue. */
+  .status { position: absolute; left: var(--gap); right: var(--gap); bottom: var(--gap); height: var(--status); display: flex; align-items: center; gap: 4px; padding: 0 6px 0 4px; font-size: 13px; z-index: 4; border-radius: 12px; }
+  .status .btn { height: 28px; padding: 0 9px; border-radius: 8px; font-size: 13px; }
+  .status .ico { width: 28px; height: 28px; border-radius: 8px; }
+  .status .what { color: var(--muted); }
+  .status .grow { flex: 1; }
+
+  /* Schéma */
+  #schema .l { fill: none; stroke: var(--ink); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+  #schema .rail { stroke-width: 5; }
+  #schema .fillw { fill: #fff; }
+  #schema text { font: 500 13px var(--mono); fill: var(--ink); }
+  #schema text.sub { fill: var(--muted); font-size: 12px; }
+  #schema .c { cursor: pointer; }
+  #schema .c .halo { stroke: var(--halo); stroke-width: 34; stroke-linecap: round; fill: none; opacity: 0; transition: opacity .2s; }
+  #schema .c:hover .halo { opacity: .4; }
+  #schema .c.sel .halo { opacity: 1; }
+  #schema .new .l { stroke-dasharray: 1; stroke-dashoffset: 1; animation: draw .65s var(--ease) forwards; }
+  #schema .new .pop, #schema .pop.new { transform-box: fill-box; transform-origin: center; animation: pop .45s var(--spring) backwards; animation-delay: var(--d, 0ms); }
+  #schema .ghost { stroke: rgba(12, 13, 16, .5); stroke-width: 2.4; stroke-dasharray: 2 8; stroke-linecap: round; fill: none; animation: flow 1.2s linear infinite; }
+  #schema .add { cursor: pointer; }
+  #schema .add circle { fill: var(--ink); }
+  #schema .add .ring { fill: none; stroke: var(--halo); stroke-width: 0; transition: stroke-width .25s; }
+  #schema .add:hover .ring { stroke-width: 9; }
+  #schema .add path:not(.ghost) { stroke: #fff; stroke-width: 2.4; stroke-linecap: round; }
+  #schema .add .pulse { fill: none; stroke: var(--ink); stroke-width: 1.5; transform-box: fill-box; transform-origin: center; animation: pulse 2.2s var(--ease) infinite; }
+
+  /* Étape Projet : une feuille de saisie compacte, les champs obligatoires d'abord. */
+  .ask { width: min(620px, 92%); border-radius: 18px; overflow: hidden; }
+  .ask header { display: flex; align-items: center; height: 48px; padding: 0 18px; font-size: 16px; font-weight: 640; letter-spacing: -.02em; border-bottom: 1px solid var(--hair); }
+  .ask .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 14px; padding: 18px; }
+  .ask label { display: grid; gap: 6px; font-size: 12.5px; font-weight: 540; color: var(--muted); }
+  .ask label.wide { grid-column: span 2; }
+  .ask input { height: 38px; padding: 0 12px; border: 0; border-radius: 10px; background: var(--fill); font-size: 15px; font-weight: 500; color: var(--ink); }
+  .ask footer { display: flex; align-items: center; gap: 10px; padding: 12px 18px; border-top: 1px solid var(--hair); }
+  .ask footer span { flex: 1; font-size: 13px; color: var(--muted); }
+
+  .paper { width: min(720px, 86%); aspect-ratio: 1.414; background: #fff; border-radius: 4px; box-shadow: 0 0 0 1px var(--hair), 0 30px 60px -34px rgba(20, 22, 40, .45); display: grid; grid-template-rows: 1fr auto; padding: 18px; }
+  .paper svg { width: 100%; height: 100%; }
+  .paper .tb { display: grid; grid-template-columns: 2fr 2fr 1.4fr; border: 1.5px solid var(--ink); font: 10px var(--mono); }
+  .paper .tb div { padding: 7px 9px; border-left: 1.5px solid var(--ink); min-height: 40px; }
+  .paper .tb div:first-child { border-left: 0; }
+  .printed .l { fill: none; stroke: #0c0d10; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+  .printed .rail { stroke-width: 5; } .printed .fillw { fill: #fff; } .printed text { font: 500 13px var(--mono); fill: #0c0d10; }
+
+  /* Bandeau de la proposition (hors de l'application). */
+  .prop { position: fixed; left: 50%; bottom: 56px; transform: translateX(-50%); z-index: 20; display: flex; align-items: center; gap: 12px; height: 40px; padding: 0 6px 0 16px; border-radius: 20px; background: var(--ink); color: #fff; font-size: 13px; font-weight: 520; box-shadow: 0 12px 30px -12px rgba(12, 13, 16, .6); }
+  .prop .sw { width: 20px; height: 20px; border-radius: 50%; box-shadow: 0 0 0 2px var(--ink), 0 0 0 3px rgba(255, 255, 255, .3); transition: transform .3s var(--spring); }
+  .prop .sw.on { box-shadow: 0 0 0 2px var(--ink), 0 0 0 4px #fff; transform: scale(1.1); }
+  .prop .notes { height: 28px; padding: 0 12px; border-radius: 14px; background: rgba(255, 255, 255, .14); color: #fff; }
+  .why { position: fixed; z-index: 19; left: 50%; top: 50%; width: min(560px, 92vw); padding: 26px; border-radius: 22px; transform: translate(-50%, -46%) scale(.97); opacity: 0; pointer-events: none; transition: opacity .25s, transform .45s var(--spring); }
+  .why.open { opacity: 1; pointer-events: auto; transform: translate(-50%, -50%); }
+  .why h2 { margin: 0 0 12px; font-size: 22px; font-weight: 680; letter-spacing: -.03em; }
+  .why ol { margin: 0; padding-left: 20px; display: grid; gap: 8px; color: var(--ink-2); }
+  .why b { color: var(--ink); }
+
+  @keyframes draw { to { stroke-dashoffset: 0; } }
+  @keyframes pop { from { transform: scale(0); opacity: 0; } }
+  @keyframes rise { from { opacity: 0; transform: translateY(10px); } }
+  @keyframes swap { from { opacity: 0; transform: translateX(10px); } }
+  @keyframes flow { to { stroke-dashoffset: -20; } }
+  @keyframes pulse { 0% { transform: scale(1); opacity: .5; } 70%, 100% { transform: scale(2); opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } #schema .new .l { stroke-dashoffset: 0; } }
+</style>
+</head>
+<body data-accent="volt">
+<div class="ambient"></div>
+
+<div id="app" data-screen="home" data-step="installation">
+
+  <!-- ═════════ Accueil ═════════ -->
+  <section class="screen home">
+    <header class="bar glass">
+      <div class="l">
+        <span class="logo"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7"/><path d="M16 4.6V10.3M20.6 16H26.2M9.4 10.3L16 21.6V27.5"/><circle cx="9.4" cy="10.3" r="2.6"/></svg>Unifil</span>
+        <span class="sepv" style="margin: 0 12px"></span>
+        <nav class="tabs"><button class="on">Projets</button><button>Modèles</button><button>Apprendre</button><button>RGIE</button></nav>
+      </div>
+      <span></span>
+      <div class="r">
+        <button class="btn search"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>Chercher <kbd>Ctrl K</kbd></button>
+        <button class="ico" aria-label="Réglages" title="Réglages"><svg class="i" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg></button>
+      </div>
+    </header>
+    <div class="page">
+      <div class="head">
+        <h1>Projets<small>4</small></h1>
+        <button class="btn line">Ouvrir…</button>
+        <button class="btn ink" data-open="new"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Nouveau projet <kbd style="background:rgba(255,255,255,.16);color:#fff">Ctrl N</kbd></button>
+      </div>
+      <div class="table" id="cards"></div>
+    </div>
+  </section>
+
+  <!-- ═════════ Projet ouvert : un outil. Barre, bibliothèque, travail, fiche, barre d'état. ═════════ -->
+  <section class="screen work">
+    <div class="canvas">
+      <div class="stage s-projet">
+        <form class="ask glass" onsubmit="return false">
+          <header>Le projet</header>
+          <div class="grid">
+            <label class="wide">Adresse de l'installation<input value="Rue des Tanneurs 12, 4000 Liège"></label>
+            <label>Client<input value="Dumont"></label>
+            <label>Numéro du dossier<input placeholder="2026-041"></label>
+            <label>Responsable des travaux<input placeholder="Nom ou entreprise"></label>
+            <label>Date<input value="13/11/2026"></label>
+          </div>
+          <footer><span>Le reste du cadre se complète à l'étape Dossier.</span><button class="btn ink" data-step-to="installation">Continuer<svg class="i" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></footer>
+        </form>
+      </div>
+      <div class="stage s-installation"><svg id="schema" preserveAspectRatio="xMidYMid meet"></svg></div>
+      <div class="stage s-plan">
+        <svg viewBox="0 0 900 560" preserveAspectRatio="xMidYMid meet" fill="none" stroke-linecap="round" stroke-linejoin="round">
+          <g stroke="#9aa0ab" stroke-width="10"><path d="M230 120h440v320H230zM450 120v150M450 330v110M230 290h130M420 290h30"/></g>
+          <g stroke="#9aa0ab" stroke-width="2"><path d="M360 290a60 60 0 0 1 60-60v60M450 270a60 60 0 0 0 60 60h-60"/></g>
+          <g font-family="Segoe UI, sans-serif" font-size="14" fill="#767b86" stroke="none"><text x="300" y="200">Cuisine</text><text x="530" y="200">Séjour</text><text x="300" y="380">Hall</text><text x="530" y="390">Chambre</text></g>
+          <g stroke="#0c0d10" stroke-width="2.2"><g transform="translate(250 150)"><path d="M0 -12a12 12 0 0 1 0 24M12 0h14"/></g><g transform="translate(250 230)"><path d="M0 -12a12 12 0 0 1 0 24M12 0h14"/></g>
+            <g transform="translate(560 270)"><circle r="13"/><path d="M-9-9l18 18M9-9l-18 18"/></g><g transform="translate(330 350)"><circle r="13"/><path d="M-9-9l18 18M9-9l-18 18"/></g>
+            <g transform="translate(650 400)"><path d="M0 -12a12 12 0 0 0 0 24M-12 0h-14"/></g></g>
+          <g font-family="Consolas, monospace" font-size="12" fill="#0c0d10" stroke="none"><text x="282" y="146">A1</text><text x="282" y="226">A2</text><text x="580" y="262">B1</text><text x="350" y="342">B2</text><text x="596" y="396">A3</text></g>
+        </svg>
+      </div>
+      <div class="stage s-dossier"><div class="paper"><div id="sheet"></div><div class="tb"><div>INSTALLATION<br><b>Rue des Tanneurs 12, 4000 Liège</b></div><div>RESPONSABLE<br><b>—</b></div><div>FEUILLE<br><b>1 / 2</b></div></div></div></div>
+    </div>
+
+    <header class="bar glass">
+      <div class="l">
+        <button class="ico" data-home aria-label="Mes projets" title="Mes projets"><svg viewBox="0 0 32 32" class="logo" style="width:24px;height:24px"><rect width="32" height="32" rx="7"/><path d="M16 4.6V10.3M20.6 16H26.2M9.4 10.3L16 21.6V27.5"/><circle cx="9.4" cy="10.3" r="2.6"/></svg></button>
+        <button class="btn" data-home><svg class="i" viewBox="0 0 24 24"><path d="M14 6l-6 6 6 6"/></svg>Projets</button>
+        <span class="sepv"></span>
+        <span class="name"><b id="pname">Rue des Tanneurs 12</b><small><span class="dot"></span>Enregistré</small></span>
+      </div>
+      <nav class="wire" id="wire">
+        <span class="live"></span><span class="thumb"></span>
+        <button data-step-to="projet">Projet</button><button data-step-to="installation">Installation</button><button data-step-to="plan">Plan</button><button data-step-to="dossier">Dossier</button>
+      </nav>
+      <div class="r">
+        <button class="ico" aria-label="Annuler" title="Annuler (Ctrl + Z)" id="undo"><svg class="i" viewBox="0 0 24 24"><path d="M9 6.5 4.5 11 9 15.5M5 11h9.5a4.5 4.5 0 0 1 0 9H11"/></svg></button>
+        <button class="ico" aria-label="Rétablir" title="Rétablir (Ctrl + Maj + Z)"><svg class="i" viewBox="0 0 24 24"><path d="M15 6.5 19.5 11 15 15.5M19 11H9.5a4.5 4.5 0 0 0 0 9H13"/></svg></button>
+        <span class="sepv"></span>
+        <button class="ico" aria-label="Chercher" title="Chercher une action ou un symbole (Ctrl + K)"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg></button>
+        <button class="btn line"><svg class="i" viewBox="0 0 24 24"><path d="M5.5 4.5h10.5l3.5 3.5v11.5h-14zM8.5 4.5v4.5h6.5V4.5M8.5 19.5v-6h7v6"/></svg>Enregistrer</button>
+      </div>
+    </header>
+
+    <aside class="lib glass">
+      <nav class="rail" id="rail"></nav>
+      <div class="list">
+        <header><span id="catName"></span><button class="ico" aria-label="Replier" title="Replier la bibliothèque"><svg class="i" viewBox="0 0 24 24"><path d="M14 6l-6 6 6 6"/></svg></button></header>
+        <input class="find" id="find" placeholder="Chercher un symbole" aria-label="Chercher un symbole">
+        <div class="rows" id="rows"></div>
+      </div>
+    </aside>
+
+    <aside class="insp glass">
+      <header id="inspHead"></header>
+      <div class="body" id="inspBody"></div>
+      <div class="foot" id="inspFoot"></div>
+    </aside>
+
+    <footer class="status glass">
+      <button class="btn" id="state"><span class="dot"></span><span></span></button>
+      <span class="sepv"></span>
+      <span class="what" id="what"></span>
+      <span class="grow"></span>
+      <button class="ico" aria-label="Dézoomer">−</button><span class="mono" style="width:44px;text-align:center">100 %</span><button class="ico" aria-label="Zoomer">+</button>
+      <button class="btn">Tout voir</button>
+    </footer>
+  </section>
+</div>
+
+<div class="prop"><span>Proposition « Le fil » · v2</span>
+  <button class="sw on" data-accent-to="volt" style="background:#d6ff3f" aria-label="Accent Volt" title="Volt"></button>
+  <button class="sw" data-accent-to="cobalt" style="background:#2b3bff" aria-label="Accent Cobalt" title="Cobalt"></button>
+  <button class="sw" data-accent-to="minium" style="background:#ff5a1f" aria-label="Accent Minium" title="Minium"></button>
+  <button class="notes" id="whyBtn">Principes</button>
+</div>
+<div class="why glass" id="why">
+  <h2>Six partis pris</h2>
+  <ol>
+    <li><b>Un outil de bureau.</b> Barre d'outils, bibliothèque à gauche, fiche à droite, barre d'état : chaque chose a sa place fixe.</li>
+    <li><b>Le travail passe sous le verre.</b> Les panneaux sont ancrés mais détachés du bord ; le schéma occupe toute la fenêtre.</li>
+    <li><b>Le fil.</b> Les étapes sont des nœuds sur un conducteur ; le trait noir avance jusqu'à l'étape en cours.</li>
+    <li><b>Un accent, un sens.</b> Il dit « sous tension » : étape active, élément choisi. Agir se fait à l'encre noire.</li>
+    <li><b>Montrer plutôt que dire.</b> Un fil en pointillés et un « + » qui bat remplacent les paragraphes d'aide.</li>
+    <li><b>Le mouvement explique.</b> Le fil se trace, le point surgit au bout, la fiche change avec ce qu'on choisit.</li>
+  </ol>
+</div>
+
+<script>
+const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const app = $('#app');
+
+/* ── Accueil ── */
+const PROJECTS = [
+  { a: 'Rue des Tanneurs 12', c: 'Liège · Dumont', ok: false, n: 2, d: 'Aujourd\'hui' },
+  { a: 'Avenue Louise 240', c: 'Bruxelles · Peeters', ok: true, d: 'Hier' },
+  { a: 'Kerkstraat 8', c: 'Gent · De Smet', ok: true, d: '9 nov.' },
+  { a: 'Chaussée de Namur 31', c: 'Wavre · Lambert', ok: false, n: 5, d: '2 nov.' },
+];
+const THUMBS = ['M10 20h80M30 20v50M55 20v38M80 20v60', 'M10 20h80M25 20v40M45 20v56M65 20v30M85 20v48', 'M10 20h60M30 20v60M60 20v34', 'M10 20h80M30 20v30M50 20v62M70 20v44'];
+const GROUPS = [['Aujourd\'hui', [0]], ['Cette semaine', [1]], ['Plus anciens', [2, 3]]];
+$('#cards').innerHTML = `<div class="thead"><span></span><span>Projet</span><span>Client</span><span>État du contrôle</span><span>Modifié</span><span></span></div>` +
+  GROUPS.map(([name, ids]) => `<div class="group">${name}<small>${ids.length}</small></div>` + ids.map((i) => { const p = PROJECTS[i], [city, client] = p.c.split(' · '); return `
+  <button class="prow" style="--n:${i}" data-open="${i}">
+    <span class="thumb"><svg viewBox="0 0 100 90">${THUMBS[i].split('M').filter(Boolean).map((d) => `<path pathLength="1" d="M${d}"/>`).join('')}</svg></span>
+    <b>${p.a}, ${city}</b><span class="cl">${client}</span>
+    <span class="st"><span class="dot ${p.ok ? '' : 'err'}"></span>${p.ok ? 'Prêt pour le contrôle' : p.n + ' à corriger'}</span>
+    <span class="dt">${p.d}</span><svg class="i go" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+  </button>`; }).join('')).join('');
+
+/* ── Symboles et bibliothèque ── */
+const SYM = {
+  socket: '<path class="l" d="M-2 -12a12 12 0 0 1 0 24"/><path class="l" d="M10 0h10"/>',
+  light: '<circle class="l fillw" r="12"/><path class="l" d="M-8.5-8.5l17 17M8.5-8.5l-17 17"/>',
+  switch: '<circle class="l fillw" r="5"/><path class="l" d="M4-4l12-12M16-16l4 4"/>',
+  appliance: '<rect class="l fillw" x="-12" y="-12" width="24" height="24" rx="3"/><circle class="l" r="5"/>',
+  circuit: '<path class="l" d="M-14 -10h28M0 -10v6M-4 2l8-6M0 4v10"/>',
+  wall: '<path class="l" d="M-14 -5h28v10h-28zM-8 5l6-10M0 5l6-10"/>',
+  door: '<path class="l" d="M-12 10v-20M-12 -10a20 20 0 0 1 20 20h-20"/>',
+  room: '<rect class="l" x="-13" y="-10" width="26" height="20" rx="2"/><path class="l" d="M-6 4l4-9 4 9M-4.500 1h5"/>',
+};
+const ICON = {
+  prises: 'M11 5a8 8 0 0 1 0 16M19 13h5', eclairage: 'M13 13m-8 0a8 8 0 1 0 16 0a8 8 0 1 0 -16 0M7.500 7.500l11 11M18.500 7.500l-11 11',
+  appareils: 'M5 5h16v16H5zM13 14m-4 0a4 4 0 1 0 8 0a4 4 0 1 0 -8 0', tableau: 'M3 7h20M13 7v5M10 15l6-4M13 17v6',
+  place: 'M13 3v20M3 13h20M13 13m-5 0a5 5 0 1 0 10 0a5 5 0 1 0 -10 0', murs: 'M3 9h20v8H3zM9 17l5-8M15 17l5-8', portes: 'M5 21V5M5 5a16 16 0 0 1 16 16H5',
+};
+const LIB = {
+  installation: [
+    { k: 'prises', name: 'Prises', items: [['socket', 'Prise'], ['socket', 'Prise double'], ['socket', 'Prise extérieure'], ['socket', 'Prise réseau']] },
+    { k: 'eclairage', name: 'Éclairage', items: [['light', 'Point lumineux'], ['light', 'Applique'], ['switch', 'Interrupteur'], ['switch', 'Va-et-vient'], ['switch', 'Détecteur']] },
+    { k: 'appareils', name: 'Appareils', items: [['appliance', 'Four'], ['appliance', 'Taque de cuisson'], ['appliance', 'Lave-linge'], ['appliance', 'Chauffe-eau'], ['appliance', 'Borne de recharge']] },
+    { k: 'tableau', name: 'Tableau', items: [['circuit', 'Circuit'], ['circuit', 'Différentiel'], ['circuit', 'Sous-tableau']] },
+  ],
+  plan: [
+    { k: 'place', name: 'À placer', items: [['socket', 'A3 · Prise'], ['light', 'B2 · Point lumineux']] },
+    { k: 'murs', name: 'Murs et pièces', items: [['wall', 'Mur extérieur'], ['wall', 'Cloison'], ['room', 'Nom de pièce']] },
+    { k: 'portes', name: 'Portes et fenêtres', items: [['door', 'Porte'], ['door', 'Fenêtre'], ['door', 'Porte de garage']] },
+  ],
+};
+let cat = 0;
+function library() {
+  const step = app.dataset.step, cats = LIB[step] ?? LIB.installation, q = $('#find').value.trim().toLowerCase();
+  if (cat >= cats.length) cat = 0;
+  $('#rail').innerHTML = cats.map((c, i) => `<button class="${i === cat && !q ? 'on' : ''}" data-cat="${i}" aria-label="${c.name}" title="${c.name}"><svg viewBox="0 0 26 26"><path d="${ICON[c.k]}"/></svg></button>`).join('');
+  const items = q ? cats.flatMap((c) => c.items).filter((x) => x[1].toLowerCase().includes(q)) : cats[cat].items;
+  $('#catName').textContent = q ? 'Résultats' : cats[cat].name;
+  $('#rows').innerHTML = items.map((x, i) => `<button style="--n:${i}" data-add="${x[0]}"><svg viewBox="-16 -16 40 32">${SYM[x[0]]}</svg>${x[1]}${i < 9 && !q ? `<kbd>${i + 1}</kbd>` : ''}</button>`).join('');
+}
+$('#rail').addEventListener('click', (e) => { const b = e.target.closest('[data-cat]'); if (b) { cat = +b.dataset.cat; $('#find').value = ''; library(); } });
+$('#find').addEventListener('input', library);
+$('#rows').addEventListener('click', (e) => { const b = e.target.closest('[data-add]'); if (b && app.dataset.step === 'installation' && !['wall', 'door', 'room'].includes(b.dataset.add)) add(b.dataset.add); });
+
+/* ── Le schéma : un modèle minuscule, pour montrer les gestes ── */
+let circuits = [], sel = -1, fresh = null;
+const seed = () => [
+  { name: 'Prises cuisine', amp: '20 A', mm: '2,5', pts: ['socket', 'socket', 'socket'] },
+  { name: 'Éclairage rez', amp: '16 A', mm: '1,5', pts: ['light', 'switch'] },
+];
+const letter = (i) => String.fromCharCode(65 + i);
+function draw() {
+  const X0 = 330, DX = 150, Y = 90, n = circuits.length;
+  const W = Math.max(900, X0 + (n + 1) * DX + 40), H = 560;
+  const svg = $('#schema');
+  svg.setAttribute('viewBox', `40 20 ${W - 40} ${H}`);
+  const railEnd = X0 + Math.max(n - 1, 0) * DX;
+  let s = `<rect x="40" y="20" width="${W}" height="${H}" fill="transparent"/>
+    <g><rect class="l fillw" x="90" y="${Y - 22}" width="52" height="44" rx="4"/><text x="103" y="${Y + 5}">kWh</text>
+    <path class="l" d="M142 ${Y}h46M188 ${Y}l34 -16M228 ${Y}h${X0 - 228 - 40}"/><text x="178" y="${Y + 28}">40 A</text><text class="sub" x="178" y="${Y + 46}">300 mA</text>
+    <path class="l rail" d="M${X0 - 40} ${Y}H${railEnd + 30}"/></g>`;
+  circuits.forEach((c, i) => {
+    const x = X0 + i * DX, last = c.pts.length ? Y + 132 + (c.pts.length - 1) * 72 : Y + 110, isNew = fresh && fresh.c === i && fresh.p === undefined;
+    s += `<g class="c${sel === i ? ' sel' : ''}${isNew ? ' new' : ''}" data-c="${i}">
+      <path class="halo" d="M${x} ${Y + 30}V${last}"/>
+      <path class="l" pathLength="1" d="M${x} ${Y}v34M${x} ${Y + 34}l12 26M${x} ${Y + 66}V${last}"/>
+      <text class="pop" x="${x + 22}" y="${Y + 48}" style="--d:250ms">${letter(i)} · ${c.amp}</text><text class="sub pop" x="${x + 22}" y="${Y + 66}" style="--d:320ms">${c.name}</text>`;
+    c.pts.forEach((p, j) => {
+      const newPt = isNew || (fresh && fresh.c === i && fresh.p === j);
+      s += `<g class="pop${newPt ? ' new' : ''}" style="--d:${isNew ? 350 + j * 110 : 0}ms" transform="translate(${x} ${Y + 132 + j * 72})">${SYM[p]}<text x="28" y="5">${letter(i)}${j + 1}</text></g>`;
+    });
+    s += `</g>`;
+  });
+  const ax = n ? railEnd + DX : X0;
+  s += `<g class="add"><path class="ghost" d="M${n ? railEnd + 30 : X0 - 40} ${Y}H${ax}V${Y + 70}"/>
+    <circle class="pulse" cx="${ax}" cy="${Y + 92}" r="18"/><circle class="ring" cx="${ax}" cy="${Y + 92}" r="20"/><circle cx="${ax}" cy="${Y + 92}" r="18"/><path d="M${ax - 7} ${Y + 92}h14M${ax} ${Y + 85}v14"/></g>`;
+  svg.innerHTML = s;
+  fresh = null;
+  const empty = circuits.filter((c) => !c.pts.length).length;
+  $('#state .dot').className = 'dot' + (empty ? ' err' : '');
+  $('#state span:last-child').textContent = !n ? 'Vérification au premier circuit' : empty ? empty + ' à corriger' : 'Prêt pour le contrôle';
+  fiche();
+}
+const seg = (id, values, cur) => `<span class="seg" data-seg="${id}">${values.map((v) => `<button class="${v === cur ? 'on' : ''}" data-v="${v}">${v}</button>`).join('')}</span>`;
+let shown = null;
+function fiche() {
+  const step = app.dataset.step, c = circuits[sel], pts = circuits.reduce((a, x) => a + x.pts.length, 0);
+  const key = step === 'dossier' ? 'dossier' : c && step === 'installation' ? 'c' + sel : 'none:' + step + circuits.length + ':' + pts;
+  if (key !== shown) {
+    let head, body, foot = '';
+    if (key === 'dossier') {
+      head = 'Dossier';
+      body = `<p class="sec">Feuilles</p><div class="row"><span>Schéma</span><b>1 feuille</b></div><div class="row"><span>Plan</span><b>1 feuille</b></div>
+        <p class="sec">Papier</p><div class="row"><span>Format</span>${seg('paper', ['A4', 'A3'], 'A4')}</div><div class="row"><span>Langue</span>${seg('lang', ['FR', 'NL'], 'FR')}</div>`;
+      foot = `<button class="btn ink"><svg class="i" viewBox="0 0 24 24"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 20h14"/></svg>Exporter le PDF</button>`;
+    } else if (key[0] === 'c') {
+      head = `<em>${letter(sel)}</em>Circuit`;
+      body = `<div class="row"><span>Nom</span><input id="fName" value="${c.name}"></div>
+        <p class="sec">Protection</p><div class="row"><span>Disjoncteur</span>${seg('amp', ['10 A', '16 A', '20 A', '32 A'], c.amp)}</div>
+        <p class="sec">Câble</p><div class="row"><span>Section</span>${seg('mm', ['1,5', '2,5', '6'], c.mm)}</div><div class="row"><span>Type</span><b>XVB</b></div><div class="row"><span>Pose</span><b>Encastré</b></div>
+        <p class="sec">Contenu</p><div class="row"><span>Points</span><b id="fPts"></b></div>`;
+      foot = `<button class="btn line" id="fDup">Dupliquer</button><button class="btn line del" id="fDel">Supprimer</button>`;
+    } else {
+      head = step === 'plan' ? 'Rez-de-chaussée' : 'Installation';
+      body = step === 'plan'
+        ? `<div class="row"><span>Niveau</span><b>1 sur 1</b></div><div class="row"><span>Pièces</span><b>4</b></div><div class="row"><span>Posés</span><b>5 sur 7</b></div>`
+        : `<p class="sec">Alimentation</p><div class="row"><span>Réseau</span><b>3 × 400 V + N</b></div><div class="row"><span>Différentiel</span><b>40 A · 300 mA</b></div>
+           <p class="sec">Contenu</p><div class="row"><span>Circuits</span><b>${circuits.length}</b></div><div class="row"><span>Points</span><b>${pts}</b></div>`;
+    }
+    // La fiche ne se réécrit que si son sujet change : la saisie garde le curseur, et le mouvement dit « autre chose ».
+    const fresh2 = (shown || '').split(':')[0] !== key.split(':')[0];
+    $('#inspHead').innerHTML = head;
+    const b = $('#inspBody'); b.innerHTML = body;
+    if (fresh2) { b.style.animation = 'none'; void b.offsetWidth; b.style.animation = ''; }
+    $('#inspFoot').innerHTML = foot; $('#inspFoot').style.display = foot ? '' : 'none';
+    shown = key;
+  }
+  if (c && key[0] === 'c') {
+    $$('#inspBody [data-seg="amp"] button').forEach((b) => b.classList.toggle('on', b.dataset.v === c.amp));
+    $$('#inspBody [data-seg="mm"] button').forEach((b) => b.classList.toggle('on', b.dataset.v === c.mm));
+    $('#fPts').textContent = c.pts.length;
+  }
+  $('#what').textContent = key === 'dossier' ? '2 feuilles · A4' : c && step === 'installation' ? `Circuit ${letter(sel)} · ${c.pts.length} point${c.pts.length > 1 ? 's' : ''}` : `${circuits.length} circuits · ${pts} points`;
+}
+function add(kind) {
+  if (kind === 'circuit' || !circuits.length) {
+    circuits.push({ name: 'Nouveau circuit', amp: '16 A', mm: '2,5', pts: kind === 'circuit' ? [] : [kind] });
+    sel = circuits.length - 1; fresh = { c: sel };
+  } else {
+    if (sel < 0) sel = circuits.length - 1;
+    circuits[sel].pts.push(kind); fresh = { c: sel, p: circuits[sel].pts.length - 1 };
+  }
+  draw();
+}
+$('#schema').addEventListener('click', (e) => {
+  if (e.target.closest('.add')) return add('circuit');
+  const c = e.target.closest('[data-c]');
+  sel = c ? +c.dataset.c : -1;
+  draw();
+});
+$('.insp').addEventListener('input', (e) => { if (e.target.id === 'fName') { circuits[sel].name = e.target.value; const t = $(`#schema [data-c="${sel}"] text.sub`); if (t) t.textContent = e.target.value; } });
+$('.insp').addEventListener('click', (e) => {
+  const v = e.target.closest('[data-v]'), c = circuits[sel];
+  if (v) { const id = v.parentElement.dataset.seg; if (c && (id === 'amp' || id === 'mm')) { c[id] = v.dataset.v; draw(); } else $$('button', v.parentElement).forEach((b) => b.classList.toggle('on', b === v)); }
+  if (e.target.closest('#fDel')) { circuits.splice(sel, 1); sel = -1; draw(); }
+  if (e.target.closest('#fDup')) { circuits.splice(sel + 1, 0, JSON.parse(JSON.stringify(c))); sel++; fresh = { c: sel }; shown = null; draw(); }
+});
+$('#undo').addEventListener('click', () => { const c = circuits[circuits.length - 1]; if (!c) return; if (c.pts.length) c.pts.pop(); else circuits.pop(); sel = -1; draw(); });
+addEventListener('keydown', (e) => { if (app.dataset.screen !== 'work' || app.dataset.step !== 'installation' || e.target.tagName === 'INPUT' || e.ctrlKey || e.metaKey) return; const b = $$('#rows button')[+e.key - 1]; if (b) b.click(); });
+
+/* ── Le fil des étapes ── */
+const STEPS = ['projet', 'installation', 'plan', 'dossier'];
+function go(step) {
+  app.dataset.step = step;
+  const wire = $('#wire'), i = STEPS.indexOf(step), btns = $$('button', wire);
+  btns.forEach((b, j) => { b.classList.toggle('on', j === i); b.classList.toggle('done', j < i); });
+  const b = btns[i];
+  wire.style.setProperty('--x', b.offsetLeft + 'px');
+  wire.style.setProperty('--w', b.offsetWidth + 'px');
+  wire.style.setProperty('--live', Math.max(0, b.offsetLeft - 18) + 'px');
+  if (step === 'dossier') { const copy = $('#schema').cloneNode(true); copy.removeAttribute('id'); copy.setAttribute('class', 'printed'); $$('.add, .halo', copy).forEach((x) => x.remove()); $('#sheet').replaceChildren(copy); }
+  cat = 0; $('#find').value = '';
+  library(); fiche();
+}
+document.addEventListener('click', (e) => {
+  const open = e.target.closest('[data-open]'), to = e.target.closest('[data-step-to]'), acc = e.target.closest('[data-accent-to]');
+  if (open) {
+    const isNew = open.dataset.open === 'new';
+    circuits = isNew ? [] : seed(); sel = -1; shown = null;
+    $('#pname').textContent = isNew ? 'Nouveau projet' : PROJECTS[+open.dataset.open].a;
+    app.dataset.screen = 'work';
+    draw();
+    requestAnimationFrame(() => go(isNew ? 'projet' : 'installation'));
+  }
+  if (to) go(to.dataset.stepTo);
+  if (e.target.closest('[data-home]')) app.dataset.screen = 'home';
+  if (acc) { document.body.dataset.accent = acc.dataset.accentTo; $$('.sw').forEach((s) => s.classList.toggle('on', s === acc)); }
+  $('#why').classList.toggle('open', !!e.target.closest('#whyBtn') && !$('#why').classList.contains('open'));
+});
+addEventListener('resize', () => go(app.dataset.step));
+circuits = seed(); draw(); library();
+</script>
+</body>
+</html>

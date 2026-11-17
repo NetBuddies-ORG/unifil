@@ -81,8 +81,12 @@
 </div>
 
 <style>
-  .page { max-width: 960px; padding: 4px 24px 40px; }
-  .tabs { display: flex; gap: 4px; margin: 0 -24px; padding: 0 16px; border-bottom: 1px solid var(--line); }
+  .page { max-width: 960px; padding: 0 32px 40px; }
+  /* Onglets en bascule (docs/adr/0023-le-fil.md) : l'onglet ouvert est une pastille blanche posée sur le gris. */
+  .tabs { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 3px; border-radius: var(--radius); background: rgba(12, 13, 16, .055); }
+  .tabs button { min-height: 34px !important; padding: 0 14px !important; border: 0 !important; border-radius: 8px !important; background: transparent; color: var(--muted); font-size: 14px !important; font-weight: 540; }
+  .tabs button:hover { background: transparent; color: var(--text); }
+  .tabs button.on { background: #fff !important; color: var(--text) !important; font-weight: 620; box-shadow: 0 0 0 1px var(--line), 0 2px 6px -2px rgba(12, 13, 16, .25); }
   .tabs button { min-height: 42px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; color: var(--muted); font-size: 15px; padding: 0 14px; margin-bottom: -1px; }
   .tabs button.on { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
   .intro { color: var(--muted); margin: 18px 0; max-width: 720px; }

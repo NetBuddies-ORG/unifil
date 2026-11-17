@@ -100,6 +100,25 @@
   // Vue du schéma : position et zoom, comme dans les outils de dessin.
   let cam = $state<{ x: number; y: number; k: number } | null>(null);
   let viewport = $state<HTMLElement | null>(null);
+  // Le fil des étapes : une pastille « sous tension » glisse jusqu'à l'étape en cours, et le trait noir la suit.
+  // Sa place se mesure sur le bouton actif (libellés traduits, taille du texte réglable).
+  let stepsEl = $state<HTMLElement | null>(null);
+  let thumb = $state({ x: 0, w: 0 });
+  // La pastille ne glisse qu'une fois posée : à l'ouverture d'un projet, elle apparaît à sa place, sans traverser la barre.
+  let thumbReady = $state(false);
+  function placeThumb() {
+    const b = stepsEl?.querySelector<HTMLElement>('button.on');
+    if (b && (b.offsetLeft !== thumb.x || b.offsetWidth !== thumb.w)) thumb = { x: b.offsetLeft, w: b.offsetWidth };
+    if (b && !thumbReady) setTimeout(() => (thumbReady = true), 80);
+  }
+  $effect(() => { void step; void screen; if (stepsEl) tick().then(placeThumb); });
+  $effect(() => {
+    if (!stepsEl) { thumbReady = false; return; }
+    const watch = new ResizeObserver(placeThumb);
+    watch.observe(stepsEl);
+    for (const b of stepsEl.querySelectorAll('button')) watch.observe(b);
+    return () => watch.disconnect();
+  });
   let pan: { x: number; y: number; cx: number; cy: number; moved: boolean } | null = null;
   let spaceHeld = false;
   let swallowClick = false;
@@ -109,6 +128,9 @@
   const FIT_PAD = 40;
   /** Largeur du volet de réglages, posé sur le schéma quand quelque chose est choisi. */
   const PANEL_W = 344;
+  /** Bibliothèque posée sur le schéma (docs/adr/0023-le-fil.md) : sa largeur, écart compris, quand elle est ouverte
+   * ou repliée. Le schéma passe dessous ; la partie visible commence après elle. */
+  const LIB_W = 296, LIB_FOLDED_W = 56;
   let autoFit = true;
   let camGoal: { x: number; y: number; k: number } | null = null;
   let camAnim = 0;
@@ -362,7 +384,28 @@
   }
   const openProject = () => fileAction((b) => b.open(), enter('installation'));
   const openRecent = (path: string) => fileAction((b) => b.openRecent!(path), enter('installation'));
-  const saveCopy = () => fileAction((b) => b.saveAs(fileName ?? (view?.address || defaultName())), () => { if (bridge?.target === 'web') { setLastDownload(Date.now()); remind = false; } });
+  /** Rend vrai si la copie a bien été écrite (ou téléchargée). */
+  const saveCopy = async () => {
+    let done = false;
+    await fileAction((b) => b.saveAs(fileName ?? (view?.address || defaultName())), () => { done = true; if (bridge?.target === 'web') { setLastDownload(Date.now()); remind = false; } });
+    return done;
+  };
+  // Bouton « Enregistrer » de la barre du projet, et Ctrl/Cmd + S (docs/adr/0022-barre-du-projet.md) : il rassure,
+  // sans jamais devenir nécessaire. Desktop : écrit le fichier tout de suite. Web : télécharge le fichier.
+  // L'enregistrement automatique continue, aucune question n'est posée. Une coche confirme un court instant.
+  let savedFlash = $state(false);
+  let savedTimer: ReturnType<typeof setTimeout> | undefined;
+  const SAVED_FLASH_MS = 2000;
+  async function saveNow() {
+    if (!bridge) return;
+    if (bridge.target === 'desktop') {
+      await flush(true);
+      if (saveFailed) return;
+    } else if (!(await saveCopy())) return;
+    savedFlash = true;
+    clearTimeout(savedTimer);
+    savedTimer = setTimeout(() => (savedFlash = false), SAVED_FLASH_MS);
+  }
 
   const homeActions: HomeActions = {
     create: (template) => newProject(template),
@@ -463,6 +506,7 @@
     return null;
   });
   /** Le volet de réglages ne s'ouvre que pour un élément choisi : sinon, tout l'écran va au schéma. */
+  const libInset = $derived(screen === 'project' && step === 'installation' && instView === 'schema' ? (libOpen ? LIB_W : LIB_FOLDED_W) : 0);
   const panelOpen = $derived(!!selected && (instView === 'schema' || listMore) && (selected.t === 'meter' || (selected.t === 'surge' && !!doc?.surge) || !!selDiff || !!selBoard || !!selCircuit || !!selPoint));
   const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   const popHits = $derived(popQuery.trim() && view ? view.catalog.map((k) => k.key).filter((key) => norm(t('kind.' + key)).includes(norm(popQuery.trim()))) : []);
@@ -486,8 +530,11 @@
   // le contrôle ; ce qui est seulement à vérifier se dit à part.
   const toFix = $derived(view?.findings.filter((f) => f.severity !== 'warning').length ?? 0);
   const toCheck = $derived((view?.findings.length ?? 0) - toFix);
-  const worst = $derived(toFix ? 'bad' : toCheck ? 'warn' : 'ok');
-  const findingsText = $derived([
+  // Projet neuf : tant qu'aucun circuit n'existe, l'onglet ne porte pas de compte et la barre d'état reste neutre.
+  // Les constats ne manquent que de ce qui n'a pas encore été saisi ; ils restent dans la liste et à l'étape Dossier.
+  const started = $derived((view?.document.circuits.length ?? 0) > 0);
+  const worst = $derived(!started ? 'idle' : toFix ? 'bad' : toCheck ? 'warn' : 'ok');
+  const findingsText = $derived(!started ? t('status.notStarted') : [
     toFix ? t(toFix > 1 ? 'home.toFixN' : 'home.toFix', { n: toFix }) : '',
     toCheck ? t(toFix ? 'status.toCheckShort' : toCheck > 1 ? 'status.toCheckN' : 'status.toCheck', { n: toCheck }) : '',
   ].filter(Boolean).join(' · ') || t('findings.none'));
@@ -683,6 +730,9 @@
       const i = lastOf((slot) => branchIs(x, slot));
       if (i >= 0) return i;
     }
+    // Projet sans circuit : la carte « Le tableau est prêt » offre déjà « Ajouter un circuit » ; le même libellé ne
+    // s'ouvre pas en plus sur le schéma (il s'ouvre toujours au survol).
+    if (startDiff) return -1;
     // Une branche vide ne s'ouvre d'elle-même que si son libellé ne couvre rien du schéma voisin.
     for (let i = 0; i < plus.length; i++) {
       const target = plus[i].target;
@@ -847,8 +897,8 @@
   }
   /** Un geste de l'utilisateur (molette, glisser, zoom) : la vue est désormais la sienne. */
   function takeView() { cancelAnimationFrame(camAnim); camGoal = null; autoFit = false; }
-  /** Largeur visible du schéma : le volet de réglages en cache la droite. */
-  const roomW = () => (viewport?.clientWidth ?? 0) - (panelOpen ? PANEL_W : 0);
+  /** Largeur visible du schéma : la bibliothèque en cache la gauche (`libInset`), le volet de réglages la droite. */
+  const roomW = () => (viewport?.clientWidth ?? 0) - (panelOpen ? PANEL_W : 0) - libInset;
   function fit(animate = true) {
     if (!viewport || !view) return;
     const { width: w, height: h } = view.scene;
@@ -856,14 +906,14 @@
     const k = Math.max(0.25, Math.min(FIT_MAX, (W - 2 * FIT_PAD) / w, (H - 2 * FIT_PAD) / h));
     autoFit = true;
     // Un peu au-dessus du centre : l'œil place le milieu d'une page plus haut que son milieu exact.
-    moveTo({ k, x: Math.max(FIT_PAD / 2, (W - w * k) / 2), y: Math.max(FIT_PAD / 2, (H - h * k) * 0.45) }, animate);
+    moveTo({ k, x: libInset + Math.max(FIT_PAD / 2, (W - w * k) / 2), y: Math.max(FIT_PAD / 2, (H - h * k) * 0.45) }, animate);
   }
   function zoomAt(factor: number, cx?: number, cy?: number, animate = false) {
     if (!viewport || !cam) return;
     const base = camGoal ?? cam;
     takeView();
     const r = viewport.getBoundingClientRect();
-    const px = (cx ?? r.left + roomW() / 2) - r.left, py = (cy ?? r.top + r.height / 2) - r.top;
+    const px = (cx ?? r.left + libInset + roomW() / 2) - r.left, py = (cy ?? r.top + r.height / 2) - r.top;
     const k = Math.max(0.25, Math.min(3, base.k * factor));
     moveTo({ k, x: px - (px - base.x) * k / base.k, y: py - (py - base.y) * k / base.k }, animate);
   }
@@ -879,8 +929,8 @@
     const slot = circuit === undefined ? undefined : view.scene.plus.find((p) => p.target.t === 'circuit' && p.target.id === circuit);
     const x2 = Math.max(x1 + hit.w * c.k, slot ? c.x + slot.x * c.k + 190 : 0);
     let dx = 0, dy = 0;
-    if (x2 > W - m) dx = W - m - x2;
-    if (x1 + dx < m) dx = m - x1;
+    if (x2 > libInset + W - m) dx = libInset + W - m - x2;
+    if (x1 + dx < libInset + m) dx = libInset + m - x1;
     if (y2 > H - m) dy = H - m - y2;
     if (y1 + dy < m) dy = m - y1;
     if (!dx && !dy) return;
@@ -898,7 +948,20 @@
     sceneSize = size;
     if (!first) untrack(() => { if (autoFit && cam) fit(); });
   });
-  // La zone du schéma change de taille (fenêtre, bibliothèque repliée) : on recadre, ou on garde le centre.
+  // La bibliothèque s'ouvre, se replie ou disparaît (liste des circuits) : la partie visible change, pas la zone du
+  // schéma. On recadre, ou on garde le centre.
+  let lastInset = 0;
+  $effect(() => {
+    const inset = libInset;
+    untrack(() => {
+      const d = inset - lastInset;
+      lastInset = inset;
+      if (!d || !cam) return;
+      if (autoFit) fit();
+      else cam = { ...cam, x: cam.x + d / 2 };
+    });
+  });
+  // La zone du schéma change de taille (fenêtre) : on recadre, ou on garde le centre.
   $effect(() => {
     const el = viewport;
     if (!el) return;
@@ -1129,6 +1192,8 @@
   /** Où se brancherait le symbole glissé depuis la bibliothèque, à l'endroit du pointeur. */
   function dragTarget() {
     if (!drag?.active) return;
+    // Au-dessus de la bibliothèque, rien n'est visé : le schéma qui passe dessous ne se voit pas assez.
+    if (viewport && drag.x < viewport.getBoundingClientRect().left + libInset) { drag = { ...drag, over: null, at: undefined }; return; }
     let over = resolve(targetAt(drag.x, drag.y), drag.key);
     // Un point lâché sur un circuit prend la place du repère le plus proche, pas forcément la dernière ; lâché entre
     // deux rangées (hors de toute zone), celle du repère tout proche.
@@ -1155,14 +1220,14 @@
     edgeAnim = 0;
     const p = move?.active ? move : drag?.active ? drag : null;
     if (!p || !cam || !viewport) return;
-    const r = viewport.getBoundingClientRect(), right = r.left + roomW();
+    const r = viewport.getBoundingClientRect(), left = r.left + libInset, right = left + roomW();
     // Seulement dans la partie visible du schéma : pas depuis la bibliothèque ni au-dessus du volet de réglages.
-    if (p.x < r.left || p.x > right || p.y < r.top || p.y > r.bottom) return;
+    if (p.x < left || p.x > right || p.y < r.top || p.y > r.bottom) return;
     const push = (d: number) => (d < EDGE ? EDGE_SPEED * (1 - d / EDGE) : 0);
-    let dx = push(p.x - r.left) - push(right - p.x), dy = push(p.y - r.top) - push(r.bottom - p.y);
+    let dx = push(p.x - left) - push(right - p.x), dy = push(p.y - r.top) - push(r.bottom - p.y);
     // Pas plus loin que le bord du schéma : une fois son bord visible, la vue s'arrête.
     const w = (view?.scene.width ?? 0) * cam.k, h = (view?.scene.height ?? 0) * cam.k;
-    if ((dx > 0 && cam.x >= FIT_PAD) || (dx < 0 && cam.x + w <= roomW() - FIT_PAD)) dx = 0;
+    if ((dx > 0 && cam.x >= libInset + FIT_PAD) || (dx < 0 && cam.x + w <= libInset + roomW() - FIT_PAD)) dx = 0;
     if ((dy > 0 && cam.y >= FIT_PAD) || (dy < 0 && cam.y + h <= r.height - FIT_PAD)) dy = 0;
     if (!dx && !dy) return;
     takeView();
@@ -1227,6 +1292,7 @@
       e.preventDefault();
       if (e.key === 'o') openProject();
       else if (e.key === 'n') { if (screen === 'home' && canNew) newProject(); }
+      else if (screen === 'project') saveNow();
       else if (bridge?.target === 'desktop') flush();
       else saveCopy();
       return;
@@ -1272,29 +1338,43 @@
 {/snippet}
 
 {#if screen === 'project'}
-<header class="bar topbar">
+<header class="bar glass">
   <div class="left">
-    <button class="quiet back" onclick={() => goHome()}>‹ {t('home.back')}</button>
+    <button class="quiet back" title={t('home.back')} aria-label={t('home.back')} onclick={() => goHome()}><svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" /><path d="M16 4.6V10.3M20.6 16H26.2M9.4 10.3L16 21.6V27.5" /><circle cx="9.4" cy="10.3" r="2.6" /></svg><span class="lbl">{t('home.back')}</span></button>
     <span class="sepv" aria-hidden="true"></span>
-    <button class="quiet file" title="{fileName ?? (view?.address || t('home.untitled'))} · {fileStatus} — {t('file.show')}" onclick={() => (step = 'project')}>
+    <button class="quiet file" title="{fileName ?? (view?.address || t('home.untitled'))} · {fileStatus} — {t('file.show')}" onclick={async () => { step = 'project'; await tick(); document.getElementById('project-file')?.scrollIntoView({ block: 'start' }); }}>
       <span class="fname">{fileName ?? (view?.address || t('home.untitled'))}</span>
       <span class="fstate" class:failed={saveFailed || notKept} class:busy={!saveFailed && !notKept && (bridge?.target === 'web' || saving || !!view?.dirty)}><i></i><span>{fileStatus}</span></span>
     </button>
   </div>
-  <nav class="steps">
+  <nav class="steps" class:ready={thumbReady} bind:this={stepsEl}>
+    <span class="thumb" style:left="{thumb.x}px" style:width="{thumb.w}px"></span>
     {#each STEPS as name, i}
-      <button class:on={step === name} aria-current={step === name ? 'step' : undefined} onclick={() => openStep(name)}>
-        <span class="n">{i + 1}</span>{t('step.' + name)}{#if name === 'installation' && (toFix || toCheck)}<span class="badge" class:warn={!toFix} title={findingsText}>{toFix || toCheck}</span>{/if}
+      <button class:on={step === name} class:done={i < STEPS.indexOf(step)} aria-current={step === name ? 'step' : undefined} title={t('step.' + name)} aria-label={t('step.' + name)} onclick={() => openStep(name)}>
+        <span class="node"></span><span class="lbl">{t('step.' + name)}</span>{#if name === 'installation' && started && (toFix || toCheck)}<span class="badge" class:warn={!toFix} title={findingsText}>{toFix || toCheck}</span>{/if}
       </button>
     {/each}
   </nav>
   <div class="right">
-    <button class="quiet" disabled={!view?.can_undo} onclick={() => send({ op: 'undo' })}>
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6.5 4.5 11 9 15.5M5 11h9.5a4.5 4.5 0 0 1 0 9H11" /></svg>{t('action.undo')}
+    <!-- Deux flèches sans texte : exception à « jamais une icône seule », décidée par l'utilisateur le 13 novembre 2026
+         (docs/adr/0022-barre-du-projet.md). Le nom et le raccourci sont dans l'infobulle et pour le lecteur d'écran. -->
+    <div class="history">
+      <button class="quiet icon" disabled={!view?.can_undo} title={t('action.undoTip')} aria-label={t('action.undo')} onclick={() => send({ op: 'undo' })}>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6.5 4.5 11 9 15.5M5 11h9.5a4.5 4.5 0 0 1 0 9H11" /></svg>
+      </button>
+      <button class="quiet icon" disabled={!view?.can_redo} title={t('action.redoTip')} aria-label={t('action.redo')} onclick={() => send({ op: 'redo' })}>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6.5 19.5 11 15 15.5M19 11H9.5a4.5 4.5 0 0 0 0 9H13" /></svg>
+      </button>
+    </div>
+    <span class="sepv" aria-hidden="true"></span>
+    <button class="save" class:done={savedFlash} title={t(bridge?.target === 'web' ? 'file.downloadTip' : 'file.saveTip')} onclick={saveNow}>
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        {#if savedFlash}<path d="M5 12.5l4.5 4.5L19 7.5" />
+        {:else if bridge?.target === 'web'}<path d="M12 4.5V15M7.5 10.5 12 15l4.5-4.5M5 19.5h14" />
+        {:else}<path d="M5.5 4.5h10.5l3.5 3.5v11.5h-14zM8.5 4.5v4.5h6.5V4.5M8.5 19.5v-6h7v6" />{/if}
+      </svg>{t(bridge?.target === 'web' ? 'file.downloadProject' : 'file.save')}
     </button>
-    <button class="quiet" disabled={!view?.can_redo} onclick={() => send({ op: 'redo' })}>
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6.5 19.5 11 15 15.5M19 11H9.5a4.5 4.5 0 0 0 0 9H13" /></svg>{t('action.redo')}
-    </button>
+    <span class="sr" role="status">{savedFlash ? t(bridge?.target === 'web' ? 'file.downloaded' : 'file.saved') : ''}</span>
   </div>
 </header>
 {/if}
@@ -1319,7 +1399,7 @@
      À l'étape Installation, il se pose sur le schéma, à gauche du volet de réglages. -->
 <div class="remindwrap">{#if remind && screen === 'project' && step !== 'installation'}{@render reminder()}{/if}</div>
 
-<div class="content">
+<div class="content" class:proj={screen === 'project'}>
 {#if !view || !doc || !bridge}
   <p class="loading">{t('loading')}</p>
 {:else if screen === 'home'}
@@ -1353,7 +1433,7 @@
     {/if}
 
     <div class="work" class:wide={instView === 'list'}>
-      <div class="viewbar">
+      <div class="viewbar" style:padding-left={libInset ? `${libInset + 12}px` : undefined}>
         <div class="seg" role="group" aria-label={t('installation.view')}>
           <button class:on={instView === 'schema'} aria-pressed={instView === 'schema'} onclick={() => showInstallation('schema')}>{t('installation.schema')}</button>
           <button class:on={instView === 'list'} aria-pressed={instView === 'list'} onclick={() => showInstallation('list')}>{t('installation.list')}</button>
@@ -1371,7 +1451,7 @@
           </div>
           {#if message}<p class="msg" role="alert">{message}</p>{/if}
           {#if notice}
-            <div class="toast" role="status" style="left: calc(50% - {panelOpen ? PANEL_W / 2 : 0}px); bottom: 24px">
+            <div class="toast" role="status" style="left: calc(50% + {(libInset - (panelOpen ? PANEL_W : 0)) / 2}px); bottom: 24px">
               <span>{notice.text}</span>
               {#if view.can_undo}<button onclick={undoNotice}>{t('action.undo')}</button>{/if}
             </div>
@@ -1390,7 +1470,7 @@
               moving={!!drag?.active || !!move?.active} hidePlus={!!move?.active} {pointMark} {insertLabel} {circuitMark} {circuitInsertLabel} {diffMark} oninsertdiff={insertDifferential} {holderBranch} {diffBranch} onhover={hoverBranch} room={(vpRect?.width ?? 0) - (panelOpen ? PANEL_W : 0)} onadd={openAdd} oninsertcircuit={insertCircuit} />
           {/if}
           {#if cam && startDiff && !drag?.active}
-            <div class="empty" role="note">
+            <div class="empty" role="note" style:left="calc(50% + {(libInset - (panelOpen ? PANEL_W : 0)) / 2}px)">
               <b>{t('empty.title')}</b>
               <p>{t('empty.text')}</p>
               <div class="emptyactions">
@@ -1400,9 +1480,9 @@
             </div>
           {/if}
           {#if message}<p class="msg" role="alert">{message}</p>{/if}
-          {#if remind && !drag?.active && !move?.active}{@render reminder(`left: calc(50% - ${panelOpen ? PANEL_W / 2 : 0}px); max-width: min(640px, calc(100% - ${panelOpen ? PANEL_W + 32 : 32}px))`)}{/if}
+          {#if remind && !drag?.active && !move?.active}{@render reminder(`left: calc(50% + ${(libInset - (panelOpen ? PANEL_W : 0)) / 2}px); max-width: min(640px, calc(100% - ${libInset + (panelOpen ? PANEL_W : 0) + 32}px))`)}{/if}
           {#if notice && !drag?.active && !move?.active}
-            <div class="toast" role="status" style="left: calc(50% - {panelOpen ? PANEL_W / 2 : 0}px); bottom: {startDiff ? 160 : 24}px">
+            <div class="toast" role="status" style="left: calc(50% + {(libInset - (panelOpen ? PANEL_W : 0)) / 2}px); bottom: {startDiff ? 160 : 24}px">
               <span>{notice.text}</span>
               {#if view.can_undo}<button onclick={(e) => { e.stopPropagation(); undoNotice(); }}>{t('action.undo')}</button>{/if}
             </div>
@@ -1881,16 +1961,32 @@
   /* Écrans d'un projet, sur le système visuel de l'accueil (app.css, docs/adr/0005-accueil.md). */
   :global(#app) { height: 100vh; display: flex; flex-direction: column; }
   .content { flex: 1; min-height: 0; display: grid; }
+  .content.proj { padding: var(--gap); }
 
   /* Barre du projet : retour et fichier à gauche, étapes au centre, annuler et rétablir à droite. */
   /* Sur un grand écran, les étapes sont au centre. En dessous, la droite se réduit à ses deux boutons et le nom du
      projet prend toute la place qui reste : c'est lui qu'on doit lire en entier. */
-  .bar { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 16px; padding: 0 12px 0 8px; }
+  .bar { flex: none; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 24px; height: var(--bar); margin: var(--gap) var(--gap) 0; padding: 0 8px 0 6px; }
+  /* Pas de `flex: none` ici : le nom du projet doit pouvoir céder la place (sinon il passe sous les étapes). */
+  .bar :global(button) { min-height: 36px; padding: 0 12px; font-size: 14px; white-space: nowrap; }
+  .bar :global(button.quiet) { color: var(--text-2); }
   @media (max-width: 1500px) { .bar { grid-template-columns: minmax(0, 1fr) auto auto; } }
   .left, .right { display: flex; align-items: center; gap: 4px; min-width: 0; }
-  .right { justify-content: flex-end; }
-  .right svg { width: 16px; height: 16px; margin-right: 6px; vertical-align: -3px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-  .back { color: var(--text-2); }
+  .right { justify-content: flex-end; gap: 8px; }
+  .right svg { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+  /* Annuler, rétablir : deux flèches seules, sur une cible de 40 px. */
+  .history { display: flex; gap: 2px; }
+  .right .icon { width: 40px; min-height: 40px; padding: 0; display: grid; place-items: center; color: var(--text); }
+  .right .icon svg { width: 20px; height: 20px; }
+  /* Enregistrer : un bouton à filet, jamais plein (une seule action pleine par écran). La coche verte confirme. */
+  .right .save { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 14px 0 12px; background: transparent; }
+  .right .save.done svg { stroke: var(--ok); }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .back { flex: none; display: inline-flex; align-items: center; gap: 10px; padding-left: 6px !important; }
+  .back .logo { width: 26px; height: 26px; margin: 0; }
+  .back .logo rect { fill: var(--accent); stroke: none; }
+  .back .logo path { fill: none; stroke: #fff; stroke-width: 2.4; }
+  .back .logo circle { fill: var(--volt); stroke: none; }
   .sepv { flex: none; width: 1px; height: 20px; margin: 0 4px; background: var(--line); }
   /* Quatre étapes au centre : sur une fenêtre étroite, le nom et l'état du fichier se coupent au lieu de passer dessous. */
   .file { flex: 0 1 auto; display: flex; align-items: center; gap: 10px; min-width: 0; overflow: hidden; }
@@ -1905,13 +2001,25 @@
   /* Un enregistrement raté ne se réduit jamais à un point : c'est alors le nom qui cède. */
   .fstate.failed { flex-shrink: 0; color: var(--err); font-weight: 600; }
   .fstate.failed i { background: var(--err); }
-  /* Étapes : des onglets posés sur le filet de la barre. */
-  .steps { align-self: stretch; display: flex; }
-  .steps button { display: flex; align-items: center; gap: 8px; height: 100%; min-height: 0; padding: 2px 14px 0; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; color: var(--muted); font-size: 15px; font-weight: 500; }
+  /* Le fil : les étapes sont des nœuds sur un conducteur. Le trait noir va jusqu'à l'étape en cours, seule
+     « sous tension » (docs/adr/0023-le-fil.md). */
+  /* Pas de trait entre les étapes : essayé en continu puis en petits bouts, il se lisait comme un tiret perdu
+     (retiré à la demande de l'utilisateur, 13 novembre 2026). Les nœuds pleins disent ce qui est fait. */
+  .steps { position: relative; display: flex; align-items: center; gap: 4px; height: 36px; }
+  /* La pastille glisse d'une étape à l'autre, sans ressort. Les boutons gardent la même graisse et le même fond dans
+     tous les états : leur largeur ne bouge pas pendant le glissement (sinon la pastille visait une cible mouvante,
+     13 novembre 2026). */
+  .steps .thumb { position: absolute; top: 0; height: 36px; border-radius: 18px; background: var(--volt); }
+  .steps.ready .thumb { transition: left .26s var(--ease), width .26s var(--ease); }
+  .steps button { position: relative; display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 14px; border: 0; border-radius: 18px; background: transparent; color: var(--muted); font-size: 14px; font-weight: 560; transition: color .2s ease; }
   .steps button:hover { background: transparent; color: var(--text); }
-  .steps button.on { border-bottom-color: var(--accent); color: var(--text); font-weight: 600; }
-  @media (max-width: 1180px) { .steps button { gap: 6px; padding: 2px 10px 0; } .right :global(button) { padding: 0 8px; } .bar { gap: 8px; } .back { padding: 0 8px; } }
-  .steps .n { font-size: 13px; font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .steps button.done, .steps button.on { color: var(--text); }
+  .steps .node { flex: none; width: 9px; height: 9px; border-radius: 50%; border: 2px solid currentColor; background: #fff; transition: background-color .2s ease; }
+  .steps button.done .node, .steps button.on .node { background: var(--accent); border-color: var(--accent); }
+  /* Fenêtre étroite ou écran vertical : « Mes projets » se réduit au logo, puis seule l'étape en cours garde son nom
+     (les autres restent des nœuds sur le fil, avec leur nom au survol et pour le lecteur d'écran). */
+  @media (max-width: 1180px) { .steps button { gap: 6px; padding: 0 9px; } .right .save { padding: 0 10px 0 8px; } .right { gap: 4px; } .bar { gap: 12px; } .back .lbl { display: none; } .back { padding: 0 6px !important; } }
+  @media (max-width: 940px) { .steps button:not(.on) .lbl { display: none; } .steps button:not(.on) { padding: 0 8px; } }
   .steps .badge { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; font-weight: 600; color: var(--err); font-variant-numeric: tabular-nums; }
   .steps .badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--err); }
   .steps .badge.warn { color: var(--warn); }
@@ -1931,16 +2039,18 @@
   /* Installation : bibliothèque, schéma, réglages. Trois colonnes séparées par des filets. */
   /* Installation : la bibliothèque (repliable), puis le schéma sur toute la place restante, la barre d'état dessous.
      Le volet de réglages se pose sur la droite du schéma quand un élément est choisi. */
-  main { display: grid; grid-template-columns: auto minmax(0, 1fr); min-height: 0; }
-  .work { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-width: 0; min-height: 0; }
-  .work.wide { grid-column: 1 / -1; }
+  /* Le travail est une feuille blanche ; la bibliothèque, en verre, flotte dessus à gauche et le schéma passe dessous.
+     La barre d'état court sur toute la largeur, sous la bibliothèque. */
+  main { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); min-height: 0; }
+  .work { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-width: 0; min-height: 0; border-radius: var(--radius-lg); background: var(--panel); box-shadow: 0 0 0 1px var(--line); overflow: hidden; }
+  .work.wide { grid-column: 1; }
   /* Schéma ou liste des circuits : même barre et même bascule que les outils de l'étape Plan. */
   .viewbar { display: flex; align-items: center; gap: 16px; min-height: 48px; padding: 6px 24px 6px 12px; border-bottom: 1px solid var(--line); background: var(--panel); }
   .seg { flex: none; display: flex; border: 1px solid var(--line-strong); border-radius: var(--radius); overflow: hidden; }
   .seg button { min-height: 32px; padding: 0 12px; white-space: nowrap; border: 0; border-radius: 0; background: transparent; font-size: 13px; color: var(--text-2); }
   .seg button + button { border-left: 1px solid var(--line); }
   .seg button:hover { background: var(--hover); }
-  .seg button.on { background: var(--accent-bg); color: var(--accent); font-weight: 600; }
+  .seg button.on { background: var(--accent); color: #fff; font-weight: 600; }
   .viewbar .count { flex: none; font-size: 13px; font-weight: 600; color: var(--text-2); }
   .viewbar .hint { min-width: 0; font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .listwrap { position: absolute; top: 0; left: 0; bottom: 0; overflow: auto; background: var(--panel); }
@@ -1955,10 +2065,12 @@
   .checks { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 10px; border-color: transparent; background: transparent; font-size: 14px; font-weight: 500; color: var(--text); }
   .checks i { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
   .checks.warn i { background: #d97706; }
+  .checks.idle { color: var(--text-2); }
+  .checks.idle i { background: #9aa3af; }
   .checks.bad i { background: var(--err); }
   .checks .chev { width: 14px; height: 14px; fill: none; stroke: var(--muted); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transition: transform .12s ease; }
   .checks .chev.open { transform: rotate(180deg); }
-  .drawer { position: absolute; left: -4px; bottom: calc(100% + 10px); z-index: 15; width: 420px; max-height: min(60vh, 480px); overflow: auto; padding: 12px 20px 8px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--panel); box-shadow: 0 8px 24px rgba(17, 24, 39, .12); }
+  .drawer { position: absolute; left: -4px; bottom: calc(100% + 10px); z-index: 15; width: 420px; max-height: min(60vh, 480px); overflow: auto; padding: 12px 20px 8px; border: 0; border-radius: var(--radius-lg); background: rgba(255, 255, 255, .86); backdrop-filter: blur(24px) saturate(1.7); -webkit-backdrop-filter: blur(24px) saturate(1.7); box-shadow: var(--glass-shadow); }
   .drawer h2 { margin-bottom: 4px; font-size: 13px; font-weight: 600; letter-spacing: 0; color: var(--text-2); }
   .tools { display: flex; align-items: center; gap: 8px; }
   .zoom { display: flex; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--panel); overflow: hidden; }
@@ -1966,7 +2078,7 @@
   .zoom button + button { border-left: 1px solid var(--line); }
   .zoom button:hover { background: var(--hover); }
   .help { width: 32px; min-height: 32px; padding: 0; border-radius: 50%; font-size: 14px; font-weight: 600; color: var(--text-2); }
-  .bubble { position: absolute; right: 0; bottom: calc(100% + 10px); z-index: 15; width: 320px; padding: 12px 16px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--panel); box-shadow: 0 8px 24px rgba(17, 24, 39, .12); font-size: 13px; }
+  .bubble { position: absolute; right: 0; bottom: calc(100% + 10px); z-index: 15; width: 320px; padding: 12px 16px; border: 0; border-radius: var(--radius-lg); background: rgba(255, 255, 255, .86); backdrop-filter: blur(24px) saturate(1.7); -webkit-backdrop-filter: blur(24px) saturate(1.7); box-shadow: var(--glass-shadow); font-size: 13px; }
   .bubble ul { margin: 6px 0 0; padding-left: 18px; color: var(--text-2); }
   .bubble li + li { margin-top: 4px; }
   .ghost { position: fixed; z-index: 30; width: 52px; height: 52px; margin: -26px 0 0 -26px; padding: 8px; border: 1.5px solid var(--accent); border-radius: var(--radius); background: #fff; box-shadow: 0 4px 12px rgba(17, 24, 39, .12); pointer-events: none; }
@@ -1975,13 +2087,16 @@
   .ghost .sy :global(.fill) { fill: var(--text); }
   .ghost .sy :global(text) { fill: var(--text); stroke: none; font-family: var(--font); }
   aside { padding: 16px 20px; border-left: 1px solid var(--line); background: var(--panel); overflow: auto; }
-  aside.lib { width: 288px; display: flex; flex-direction: column; padding: 0; border-left: 0; border-right: 1px solid var(--line); overflow: hidden; }
+  aside.lib { position: absolute; z-index: 12; top: var(--gap); left: var(--gap); bottom: 56px; width: 288px; display: flex; flex-direction: column; padding: 0; border: 0; border-radius: var(--radius-lg);
+    background: rgba(255, 255, 255, .8); backdrop-filter: blur(24px) saturate(1.7); -webkit-backdrop-filter: blur(24px) saturate(1.7); box-shadow: var(--glass-shadow); overflow: hidden; }
   aside.lib.folded { width: 48px; align-items: center; padding-top: 8px; }
   .unfold { display: flex; flex-direction: column; align-items: center; gap: 10px; width: 40px; min-height: 0; padding: 10px 0; border-color: transparent; background: transparent; color: var(--text-2); font-size: 13px; font-weight: 600; }
   .unfold span { writing-mode: vertical-rl; }
   .unfold svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-  aside.panel { position: absolute; top: 0; right: 0; bottom: 0; z-index: 10; width: 344px; padding: 16px 16px 24px; animation: slidein .16s ease-out; }
-  @keyframes slidein { from { transform: translateX(16px); opacity: 0; } }
+  /* La fiche : un panneau de verre posé sur le schéma, détaché du bord. Avec son écart, elle occupe PANEL_W. */
+  aside.panel { position: absolute; top: var(--gap); right: var(--gap); bottom: var(--gap); z-index: 10; width: 336px; padding: 16px 16px 24px; border: 0; border-radius: var(--radius-lg);
+    background: rgba(255, 255, 255, .8); backdrop-filter: blur(24px) saturate(1.7); -webkit-backdrop-filter: blur(24px) saturate(1.7); box-shadow: var(--glass-shadow); animation: slidein .22s var(--ease); }
+  @keyframes slidein { from { transform: translateX(24px); opacity: 0; } }
   @media (prefers-reduced-motion: reduce) { aside.panel { animation: none; } }
   .panel .close { position: absolute; top: 10px; right: 10px; display: grid; place-items: center; width: 32px; min-height: 32px; padding: 0; }
   .panel .close svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
@@ -2009,7 +2124,7 @@
   .toast button { flex: none; min-height: 32px; padding: 0 12px; font-weight: 600; color: var(--accent); }
   @media (prefers-reduced-motion: reduce) { .toast { animation: none; } }
   /* Menu du clic droit : une courte liste, chaque action avec son raccourci. */
-  .ctx { position: fixed; z-index: 40; width: 220px; padding: 4px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--panel); box-shadow: 0 8px 24px rgba(17, 24, 39, .12); outline: none; }
+  .ctx { position: fixed; z-index: 40; width: 220px; padding: 4px; border: 0; border-radius: var(--radius-lg); background: rgba(255, 255, 255, .86); backdrop-filter: blur(24px) saturate(1.7); -webkit-backdrop-filter: blur(24px) saturate(1.7); box-shadow: var(--glass-shadow); outline: none; }
   .ctx button { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 36px; margin: 0; padding: 0 10px; border: 0; background: transparent; font-size: 14px; font-weight: 500; text-align: left; color: var(--text); }
   .ctx button:hover:not(:disabled), .ctx button:focus-visible { background: var(--hover); }
   .ctx button.danger { color: var(--err); }
@@ -2034,7 +2149,7 @@
   .msg { position: absolute; left: 16px; top: 16px; max-width: 520px; margin: 0; padding: 10px 12px; border: 1px solid #f0c4c0; border-radius: var(--radius); background: var(--err-bg); color: var(--err); }
   .note { margin-top: 16px; }
   /* Ce qu'on ajoute à l'endroit d'un « + » : un menu flottant, seul élément ombré. */
-  .pop { position: fixed; z-index: 20; width: 360px; max-height: 460px; padding: 8px 12px 8px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--panel); box-shadow: 0 8px 24px rgba(17, 24, 39, .12); overflow: auto; }
+  .pop { position: fixed; z-index: 20; width: 360px; max-height: 460px; padding: 8px 12px 8px; border: 0; border-radius: var(--radius-lg); background: rgba(255, 255, 255, .86); backdrop-filter: blur(24px) saturate(1.7); -webkit-backdrop-filter: blur(24px) saturate(1.7); box-shadow: var(--glass-shadow); overflow: auto; }
   .pophead { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .pophead button { min-height: 32px; padding: 0 8px; }
   details.more { margin: 12px 0; border-top: 1px solid var(--line); padding-top: 8px; }

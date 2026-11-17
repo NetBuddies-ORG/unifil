@@ -1,6 +1,7 @@
 # ADR 0005 — Un écran d'accueil d'application de bureau, qui montre le RGIE par l'état des projets
 
 - Date : 11 novembre 2026.
+- Système visuel et disposition remplacés le 13 novembre 2026 par l'[ADR 0023](0023-le-fil.md) ; le reste tient.
 - Statut : réalisé et vérifié en local (macOS, navigateur ; voir « Vérification »).
 - Remplace : la liste simple de l'écran d'accueil décrite dans [ADR 0003](0003-fichier-unifil.md) (révision du 11 novembre 2026).
 - Complète : [ADR 0003](0003-fichier-unifil.md), [ADR 0004](0004-pdf-vectoriel.md).
@@ -27,12 +28,12 @@ Le premier écran d'accueil (nouveau, ouvrir, liste des récents) faisait « gro
 - **Libellés courts :** « Nouveau projet », « Ouvrir… », « Voir un exemple », « Visite guidée ». Écart assumé avec `docs/04-ux.md` (« un verbe et un nom », cibles de 40 px), demandé pour la hiérarchie visuelle ; à valider aux tests utilisateurs.
 - **Recherche** (dès 6 projets) : une ligne pleine largeur sous l'en-tête.
 - **Tableau des projets :** en-têtes de colonnes (Projet, Client, État du contrôle, Modifié), lignes de 60 px séparées par des filets, sous-titres de groupe (Épinglés, Aujourd'hui, Cette semaine, Plus anciens) avec leur compte. Sous 1040 px de page, le client passe sous l'adresse. Menu « ⋯ » au survol.
-- **Premier lancement :** deux phrases et deux liens de texte (« Voir un exemple », « Visite guidée »).
+- **Premier lancement :** deux phrases et deux liens de texte (« Voir un exemple », « Visite guidée »). Remplacé le 13 novembre 2026 par un accueil centré avec le bouton « Nouveau projet » ([ADR 0022](0022-barre-du-projet.md)).
 - **Pages secondaires :** même barre d'en-tête, contenu aligné à gauche sur la marge de 24 px.
 - **Écrans d'un projet**, sur le même système :
-  - **Barre du projet (56 px) :** à gauche, « ‹ Mes projets », le nom du fichier et l'état d'enregistrement (un point et un texte) ; au centre, les étapes Projet, Installation, Dossier en onglets soulignés, avec le nombre de points à corriger ; à droite, Annuler et Rétablir en boutons discrets.
+  - **Barre du projet (56 px) :** à gauche, « ‹ Mes projets », le nom du fichier et l'état d'enregistrement (un point et un texte) ; au centre, les étapes Projet, Installation, Dossier en onglets soulignés, avec le nombre de points à corriger ; à droite, Annuler et Rétablir en boutons discrets. Depuis le 13 novembre 2026 : deux flèches sans texte et un bouton « Enregistrer » ([ADR 0022](0022-barre-du-projet.md)).
   - **Installation :** trois colonnes séparées par des filets (bibliothèque 288 px, schéma, réglages 312 px). La vérification est une liste, un point de couleur par ligne, sans bloc coloré. Le menu d'ajout et le zoom gardent un cadre net ; seul le menu flottant porte une ombre.
-  - **Projet :** une page blanche alignée à gauche, des sections séparées par des filets, sans carte.
+  - **Projet :** une page blanche alignée à gauche, des sections séparées par des filets, sans carte. Depuis le 13 novembre 2026, le formulaire est au milieu de la page (`docs/04-ux.md`, « Retouches du 13 novembre 2026 »).
   - **Dossier :** une barre d'outils (état à gauche, format du papier et « Enregistrer le PDF » à droite), puis les feuilles bordées d'un filet.
   - Le schéma et l'aperçu du dossier gardent leur propre police (celle du PDF), pas Inter.
 
