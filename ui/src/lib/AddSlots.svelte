@@ -1,9 +1,12 @@
 <script lang="ts">
   // Les boutons d'ajout, posés par-dessus le schéma aux endroits que donne le cœur (`Scene.plus`).
-  // Ils gardent la même taille à tous les zooms (cible de 40 px, docs/04-ux.md) : seule leur position suit la vue.
-  // Discrets au repos, ils s'ouvrent en « Ajouter… » quand on survole ou choisit leur branche, ou au clavier.
-  // Survolé, atteint au clavier ou menu ouvert, un « + » prolonge son fil en pointillés jusqu'à l'endroit où se
-  // branchera l'élément ajouté (`Plus.preview`, donné par le cœur) : rien ne bouge, le fil laisse passer le pointeur.
+  // Leur cible garde 40 px à tous les zooms (docs/04-ux.md) : seule leur position suit la vue.
+  // Un petit nœud au repos, sur le circuit survolé ou choisi ; le nœud le plus proche de la souris grandit doucement
+  // en « + » (17 novembre 2026). Sa forme dit ce qu'il ajoute : un losange sur le rail (circuit, différentiel), un
+  // rond sur le fil du circuit (dérivation), une flèche au bout d'une ligne (à la suite). Pas de libellé : une
+  // infobulle courte si la souris s'attarde ; le lecteur d'écran garde la phrase complète.
+  // Grandi, survolé, atteint au clavier ou menu ouvert, un « + » prolonge son fil en pointillés jusqu'à l'endroit où
+  // se branchera l'élément ajouté (`Plus.preview`, donné par le cœur) : rien ne bouge, le fil laisse passer le pointeur.
   // Les repères d'insertion (`Scene.item_inserts` entre deux éléments d'une dérivation, `Scene.inserts` entre deux
   // dérivations, `Scene.circuit_inserts` pour un circuit) : « Insérer ici » sur la branche survolée ou choisie ; pendant
   // un glisser, ils montrent où l'élément tombera.
@@ -17,10 +20,15 @@
   /** `target` : l'endroit où tombera l'élément glissé, ou celui dont le menu est ouvert. */
   export type Mark = 'hidden' | 'shown' | 'target';
 
-  let { scene, cam, open, shown = () => true, preview = () => false, label, short, over = null, active = null, moving = false, hidePlus = false, lineMark, insertLabel, itemMark, itemInsertLabel, circuitMark, circuitInsertLabel, diffMark, oninsertdiff, holderBranch, diffBranch, onhover = () => {}, room = Infinity, onadd, oninsertcircuit }: {
+  let { scene, cam, pointer = null, rail = () => false, open, shown = () => true, preview = () => false, label, short, over = null, active = null, moving = false, hidePlus = false, lineMark, insertLabel, itemMark, itemInsertLabel, circuitMark, circuitInsertLabel, diffMark, oninsertdiff, holderBranch, diffBranch, onhover = () => {}, room = Infinity, onadd, oninsertcircuit }: {
     scene: Scene;
     cam: { x: number; y: number; k: number };
-    /** Le bouton affiche son libellé (branche survolée, choisie, ou encore vide). */
+    /** La souris sur le schéma, depuis son coin haut gauche, ou `null`. */
+    pointer?: { x: number; y: number } | null;
+    /** Un « + » du rail (nouveau circuit ou différentiel) : il apparaît aussi quand la souris s'en approche. */
+    rail?: (target: Target) => boolean;
+    /** Le bouton qui s'ouvrirait de lui-même (branche survolée, choisie ou vide) : plus de libellé à ouvrir, il n'est
+     * plus lu que pour le fil fantôme d'une branche vide (`preview`). */
     open: (target: Target, index: number) => boolean;
     /** Le bouton est affiché : ceux du bout des dérivations seulement sur leur circuit survolé ou choisi, pour ne pas
      * couvrir le schéma de ronds. */
@@ -69,6 +77,27 @@
   const toLeft = (p: { x: number; target: Target }) => cam.x + p.x * cam.k + 20 + short(p.target).length * 7.5 + 28 > room;
   /** Le « + » survolé ou atteint au clavier. */
   let hot = $state(-1);
+
+  /** Rayon d'approche en pixels : au-delà, le nœud reste petit ; à 14 px, il est grandi. */
+  const NEAR = 64;
+  const at = (x: number, y: number) => ({ x: cam.x + x * cam.k, y: cam.y + y * cam.k });
+  /** Le seul « + » qui grandit à l'approche : le plus proche de la souris parmi ceux qui peuvent se montrer. */
+  const nearest = $derived.by(() => {
+    if (!pointer || moving) return { i: -1, g: 0 };
+    let best = -1, d = Infinity;
+    scene.plus.forEach((p, i) => {
+      if (!shown(p.target, i) && !rail(p.target)) return;
+      const q = at(p.x, p.y), e = Math.hypot(q.x - pointer!.x, q.y - pointer!.y);
+      if (e < d) { d = e; best = i; }
+    });
+    const g = Math.max(0, Math.min(1, 1 - (d - 14) / (NEAR - 14)));
+    return g > 0 ? { i: best, g } : { i: -1, g: 0 };
+  });
+  /** De 0 (nœud) à 1 (« + » entier). */
+  const grow = (p: { target: Target }, i: number) =>
+    hot === i || preview(p.target, i) || same(active, p.target) || same(over, p.target) ? 1 : nearest.i === i ? nearest.g : 0;
+  /** La forme dit ce qu'on ajoute. */
+  const shape = (target: Target) => (rail(target) ? 'diamond' : target.t === 'branch' ? 'tag' : 'circle');
   // Les « + » changent de place et d'ordre à chaque nouvelle vue : l'ancien numéro ne désigne plus le même.
   $effect(() => { void scene; hot = -1; });
 </script>
@@ -83,22 +112,28 @@
     <svg class="ghosts" aria-hidden="true">
       <g transform="translate({cam.x} {cam.y}) scale({cam.k})">
         {#each scene.plus as p, i}
-          {#if !moving && (hot === i || same(active, p.target) || preview(p.target, i))}
+          {#if !moving && (hot === i || same(active, p.target) || preview(p.target, i) || (nearest.i === i && nearest.g > .5))}
             {#each p.preview as l}<line x1={l.x1} y1={l.y1} x2={l.x2} y2={l.y2} />{/each}
           {/if}
         {/each}
       </g>
     </svg>
     {#each scene.plus as p, i}
-      {#if shown(p.target, i) || same(active, p.target) || same(over, p.target)}
-      <button class="slot" class:left={toLeft(p)} class:open={open(p.target, i)} class:over={same(over, p.target)} class:active={same(active, p.target)}
-        style="left: {cam.x + p.x * cam.k}px; top: {cam.y + p.y * cam.k}px" data-t={p.target.t} data-id={p.target.id} data-branch="{p.target.t}:{p.target.id}"
+      {#if shown(p.target, i) || same(active, p.target) || same(over, p.target) || nearest.i === i}
+      {@const g = grow(p, i)}
+      <button class="slot {shape(p.target)}" class:left={toLeft(p)} class:hot={hot === i || same(over, p.target) || same(active, p.target)}
+        style="left: {cam.x + p.x * cam.k}px; top: {cam.y + p.y * cam.k}px; --g: {g}" data-t={p.target.t} data-id={p.target.id} data-branch="{p.target.t}:{p.target.id}"
         aria-label={label(p.target)} aria-haspopup="dialog" aria-expanded={same(active, p.target)}
         onpointerenter={() => (hot = i)} onpointerleave={() => { if (hot === i) hot = -1; }}
         onfocus={(e) => { if (e.currentTarget.matches(':focus-visible')) hot = i; }} onblur={() => { if (hot === i) hot = -1; }}
         onclick={(e) => { e.stopPropagation(); onadd(p.target, e.currentTarget.getBoundingClientRect()); }}>
-        <span class="dot" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M8 3.5v9M3.5 8h9" /></svg></span>
-        <span class="label" aria-hidden="true">{short(p.target)}</span>
+        <svg class="node" viewBox="-12 -12 24 24" aria-hidden="true">
+          {#if shape(p.target) === 'diamond'}<path class="rest" d="M0 -10.5 L10.5 0 L0 10.5 L-10.5 0 Z" /><path class="live" d="M0 -10.5 L10.5 0 L0 10.5 L-10.5 0 Z" />
+          {:else if shape(p.target) === 'tag'}<path class="rest" d="M-10 -8.5 H2.5 Q4 -8.5 5 -7.4 L10.5 0 L5 7.4 Q4 8.5 2.5 8.5 H-10 Z" /><path class="live" d="M-10 -8.5 H2.5 Q4 -8.5 5 -7.4 L10.5 0 L5 7.4 Q4 8.5 2.5 8.5 H-10 Z" />
+          {:else}<circle class="rest" r="10" /><circle class="live" r="10" />{/if}
+          <path class="plus" d={shape(p.target) === 'tag' ? 'M-2 -4.5 V4.5 M-6.5 0 H2.5' : 'M0 -4.5 V4.5 M-4.5 0 H4.5'} />
+        </svg>
+        <span class="tip" aria-hidden="true">{short(p.target)}</span>
       </button>
       {/if}
     {/each}
@@ -166,32 +201,26 @@
 
 <style>
   .slots { position: absolute; inset: 0; z-index: 0; pointer-events: none; }
-  /* Le centre du rond tombe sur le point donné par le cœur ; le libellé s'ouvre vers la droite. */
-  .slot { position: absolute; display: flex; align-items: center; gap: 0; min-height: 40px; height: 40px; margin: -20px 0 0 -20px; padding: 0 0 0 7px; border: 0; border-radius: 20px; background: transparent; pointer-events: auto; white-space: nowrap; color: var(--muted); }
+  /* Le centre du nœud tombe sur le point donné par le cœur. La cible reste de 40 px, invisible. */
+  .slot { position: absolute; display: grid; place-items: center; width: 40px; min-height: 40px; height: 40px; margin: -20px 0 0 -20px; padding: 0; border: 0; border-radius: 50%; background: transparent; pointer-events: auto; color: var(--text); animation: node-in .2s ease-out; }
   .slot:hover { background: transparent; }
-  .dot { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border: 1.5px dashed #aab2bd; border-radius: 50%; background: #fff; transition: border-color .12s ease, background-color .12s ease, color .12s ease; }
-  .dot svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
-  .label { max-width: 0; overflow: hidden; font-size: 13px; font-weight: 600; opacity: 0; transition: max-width .16s ease, opacity .12s ease, padding .16s ease; }
-
-  /* Ouvert : une pastille blanche bordée de bleu, « + Ajouter… ». */
-  .slot.open, .slot:hover, .slot:focus-visible { color: var(--accent); }
-  .slot.open .dot, .slot:hover .dot, .slot:focus-visible .dot { border: 1.5px solid var(--accent); }
-  .slot.open .label, .slot:hover .label, .slot:focus-visible .label { max-width: 260px; padding: 0 12px 0 8px; opacity: 1; }
-  /* Ouvert, il passe au-dessus des boutons et repères voisins que son libellé recouvre. La pastille est plus fine que
-     la cible de 40 px : elle cache moins le fil fantôme et le schéma autour. */
-  .slot { isolation: isolate; }
-  .slot::before { content: ''; position: absolute; inset: 5px 0; z-index: -1; border-radius: 15px; }
-  .slot.open, .slot:hover, .slot:focus-visible { z-index: 2; }
-  .slot.open::before, .slot:hover::before, .slot:focus-visible::before { background: #fff; box-shadow: inset 0 0 0 1px var(--accent); }
-  .slot:focus-visible { outline-offset: 2px; }
-  /* Ouvert vers la gauche : le rond reste à sa place, le libellé passe avant lui. */
-  .slot.left { flex-direction: row-reverse; padding: 0 7px 0 0; transform: translateX(calc(-100% + 40px)); }
-  .slot.left.open .label, .slot.left:hover .label, .slot.left:focus-visible .label { padding: 0 8px 0 12px; }
-  /* Survolé, visé par un glisser, ou menu ouvert : plein. */
-  .slot:hover .dot, .slot.over .dot, .slot.active .dot { background: var(--accent); border-color: var(--accent); color: #fff; }
-  .slot.over { color: var(--accent); }
-  .slot.active::before { box-shadow: none; background: transparent; }
-  .slot.active .label { max-width: 0; padding: 0; opacity: 0; }
+  .slot:focus-visible { outline-offset: -6px; }
+  /* Le nœud grandit avec l'approche (`--g`, de 0 à 1) : un point de 8 px devient un « + » de 24 px. Doux, sans ressort. */
+  .node { width: 24px; height: 24px; overflow: visible; transform: scale(calc(.34 + .66 * var(--g))); transition: transform .24s cubic-bezier(.22, .8, .24, 1); }
+  .rest { fill: #b4bcc7; opacity: calc(1 - var(--g)); transition: opacity .2s ease; }
+  .live { fill: #fff; stroke: var(--volt); stroke-width: 1.5; opacity: var(--g); transition: opacity .2s ease, fill .15s ease; }
+  .plus { fill: none; stroke: var(--text); stroke-width: 1.8; stroke-linecap: round; opacity: var(--g); transition: opacity .2s ease, stroke .15s ease; }
+  /* Survolé, atteint au clavier, visé par un glisser ou menu ouvert : plein. */
+  .slot.hot .live { fill: var(--volt); }
+  .slot.hot .plus { stroke: #fff; }
+  /* L'infobulle : seulement si la souris s'attarde (0,6 s), tout de suite au clavier. */
+  .tip { position: absolute; left: 32px; top: 50%; transform: translateY(-50%); padding: 3px 8px; border-radius: 6px; background: var(--text); color: #fff; font-size: 12px; font-weight: 560; line-height: 1.3; white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity .14s ease; }
+  .slot.left .tip { left: auto; right: 32px; }
+  .slot:hover .tip { opacity: 1; transition-delay: .6s; }
+  .slot:focus-visible .tip { opacity: 1; }
+  .slot[aria-expanded="true"] .tip { opacity: 0; transition-delay: 0s; }
+  .slot:hover, .slot:focus-visible, .slot.hot { z-index: 2; }
+  @keyframes node-in { from { opacity: 0; } }
 
   /* Le fil fantôme : sous les boutons, un peu plus foncé que les fils fantômes du schéma, il laisse passer le pointeur. */
   .ghosts { position: absolute; inset: 0; z-index: -1; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
@@ -200,11 +229,19 @@
   /* Repère d'insertion : un rond posé sur le fil (point) ou sur le rail (circuit) ; « Insérer ici » au survol. */
   .ins { position: absolute; display: flex; align-items: center; min-height: 0; margin-left: -20px; padding: 0 0 0 11px; border: 0; border-radius: 20px; background: transparent; pointer-events: auto; white-space: nowrap; color: var(--accent); animation: appear .12s ease-out; }
   .ins:hover { background: transparent; }
-  .mark { flex: none; display: grid; place-items: center; width: 18px; height: 18px; border: 1.5px solid var(--accent); border-radius: 50%; background: #fff; transition: background-color .12s ease, color .12s ease, transform .12s ease; }
+  .mark { flex: none; display: grid; place-items: center; width: 18px; height: 18px; border: 1.5px solid #b4bcc7; border-radius: 50%; background: #b4bcc7; transform: scale(.45); transition: background-color .15s ease, color .15s ease, transform .22s cubic-bezier(.22, .8, .24, 1); }
+  .mark svg { opacity: 0; transition: opacity .15s ease; }
+  .ins:hover .mark, .ins:focus-visible .mark, .ins.active .mark { transform: none; }
+  .ins:hover .mark svg, .ins:focus-visible .mark svg, .ins.active .mark svg { opacity: 1; }
   .mark svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
   .ins .label { font-size: 12px; }
-  .ins:hover .mark, .ins:focus-visible .mark, .ins.active .mark { background: var(--accent); color: #fff; }
-  .ins:hover .label, .ins:focus-visible .label, .moving .ins.active .label { max-width: 200px; margin-left: 6px; padding: 2px 10px; border-radius: 12px; background: #fff; box-shadow: inset 0 0 0 1px var(--accent); opacity: 1; }
+  .ins:hover .mark, .ins:focus-visible .mark, .ins.active .mark { border-color: var(--volt); background: var(--volt); color: #fff; }
+  /* Pendant un glisser, les places possibles se voient en bleu. */
+  .moving .ins:not(.active) .mark { border-color: var(--volt); background: #fff; }
+  .ins .label { max-width: 0; overflow: hidden; opacity: 0; transition: opacity .14s ease; }
+  /* Comme les « + » : une infobulle si la souris s'attarde, tout de suite au clavier et pendant un glisser. */
+  .ins:hover .label, .ins:focus-visible .label, .moving .ins.active .label { max-width: 200px; margin-left: 6px; padding: 3px 8px; border-radius: 6px; background: var(--text); color: #fff; opacity: 1; }
+  .ins:hover .label { transition-delay: .6s; }
   /* Pendant un glisser : les repères montrent seulement, le pointeur passe au schéma dessous. L'endroit visé grossit. */
   .moving .ins { pointer-events: none; }
   .moving .ins:not(.active) .mark { opacity: .55; }
@@ -213,5 +250,5 @@
   .dropbar { position: absolute; z-index: -1; border-radius: 2px; background: var(--accent); pointer-events: none; animation: bar-in .12s ease-out; }
   @keyframes bar-in { from { opacity: 0; } }
   @keyframes appear { from { opacity: 0; transform: scale(.6); } }
-  @media (prefers-reduced-motion: reduce) { .dot, .label, .mark { transition: none; } .ins, .dropbar, .ghosts line { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { .node, .rest, .live, .plus, .tip, .label, .mark, .mark svg { transition: none; } .slot, .ins, .dropbar, .ghosts line { animation: none; } }
 </style>

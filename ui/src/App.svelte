@@ -142,6 +142,8 @@
   let vpRect = $state<DOMRect | null>(null);
   // Branche survolée : son bouton d'ajout s'ouvre. Un court délai évite qu'il se referme quand on va vers lui.
   let hover = $state<Target | null>(null);
+  /** La souris sur le schéma, depuis son coin haut gauche : les boutons d'ajout grandissent quand elle s'en approche. */
+  let pointer = $state<{ x: number; y: number } | null>(null);
   let hoverTimer: ReturnType<typeof setTimeout> | undefined;
   // Élément qui vient d'être ajouté : un bref éclair sur le schéma.
   let flash = $state<{ target: Target; n: number } | null>(null);
@@ -827,14 +829,23 @@
   const slotOpen = (_slot: Target, index: number) => index === openSlot;
   /** Le « + » au bout d'une dérivation ne s'affiche que sur son circuit survolé ou choisi (ou pendant un glisser depuis
    * la bibliothèque) : un rond par dérivation couvrait tout le schéma. Les autres « + » restent toujours visibles. */
-  const slotShown = (slot: Target, index: number) =>
-    slot.t !== 'branch' || !!drag?.active || index === openSlot || [hover, selected].some((x) => x && circuitOfTarget(x) === circuitOfTarget(slot));
+  /** Les « + » du rail (nouveau circuit, nouveau différentiel) : ils apparaissent aussi quand la souris s'en approche. */
+  const railSlot = (slot: Target) => slot.t === 'meter' || slot.t === 'board' || slot.t === 'differential';
+  /** Un « + » se montre en petit nœud sur son circuit survolé ou choisi (ou son différentiel, pour le rail), sur une
+   * branche encore vide, et pendant un glisser ; ailleurs, rien (17 novembre 2026 : des ronds partout chargeaient le
+   * schéma). Le nœud le plus proche de la souris grandit en « + » (`AddSlots`). */
+  const slotShown = (slot: Target, index: number) => {
+    if (drag?.active || index === openSlot || emptyBranch(slot)) return true;
+    if (railSlot(slot)) return [hover, selected].some((x) => branchIs(x, slot));
+    const circuit = slot.t === 'circuit' ? slot.id : circuitOfTarget(slot);
+    return [hover, selected].some((x) => !!x && circuitOfTarget(x) === circuit);
+  };
   /** Une branche encore vide s'ouvre d'elle-même : sa place se montre aussi, sans survol. */
   const slotPreview = (slot: Target, index: number) => index === openSlot && emptyBranch(slot);
   /** Texte visible du bouton : un verbe et un nom, sans le lieu, que montre le cadre de sa place. Le lecteur d'écran
    * garde la phrase complète (`slotLabel`). */
   const slotShort = (slot: Target) =>
-    slot.t === 'meter' ? t('add.differential') : slot.t === 'circuit' ? t('add.point') : slot.t === 'branch' ? t('add.item') : t('add.circuit');
+    slot.t === 'meter' ? t('tip.differential') : slot.t === 'circuit' ? t('tip.branch') : slot.t === 'branch' ? t('tip.item') : t('tip.circuit');
   const slotLabel = (slot: Target) =>
     slot.t === 'meter' ? t('add.differential') : slot.t === 'board' ? t('add.inBoard', { name: boardName(slot.id) }) : slot.t === 'differential' ? t('add.circuit')
     : slot.t === 'branch' ? t('add.toBranch', { letter: letterOf(circuitOfTarget(slot) ?? null) }) : t('add.toCircuit', { letter: letterOf(slot.id) });
@@ -1640,6 +1651,7 @@
         {:else}
         <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
         <section class="canvas" class:dragging={drag?.active || move?.active} oncontextmenu={openContext} bind:this={viewport} onpointerdown={viewportDown}
+          onpointermove={(e) => { if (vpRect && e.pointerType !== 'touch') pointer = { x: e.clientX - vpRect.left, y: e.clientY - vpRect.top }; }} onpointerleave={() => (pointer = null)}
           style="background-position: {cam?.x ?? 0}px {cam?.y ?? 0}px; background-size: {grid}px {grid}px"
           onclick={(e) => { ctx = null; if (swallowClick) return; findingsOpen = false; helpOpen = false; if (!(e.target as Element).closest('[data-t]')) { selected = null; popover = null; } }}>
           {#if cam}
@@ -1647,7 +1659,7 @@
               <Unifilaire scene={view.scene} {selected} {flash} droppable={drag?.active ? (target) => accepts(target, drag!.key) : null} over={drag?.over ?? null} moved={move?.active ? move.what : null}
                 onselect={(target) => { if (swallowClick) return; selected = target; popover = null; }} onhover={hoverBranch} />
             </div>
-            <AddSlots scene={view.scene} {cam} open={slotOpen} shown={slotShown} preview={slotPreview} label={slotLabel} short={slotShort} over={drag?.over ?? null} active={popover?.at === undefined ? popover?.target ?? null : null}
+            <AddSlots scene={view.scene} {cam} {pointer} rail={railSlot} open={slotOpen} shown={slotShown} preview={slotPreview} label={slotLabel} short={slotShort} over={drag?.over ?? null} active={popover?.at === undefined ? popover?.target ?? null : null}
               moving={!!drag?.active || !!move?.active} hidePlus={!!move?.active} {lineMark} {insertLabel} {itemMark} {itemInsertLabel} {circuitMark} {circuitInsertLabel} {diffMark} oninsertdiff={insertDifferential} {holderBranch} {diffBranch} onhover={hoverBranch} room={(vpRect?.width ?? 0) - (panelOpen ? PANEL_W : 0)} onadd={openAdd} oninsertcircuit={insertCircuit} />
           {/if}
           {#if cam && startDiff && !drag?.active}
