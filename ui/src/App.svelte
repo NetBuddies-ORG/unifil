@@ -1475,6 +1475,8 @@
         e.preventDefault();
         if (selected?.t === 'circuit' && !fedBoard(selected.id)) duplicate(selected.id);
         else if (selected?.t === 'branch') duplicateBranch(selected.id);
+        // Un élément choisi : sa dérivation entière (« interrupteur ─ lampe »), qu'on choisit rarement en tant que telle.
+        else if (selected?.t === 'point') { const f = findItem(selected.id); if (f) duplicateBranch(f.b.id); }
         return;
       }
     }
