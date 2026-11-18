@@ -121,7 +121,7 @@
     {#each scene.plus as p, i}
       {#if shown(p.target, i) || same(active, p.target) || same(over, p.target) || nearest.i === i}
       {@const g = grow(p, i)}
-      <button class="slot {shape(p.target)}" class:left={toLeft(p)} class:hot={hot === i || same(over, p.target) || same(active, p.target)}
+      <button class="slot {shape(p.target)}" class:quiet={nearest.i !== i && hot !== i} class:left={toLeft(p)} class:hot={hot === i || same(over, p.target) || same(active, p.target)}
         style="left: {cam.x + p.x * cam.k}px; top: {cam.y + p.y * cam.k}px; --g: {g}" data-t={p.target.t} data-id={p.target.id} data-branch="{p.target.t}:{p.target.id}"
         aria-label={label(p.target)} aria-haspopup="dialog" aria-expanded={same(active, p.target)}
         onpointerenter={() => (hot = i)} onpointerleave={() => { if (hot === i) hot = -1; }}
@@ -202,14 +202,17 @@
 <style>
   .slots { position: absolute; inset: 0; z-index: 0; pointer-events: none; }
   /* Le centre du nœud tombe sur le point donné par le cœur. La cible reste de 40 px, invisible. */
-  .slot { position: absolute; display: grid; place-items: center; width: 40px; min-height: 40px; height: 40px; margin: -20px 0 0 -20px; padding: 0; border: 0; border-radius: 50%; background: transparent; pointer-events: auto; color: var(--text); animation: node-in .2s ease-out; }
+  .slot { position: absolute; display: grid; place-items: center; width: 40px; min-height: 40px; height: 40px; margin: -20px 0 0 -20px; padding: 0; border: 0; border-radius: 50%; background: transparent; pointer-events: auto; color: var(--text); }
+  /* Seul le nœud grandi (le plus proche) prend le pointeur : deux zones cliquables ne se chevauchent jamais
+     (docs/04-ux.md), même quand le schéma, réduit, serre les nœuds. Le clavier les atteint tous. */
+  .slot.quiet { pointer-events: none; }
   .slot:hover { background: transparent; }
   .slot:focus-visible { outline-offset: -6px; }
   /* Le nœud grandit avec l'approche (`--g`, de 0 à 1) : un point de 8 px devient un « + » de 24 px. Doux, sans ressort. */
-  .node { width: 24px; height: 24px; overflow: visible; transform: scale(calc(.34 + .66 * var(--g))); transition: transform .24s cubic-bezier(.22, .8, .24, 1); }
-  .rest { fill: #b4bcc7; opacity: calc(1 - var(--g)); transition: opacity .2s ease; }
-  .live { fill: #fff; stroke: var(--volt); stroke-width: 1.5; opacity: var(--g); transition: opacity .2s ease, fill .15s ease; }
-  .plus { fill: none; stroke: var(--text); stroke-width: 1.8; stroke-linecap: round; opacity: var(--g); transition: opacity .2s ease, stroke .15s ease; }
+  .node { width: 24px; height: 24px; overflow: visible; transform: scale(calc(.34 + .66 * var(--g))); transition: transform .15s var(--ease); }
+  .rest { fill: #b4bcc7; opacity: calc(1 - var(--g)); transition: opacity .15s var(--ease); }
+  .live { fill: #fff; stroke: var(--volt); stroke-width: 1.5; opacity: var(--g); transition: opacity .15s var(--ease), fill .15s var(--ease); }
+  .plus { fill: none; stroke: var(--text); stroke-width: 1.8; stroke-linecap: round; opacity: var(--g); transition: opacity .15s var(--ease), stroke .15s var(--ease); }
   /* Survolé, atteint au clavier, visé par un glisser ou menu ouvert : plein. */
   .slot.hot .live { fill: var(--volt); }
   .slot.hot .plus { stroke: #fff; }
@@ -220,16 +223,17 @@
   .slot:focus-visible .tip { opacity: 1; }
   .slot[aria-expanded="true"] .tip { opacity: 0; transition-delay: 0s; }
   .slot:hover, .slot:focus-visible, .slot.hot { z-index: 2; }
-  @keyframes node-in { from { opacity: 0; } }
+  /* Au clavier, pas d'animation (docs/04-ux.md, « Mouvement ») : le « + » atteint est grandi d'un coup. */
+  .slot:focus-visible .node, .slot:focus-visible .rest, .slot:focus-visible .live, .slot:focus-visible .plus { transition: none; }
 
   /* Le fil fantôme : sous les boutons, un peu plus foncé que les fils fantômes du schéma, il laisse passer le pointeur. */
   .ghosts { position: absolute; inset: 0; z-index: -1; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
   .ghosts line { stroke: #7b8492; stroke-width: 1.6; stroke-dasharray: 3 4; stroke-linecap: round; animation: bar-in .12s ease-out; }
 
   /* Repère d'insertion : un rond posé sur le fil (point) ou sur le rail (circuit) ; « Insérer ici » au survol. */
-  .ins { position: absolute; display: flex; align-items: center; min-height: 0; margin-left: -20px; padding: 0 0 0 11px; border: 0; border-radius: 20px; background: transparent; pointer-events: auto; white-space: nowrap; color: var(--accent); animation: appear .12s ease-out; }
+  .ins { position: absolute; display: flex; align-items: center; min-height: 0; margin-left: -20px; padding: 0 0 0 11px; border: 0; border-radius: 20px; background: transparent; pointer-events: auto; white-space: nowrap; color: var(--accent); }
   .ins:hover { background: transparent; }
-  .mark { flex: none; display: grid; place-items: center; width: 18px; height: 18px; border: 1.5px solid #b4bcc7; border-radius: 50%; background: #b4bcc7; transform: scale(.45); transition: background-color .15s ease, color .15s ease, transform .22s cubic-bezier(.22, .8, .24, 1); }
+  .mark { flex: none; display: grid; place-items: center; width: 18px; height: 18px; border: 1.5px solid #b4bcc7; border-radius: 50%; background: #b4bcc7; transform: scale(.45); transition: background-color .15s var(--ease), color .15s var(--ease), transform .15s var(--ease); }
   .mark svg { opacity: 0; transition: opacity .15s ease; }
   .ins:hover .mark, .ins:focus-visible .mark, .ins.active .mark { transform: none; }
   .ins:hover .mark svg, .ins:focus-visible .mark svg, .ins.active .mark svg { opacity: 1; }
@@ -249,6 +253,5 @@
   /* L'endroit où tombera l'élément glissé : une barre bleue, sous le repère. */
   .dropbar { position: absolute; z-index: -1; border-radius: 2px; background: var(--accent); pointer-events: none; animation: bar-in .12s ease-out; }
   @keyframes bar-in { from { opacity: 0; } }
-  @keyframes appear { from { opacity: 0; transform: scale(.6); } }
-  @media (prefers-reduced-motion: reduce) { .node, .rest, .live, .plus, .tip, .label, .mark, .mark svg { transition: none; } .slot, .ins, .dropbar, .ghosts line { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { .node, .rest, .live, .plus, .tip, .label, .mark, .mark svg { transition: none; } .dropbar, .ghosts line { animation: none; } }
 </style>
