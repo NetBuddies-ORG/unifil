@@ -96,6 +96,13 @@
   /** De 0 (nœud) à 1 (« + » entier). */
   const grow = (p: { target: Target }, i: number) =>
     hot === i || preview(p.target, i) || same(active, p.target) || same(over, p.target) ? 1 : nearest.i === i ? nearest.g : 0;
+  /** Un repère « Insérer ici » ne prend le pointeur que si la souris est dessus (9 px de son centre) : posé entre deux
+   * symboles serrés, il prenait le clic destiné au symbole voisin (docs/04-ux.md : deux zones cliquables ne se
+   * chevauchent jamais). Le clavier les atteint tous. */
+  const onMark = (x: number, y: number) => !!pointer && Math.hypot(cam.x + x * cam.k - pointer.x, cam.y + y * cam.k - pointer.y) <= 9;
+  /** Entre deux éléments d'une dérivation, l'écart à l'écran : sous 6 px, aucun repère (le schéma est trop réduit pour
+   * viser entre deux symboles ; on insère en glissant depuis la bibliothèque, ou en zoomant). */
+  const roomBetweenItems = $derived(8 * cam.k >= 6);
   /** La forme dit ce qu'on ajoute. */
   const shape = (target: Target) => (rail(target) ? 'diamond' : target.t === 'branch' ? 'tag' : 'circle');
   // Les « + » changent de place et d'ordre à chaque nouvelle vue : l'ancien numéro ne désigne plus le même.
@@ -141,7 +148,7 @@
   {#each scene.inserts as m (m.circuit + ':' + m.at)}
     {@const mark = lineMark(m)}
     {#if mark !== 'hidden'}
-      <button class="ins" class:active={mark === 'target'} style="left: {cam.x + m.x * cam.k}px; top: {cam.y + m.y * cam.k}px; height: {insH}px; margin-top: {-insH / 2}px"
+      <button class="ins" class:active={mark === 'target'} class:quiet={mark !== 'target' && !onMark(m.x, m.y)} style="left: {cam.x + m.x * cam.k}px; top: {cam.y + m.y * cam.k}px; height: {insH}px; margin-top: {-insH / 2}px"
         data-t="circuit" data-id={m.circuit} data-branch="circuit:{m.circuit}" aria-label={insertLabel(m.circuit, m.at)} aria-haspopup="dialog" aria-expanded={mark === 'target' && !moving}
         tabindex={moving ? -1 : 0} onclick={(e) => { e.stopPropagation(); onadd({ t: 'circuit', id: m.circuit }, e.currentTarget.getBoundingClientRect(), m.at); }}>
         <span class="mark" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M8 4.5v7M4.5 8h7" /></svg></span>
@@ -155,8 +162,8 @@
   {/each}
   {#each scene.item_inserts as m (m.branch + ':' + m.at)}
     {@const mark = itemMark(m)}
-    {#if mark !== 'hidden'}
-      <button class="ins" class:active={mark === 'target'} style="left: {cam.x + m.x * cam.k}px; top: {cam.y + m.y * cam.k}px; height: {insH}px; margin-top: {-insH / 2}px"
+    {#if mark === 'target' || (mark !== 'hidden' && (roomBetweenItems || moving))}
+      <button class="ins" class:active={mark === 'target'} class:quiet={mark !== 'target' && !onMark(m.x, m.y)} style="left: {cam.x + m.x * cam.k}px; top: {cam.y + m.y * cam.k}px; height: {insH}px; margin-top: {-insH / 2}px"
         data-t="branch" data-id={m.branch} data-branch="branch:{m.branch}" aria-label={itemInsertLabel(m.branch, m.at)} aria-haspopup="dialog" aria-expanded={mark === 'target' && !moving}
         tabindex={moving ? -1 : 0} onclick={(e) => { e.stopPropagation(); onadd({ t: 'branch', id: m.branch }, e.currentTarget.getBoundingClientRect(), m.at); }}>
         <span class="mark" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M8 4.5v7M4.5 8h7" /></svg></span>
@@ -233,6 +240,7 @@
   /* Repère d'insertion : un rond posé sur le fil (point) ou sur le rail (circuit) ; « Insérer ici » au survol. */
   .ins { position: absolute; display: flex; align-items: center; min-height: 0; margin-left: -20px; padding: 0 0 0 11px; border: 0; border-radius: 20px; background: transparent; pointer-events: auto; white-space: nowrap; color: var(--accent); }
   .ins:hover { background: transparent; }
+  .ins.quiet { pointer-events: none; }
   .mark { flex: none; display: grid; place-items: center; width: 18px; height: 18px; border: 1.5px solid #b4bcc7; border-radius: 50%; background: #b4bcc7; transform: scale(.45); transition: background-color .15s var(--ease), color .15s var(--ease), transform .15s var(--ease); }
   .mark svg { opacity: 0; transition: opacity .15s ease; }
   .ins:hover .mark, .ins:focus-visible .mark, .ins.active .mark { transform: none; }
