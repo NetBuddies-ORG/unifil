@@ -77,7 +77,7 @@ fn main() {
     println!("  Document::clone (pile annuler)   {}", time(n, || doc.clone()));
 
     // One click: a command, then the whole reply. Alternating values so that each one changes the document.
-    let lighting = doc.circuits.iter().find(|c| c.points.iter().any(|p| p.kind == "light")).unwrap().id;
+    let lighting = doc.circuits.iter().find(|c| c.items().any(|p| p.kind == "light")).unwrap().id;
     let mut amps = [10, 16].iter().cycle();
     println!("dispatch apply SetBreaker          {}", time(n, || {
         let r = e.dispatch(&format!(r#"{{"op":"apply","command":{{"type":"set_breaker","circuit":{lighting},"amps":{}}}}}"#, amps.next().unwrap()));

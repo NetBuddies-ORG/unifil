@@ -9,13 +9,17 @@
 //! Floor plan backgrounds do not exist in format 9 (`docs/adr/0003-fichier-unifil.md`): none is generated.
 
 use core_model::command::{apply, Command};
-use core_model::model::{DifferentialType, Document, Floor, Id, Placed};
+use core_model::model::{DifferentialType, Document, Floor, Id, Placed, Supply};
 use std::time::Duration;
 
 fn run(doc: &mut Document, cmd: Command) {
     if let Err(e) = apply(doc, &cmd) {
         panic!("{cmd:?}: {e:?}");
     }
+}
+
+fn last_branch(doc: &Document, circuit: Id) -> Id {
+    doc.circuit(circuit).and_then(|c| c.branches.last()).expect("branch just added").id
 }
 
 fn last_circuit(doc: &Document) -> Id {
@@ -75,22 +79,23 @@ fn fill(doc: &mut Document, holder: Id, what: Use, nth_light: &mut u32) -> Id {
         Use::Lights(n) => {
             run(doc, Command::SetSection { circuit: c, section_x10: 15 });
             run(doc, Command::SetBreaker { circuit: c, amps: 16 });
+            // Each light on its own branch behind its switch (format 16, docs/adr/0024-interrupteurs-sur-le-fil.md);
+            // one in five behind a two-way chain.
             for i in 0..n {
-                run(doc, Command::AddPoint { circuit: c, kind: if i % 3 == 2 { "wall_light" } else { "light" }.into() });
                 *nth_light += 1;
-                if *nth_light % 5 == 0 {
-                    let p = doc.circuit(c).and_then(|c| c.points.last()).expect("point just added").id;
-                    run(doc, Command::SetControl { point: p, control: Some("two_way".into()) });
-                }
+                let switch = if *nth_light % 5 == 0 { "control_two_way" } else { "control_switch" };
+                run(doc, Command::AddBranch { circuit: c, kind: switch.into() });
+                let b = last_branch(doc, c);
+                run(doc, Command::AddItem { branch: b, kind: if i % 3 == 2 { "wall_light" } else { "light" }.into() });
             }
         }
         Use::Sockets(n) => {
             for i in 0..n {
-                run(doc, Command::AddPoint { circuit: c, kind: if i % 4 == 3 { "data_socket" } else { "socket" }.into() });
+                run(doc, Command::AddBranch { circuit: c, kind: if i % 4 == 3 { "data_socket" } else { "socket" }.into() });
             }
         }
         Use::Dedicated(kind) => {
-            run(doc, Command::AddPoint { circuit: c, kind: kind.into() });
+            run(doc, Command::AddBranch { circuit: c, kind: kind.into() });
         }
     }
     c
@@ -125,7 +130,8 @@ pub fn reference() -> Document {
     ] {
         run(&mut doc, Command::SetMeta { field: field.into(), value: value.into() });
     }
-    run(&mut doc, Command::SetSupply { cable: "EXVB".into(), section_x10: 160, laying: "buried".into(), meter_a: Some(40) });
+    let supply = Supply { cable: "EXVB".into(), section_x10: 160, laying: "buried".into(), meter_a: Some(40), ..doc.supply.clone() };
+    run(&mut doc, Command::SetSupply { supply });
     // Main board: 300 mA head (from `Document::new`), its 30 mA child, and a second 30 mA child.
     let head = doc.differentials[0].id;
     let first = doc.differentials[1].id;
@@ -197,13 +203,13 @@ pub fn reference() -> Document {
     put(&mut doc, 2, Placed::Board { board: boards[1] });
     for (k, &c) in terminal.iter().enumerate() {
         let level = k % floors.len();
-        let points: Vec<(Id, u32)> = doc.circuit(c).expect("terminal circuit").points.iter().map(|p| (p.id, p.quantity)).collect();
-        for (p, quantity) in points {
-            for _ in 0..quantity {
-                put(&mut doc, level, Placed::Point { point: p });
-            }
-            for _ in 0..core_model::plan::wanted(&doc, Placed::Control { point: p }) {
-                put(&mut doc, level, Placed::Control { point: p });
+        let items: Vec<Id> = doc.circuit(c).expect("terminal circuit").items().map(|p| p.id).collect();
+        for p in items {
+            // Whatever the plan wants of it: the load's symbols, a switch (two for a two-way pair), its intermediates.
+            for what in [Placed::Point { point: p }, Placed::Intermediate { point: p }] {
+                for _ in 0..core_model::plan::wanted(&doc, what) {
+                    put(&mut doc, level, what);
+                }
             }
         }
     }
@@ -235,7 +241,7 @@ fn build_walls(doc: &mut Document, floor: Id) {
 
 /// Counts that the report quotes.
 pub fn census(doc: &Document) -> String {
-    let points: usize = doc.circuits.iter().map(|c| c.points.len()).sum();
+    let points: usize = doc.circuits.iter().map(|c| c.loads().count()).sum();
     let feeds = doc.boards.iter().filter(|b| b.feed.is_some()).count();
     let placements: usize = doc.floors.iter().map(|f| f.placements.len()).sum();
     let walls: usize = doc.floors.iter().map(|f| f.walls.len()).sum();
@@ -290,7 +296,7 @@ mod tests {
     #[test]
     fn the_reference_project_has_the_size_of_the_budget_and_reads_back() {
         let doc = reference();
-        let points: usize = doc.circuits.iter().map(|c| c.points.len()).sum();
+        let points: usize = doc.circuits.iter().map(|c| c.loads().count()).sum();
         assert_eq!((doc.boards.len(), doc.circuits.len(), points, doc.floors.len()), (3, 40, 400, 4));
         assert_eq!(core_model::plan::remaining(&doc), 0, "everything is placed");
         let text = core_model::file::write(&doc);
