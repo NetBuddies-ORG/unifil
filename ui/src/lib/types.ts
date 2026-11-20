@@ -23,7 +23,7 @@ export interface Supply {
   earth_ohm_x10: number | null;
 }
 /** Un élément d'une dérivation (format 16) : prise, luminaire, appareil, ou commande (`control_*`) posée avant les
- * luminaires qu'elle commande. `buttons` : boutons d'un `control_pushbutton` (1 ailleurs) ; `intermediates` : E9 d'un
+ * luminaires et appareils fixes qu'elle commande. `buttons` : boutons d'un `control_pushbutton` (1 ailleurs) ; `intermediates` : E9 d'un
  * `control_two_way` (0 à 4, 0 ailleurs) ; `split` : luminaires sur la première sortie d'un `control_double` (1 ailleurs). */
 export interface Point { id: Id; kind: string; quantity: number; side_by_side: boolean; per_box: number; buttons: number; intermediates: number; split: number; earth: boolean; child_safe: boolean; waterproof: boolean; switched: boolean }
 /** Une dérivation : une ligne qui part du fil du circuit, ses éléments à la suite (jamais vide, 8 au plus). Le câble propre
@@ -106,8 +106,10 @@ export interface Kind {
   fixed: boolean;
   charger: boolean;
   passive: boolean;
-  /** Une commande (famille E, clés `control_*`) : sans numéro, elle commande les luminaires qui la suivent sur sa dérivation. */
+  /** Une commande (famille E, clés `control_*`) : sans numéro, elle commande les luminaires et appareils fixes qui la suivent sur sa dérivation (une prise ferme le groupe). */
   switch: boolean;
+  /** Une source d'énergie (panneaux, onduleur) : jamais commandée par un interrupteur de sa dérivation. */
+  source: boolean;
 }
 
 export interface Finding {
@@ -139,12 +141,14 @@ export interface Scene {
   /** `preview` : le fil fantôme qui mène, depuis ce « + », là où se branchera l'élément ajouté. Cible `circuit` : nouvelle
    * dérivation (`add_branch`) ; cible `branch` : nouvel élément au bout de la dérivation (`add_item`). */
   plus: { x: number; y: number; r: number; target: Target; preview: { x1: number; y1: number; x2: number; y2: number; class: 'ghost' }[] }[];
-  /** Places d'une dérivation dans un circuit (`insert_branch`, `move_branch`, `detach_item`), en édition seulement. `end` :
+  /** Places d'une dérivation dans un circuit (`insert_branch`, `move_branch`, `detach_item`, `detach_group`), en édition seulement. `end` :
    * après la dernière, là où se trouve le « + » du circuit (seulement pour y déposer). */
   inserts: { x: number; y: number; circuit: Id; at: number; end: boolean }[];
-  /** Places d'un élément sur une dérivation (`insert_item`, `move_item`), en édition seulement. `end` : après le dernier,
+  /** Places d'un élément sur une dérivation (`insert_item`, `move_item`, `move_group`), en édition seulement. `end` : après le dernier,
    * là où se trouve le « + » de la dérivation (seulement pour y déposer). */
-  item_inserts: { x: number; y: number; branch: Id; at: number; end: boolean }[];
+  /** `would_control` : ce que commanderait un interrupteur ajouté ou déposé là (luminaires et appareils de la dérivation,
+   * dans l'ordre), pour le montrer avant ; absent s'il ne commanderait rien (toujours au bout d'une dérivation). */
+  item_inserts: { x: number; y: number; branch: Id; at: number; end: boolean; would_control?: Id[] }[];
   /** Places for a circuit on a bus (`insert_circuit`, `move_circuit`), while editing only. */
   circuit_inserts: { x: number; y: number; holder: Id; board: Id; at: number; end: boolean }[];
   /** Places for a differential (`insert_differential`, `move_differential`) : parmi les têtes d'un tableau
@@ -201,7 +205,7 @@ export interface View {
   document: Document;
   /** L'adresse de l'installation sur une ligne, composée par le cœur : sert à nommer le projet. */
   address: string;
-  /** `points` : tout élément. Une commande porte les repères des luminaires qu'elle commande (« A1, A2 », vide si aucun),
+  /** `points` : tout élément. Une commande porte les repères des luminaires et appareils qu'elle commande (« A1, A2 », vide si aucun),
    * un appareil branché sur une prise le repère de sa prise. */
   labels: { circuits: Record<string, string>; points: Record<string, string>; boards: Record<string, string> };
   scene: Scene;
@@ -250,6 +254,9 @@ export type Command =
   | { type: 'insert_item'; branch: Id; kind: string; at: number }
   | { type: 'move_item'; point: Id; branch: Id; at: number }
   | { type: 'detach_item'; point: Id; circuit: Id; at: number }
+  /** Une commande avec son groupe : les commandes en série et ce qu'elles commandent (les deux sorties d'un double allumage). */
+  | { type: 'move_group'; point: Id; branch: Id; at: number }
+  | { type: 'detach_group'; point: Id; circuit: Id; at: number }
   | { type: 'remove_item'; point: Id }
   | { type: 'set_quantity'; point: Id; quantity: number }
   | { type: 'set_side_by_side'; point: Id; on: boolean }

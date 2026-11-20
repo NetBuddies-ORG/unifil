@@ -26,13 +26,16 @@ pub struct Kind {
     pub charger: bool,
     /// Not an appliance (junction box, data outlet): never counted on a circuit.
     pub passive: bool,
-    /// A control (family E): a switch, a dimmer, a push-button, a motion detector. It switches the lights after it
+    /// A control (family E): a switch, a dimmer, a push-button, a motion detector. It switches the lights and appliances after it
     /// on its branch (`Branch::groups`), takes no number and never counts as a point.
     pub switch: bool,
+    /// A source of energy (panels, inverter): never switched by a control of its branch. Cutting it off is the
+    /// isolation of a source (5.3.3.1 a.2), not a functional control (5.3.3.2).
+    pub source: bool,
 }
 
 const fn k(key: &'static str, category: &'static str, official: Option<&'static str>) -> Kind {
-    Kind { key, category, official, socket: false, light: false, dedicated: false, heating: false, high_power: false, water: false, fixed: false, charger: false, passive: false, switch: false }
+    Kind { key, category, official, socket: false, light: false, dedicated: false, heating: false, high_power: false, water: false, fixed: false, charger: false, passive: false, switch: false, source: false }
 }
 
 pub const KINDS: &[Kind] = &[
@@ -57,8 +60,8 @@ pub const KINDS: &[Kind] = &[
     // Whether a heat pump is "fixed electric heating" in the sense of 5.2.1.2 is not settled (docs/01 §7).
     Kind { fixed: true, high_power: true, ..k("heat_pump", "heating", None) },
     Kind { dedicated: true, charger: true, ..k("charger", "energy", Some("G35")) },
-    k("solar_panels", "energy", Some("H2")),
-    k("inverter", "energy", Some("H4")),
+    Kind { source: true, ..k("solar_panels", "energy", Some("H2")) },
+    Kind { source: true, ..k("inverter", "energy", Some("H4")) },
     Kind { fixed: true, ..k("fan", "other", Some("G19")) },
     Kind { fixed: true, high_power: true, ..k("motor", "other", Some("G34")) },
     Kind { passive: true, ..k("junction_box", "other", Some("B4")) },

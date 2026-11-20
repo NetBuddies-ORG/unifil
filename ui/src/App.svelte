@@ -88,6 +88,8 @@
   // `at` : le menu insère à cette position, entre deux dérivations d'un circuit (cible `circuit`) ou entre deux
   // éléments d'une dérivation (cible `branch`).
   let popover = $state<{ target: Target; x: number; y: number; at?: number } | null>(null);
+  /** La tuile du menu d'ajout survolée ou atteinte au clavier : une commande y montre ce qu'elle commanderait. */
+  let popHover = $state<string | null>(null);
   // Glisser un symbole depuis la bibliothèque : `over` est l'endroit du schéma où il se brancherait.
   // `at` : pour un élément lâché sur un circuit ou une dérivation, sa place (repère du cœur le plus proche).
   let drag = $state<{ key: string; x0: number; y0: number; x: number; y: number; active: boolean; over: Target | null; at?: number } | null>(null);
@@ -621,6 +623,7 @@
   $effect(() => { if (!selected) listMore = false; });
   // Le menu d'ajout d'une dérivation qui n'existe plus (supprimée, annulée) se ferme : il ajouterait dans le vide.
   $effect(() => { if (popover?.target.t === 'branch' && view && !findBranch(popover.target.id)) popover = null; });
+  $effect(() => { if (!popover) popHover = null; });
 
   // Ce qui se branche à l'endroit d'un « + » : la même logique que dans la maquette.
   const popDiff = $derived(popover?.target.t === 'differential' && doc ? doc.differentials.find((d) => d.id === popover!.target.id) ?? null : null);
@@ -683,16 +686,55 @@
     return t('where.point');
   }
 
-  /** Les lampes que commande une commande : après elle et les commandes qui la suivent, les luminaires à la suite
-   * (une prise, un appareil ou une autre commande ferme le groupe, docs/adr/0024-interrupteurs-sur-le-fil.md). Pour
-   * montrer les deux sorties d'un double allumage ; le cœur fait le même calcul pour le dessin et les repères. */
+  /** Ce qu'une commande peut commander : un luminaire ou un appareil fixe (une hotte après son interrupteur), jamais
+   * une prise, un élément passif ni une autre commande (`Branch::switchable` du cœur). */
+  const switchable = (p: Point) => { const k = kindOf(p.kind); return !!k && (k.light || !(k.socket || k.passive || k.switch || k.source)); };
+  /** Ce que commande une commande : après elle et les commandes qui la suivent, les luminaires et appareils fixes à la
+   * suite (une prise, un élément passif, une source ou une autre commande ferme le groupe, docs/adr/0024-interrupteurs-sur-le-fil.md).
+   * Pour montrer les deux sorties d'un double allumage ; le cœur fait le même calcul pour le dessin et les repères. */
   function lightsAfter(b: Branch, i: number): Point[] {
     let k = i + 1;
     while (k < b.items.length && kindOf(b.items[k].kind)?.switch) k++;
     const out: Point[] = [];
-    while (k < b.items.length && kindOf(b.items[k].kind)?.light) out.push(b.items[k++]);
+    while (k < b.items.length && switchable(b.items[k])) out.push(b.items[k++]);
     return out;
   }
+  /** Ce qu'emporte une commande glissée (`move_group`, `detach_group`) : les commandes en série avec elle, de `start`,
+   * et ce qu'elles commandent, jusqu'à `end` (exclu) ; le même calcul que le cœur (`Branch::span_of_control`). Dans ce
+   * groupe, aucun appareil n'est branché sur une prise : il suit une commande ou un élément commandé. `null` pour un
+   * élément qui n'est pas une commande. */
+  function groupSpan(point: number) {
+    const f = findItem(point);
+    if (!f || !kindOf(f.p.kind)?.switch) return null;
+    const items = f.b.items, control = (i: number) => !!kindOf(items[i].kind)?.switch;
+    let start = f.i, end = f.i;
+    while (start > 0 && control(start - 1)) start--;
+    while (end < items.length && control(end)) end++;
+    while (end < items.length && switchable(items[end])) end++;
+    return { f, start, end };
+  }
+  /** Une commande glissée emporte quelque chose : une autre commande en série, ou ce qu'elle commande. */
+  const carries = (what: Target) => { const g = what.t === 'point' ? groupSpan(what.id) : null; return !!g && g.end - g.start > 1; };
+  /** Les éléments qui « s'éclairent » sur le schéma (20 novembre 2026) : ce que commanderait la commande qu'on s'apprête
+   * à poser là (`Scene.item_inserts[].would_control`), pendant son glisser depuis la bibliothèque sur un repère d'une
+   * dérivation, ou au survol de sa tuile dans le menu ouvert depuis un repère « Insérer ici » ; et ce qu'emporte une
+   * commande du schéma qu'on glisse. Jamais pour un autre élément. Une chaîne, pour que le schéma ne se redessine pas
+   * à chaque mouvement du pointeur quand rien ne change. */
+  const litIds = $derived.by(() => {
+    if (!view) return '';
+    const would = (branch: number, at: number) => view!.scene.item_inserts.find((m) => m.branch === branch && m.at === at)?.would_control ?? [];
+    let ids: number[] = [];
+    if (drag?.active) {
+      if (kindOf(drag.key)?.switch && drag.over?.t === 'branch' && drag.at !== undefined) ids = would(drag.over.id, drag.at);
+    } else if (move?.active) {
+      const g = move.what.t === 'point' ? groupSpan(move.what.id) : null;
+      if (g) ids = g.f.b.items.slice(g.start, g.end).map((p) => p.id).filter((id) => id !== move!.what.id);
+    } else if (popover?.target.t === 'branch' && popover.at !== undefined && popHover && kindOf(popHover)?.switch) {
+      ids = would(popover.target.id, popover.at);
+    }
+    return ids.join(',');
+  });
+  const lit = $derived(litIds ? new Set(litIds.split(',').map(Number)) : null);
   const flashOn = (target: Target) => (flash = { target, n: (flash?.n ?? 0) + 1 });
 
   /** Ajoute `key` à l'endroit visé. `keepOpen` : le menu d'ajout reste ouvert pour enchaîner : ce qui suit s'ajoute à la
@@ -1196,6 +1238,12 @@
     const d = placeAt(cx, cy, targetAt(cx, cy));
     const f = findItem(what.id);
     if (!d || !f) return null;
+    // Une commande part avec son groupe : lâchée dans son propre groupe, ou seule sur sa dérivation juste à côté, rien ne bouge.
+    const g = groupSpan(what.id);
+    if (g) {
+      if (d.t === 'item') return { t: 'item', branch: d.branch, at: d.at, stay: f.b.id === d.branch && d.at >= g.start && d.at <= g.end };
+      return { t: 'detach', circuit: d.circuit, at: d.at, stay: g.start === 0 && g.end === f.b.items.length && f.c.id === d.circuit && (d.at === f.j || d.at === f.j + 1) };
+    }
     if (d.t === 'item') return { t: 'item', branch: d.branch, at: d.at, stay: f.b.id === d.branch && (d.at === f.i || d.at === f.i + 1) };
     // Seul sur sa dérivation, il ne bouge pas s'il est lâché juste avant ou juste après elle.
     return { t: 'detach', circuit: d.circuit, at: d.at, stay: f.b.items.length === 1 && f.c.id === d.circuit && (d.at === f.j || d.at === f.j + 1) };
@@ -1206,9 +1254,11 @@
     noticeTimer = setTimeout(() => (notice = null), NOTICE_MS);
   };
   /** Déplace un élément, une dérivation, un circuit ou un différentiel (glisser, boutons du volet) et dit son nouveau
-   * repère s'il a changé. */
-  async function applyMove(what: Target, drop: Drop) {
+   * repère s'il a changé. `group` : une commande glissée emporte ses commandes en série et ce qu'elle commande
+   * (`move_group`, `detach_group`) ; les boutons « Avant / Après » et Alt + flèches la déplacent seule. */
+  async function applyMove(what: Target, drop: Drop, group = false) {
     if (drop.stay) return;
+    const carried = group && carries(what);
     const name = () => {
       if (what.t === 'circuit') return letterOf(what.id);
       if (what.t === 'branch') { const b = findBranch(what.id)?.b; return b ? t('branch.title', { labels: branchLabels(b) }).trim() : ''; }
@@ -1221,8 +1271,8 @@
       drop.t === 'differential' ? { type: 'move_differential', differential: what.id, parent: drop.parent, at: drop.at }
       : drop.t === 'circuit' ? { type: 'move_circuit', circuit: what.id, holder: drop.holder, at: drop.at }
       : drop.t === 'branch' ? { type: 'move_branch', branch: what.id, circuit: drop.circuit, at: drop.at }
-      : drop.t === 'item' ? { type: 'move_item', point: what.id, branch: drop.branch, at: drop.at }
-      : { type: 'detach_item', point: what.id, circuit: drop.circuit, at: drop.at };
+      : drop.t === 'item' ? { type: group ? 'move_group' : 'move_item', point: what.id, branch: drop.branch, at: drop.at }
+      : { type: group ? 'detach_group' : 'detach_item', point: what.id, circuit: drop.circuit, at: drop.at };
     if (!(await run(command))) return;
     selected = what;
     flashOn(what);
@@ -1231,7 +1281,7 @@
     ensureVisible(what);
     if (drop.t === 'differential') { say(t(JSON.stringify(view?.labels.circuits) !== letters ? 'notice.diffMovedLetters' : 'notice.diffMoved')); return; }
     const after = name();
-    say(after !== before ? t('notice.movedAs', { before, after }) : t('notice.moved', { label: after }));
+    say(carried ? t('notice.groupMoved', { name: after }) : after !== before ? t('notice.movedAs', { before, after }) : t('notice.moved', { label: after }));
   }
   /** Copie d'un circuit, posée juste après lui. */
   async function duplicate(circuit: number) {
@@ -1402,7 +1452,7 @@
       move = null;
       if (!m.active) return; // simple clic : la sélection
       swallowClick = true; setTimeout(() => (swallowClick = false), 0);
-      if (m.drop) applyMove(m.what, m.drop);
+      if (m.drop) applyMove(m.what, m.drop, m.what.t === 'point' && !!groupSpan(m.what.id));
       return;
     }
     if (!drag) return;
@@ -1493,7 +1543,8 @@
   ondragover={dragOver} ondragleave={(e) => { if (!e.relatedTarget) dropping = false; }} ondrop={drop} />
 
 {#snippet tile(key: string, perBox = 1)}
-  <button class="tile" onclick={() => addHere(key)}>
+  <button class="tile" onclick={() => addHere(key)} onpointerenter={() => (popHover = key)} onpointerleave={() => { if (popHover === key) popHover = null; }}
+    onfocus={() => (popHover = key)} onblur={() => { if (popHover === key) popHover = null; }}>
     <svg viewBox="0 0 40 40" aria-hidden="true"><g class="sy">{@html symbolSvg(key, perBox)}</g></svg>
     <span>{t('kind.' + key)}</span>
   </button>
@@ -1658,7 +1709,7 @@
           onclick={(e) => { ctx = null; if (swallowClick) return; findingsOpen = false; helpOpen = false; if (!(e.target as Element).closest('[data-t]')) { selected = null; popover = null; } }}>
           {#if cam}
             <div class="sheet" style="transform: translate({cam.x}px, {cam.y}px) scale({cam.k})">
-              <Unifilaire scene={view.scene} {selected} {flash} droppable={drag?.active ? (target) => accepts(target, drag!.key) : null} over={drag?.over ?? null} moved={move?.active ? move.what : null}
+              <Unifilaire scene={view.scene} {selected} {flash} droppable={drag?.active ? (target) => accepts(target, drag!.key) : null} over={drag?.over ?? null} moved={move?.active ? move.what : null} {lit}
                 onselect={(target) => { if (swallowClick) return; selected = target; popover = null; }} onhover={hoverBranch} />
             </div>
             <AddSlots scene={view.scene} {cam} {pointer} rail={railSlot} open={slotOpen} shown={slotShown} preview={slotPreview} label={slotLabel} short={slotShort} over={drag?.over ?? null} active={popover?.at === undefined ? popover?.target ?? null : null}
@@ -2113,7 +2164,7 @@
     <div class="ghost" style="left: {drag.x}px; top: {drag.y}px"><svg viewBox="0 0 40 40" aria-hidden="true"><g class="sy">{@html symbolSvg(drag.key)}</g></svg></div>
   {/if}
   {#if move?.active}
-    <div class="tag" style="left: {move.x}px; top: {move.y}px">{moveLabel}</div>
+    <div class="tag" style="left: {move.x}px; top: {move.y}px">{carries(move.what) ? t('move.withControlled', { name: moveLabel }) : moveLabel}</div>
   {/if}
 
   {#if ctx}

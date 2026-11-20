@@ -5,7 +5,7 @@
   import { t } from './i18n';
   import type { Scene, Target } from './types';
 
-  let { scene, selected = null, interactive = true, box = null, droppable = null, over = null, moved = null, flash = null, onselect = () => {}, onhover = () => {} }: {
+  let { scene, selected = null, interactive = true, box = null, droppable = null, over = null, moved = null, lit = null, flash = null, onselect = () => {}, onhover = () => {} }: {
     scene: Scene;
     selected?: Target | null;
     /** Faux pour une feuille imprimée : ni sélection ni survol. */
@@ -18,6 +18,9 @@
     over?: Target | null;
     /** Élément du schéma qu'on est en train de déplacer. */
     moved?: Target | null;
+    /** Éléments qui « s'éclairent » : ce que commanderait l'interrupteur qu'on s'apprête à poser, ou ce qu'emporte celui
+     * qu'on déplace (identifiants de points). */
+    lit?: Set<number> | null;
     /** Élément qui vient d'être ajouté : un bref éclair montre où il est arrivé. `n` relance l'éclair. */
     flash?: { target: Target; n: number } | null;
     onselect?: (target: Target | null) => void;
@@ -31,6 +34,7 @@
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <svg x={box?.x} y={box?.y} width={box ? box.w : scene.width} height={box ? box.h : scene.height} viewBox="0 0 {scene.width} {scene.height}" class:screen={!box} role="img" aria-label={t('diagram.label')}>
   {#each scene.hits as h}
+    {#if lit && h.target.t === 'point' && lit.has(h.target.id)}<rect class="lit" x={h.x} y={h.y} width={h.w} height={h.h} rx="6" />{/if}
     {#if same(selected, h.target) || same(moved, h.target)}<rect class="selbox" class:moved={same(moved, h.target)} x={h.x} y={h.y} width={h.w} height={h.h} rx="6" />{/if}
     {#if flash && same(flash.target, h.target)}{#key flash.n}<rect class="flash" x={h.x} y={h.y} width={h.w} height={h.h} rx="6" />{/key}{/if}
   {/each}
@@ -84,6 +88,11 @@
   .hit.over { fill: rgba(76, 157, 255, .7); stroke: var(--accent); stroke-width: 2; stroke-dasharray: none; }
   .selbox { fill: rgba(76, 157, 255, .38); stroke: var(--accent); stroke-width: 1.5; }
   .selbox.moved { stroke-dasharray: 5 4; }
+  /* Ce que commandera l'interrupteur : un halo bleu pâle cerclé de bleu, sans trait ajouté au schéma. Un fondu court à
+     l'apparition (docs/04-ux.md, « Mouvement » : un fondu de 150 ms au plus reste permis quand le système limite les
+     mouvements). */
+  .lit { fill: var(--accent-bg); stroke: var(--volt); stroke-width: 2; filter: drop-shadow(0 0 5px rgba(76, 157, 255, .7)); pointer-events: none; animation: lit-in .15s var(--ease); }
+  @keyframes lit-in { from { opacity: 0; } }
   /* L'éclair sur l'élément ajouté est volt : à l'encre, c'était un pavé gris (13 novembre 2026). */
   .flash { fill: var(--volt); opacity: 0; animation: flash 1.1s ease-out; pointer-events: none; }
   @keyframes flash { 0% { opacity: .85; } 100% { opacity: 0; } }

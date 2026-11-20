@@ -49,7 +49,7 @@ pub fn compute(doc: &Document) -> Labels {
         }
         for b in &c.branches {
             for g in b.groups() {
-                let served: Vec<String> = g.lights().filter_map(|id| out.points.get(id).cloned()).collect();
+                let served: Vec<String> = g.served().filter_map(|id| out.points.get(id).cloned()).collect();
                 let text = served.join(", ");
                 for id in &g.controls {
                     out.points.insert(*id, text.clone());

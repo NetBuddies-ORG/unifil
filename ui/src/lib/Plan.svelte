@@ -111,7 +111,7 @@
   let addCircuit = $state<number | null>(null);
   let addQuery = $state('');
   let recent = $state(recentKinds());
-  const ADD_CATEGORIES = ['sockets', 'lighting', 'kitchen', 'heating', 'energy', 'other'];
+  const ADD_CATEGORIES = ['sockets', 'lighting', 'switches', 'kitchen', 'heating', 'energy', 'other'];
   /** Les circuits qui reçoivent des points, dans l'ordre de leurs lettres : jamais le départ d'un sous-tableau. */
   const pointCircuits = $derived.by(() => {
     const feeds = new Set(view.document.boards.map((b) => b.feed));

@@ -914,6 +914,26 @@ mod tests {
     }
 
     #[test]
+    fn a_switch_put_down_alone_on_the_plan_gets_a_branch_of_its_own_and_hangs_on_the_wall() {
+        let (mut doc, _, floor) = doc_with_light();
+        let c = doc.circuits[0].id;
+        apply(&mut doc, &Command::AddPointOnPlan { circuit: c, kind: "control_two_way".into(), floor, x: 400, y: 150, angle: 90 }).unwrap();
+        let b = doc.circuits[0].branches.last().unwrap();
+        assert_eq!(b.items.iter().map(|p| p.kind.as_str()).collect::<Vec<_>>(), ["control_two_way"], "a switch alone, no light");
+        let sw = b.items[0].id;
+        let placed = doc.floors[0].placements.last().unwrap();
+        assert_eq!((placed.what, placed.x, placed.angle), (Placed::Point { point: sw }, 400, 90));
+        // Against a wall at the distance of a switch, before and once it exists; its second E7 is left to place.
+        let s = scene(&doc, &crate::labels::compute(&doc), &doc.floors[0]);
+        assert_eq!(s.kind_mounts.get("control_two_way"), Some(&Mount { turn: 0, offset_cm: 31 }));
+        assert_eq!(s.items.last().unwrap().mount, Some(Mount { turn: 0, offset_cm: 31 }));
+        assert!(s.to_place.iter().any(|t| t.what == Placed::Point { point: sw } && t.remaining == 1));
+        assert!(catalog::KINDS.iter().filter(|k| k.switch).all(|k| s.kind_mounts.contains_key(k.key)));
+        // Refused on the feed of a sub-board, like any other point.
+        assert_eq!(apply(&mut doc, &Command::AddPointOnPlan { circuit: 9_999, kind: "control_switch".into(), floor, x: 400, y: 150, angle: 0 }).unwrap_err(), CoreError::UnknownCircuit);
+    }
+
+    #[test]
     fn walls_are_measured_and_bounded() {
         let (mut doc, _, floor) = doc_with_light();
         apply(&mut doc, &Command::AddWall { floor, x1: 0, y1: 0, x2: 300, y2: 400, kind: crate::model::WallKind::Partition }).unwrap();

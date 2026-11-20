@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::catalog;
 use crate::command::{length_ok, segment_ok, supply_ok, CoreError, BREAKERS_A, BREAKING_KA_X10, CONDUCTORS, RCBO_SENSITIVITIES_MA, DIFF_RATINGS_A, MAX_BOARDS, MAX_BOARD_DEPTH, SECTIONS_X10, SENSITIVITIES_MA};
-use crate::model::{Board, Document, Floor, Id, Meta, Placed, Point, Upstream, ADDRESS_FIELDS, FORMAT_VERSION, MAX_BOARD_NAME, MAX_ITEMS, META_FIELDS};
+use crate::model::{Board, Document, Floor, Id, Meta, Placed, Upstream, ADDRESS_FIELDS, FORMAT_VERSION, MAX_BOARD_NAME, MAX_ITEMS, META_FIELDS};
 use crate::picture::{self, Pictures};
 use crate::plan;
 
@@ -388,10 +388,10 @@ pub fn validate(doc: &Document) -> Result<(), CoreError> {
             && length_ok(c.length_m)
             && c.branches.len() <= crate::command::MAX_BRANCHES
             && c.branches.iter().all(|b| {
-                let light = b.items.iter().any(Point::is_light);
+                // A teleswitch with nothing left to drive is a hint (`device_controls_nothing`), not a damaged file.
                 (1..=MAX_ITEMS).contains(&b.items.len())
                     && b.segment.as_ref().is_none_or(segment_ok)
-                    && b.device.as_deref().is_none_or(|key| catalog::device(key).is_some_and(|d| light || !d.light_only))
+                    && b.device.as_deref().is_none_or(|key| catalog::device(key).is_some())
             });
         if !circuit_ok {
             return bad;

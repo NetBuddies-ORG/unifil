@@ -201,6 +201,10 @@ pub struct ItemInsert {
     pub at: u32,
     /// After the last element, where the branch's "+" stands: only a place to drop onto.
     pub end: bool,
+    /// What a switch added or dropped here would switch (`Branch::would_control`), for the screen to show it
+    /// beforehand. Not written when empty: at the end of a branch, or before nothing a switch can switch.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub would_control: Vec<Id>,
 }
 
 /// A place on a bus where a circuit can be inserted (`Command::InsertCircuit`) or dropped (`Command::MoveCircuit`):
@@ -1094,7 +1098,7 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
                         s.symbols.push(Symbol { x: gx + k as f32 * (CONTROL_W + CONTROL_SPACING), y: yy - control_cy(key) * CONTROL_SCALE, scale: CONTROL_SCALE, kind: key.to_string(), inline: false, per_box: 1, vertical: false, opts: String::new() });
                     }
                     let under = gx + g.w / 2.0;
-                    let served = groups.iter().find(|gr| gr.controls.contains(&p.id)).map_or(0, |gr| gr.lights().count());
+                    let served = groups.iter().find(|gr| gr.controls.contains(&p.id)).map_or(0, |gr| gr.served().count());
                     if p.kind == "control_pushbutton" && p.buttons > 1 {
                         text(&mut s, under, yy + 24.0, format!("x{}", p.buttons), "middle", false, false);
                     } else if served >= 2 {
@@ -1152,10 +1156,11 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
             if interactive {
                 // Places between its elements, on their own line; the last one where its "+" stands.
                 for (k, g) in geo.iter().enumerate() {
-                    s.item_inserts.push(ItemInsert { x: x + g.x - ITEM_GAP / 2.0, y: if g.row == 0 { y } else { y + ROW_H }, branch: br.id, at: k as u32, end: false });
+                    s.item_inserts.push(ItemInsert { x: x + g.x - ITEM_GAP / 2.0, y: if g.row == 0 { y } else { y + ROW_H }, branch: br.id, at: k as u32, end: false, would_control: br.would_control(k) });
                 }
                 let x_plus = x + end + 14.0 + segment_w(doc, c, br);
-                s.item_inserts.push(ItemInsert { x: x_plus, y, branch: br.id, at: br.items.len() as u32, end: true });
+                // A switch added at the end of a branch switches nothing yet.
+                s.item_inserts.push(ItemInsert { x: x_plus, y, branch: br.id, at: br.items.len() as u32, end: true, would_control: vec![] });
                 if br.items.len() < MAX_ITEMS {
                     s.plus.push(Plus { x: x_plus, y, r: 9.0, target: Target { t: "branch", id: br.id }, preview: vec![ghost(x + end, y, x_plus - 9.0, y)] });
                 }

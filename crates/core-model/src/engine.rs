@@ -573,7 +573,10 @@ mod tests {
             _ => "socket",
         });
         let floor = doc.floors[0].id;
-        match rng.below(20) {
+        // A control, more often than not, for the commands that move a group.
+        let controls: Vec<Id> = doc.circuits.iter().flat_map(|c| c.items().filter(|p| p.is_control()).map(|p| p.id)).collect();
+        let control = if rng.below(4) == 0 { point } else { rng.pick(&controls).unwrap_or(point) };
+        match rng.below(23) {
             0 => Command::AddCircuit { differential: doc.differentials[1].id },
             1 => Command::AddBranch { circuit, kind },
             2 => Command::InsertBranch { circuit, kind, at },
@@ -590,6 +593,8 @@ mod tests {
             15 => Command::SetSplit { point, split: rng.below(4) as u8 },
             16 => Command::SetQuantity { point, quantity: rng.below(4) as u32 },
             17 => Command::SetDevice { branch, device: rng.pick(&[None, Some("teleswitch"), Some("contactor")]).flatten().map(String::from) },
+            19 | 20 => Command::MoveGroup { point: control, branch, at },
+            21 => Command::DetachGroup { point: control, circuit, at },
             18 => Command::Place { floor, what: if rng.below(3) == 0 { Placed::Intermediate { point } } else { Placed::Point { point } }, x: 100 + at as i32 * 50, y: 100, angle: 0 },
             _ => Command::DuplicateCircuit { circuit },
         }
@@ -602,7 +607,7 @@ mod tests {
             let mut rng = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15));
             let mut e = engine();
             add_circuit(&mut e);
-            for step in 0..60 {
+            for step in 0..80 {
                 let before = e.document().clone();
                 let command = random_command(&before, &mut rng);
                 let applied = e.handle(Request::Apply { command: command.clone() });
@@ -625,7 +630,7 @@ mod tests {
                 }
             }
         }
-        // Enough commands went through for the test to say something (measured on 17 November 2026: 993 of 2 400).
+        // Enough commands went through for the test to say something (measured on 20 November 2026: 1 170 of 3 200).
         assert!(done > 800, "only {done} commands applied");
     }
 

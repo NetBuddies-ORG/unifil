@@ -163,7 +163,7 @@
   {#each scene.item_inserts as m (m.branch + ':' + m.at)}
     {@const mark = itemMark(m)}
     {#if mark === 'target' || (mark !== 'hidden' && (roomBetweenItems || moving))}
-      <button class="ins" class:active={mark === 'target'} class:quiet={mark !== 'target' && !onMark(m.x, m.y)} style="left: {cam.x + m.x * cam.k}px; top: {cam.y + m.y * cam.k}px; height: {insH}px; margin-top: {-insH / 2}px"
+      <button class="ins item" class:active={mark === 'target'} class:quiet={mark !== 'target' && !onMark(m.x, m.y)} style="left: {cam.x + m.x * cam.k}px; top: {cam.y + m.y * cam.k}px; height: {insH}px; margin-top: {-insH / 2}px"
         data-t="branch" data-id={m.branch} data-branch="branch:{m.branch}" aria-label={itemInsertLabel(m.branch, m.at)} aria-haspopup="dialog" aria-expanded={mark === 'target' && !moving}
         tabindex={moving ? -1 : 0} onclick={(e) => { e.stopPropagation(); onadd({ t: 'branch', id: m.branch }, e.currentTarget.getBoundingClientRect(), m.at); }}>
         <span class="mark" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M8 4.5v7M4.5 8h7" /></svg></span>
@@ -258,6 +258,9 @@
   .moving .ins { pointer-events: none; }
   .moving .ins:not(.active) .mark { opacity: .55; }
   .moving .ins.active .mark { transform: scale(1.35); }
+  /* Entre deux éléments, « Déposer ici » se lit au-dessus du repère : à droite, il cachait les éléments qui suivent,
+     ceux qu'un interrupteur déposé là commanderait et qui s'éclairent (20 novembre 2026). */
+  .moving .ins.item.active .label { position: absolute; left: 0; bottom: 100%; margin: 0 0 2px; }
   /* L'endroit où tombera l'élément glissé : une barre bleue, sous le repère. */
   .dropbar { position: absolute; z-index: -1; border-radius: 2px; background: var(--accent); pointer-events: none; animation: bar-in .12s ease-out; }
   @keyframes bar-in { from { opacity: 0; } }

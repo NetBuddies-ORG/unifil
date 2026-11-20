@@ -1,7 +1,7 @@
 # ADR 0024 — Un circuit est fait de dérivations, et chaque dérivation enchaîne ses éléments : commandes, luminaires, prises, appareils
 
 - Date : 17 novembre 2026.
-- Statut : décidé ; en cours de réalisation sur la branche `switches-on-the-wire`.
+- Statut : réalisé et vérifié en local (cœur, version web dans le navigateur sous macOS), sur `main` depuis le 18 novembre 2026 ; deuxième lot le 20 novembre 2026. La fenêtre desktop n'a pas été vérifiée à l'écran.
 - Remplace : le modèle et le dessin de l'[ADR 0012](0012-interrupteurs.md) (commande portée par la lampe, `control` et `switched_with`, interrupteur dessiné après la lampe).
 - Complète : [ADR 0003](0003-fichier-unifil.md) (format 16 du fichier), [ADR 0009](0009-plan-de-position.md) (placements), [ADR 0011](0011-cable-et-protection.md) (câble propre).
 
@@ -28,7 +28,17 @@ Choix de l'utilisateur du 17 novembre 2026 :
 - **Spot.** Un nouvel élément « Spot », dessiné avec le symbole G1 (point lumineux) suivi de la mention « spot », et « x n » quand plusieurs spots s'allument ensemble. G5 à G7 désignent des projecteurs et ne servent pas pour un spot encastré (tableau 2.23 G, p. 54).
 - **Format 16.** Un fichier de format 15, et la copie de secours du navigateur, sont convertis à l'ouverture : chaque point devient une dérivation, avec sa commande devant lui ; une lampe « commandée par l'interrupteur de » une autre rejoint la dérivation de celle-ci ; les symboles d'interrupteur déjà posés sur le plan gardent leur place et leur identifiant.
 
-Hors de ce lot : bouton-poussoir et télérupteur en parallèle (les boutons commandent la bobine, pas la lampe), appareil fixe commandé, ramification d'une dérivation, déplacer une commande avec ses luminaires d'un seul geste.
+Hors de ce lot : bouton-poussoir et télérupteur en parallèle (les boutons commandent la bobine, pas la lampe), ramification d'une dérivation. Ces deux points changent le format du fichier : chacun passera d'abord par une séance de questions (`/grill-me`).
+
+### Deuxième lot (20 novembre 2026)
+
+Choix de l'utilisateur, avis de l'expert RGIE du même jour (`docs/01-domaine-rgie.md`, § 7) :
+
+- **Appareil commandé.** Une commande commande aussi les appareils qui suivent ses luminaires sur la dérivation, « comme une lampe » (« interrupteur ─ lampe ─ hotte »), toujours par le calcul (`Branch::groups`). Une prise, une commande ou une **source** (panneaux, onduleur : `Kind.source`, leur coupure relève du sectionnement, 5.3.3.1 a.2) ferme le groupe ; un appareil branché sur une prise n'est jamais commandé. Les appareils dédiés et la borne restent commandables (5.3.3.2 d n'exclut rien ; « interrupteur bipolaire ─ chauffe-eau » est un montage admis). Le repère de la commande comprend celui de l'appareil. Les comptages des règles ne changent pas.
+- **Glisser une commande emporte ce qu'elle commande** (`MoveGroup`, `DetachGroup`), les deux sorties d'un double allumage comprises. Les boutons « Avant / Après » et Alt + flèches restent des pas de la commande seule.
+- **Aperçu.** Avant de lâcher un interrupteur sur un repère d'insertion, ou au survol d'un interrupteur dans le menu ouvert depuis un repère, les éléments qu'il commandera s'éclairent (`ItemInsert.would_control`, calculé par le cœur sans changer le document).
+- **Interrupteur seul depuis le plan.** La liste « Ajouter un point » du plan propose les interrupteurs ; l'interrupteur ouvre une nouvelle dérivation, et ses lampes s'ajoutent ensuite.
+- **Télérupteur ou minuterie de dérivation** (choix de l'utilisateur, sur l'avis de l'expert : le tableau 2.23 E ne les réserve pas aux lampes). Ils se posent sur une dérivation qui a quelque chose à commander (`Branch::has_switchable`), et restent quand ce quelque chose disparaît : la saisie n'est jamais effacée, le conseil `device_controls_nothing` le signale, et un tel fichier est valide. Les tests aléatoires avaient montré qu'une dérivation sans lampe gardant son télérupteur était refusée par la validation.
 
 Retiré, à ne pas réintroduire : la commande portée par la lampe (`Point.control`, `Point.switched_with`), les commandes `SetControl` et `SetSwitchedWith`, le catalogue `CONTROLS`, le placement `Placed::Control`, la liste à plat `Circuit.points`.
 

@@ -117,6 +117,7 @@ pub const REFERENCE: Reference = Reference {
 /// An entry that was not read in the official text stays `verified: false` and says so on screen; the summaries
 /// (`change.*` texts) only say what was read.
 pub const CHANGES: &[Change] = &[
+    Change { key: "unifil_controlled_appliances", kind: "unifil", date: "2026-11-20", in_force: None, reference: "5.3.3.1 a.2, 5.3.3.2 d, tableau 2.23 E", source: "Unifil", url: "", verified: true, rule: None },
     Change { key: "unifil_branches", kind: "unifil", date: "2026-11-17", in_force: None, reference: "3.1.2.1 a, 3.1.2.2 a, 5.3.5.2 b, tableau 2.23 E", source: "Unifil", url: "", verified: true, rule: None },
     Change { key: "unifil_address", kind: "unifil", date: "2026-11-11", in_force: None, reference: "3.1.2.1 a", source: "Unifil", url: "", verified: true, rule: Some("title_block") },
     Change { key: "unifil_switches", kind: "unifil", date: "2026-11-11", in_force: None, reference: "3.1.2.1 a, 3.1.2.3 a, tableau 2.23 E", source: "Unifil", url: "", verified: true, rule: None },
@@ -339,6 +340,10 @@ pub fn check(doc: &Document) -> Vec<Finding> {
         if c.branches.iter().any(|b| b.device.as_deref().and_then(catalog::device).is_some_and(|d| d.light_only) && !b.items.iter().any(|p| p.kind == "control_pushbutton")) {
             out.push(warn("device_needs_pushbuttons"));
         }
+        // A teleswitch or a timer left on a branch with nothing to switch (its last light removed): kept, said here.
+        if c.branches.iter().any(|b| b.device.as_deref().and_then(catalog::device).is_some_and(|d| d.light_only) && !b.has_switchable()) {
+            out.push(warn("device_controls_nothing"));
+        }
         if c.cable == "VOB" && !catalog::laying(&c.laying).is_some_and(|l| l.conduit) {
             out.push(warn("wires_need_conduit"));
         }
@@ -348,13 +353,13 @@ pub fn check(doc: &Document) -> Vec<Finding> {
         if groups.iter().any(|g| double(g) && g.out2.is_empty()) {
             out.push(warn("double_switch_one_point"));
         }
-        // A control followed by no light on its branch switches nothing (a socket or an appliance ends what it
-        // switches).
+        // A control followed by nothing it can switch on its branch (a socket, a plugged appliance or nothing at all
+        // comes next) switches nothing.
         if groups.iter().any(|g| g.out1.is_empty()) {
             out.push(warn("switch_controls_nothing"));
         }
         // A light with no control before it on its branch (3.1.2.2 a asks the switches on the diagram).
-        let switched: Vec<Id> = groups.iter().flat_map(|g| g.lights().copied().collect::<Vec<_>>()).collect();
+        let switched: Vec<Id> = groups.iter().flat_map(|g| g.served().copied().collect::<Vec<_>>()).collect();
         let bare = c.loads().filter(|p| p.is_light() && !switched.contains(&p.id)).count() as u32;
         if bare > 0 {
             out.push(Finding { value: bare, ..warn("light_without_switch") });

@@ -195,7 +195,7 @@ fn default_laying() -> String {
 }
 
 /// One element of a branch (`Branch::items`): a socket, a light, an appliance, or a control (switch, detector…)
-/// drawn on the branch before the lights it switches. It exists once; both views draw it.
+/// drawn on the branch before the lights and appliances it switches. It exists once; both views draw it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Point {
     pub id: Id,
@@ -250,7 +250,7 @@ impl Point {
         self.earth && self.child_safe && !self.waterproof && !self.switched
     }
 
-    /// A switch, a dimmer, a push-button, a motion detector…: it switches the lights after it on its branch.
+    /// A switch, a dimmer, a push-button, a motion detector…: it switches the lights and appliances after it on its branch (`Branch::groups`).
     pub fn is_control(&self) -> bool {
         catalog::kind(&self.kind).is_some_and(|k| k.switch)
     }
@@ -264,7 +264,7 @@ impl Point {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "t", rename_all = "snake_case")]
 pub enum Role {
-    /// A switch or another control: no number of its own, it carries the labels of the lights it switches
+    /// A switch or another control: no number of its own, it carries the labels of what it switches
     /// (3.1.2.1 a).
     Control,
     /// An appliance right after a socket of its branch: plugged into it. No number of its own, not counted as a
@@ -274,8 +274,9 @@ pub enum Role {
     Load,
 }
 
-/// Lights switched together on a branch: a run of controls in series, then the run of lights right after them.
-/// A double switch (E6) puts its first `split` lights on its first output, the others on its second.
+/// What a control switches on a branch: a run of controls in series, then the run of lights and appliances right
+/// after them (`Branch::switchable`). A socket, an appliance plugged into a socket, a passive element or another
+/// control ends it. A double switch (E6) puts its first `split` of them on its first output, the others on its second.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Group {
     pub controls: Vec<Id>,
@@ -284,9 +285,19 @@ pub struct Group {
 }
 
 impl Group {
-    pub fn lights(&self) -> impl Iterator<Item = &Id> {
+    /// What the controls of the group switch, output 1 then output 2.
+    pub fn served(&self) -> impl Iterator<Item = &Id> {
         self.out1.iter().chain(self.out2.iter())
     }
+}
+
+/// Where a group stands on its branch: its controls are `start..controls_end`, what they switch
+/// `controls_end..end`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Span {
+    pub start: usize,
+    pub controls_end: usize,
+    pub end: usize,
 }
 
 /// Most elements on one branch.
@@ -328,47 +339,95 @@ impl Branch {
         out
     }
 
-    /// The groups of lights switched together, in order. A control followed by no light makes a group without
-    /// lights.
-    pub fn groups(&self) -> Vec<Group> {
-        let mut out = Vec::new();
+    /// Whether the element at `i` is switched by the controls before it, given the roles of the branch: a light, or
+    /// a fixed appliance "like a light" (a hood after its switch), never a socket, an appliance plugged into a socket,
+    /// a passive element, a control or a source of energy (panels, inverter: their isolation is 5.3.3.1 a.2, advice of
+    /// the RGIE expert, 20 November 2026).
+    /// Something on the branch that a control (or a teleswitch, a timer) could switch.
+    pub fn has_switchable(&self) -> bool {
+        let roles = self.roles();
+        (0..self.items.len()).any(|i| self.switchable(roles[i], i))
+    }
+
+    fn switchable(&self, role: Role, i: usize) -> bool {
+        role == Role::Load && catalog::kind(&self.items[i].kind).is_some_and(|k| k.light || !(k.socket || k.passive || k.switch || k.source))
+    }
+
+    /// Where each group stands on the branch, in order. A control followed by nothing it can switch makes a group
+    /// that switches nothing.
+    pub fn spans(&self) -> Vec<Span> {
+        let roles = self.roles();
         let n = self.items.len();
+        let mut out = Vec::new();
         let mut i = 0;
         while i < n {
-            if !self.items[i].is_control() {
+            if roles[i] != Role::Control {
                 i += 1;
                 continue;
             }
-            let mut g = Group::default();
-            let mut split: Option<usize> = None;
-            while i < n && self.items[i].is_control() {
-                let p = &self.items[i];
-                if p.kind == "control_double" {
-                    split = Some(p.split.max(1) as usize);
-                }
-                g.controls.push(p.id);
+            let start = i;
+            while i < n && roles[i] == Role::Control {
                 i += 1;
             }
-            let mut lights = Vec::new();
-            while i < n && self.items[i].is_light() {
-                lights.push(self.items[i].id);
+            let controls_end = i;
+            while i < n && self.switchable(roles[i], i) {
                 i += 1;
             }
-            match split {
-                Some(k) if k < lights.len() => {
-                    g.out2 = lights.split_off(k);
-                    g.out1 = lights;
-                }
-                _ => g.out1 = lights,
-            }
-            out.push(g);
+            out.push(Span { start, controls_end, end: i });
         }
         out
     }
 
-    /// The group whose lights include `point`, or whose controls do.
+    /// The groups switched together, in order (`spans`).
+    pub fn groups(&self) -> Vec<Group> {
+        self.spans()
+            .into_iter()
+            .map(|sp| {
+                let controls = &self.items[sp.start..sp.controls_end];
+                let mut served: Vec<Id> = self.items[sp.controls_end..sp.end].iter().map(|p| p.id).collect();
+                let split = controls.iter().find(|p| p.kind == "control_double").map(|p| p.split.max(1) as usize);
+                let out2 = match split {
+                    Some(k) if k < served.len() => served.split_off(k),
+                    _ => vec![],
+                };
+                Group { controls: controls.iter().map(|p| p.id).collect(), out1: served, out2 }
+            })
+            .collect()
+    }
+
+    /// The group whose controls or switched elements include `point`.
     pub fn group_of(&self, point: Id) -> Option<Group> {
-        self.groups().into_iter().find(|g| g.controls.contains(&point) || g.lights().any(|l| *l == point))
+        self.groups().into_iter().find(|g| g.controls.contains(&point) || g.served().any(|l| *l == point))
+    }
+
+    /// The span of the group led by the control `point`: its controls in series and what they switch.
+    pub fn span_of_control(&self, point: Id) -> Option<Span> {
+        let i = self.items.iter().position(|p| p.id == point)?;
+        self.spans().into_iter().find(|sp| (sp.start..sp.controls_end).contains(&i))
+    }
+
+    /// What a switch put at position `at` would switch (the elements of this branch, in order), without changing it:
+    /// shown while a switch is about to be added or dropped there. `at` beyond the end counts as the end.
+    pub fn would_control(&self, at: usize) -> Vec<Id> {
+        // Same answer as inserting a switch and asking `group_of`, without copying the branch: before `at` nothing
+        // changes; the element at `at` follows a switch, so it is no longer plugged into a socket; those after keep
+        // their role.
+        let roles = self.roles();
+        let n = self.items.len();
+        let mut j = at.min(n);
+        while j < n && roles[j] == Role::Control {
+            j += 1;
+        }
+        let mut out = Vec::new();
+        while j < n {
+            let role = if j == at && matches!(roles[j], Role::Plugged { .. }) { Role::Load } else { roles[j] };
+            if !self.switchable(role, j) {
+                break;
+            }
+            out.push(self.items[j].id);
+            j += 1;
+        }
+        out
     }
 
     /// The elements that take a number, in order.
@@ -1116,5 +1175,50 @@ impl Circuit {
     pub fn push_alone(&mut self, p: Point) {
         let id = p.id + 500_000;
         self.branches.push(Branch::new(id, vec![p]));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_switch_controls_a_hood_but_never_a_source_of_energy() {
+        // Advice of the RGIE expert (20 November 2026): panels and an inverter are isolated (5.3.3.1 a.2), not switched.
+        let served = |kinds: &[&str]| {
+            let b = Branch::new(100, kinds.iter().enumerate().map(|(i, k)| Point::new(i as Id + 1, k)).collect());
+            b.groups().into_iter().flat_map(|g| g.served().copied().collect::<Vec<_>>()).collect::<Vec<Id>>()
+        };
+        assert_eq!(served(&["control_switch", "light", "hood"]), [2, 3]);
+        assert_eq!(served(&["control_switch", "solar_panels"]), Vec::<Id>::new());
+        assert_eq!(served(&["control_switch", "light", "inverter", "hood"]), [2], "a source ends the group");
+    }
+
+    #[test]
+    fn what_a_switch_would_control_is_what_it_controls_once_inserted() {
+        // Every branch of up to four elements of these kinds, every place on it.
+        let kinds = ["control_switch", "control_double", "light", "hood", "socket", "oven", "junction_box"];
+        let mut checked = 0;
+        for len in 0..=4u32 {
+            for code in 0..kinds.len().pow(len) {
+                let mut c = code;
+                let items: Vec<Point> = (0..len)
+                    .map(|i| {
+                        let k = kinds[c % kinds.len()];
+                        c /= kinds.len();
+                        Point::new(i + 1, k)
+                    })
+                    .collect();
+                let b = Branch::new(100, items);
+                for at in 0..=b.items.len() {
+                    let mut inserted = b.clone();
+                    inserted.items.insert(at, Point::new(0, "control_switch"));
+                    let expected: Vec<Id> = inserted.group_of(0).map(|g| g.served().copied().collect()).unwrap_or_default();
+                    assert_eq!(b.would_control(at), expected, "{:?} at {at}", b.items.iter().map(|p| p.kind.as_str()).collect::<Vec<_>>());
+                    checked += 1;
+                }
+            }
+        }
+        assert!(checked > 10_000);
     }
 }
