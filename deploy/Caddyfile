@@ -1,7 +1,9 @@
 # Caddy sert deux dossiers de fichiers statiques : le site vitrine et la version web d'Unifil.
 # Rien d'autre ne tourne sur le serveur : ni base de données, ni compte, ni code exécuté (docs/adr/0002-cible-web.md).
 #
-# À remplacer avant usage : `unifil.example` et `app.unifil.example` par les vrais noms de domaine.
+# Noms choisis : `unifil.alexianmoins.be` (site vitrine) et `app-unifil.alexianmoins.be` (version web).
+# Un seul niveau sous alexianmoins.be, pour que Cloudflare puisse les couvrir en mode proxy aussi.
+# Enregistrements DNS en mode « DNS seul » (nuage gris) : Caddy obtient les certificats lui-même.
 # Guide d'installation : deploy/README.md. Vérifier après chaque changement : `caddy validate --config /etc/caddy/Caddyfile`.
 
 (common) {
@@ -17,7 +19,7 @@
 }
 
 # Site vitrine (site/dist).
-unifil.example {
+unifil.alexianmoins.be {
 	import common
 	root * /srv/unifil/site
 
@@ -32,14 +34,10 @@ unifil.example {
 	file_server
 }
 
-www.unifil.example {
-	redir https://unifil.example{uri} permanent
-}
-
 # Version web de l'application (ui/dist).
 # Ce nom est définitif dès la mise en ligne : les projets des utilisateurs vivent dans le `localStorage`
 # de cette adresse exacte. En changer leur fait perdre leur travail.
-app.unifil.example {
+app-unifil.alexianmoins.be {
 	import common
 	root * /srv/unifil/app
 
