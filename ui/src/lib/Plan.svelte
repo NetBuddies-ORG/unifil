@@ -8,7 +8,7 @@
   import { planListOpen, recentKinds, setPlanListOpen } from './prefs';
   import { FileError } from './bridge';
   import { shrink } from './picture';
-  import { placedIs, placedTarget } from './cross';
+  import { placedIs, placedKey, placedTarget } from './cross';
   import type { Command, WallKind, FurnitureChoice, Mount, OpeningKind, Placed, PlanOpening, StairShape, Stroke, Target, ToPlace, View } from './types';
 
   // `floorId` : le niveau affiché, lié à `App.svelte`, qui l'annonce au cœur avec l'écran (docs/adr/0015-vue-par-ecran.md).
@@ -90,7 +90,7 @@
     if (await run({ type: 'remove_floor', floor: floor.id })) { floorId = null; show(next.id); panel = null; }
   }
   const draw = (name: string) => drawings.map[name] ?? drawings.map.appliance ?? '';
-  const same = (a: Placed, b: Placed | null) => !!b && a.t === b.t && (a.t === 'board' ? a.board === (b as { board: number }).board : a.point === (b as { point: number }).point);
+  const same = (a: Placed, b: Placed | null) => !!b && placedKey(a) === placedKey(b);
   const metres = (cm: number) => (cm / 100).toFixed(2).replace('.', ',');
 
   let stage = $state<HTMLDivElement>();
@@ -111,7 +111,7 @@
   let addCircuit = $state<number | null>(null);
   let addQuery = $state('');
   let recent = $state(recentKinds());
-  const ADD_CATEGORIES = ['sockets', 'lighting', 'switches', 'kitchen', 'heating', 'energy', 'other'];
+  const ADD_CATEGORIES = ['sockets', 'lighting', 'switches', 'kitchen', 'heating', 'energy', 'signal', 'other'];
   /** Les circuits qui reçoivent des points, dans l'ordre de leurs lettres : jamais le départ d'un sous-tableau. */
   const pointCircuits = $derived.by(() => {
     const feeds = new Set(view.document.boards.map((b) => b.feed));
@@ -206,8 +206,10 @@
   const selFurniture = $derived(sel?.t === 'furniture' ? plan?.furniture.find((i) => i.id === sel!.id) : undefined);
   const armedEntry = $derived(plan?.to_place.find((e) => same(e.what, armed)));
 
-  // Sélection croisée (docs/adr/0009-plan-de-position.md) : seuls un point et un tableau sont dans les deux vues.
-  const target = $derived(selected && (selected.t === 'point' || selected.t === 'board') ? selected : null);
+  // Sélection croisée (docs/adr/0009-plan-de-position.md) : un point, un tableau, et une dérivation à télérupteur, dont
+  // les boutons-poussoirs sont sur le plan (docs/adr/0025-telerupteur-et-boutons-poussoirs.md).
+  const hasButtons = (branch: number) => view.document.circuits.some((c) => c.branches.some((b) => b.id === branch && b.buttons > 0));
+  const target = $derived(selected && (selected.t === 'point' || selected.t === 'board' || (selected.t === 'branch' && hasButtons(selected.id))) ? selected : null);
   /** Les autres niveaux qui portent un symbole de l'élément choisi. */
   const elsewhere = $derived(target ? floors.filter((f) => f.id !== floor?.id && f.placements.some((p) => placedIs(p.what, target))) : []);
   const hereCount = $derived(target && plan ? plan.items.filter((i) => placedIs(i.what, target)).length : 0);
@@ -215,6 +217,7 @@
   const targetInfo = $derived.by(() => {
     if (!target) return null;
     if (target.t === 'board') return view.document.boards.some((b) => b.id === target.id) ? { name: 'plan.board', label: view.labels.boards[String(target.id)] ?? '' } : null;
+    if (target.t === 'branch') return hasButtons(target.id) ? { name: 'kind.control_pushbutton', label: view.labels.branches[String(target.id)] ?? '' } : null;
     const p = view.document.circuits.flatMap((c) => c.branches.flatMap((b) => b.items)).find((x) => x.id === target.id);
     return p ? { name: 'kind.' + p.kind, label: view.labels.points[String(target.id)] ?? '' } : null;
   });
@@ -739,11 +742,11 @@
               <svg class="chev" class:open={open === 'place'} viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>{t('plan.toPlace')}<span class="count">{plan?.to_place.length ?? 0}</span>
             </button>
             {#if open === 'place' && plan}
-              {#each plan.to_place as entry (entry.what.t + ('point' in entry.what ? entry.what.point : ''))}
+              {#each plan.to_place as entry (placedKey(entry.what))}
                 <button class="row" class:on={same(entry.what, armed)} aria-pressed={same(entry.what, armed)} onclick={() => arm(entry)}
                   onpointerdown={(e) => { if (e.button === 0) drag = { t: 'list', what: entry.what, drawing: entry.drawing, mount: entry.mount, x0: e.clientX, y0: e.clientY, sx: e.clientX, sy: e.clientY, active: false }; }}>
                   <svg viewBox="0 0 40 40" aria-hidden="true"><g class="sy">{@html draw(entry.drawing)}</g></svg>
-                  <span class="what">{#if entry.label}<b>{entry.label}</b>{/if}{t(entry.name)}</span>
+                  <span class="what">{#if entry.label}<b>{entry.label}</b>{/if}{t(entry.name)}{#if entry.note}<small class="rownote">{entry.note}</small>{/if}</span>
                   {#if entry.total > 1}<span class="left">{t('plan.left', { n: entry.remaining, total: entry.total })}</span>{/if}
                 </button>
               {:else}
@@ -940,6 +943,8 @@
               {#if item.label}<text class="label" x={p.x + size * item.label_at[0]} y={p.y + size * item.label_at[1] + Math.max(18, px(12)) * 0.35} font-size={Math.max(18, px(12))} text-anchor={item.label_anchor}>{item.label}</text>{/if}
               <!-- Le mot écrit sous un symbole emprunté à un autre élément (« spot » sous un point lumineux), comme sur la feuille. -->
               {#if item.mention}<text class="mention" x={p.x} y={p.y + size / 2 + Math.max(16, px(10))} font-size={Math.max(16, px(10))} text-anchor="middle">{t(item.mention)}</text>{/if}
+              <!-- La note libre de l'élément (`Point.note`), en texte, sous le symbole, d'un trait discret ; sous la mention et sous le repère quand celui-ci est dessous. -->
+              {#if item.note}<text class="notetext" x={p.x} y={p.y + size / 2 + Math.max(16, px(10)) * ((item.mention ? 2.1 : 1) + (item.label && item.label_at[1] > 0.2 ? 1.15 : 0))} font-size={Math.max(16, px(10))} text-anchor="middle">{item.note}</text>{/if}
             </g>
           {/each}
 
@@ -1015,6 +1020,7 @@
             {#if selItem}
               {@const of = placedTarget(selItem.what)}
               <h2>{t(selItem.name)}{#if selItem.label}<span>{selItem.label}</span>{/if}</h2>
+              {#if selItem.note}<p class="itemnote">{selItem.note}</p>{/if}
               <button class="plain" onclick={() => onshow(of)}>{t('cross.showInSchema')}</button>
               {#if hereCount > 1}<p>{t('cross.hereN', { n: hereCount })}</p>{/if}
               {@render alsoOn(t('cross.alsoOn'))}
@@ -1282,6 +1288,9 @@
   .also { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
   .also .link { min-height: 0; padding: 0; border: 0; background: transparent; color: var(--accent); font-size: 13px; font-weight: 600; text-decoration: underline; }
   .label { fill: #1b2330; font-family: var(--font); font-weight: 650; font-variant-numeric: tabular-nums; pointer-events: none; }
+  .notetext { fill: #5d6878; font-family: var(--font); font-style: italic; pointer-events: none; }
+  .rownote { display: block; font-size: 13px; font-weight: 400; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .itemnote { margin: 0 0 8px; font-style: italic; color: var(--text-2); }
   .mention { fill: #1b2330; font-family: var(--font); font-weight: 450; pointer-events: none; }
   .ghost { opacity: .45; pointer-events: none; }
   .handle { fill: #fff; stroke: var(--accent); cursor: move; }

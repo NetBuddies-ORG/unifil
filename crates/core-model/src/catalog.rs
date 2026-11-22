@@ -26,7 +26,7 @@ pub struct Kind {
     pub charger: bool,
     /// Not an appliance (junction box, data outlet): never counted on a circuit.
     pub passive: bool,
-    /// A control (family E): a switch, a dimmer, a push-button, a motion detector. It switches the lights and appliances after it
+    /// A control (family E): a switch, a dimmer, a motion detector. It switches the lights and appliances after it
     /// on its branch (`Branch::groups`), takes no number and never counts as a point.
     pub switch: bool,
     /// A source of energy (panels, inverter): never switched by a control of its branch. Cutting it off is the
@@ -44,6 +44,14 @@ pub const KINDS: &[Kind] = &[
     Kind { light: true, ..k("light", "lighting", Some("G1")) },
     Kind { light: true, ..k("wall_light", "lighting", Some("G2")) },
     Kind { light: true, ..k("fluorescent", "lighting", Some("G3")) },
+    Kind { light: true, ..k("fluorescent_triple", "lighting", Some("G4")) },
+    // An LED strip is one element that counts as one lamp; it is not in table 2.23 (legend).
+    Kind { light: true, ..k("led_strip", "lighting", None) },
+    Kind { light: true, ..k("floodlight", "lighting", Some("G5")) },
+    Kind { light: true, ..k("floodlight_narrow", "lighting", Some("G6")) },
+    Kind { light: true, ..k("floodlight_wide", "lighting", Some("G7")) },
+    Kind { light: true, ..k("emergency_light", "lighting", Some("G9")) },
+    Kind { light: true, ..k("emergency_block", "lighting", Some("G10")) },
     // A spot is a light point (G1) with the word "spot" written by it (`mention`), not a projector (G5 to G7).
     Kind { light: true, ..k("spot", "lighting", Some("G1")) },
     Kind { dedicated: true, water: true, ..k("washing_machine", "kitchen", Some("G29")) },
@@ -54,16 +62,41 @@ pub const KINDS: &[Kind] = &[
     Kind { fixed: true, ..k("hood", "kitchen", None) },
     Kind { fixed: true, ..k("fridge", "kitchen", Some("G32")) },
     Kind { fixed: true, ..k("microwave", "kitchen", Some("G27")) },
+    Kind { fixed: true, ..k("freezer", "kitchen", Some("G33")) },
     Kind { fixed: true, high_power: true, ..k("boiler", "heating", Some("G24")) },
     Kind { fixed: true, high_power: true, ..k("water_heater", "heating", Some("G23")) },
     Kind { fixed: true, heating: true, ..k("heater", "heating", Some("G20")) },
+    Kind { fixed: true, heating: true, ..k("storage_heater", "heating", Some("G21")) },
+    Kind { fixed: true, heating: true, ..k("storage_heater_fan", "heating", Some("G22")) },
     // Whether a heat pump is "fixed electric heating" in the sense of 5.2.1.2 is not settled (docs/01 §7).
     Kind { fixed: true, high_power: true, ..k("heat_pump", "heating", None) },
     Kind { dedicated: true, charger: true, ..k("charger", "energy", Some("G35")) },
     Kind { source: true, ..k("solar_panels", "energy", Some("H2")) },
     Kind { source: true, ..k("inverter", "energy", Some("H4")) },
+    // A transformer or a power supply (H1): one point of its circuit, which counts for what stands behind it
+    // (`Role::Behind`). `fixed`: it counts as one socket in a mixed circuit, like any fixed appliance.
+    Kind { fixed: true, ..k("transformer", "energy", Some("H1")) },
+    // Not in table 2.23, but 3.1.2.2 a names the battery among the sources (legend).
+    Kind { source: true, ..k("battery", "energy", None) },
+    // Low current and signalling: never counted among the points of a circuit (passive). Without an official
+    // symbol, the legend explains the drawing.
+    Kind { passive: true, ..k("bell", "signal", Some("G12")) },
+    Kind { passive: true, ..k("buzzer", "signal", Some("G13")) },
+    Kind { passive: true, ..k("horn", "signal", Some("G14")) },
+    Kind { passive: true, ..k("siren", "signal", Some("G15")) },
+    Kind { passive: true, ..k("clock", "signal", Some("G16")) },
+    Kind { passive: true, ..k("master_clock", "signal", Some("G17")) },
+    Kind { passive: true, ..k("door_strike", "signal", Some("G18")) },
+    Kind { passive: true, ..k("tv_socket", "signal", None) },
+    Kind { passive: true, ..k("speaker", "signal", None) },
+    Kind { passive: true, ..k("intercom", "signal", None) },
+    Kind { passive: true, ..k("smoke_detector", "signal", None) },
+    Kind { passive: true, ..k("alarm", "signal", None) },
+    Kind { passive: true, ..k("alarm_panel", "signal", None) },
     Kind { fixed: true, ..k("fan", "other", Some("G19")) },
     Kind { fixed: true, high_power: true, ..k("motor", "other", Some("G34")) },
+    Kind { fixed: true, ..k("pump", "other", None) },
+    Kind { fixed: true, ..k("valve", "other", None) },
     Kind { passive: true, ..k("junction_box", "other", Some("B4")) },
     Kind { fixed: true, high_power: true, ..k("appliance", "other", Some("G25")) },
     // Controls (family E). The key is also the name of the drawing. A two-way switch (E7) is the whole chain:
@@ -73,7 +106,6 @@ pub const KINDS: &[Kind] = &[
     Kind { switch: true, ..k("control_double", "switches", Some("E6")) },
     Kind { switch: true, ..k("control_two_way", "switches", Some("E7")) },
     Kind { switch: true, ..k("control_dimmer", "switches", Some("E10")) },
-    Kind { switch: true, ..k("control_pushbutton", "switches", Some("E13")) },
     Kind { switch: true, ..k("control_detector", "switches", Some("E21")) },
 ];
 
@@ -96,7 +128,8 @@ pub fn control_symbols(kind: &str) -> u32 {
 pub struct Device {
     pub key: &'static str,
     pub official: Option<&'static str>,
-    /// Only makes sense on a light, and is driven by push-buttons.
+    /// Drives lights (and what a switch could switch) on its branch: a teleswitch, which has push-buttons
+    /// (`Branch::buttons`), or a timer.
     pub light_only: bool,
 }
 
@@ -155,6 +188,15 @@ mod tests {
         for (i, a) in KINDS.iter().enumerate() {
             assert!(KINDS.iter().skip(i + 1).all(|b| b.key != a.key), "duplicate key {}", a.key);
         }
+    }
+
+    #[test]
+    fn kinds_without_an_official_symbol_are_the_ones_of_the_legend() {
+        let none: Vec<&str> = KINDS.iter().filter(|k| k.official.is_none()).map(|k| k.key).collect();
+        for key in ["led_strip", "battery", "tv_socket", "speaker", "intercom", "smoke_detector", "alarm", "alarm_panel", "pump", "valve", "hood", "heat_pump"] {
+            assert!(none.contains(&key), "{key}");
+        }
+        assert!(KINDS.iter().filter(|k| k.category == "signal").all(|k| k.passive), "signalling is never counted");
     }
 
     #[test]

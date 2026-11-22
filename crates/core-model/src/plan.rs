@@ -143,6 +143,8 @@ pub fn mount(doc: &Document, what: Placed) -> Option<Mount> {
         // From the face of the wall: the distances from the axis of a 15 cm wall, as before format 14, less 7.5 cm.
         Placed::Board { .. } => (0, 13),
         Placed::Intermediate { .. } => return kind_mount("control_two_way"),
+        // A push-button of a teleswitch hangs on the wall like a switch.
+        Placed::Button { .. } => return kind_mount("control_switch"),
         Placed::Point { point } => return kind_mount(&doc.point(point)?.kind),
     };
     Some(Mount { turn, offset_cm })
@@ -182,6 +184,7 @@ pub fn wanted(doc: &Document, what: Placed) -> u32 {
         Placed::Board { board } => u32::from(doc.board(board).is_some()),
         Placed::Point { point } => doc.point(point).filter(|p| catalog::kind(&p.kind).is_some()).map_or(0, |p| if p.is_control() { catalog::control_symbols(&p.kind) } else { p.quantity }),
         Placed::Intermediate { point } => doc.point(point).filter(|p| p.kind == "control_two_way").map_or(0, |p| p.intermediates as u32),
+        Placed::Button { branch } => doc.branch(branch).filter(|b| b.has_teleswitch()).map_or(0, |b| b.buttons as u32),
     }
 }
 
@@ -281,6 +284,10 @@ pub struct ItemView {
     /// Text key of a word written by the symbol (`catalog::mention`): "spot".
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mention: Option<&'static str>,
+    /// The free note of the point (`Point::note`), plain text; absent when empty. Written under the label on the
+    /// printed plan.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub note: String,
     /// Where the label is written, from the centre, in symbol sizes, and how it is anchored there
     /// (`start`, `middle`, `end`): away from the wall for what hangs on one.
     pub label_at: [f32; 2],
@@ -648,6 +655,9 @@ pub struct ToPlace {
     /// Text key of a word written by the symbol (`catalog::mention`): "spot".
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mention: Option<&'static str>,
+    /// The free note of the point; absent when empty.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub note: String,
     pub remaining: u32,
     pub total: u32,
     pub mount: Option<Mount>,
@@ -700,6 +710,7 @@ fn drawing(doc: &Document, what: Placed) -> (String, String) {
             None => (String::from("appliance"), String::from("kind.appliance")),
         },
         Placed::Intermediate { .. } => (String::from("control_intermediate"), String::from("kind.control_intermediate")),
+        Placed::Button { .. } => (String::from("control_pushbutton"), String::from("kind.control_pushbutton")),
     }
 }
 
@@ -710,18 +721,31 @@ fn mention(doc: &Document, what: Placed) -> Option<&'static str> {
     }
 }
 
+/// The note of the point a symbol stands for; empty for the board, the intermediates and the push-buttons.
+fn note(doc: &Document, what: Placed) -> String {
+    match what {
+        Placed::Point { point } => doc.point(point).map(|p| p.note.clone()).unwrap_or_default(),
+        _ => String::new(),
+    }
+}
+
 fn label(labels: &Labels, what: Placed) -> String {
     match what {
         Placed::Board { board } => labels.boards.get(&board).cloned().unwrap_or_default(),
         Placed::Point { point } | Placed::Intermediate { point } => labels.points.get(&point).cloned().unwrap_or_default(),
+        Placed::Button { branch } => labels.branches.get(&branch).cloned().unwrap_or_default(),
     }
 }
 
 /// Everything the installation puts on the plan, in the order of the single-line diagram, the boards first.
 pub fn everything(doc: &Document) -> Vec<Placed> {
     let mut out: Vec<Placed> = doc.ordered_boards().iter().map(|b| Placed::Board { board: b.id }).collect();
-    for c in doc.ordered_circuits() {
-        for p in c.items() {
+    for b in doc.ordered_circuits().into_iter().flat_map(|c| c.branches.iter()) {
+        // The push-buttons of its teleswitch first: the teleswitch heads the branch.
+        if wanted(doc, Placed::Button { branch: b.id }) > 0 {
+            out.push(Placed::Button { branch: b.id });
+        }
+        for p in &b.items {
             out.push(Placed::Point { point: p.id });
             if wanted(doc, Placed::Intermediate { point: p.id }) > 0 {
                 out.push(Placed::Intermediate { point: p.id });
@@ -808,7 +832,7 @@ pub fn scene(doc: &Document, labels: &Labels, floor: &Floor) -> PlanScene {
             let (drawing, name) = drawing(doc, p.what);
             let mount = mount(doc, p.what);
             let (label_at, label_anchor) = label_place(mount, p.angle);
-            ItemView { id: p.id, what: p.what, x: p.x, y: p.y, drawing, label: label(labels, p.what), name, angle: p.angle, mount, mention: mention(doc, p.what), label_at, label_anchor }
+            ItemView { id: p.id, what: p.what, x: p.x, y: p.y, drawing, label: label(labels, p.what), name, angle: p.angle, mount, mention: mention(doc, p.what), note: note(doc, p.what), label_at, label_anchor }
         })
         .collect();
     let to_place: Vec<ToPlace> = everything(doc)
@@ -817,7 +841,7 @@ pub fn scene(doc: &Document, labels: &Labels, floor: &Floor) -> PlanScene {
             let total = wanted(doc, what);
             let remaining = total.saturating_sub(placed(doc, what));
             let (drawing, name) = drawing(doc, what);
-            (remaining > 0).then(|| ToPlace { what, drawing, label: label(labels, what), name, mention: mention(doc, what), remaining, total, mount: mount(doc, what) })
+            (remaining > 0).then(|| ToPlace { what, drawing, label: label(labels, what), name, mention: mention(doc, what), note: note(doc, what), remaining, total, mount: mount(doc, what) })
         })
         .collect();
     PlanScene {
@@ -931,6 +955,21 @@ mod tests {
         assert!(catalog::KINDS.iter().filter(|k| k.switch).all(|k| s.kind_mounts.contains_key(k.key)));
         // Refused on the feed of a sub-board, like any other point.
         assert_eq!(apply(&mut doc, &Command::AddPointOnPlan { circuit: 9_999, kind: "control_switch".into(), floor, x: 400, y: 150, angle: 0 }).unwrap_err(), CoreError::UnknownCircuit);
+    }
+
+    #[test]
+    fn the_note_of_a_point_goes_with_each_of_its_symbols_and_with_what_is_left_to_place() {
+        let (mut doc, p, floor) = doc_with_light();
+        apply(&mut doc, &Command::SetNote { point: p, note: "salon".into() }).unwrap();
+        apply(&mut doc, &Command::SetQuantity { point: p, quantity: 2 }).unwrap();
+        apply(&mut doc, &Command::Place { floor, what: Placed::Point { point: p }, x: 100, y: 100, angle: 0 }).unwrap();
+        let labels = crate::labels::compute(&doc);
+        let s = scene(&doc, &labels, &doc.floors[0]);
+        assert_eq!((s.items[0].note.as_str(), s.to_place.iter().find(|t| t.what == Placed::Point { point: p }).map(|t| (t.note.as_str(), t.remaining))), ("salon", Some(("salon", 1))));
+        // What has no note says nothing, and the board, the buttons and the intermediates have none.
+        assert!(s.to_place.iter().filter(|t| t.what != Placed::Point { point: p }).all(|t| t.note.is_empty()));
+        let json = serde_json::to_string(&s.to_place.iter().find(|t| t.what == Placed::Point { point: switch(&doc) }).unwrap()).unwrap();
+        assert!(!json.contains("note"), "{json}");
     }
 
     #[test]

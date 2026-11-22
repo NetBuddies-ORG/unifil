@@ -117,6 +117,8 @@ pub const REFERENCE: Reference = Reference {
 /// An entry that was not read in the official text stays `verified: false` and says so on screen; the summaries
 /// (`change.*` texts) only say what was read.
 pub const CHANGES: &[Change] = &[
+    Change { key: "unifil_transformer_note", kind: "unifil", date: "2026-11-22", in_force: None, reference: "3.1.2.1 a, 3.1.2.2 a, tableau 2.23 H", source: "Unifil", url: "", verified: true, rule: None },
+    Change { key: "unifil_teleswitch_buttons", kind: "unifil", date: "2026-11-22", in_force: None, reference: "3.1.2.2 a, 3.1.2.3 a, tableau 2.23 E", source: "Unifil", url: "", verified: true, rule: None },
     Change { key: "unifil_controlled_appliances", kind: "unifil", date: "2026-11-20", in_force: None, reference: "5.3.3.1 a.2, 5.3.3.2 d, tableau 2.23 E", source: "Unifil", url: "", verified: true, rule: None },
     Change { key: "unifil_branches", kind: "unifil", date: "2026-11-17", in_force: None, reference: "3.1.2.1 a, 3.1.2.2 a, 5.3.5.2 b, tableau 2.23 E", source: "Unifil", url: "", verified: true, rule: None },
     Change { key: "unifil_address", kind: "unifil", date: "2026-11-11", in_force: None, reference: "3.1.2.1 a", source: "Unifil", url: "", verified: true, rule: Some("title_block") },
@@ -215,10 +217,10 @@ fn kinds(c: &Circuit) -> impl Iterator<Item = &'static Kind> + '_ {
 }
 
 /// Points that draw current, one per number: sockets, lights, appliances. Junction boxes and data outlets never
-/// count; neither do controls (a light with its switch is one point) nor an appliance plugged into a socket (the
-/// socket counts).
+/// count; neither do controls (a light with its switch is one point), an appliance plugged into a socket (the
+/// socket counts) nor what stands behind a transformer (the transformer counts, `Role::Behind`).
 fn loads(c: &Circuit) -> impl Iterator<Item = (&Point, &'static Kind)> + '_ {
-    c.loads().filter_map(|p| catalog::kind(&p.kind).map(|k| (p, k))).filter(|(_, k)| !k.passive)
+    c.counted().filter_map(|p| catalog::kind(&p.kind).map(|k| (p, k))).filter(|(_, k)| !k.passive)
 }
 
 pub fn check(doc: &Document) -> Vec<Finding> {
@@ -337,9 +339,6 @@ pub fn check(doc: &Document) -> Vec<Finding> {
     // Consistency checks of the drawing. They are not RGIE rules: no article, `verified: false`, shown as warnings.
     for c in &doc.circuits {
         let warn = |code: &'static str| Finding { severity: Severity::Warning, code, reference: "", verified: false, circuit: Some(c.id), differential: None, value: 0, limit: 0 };
-        if c.branches.iter().any(|b| b.device.as_deref().and_then(catalog::device).is_some_and(|d| d.light_only) && !b.items.iter().any(|p| p.kind == "control_pushbutton")) {
-            out.push(warn("device_needs_pushbuttons"));
-        }
         // A teleswitch or a timer left on a branch with nothing to switch (its last light removed): kept, said here.
         if c.branches.iter().any(|b| b.device.as_deref().and_then(catalog::device).is_some_and(|d| d.light_only) && !b.has_switchable()) {
             out.push(warn("device_controls_nothing"));
@@ -359,7 +358,11 @@ pub fn check(doc: &Document) -> Vec<Finding> {
             out.push(warn("switch_controls_nothing"));
         }
         // A light with no control before it on its branch (3.1.2.2 a asks the switches on the diagram).
-        let switched: Vec<Id> = groups.iter().flat_map(|g| g.served().copied().collect::<Vec<_>>()).collect();
+        let mut switched: Vec<Id> = groups.iter().flat_map(|g| g.served().copied().collect::<Vec<_>>()).collect();
+        // A teleswitch or a timer drives the lights of its branch from the board.
+        for b in c.branches.iter().filter(|b| b.device.as_deref().and_then(catalog::device).is_some_and(|d| d.light_only)) {
+            switched.extend(b.driven());
+        }
         let bare = c.loads().filter(|p| p.is_light() && !switched.contains(&p.id)).count() as u32;
         if bare > 0 {
             out.push(Finding { value: bare, ..warn("light_without_switch") });
@@ -467,6 +470,16 @@ mod tests {
 
     fn found(doc: &Document, code: &str) -> Option<(Severity, u32)> {
         check(doc).into_iter().find(|f| f.code == code).map(|f| (f.severity, f.value))
+    }
+
+    #[test]
+    fn signalling_is_never_counted_among_the_eight_points() {
+        let signals: Vec<&str> = catalog::KINDS.iter().filter(|k| k.category == "signal").map(|k| k.key).collect();
+        assert!(signals.len() >= 13);
+        for key in signals {
+            assert_eq!(found(&doc(&[&[("socket", 8), (key, 1)]]), "too_many_sockets"), None, "{key}");
+        }
+        assert_eq!(found(&doc(&[&[("socket", 8), ("fridge", 1)]]), "too_many_sockets"), Some((Severity::Error, 9)));
     }
 
     #[test]

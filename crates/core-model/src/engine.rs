@@ -576,7 +576,9 @@ mod tests {
         // A control, more often than not, for the commands that move a group.
         let controls: Vec<Id> = doc.circuits.iter().flat_map(|c| c.items().filter(|p| p.is_control()).map(|p| p.id)).collect();
         let control = if rng.below(4) == 0 { point } else { rng.pick(&controls).unwrap_or(point) };
-        match rng.below(23) {
+        let notes = ["", "salon", "  lave-linge  ", "x\ny", "é", "<b>"];
+        let note = String::from(rng.pick(&notes).unwrap_or(""));
+        match rng.below(27) {
             0 => Command::AddCircuit { differential: doc.differentials[1].id },
             1 => Command::AddBranch { circuit, kind },
             2 => Command::InsertBranch { circuit, kind, at },
@@ -592,10 +594,13 @@ mod tests {
             14 => Command::SetIntermediates { point, intermediates: rng.below(6) as u8 },
             15 => Command::SetSplit { point, split: rng.below(4) as u8 },
             16 => Command::SetQuantity { point, quantity: rng.below(4) as u32 },
-            17 => Command::SetDevice { branch, device: rng.pick(&[None, Some("teleswitch"), Some("contactor")]).flatten().map(String::from) },
+            17 => Command::SetDevice { branch, device: rng.pick(&[None, Some("teleswitch"), Some("timer"), Some("contactor")]).flatten().map(String::from) },
+            22 => Command::SetButtons { branch, buttons: rng.below(12) as u8 },
+            23 | 24 => Command::SetNote { point, note },
+            25 => Command::SetTransformer { point, volts_in: [0, 230, 1_001][rng.below(3)], volts_out: [12, 24, 0][rng.below(3)], power_w: [60, 20_001, 150][rng.below(3)] },
             19 | 20 => Command::MoveGroup { point: control, branch, at },
             21 => Command::DetachGroup { point: control, circuit, at },
-            18 => Command::Place { floor, what: if rng.below(3) == 0 { Placed::Intermediate { point } } else { Placed::Point { point } }, x: 100 + at as i32 * 50, y: 100, angle: 0 },
+            18 => Command::Place { floor, what: match rng.below(4) { 0 => Placed::Intermediate { point }, 1 => Placed::Button { branch }, _ => Placed::Point { point } }, x: 100 + at as i32 * 50, y: 100, angle: 0 },
             _ => Command::DuplicateCircuit { circuit },
         }
     }
@@ -630,7 +635,7 @@ mod tests {
                 }
             }
         }
-        // Enough commands went through for the test to say something (measured on 20 November 2026: 1 170 of 3 200).
+        // Enough commands went through for the test to say something (measured on 22 November 2026: 1 181 of 3 200).
         assert!(done > 800, "only {done} commands applied");
     }
 
@@ -849,19 +854,22 @@ mod tests {
     }
 
     #[test]
-    fn a_teleswitch_on_a_branch_is_driven_by_pushbuttons() {
+    fn a_teleswitch_brings_its_push_buttons_to_place_and_undoes_in_one_step() {
         let mut e = engine();
         let c = add_circuit(&mut e);
-        e.handle(Request::Apply { command: Command::AddBranch { circuit: c, kind: "control_pushbutton".into() } }).unwrap();
+        e.handle(Request::Apply { command: Command::AddBranch { circuit: c, kind: "light".into() } }).unwrap();
         let branch = e.document().circuits[0].branches[0].id;
-        e.handle(Request::Apply { command: Command::AddItem { branch, kind: "light".into() } }).unwrap();
+        let before = e.document().clone();
         e.handle(Request::Apply { command: Command::SetDevice { branch, device: Some("teleswitch".into()) } }).unwrap();
-        assert!(!e.view().findings.iter().any(|x| x.code == "device_needs_pushbuttons"));
-        // A plain switch instead: the drawing is inconsistent and says so, without citing the RGIE.
-        let p = e.document().circuits[0].points()[0].id;
-        e.handle(Request::Apply { command: Command::SetSwitchKind { point: p, kind: "control_switch".into() } }).unwrap();
-        let f = e.view().findings;
-        assert!(f.iter().any(|x| x.code == "device_needs_pushbuttons" && x.reference.is_empty() && !x.verified));
+        assert_eq!(e.document().circuits[0].branches[0].buttons, 2, "a corridor with two entrances");
+        show(&mut e, Screen::Plan);
+        let to_place = e.view().plans[0].to_place.iter().find(|t| t.what == Placed::Button { branch }).cloned().unwrap();
+        assert_eq!((to_place.remaining, to_place.label.as_str(), to_place.drawing.as_str()), (2, "A", "control_pushbutton"));
+        e.handle(Request::Apply { command: Command::SetButtons { branch, buttons: 3 } }).unwrap();
+        assert!(!e.view().findings.iter().any(|x| x.code == "device_needs_pushbuttons"), "the advice is gone");
+        e.handle(Request::Undo).unwrap();
+        e.handle(Request::Undo).unwrap();
+        assert_eq!(e.document(), &before);
     }
 
     #[test]

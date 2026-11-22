@@ -15,7 +15,7 @@
     oncollapse: () => void;
   } = $props();
 
-  const CATEGORIES = ['protection', 'sockets', 'lighting', 'switches', 'kitchen', 'heating', 'energy', 'board', 'other'];
+  const CATEGORIES = ['protection', 'sockets', 'lighting', 'switches', 'kitchen', 'heating', 'energy', 'signal', 'board', 'other'];
   let query = $state('');
   /** La famille affichée : toujours une, jamais toutes repliées. */
   let open = $state('sockets');
@@ -93,7 +93,8 @@
   .item { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 40px; padding: 2px 8px; border-color: transparent; border-radius: var(--radius); background: transparent; font-weight: 400; text-align: left; cursor: grab; user-select: none; touch-action: none; }
   .item:hover { background: rgba(12, 13, 16, .055); border-color: transparent; }
   .item svg { width: 28px; height: 28px; flex: none; }
-  .item span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* Deux lignes au plus : les noms longs (projecteurs, chauffage à accumulation) restent distincts. */
+  .item span { min-width: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; line-height: 1.25; }
   .sy { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   .sy :global(.fill) { fill: currentColor; }
   .sy :global(text) { fill: currentColor; stroke: none; font-family: var(--font); }

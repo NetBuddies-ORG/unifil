@@ -16,7 +16,7 @@ const Y_BUS_HEAD: f32 = 95.0;
 const Y_BUS_CHILD: f32 = 150.0;
 const Y_BREAKER: f32 = 162.0;
 const Y_POINTS: f32 = 318.0;
-/// Pitch between two points of a circuit: leaves room for the "x3" of a pushbutton under its symbol.
+/// Pitch between two branches of a circuit: leaves room for the labels written under switches.
 const ROW_H: f32 = 60.0;
 /// Width taken on a branch by one switch symbol (drawn at `CONTROL_SCALE`).
 const CONTROL_W: f32 = 24.0;
@@ -150,22 +150,6 @@ pub struct Plus {
 const PREVIEW_STEP: f32 = 32.0;
 /// Where a new, empty circuit's wire ends: above its cable name.
 const PREVIEW_BOTTOM: f32 = Y_POINTS - 34.0;
-
-/// A dashed rectangle made of short wires, which the screen, the PDF and the thumbnail all draw as they are.
-fn dashed_rect(s: &mut Scene, x1: f32, y1: f32, x2: f32, y2: f32) {
-    const DASH: f32 = 5.0;
-    const GAP: f32 = 3.5;
-    for (ax, ay, bx, by) in [(x1, y1, x2, y1), (x2, y1, x2, y2), (x2, y2, x1, y2), (x1, y2, x1, y1)] {
-        let len = (bx - ax).abs() + (by - ay).abs();
-        let (dx, dy) = ((bx - ax) / len, (by - ay) / len);
-        let mut t = 0.0;
-        while t < len {
-            let e = (t + DASH).min(len);
-            s.lines.push(Line { x1: ax + dx * t, y1: ay + dy * t, x2: ax + dx * e, y2: ay + dy * e, class: "wire" });
-            t += DASH + GAP;
-        }
-    }
-}
 
 fn ghost(x1: f32, y1: f32, x2: f32, y2: f32) -> Line {
     Line { x1, y1, x2, y2, class: "ghost" }
@@ -359,7 +343,7 @@ fn control_span(n: usize) -> f32 {
 /// frame (7 to 33 in its 40 box).
 fn load_attach(kind: &str) -> (f32, f32) {
     match kind {
-        "light" | "spot" => (20.0 * SYM_SCALE, 20.0 * SYM_SCALE),
+        "light" | "spot" | "emergency_light" => (20.0 * SYM_SCALE, 20.0 * SYM_SCALE),
         _ => (7.0 * SYM_SCALE, 33.0 * SYM_SCALE),
     }
 }
@@ -379,7 +363,20 @@ fn control_cy(key: &str) -> f32 {
 struct ItemGeo {
     x: f32,
     w: f32,
+    /// How far the element reaches to the right with what is written under it (`under_w`): at least `w`. The next
+    /// element starts after it, so that two notes never overlap.
+    reach: f32,
     row: usize,
+}
+
+/// Lines written under an element: the values of a transformer, at `UNDER_VALUES`, and its note, at `UNDER_NOTE`,
+/// both from its left edge, below the symbol and clear of the branch under it (symbols start 43 below at the soonest).
+const UNDER_VALUES: f32 = 28.0;
+const UNDER_NOTE: f32 = 39.0;
+
+/// Width of what is written under an element.
+fn under_w(p: &Point) -> f32 {
+    [p.transformer_text(), Some(p.note.clone())].into_iter().flatten().map(|t| text_w(&t)).fold(0.0, f32::max)
 }
 
 /// The elements of a branch one after the other. The lights on the second output of a double switch go on a second
@@ -399,8 +396,9 @@ fn branch_geo(b: &Branch) -> (Vec<ItemGeo>, usize) {
         if row == 1 && cursor[1] == 0.0 {
             cursor[1] = cursor[0];
         }
-        out.push(ItemGeo { x: cursor[row], w, row });
-        cursor[row] += w + ITEM_GAP;
+        let reach = w.max(under_w(p));
+        out.push(ItemGeo { x: cursor[row], w, reach, row });
+        cursor[row] += reach + ITEM_GAP;
         if p.kind == "control_double" {
             cursor[1] = cursor[0];
         }
@@ -414,9 +412,25 @@ fn circuit_rows(c: &Circuit) -> usize {
     c.branches.iter().map(|b| branch_geo(b).1).sum()
 }
 
+/// Push-buttons of a teleswitch: drawn at this scale (E13 is a circle of 12 in its 40 box), this far apart. At 0.4
+/// and 11 apart they nearly touched on paper (1.7 mm circles, 0.2 mm apart, seen on 22 November 2026): now about
+/// 2 mm circles, 1.4 mm apart, so that three buttons read as three.
+const BUTTON_SCALE: f32 = 0.5;
+const BUTTON_PITCH: f32 = 20.0;
+/// Middle of the teleswitch drawn on a branch, from the circuit's wire; the top of its box above the branch.
+const DEVICE_MID: f32 = 15.0;
+const DEVICE_TOP: f32 = 6.0;
+/// The line the push-buttons stand on, above the branch: clear of the texts of the branch above.
+const BUTTON_BUS: f32 = 22.0;
+
+/// Right end of the push-buttons of a teleswitch, from the circuit's wire; 0 without any.
+fn buttons_end(b: &Branch) -> f32 {
+    if b.has_teleswitch() && b.buttons > 0 { DEVICE_MID + (b.buttons - 1) as f32 * BUTTON_PITCH + 20.0 * BUTTON_SCALE } else { 0.0 }
+}
+
 /// Right end of a branch's drawing, from the circuit's wire.
 fn branch_end(b: &Branch) -> f32 {
-    branch_geo(b).0.iter().map(|g| g.x + g.w).fold(BRANCH_START + SYM_W, f32::max)
+    branch_geo(b).0.iter().map(|g| g.x + g.reach).fold(BRANCH_START + SYM_W, f32::max).max(buttons_end(b))
 }
 
 fn span_of(p: &Point) -> (u32, f32, f32) {
@@ -566,9 +580,7 @@ struct SupplyGeo {
 /// The operator's part, left of the supply cable, in a dashed frame: the street cable, the operator's breaker (a
 /// contact on the line, its texts under it) and the meter. The line comes in from the block's left edge.
 struct OperatorGeo {
-    /// Left edge of the frame.
-    frame_left: f32,
-    /// Right edge of the frame, just after the meter.
+    /// Right end of the operator's part, just after the meter (it was the right edge of a dashed frame).
     frame_right: f32,
     /// Where the breaker's contact symbol stands (its wire runs from `breaker + 5` to `breaker + 35`).
     breaker: f32,
@@ -576,12 +588,9 @@ struct OperatorGeo {
     meter: f32,
 }
 
-/// Left edge of the operator's frame, and where the street cable's laying marks stand inside it.
+/// Left end of the operator's part, and where the street cable's laying marks stand.
 const FRAME_LEFT: f32 = 4.0;
 const STREET_X: f32 = 8.0;
-/// Top and bottom of the operator's frame.
-const FRAME_TOP: f32 = Y_SUPPLY - 22.0;
-const FRAME_BOTTOM: f32 = Y_SUPPLY + 40.0;
 
 fn operator_geo(doc: &Document) -> Option<OperatorGeo> {
     if !doc.supply.operator_drawn() {
@@ -594,7 +603,7 @@ fn operator_geo(doc: &Document) -> Option<OperatorGeo> {
     let half_network = text_w(doc.network.text()) / 2.0;
     let meter = (breaker + 36.0).max(breaker + 8.0 + texts_w + 6.0 + half_network - 20.0);
     let frame_right = (meter + 37.0).max(meter + 20.0 + half_network + 4.0);
-    Some(OperatorGeo { frame_left: FRAME_LEFT, frame_right, breaker, meter })
+    Some(OperatorGeo { frame_right, breaker, meter })
 }
 
 fn supply_geo(doc: &Document) -> SupplyGeo {
@@ -798,9 +807,10 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
             // differential in line when it is the only head.
             symbol(&mut s, x0 + geo.meter, Y_SUPPLY - 20.0, 1.0, "meter");
             if let Some(op) = &geo.operator {
-                // The operator's part, framed in dashes: the street cable with its laying marks and its text, the
-                // operator's breaker (a contact on the line, its texts under it) and the meter.
-                let (fl, fr_, bx) = (x0 + op.frame_left, x0 + op.frame_right, x0 + op.breaker);
+                // The operator's part: the street cable with its laying marks and its text, the operator's breaker (a
+                // contact on the line, its texts under it) and the meter. No dashed frame around it any more: the user
+                // found it unsightly (22 November 2026); the room it took stays, so nothing else moves.
+                let bx = x0 + op.breaker;
                 wire(&mut s, x0, Y_SUPPLY, bx + 5.0, Y_SUPPLY, "wire");
                 if let Some(st) = &doc.supply.street {
                     let laying = catalog::laying(&st.laying);
@@ -815,7 +825,6 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
                     text(&mut s, bx + 8.0, Y_SUPPLY + 20.0 + 13.0 * i as f32, t, "start", false, false);
                 }
                 wire(&mut s, bx + 35.0, Y_SUPPLY, x0 + geo.meter + 7.0, Y_SUPPLY, "wire");
-                dashed_rect(&mut s, fl, FRAME_TOP, fr_, FRAME_BOTTOM);
             }
             let xe = x0 + geo.x_earth;
             // The earth and its earthing switch (B6): from the main bus, left of the first circuit, or from the
@@ -1080,6 +1089,8 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
             let mut out = [0.0f32, 0.0f32];
             let mut row_y = [y, y + ROW_H];
             let mut started = [true, false];
+            // The branch above wrote something under its elements: this branch's hits start a little lower.
+            let under_above = bi > 0 && c.branches[bi - 1].items.iter().any(|q| q.transformer_text().is_some() || !q.note.is_empty());
             for (p, g) in br.items.iter().zip(&geo) {
                 let (gx, yy) = (x + g.x, row_y[g.row]);
                 if g.row == 1 && !started[1] {
@@ -1099,9 +1110,7 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
                     }
                     let under = gx + g.w / 2.0;
                     let served = groups.iter().find(|gr| gr.controls.contains(&p.id)).map_or(0, |gr| gr.served().count());
-                    if p.kind == "control_pushbutton" && p.buttons > 1 {
-                        text(&mut s, under, yy + 24.0, format!("x{}", p.buttons), "middle", false, false);
-                    } else if served >= 2 {
+                    if served >= 2 {
                         // A switch that switches several points says which.
                         text(&mut s, under, yy + 24.0, labels.points.get(&p.id).cloned().unwrap_or_default(), "middle", false, false);
                     }
@@ -1132,12 +1141,40 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
                     // A socket keeps feeding from the end of its row (`g.w`), as before.
                     out[g.row] = if inline { g.x + g.w } else { g.x + (count - 1) as f32 * advance + from };
                 }
-                s.hits.push(Hit { x: gx - 2.0, y: yy - 25.0, w: g.w + 4.0, h: 50.0, target: Target { t: "point", id: p.id } });
+                // Under the symbol: the values of a transformer, then the note, from its left edge.
+                if let Some(values) = p.transformer_text() {
+                    text(&mut s, gx, yy + UNDER_VALUES, values, "start", false, false);
+                }
+                if !p.note.is_empty() {
+                    text(&mut s, gx, yy + UNDER_NOTE, p.note.clone(), "start", false, false);
+                }
+                // The hit covers what is written under the element (its values, its note), so a click on the text picks
+                // its element; the next branch's hits start lower when this one writes under them, so they never overlap.
+                let under = p.transformer_text().is_some() || !p.note.is_empty();
+                let (top, bottom) = (if under_above { yy - 14.0 } else { yy - 25.0 }, if under { yy + 45.0 } else { yy + 25.0 });
+                s.hits.push(Hit { x: gx - 2.0, y: top, w: g.reach + 4.0, h: bottom - top, target: Target { t: "point", id: p.id } });
             }
             if let Some(dev) = br.device.as_deref().and_then(catalog::device) {
                 // The board device sits on the branch, between the circuit and its first element.
                 s.masks.push(Mask { x: x + 2.25, y: y - 6.0, w: 25.5, h: 12.0 });
                 s.symbols.push(Symbol { x, y: y - 15.0, scale: 0.75, kind: format!("device_{}", dev.key), inline: false, per_box: 1, vertical: false, opts: String::new() });
+                if br.has_teleswitch() && br.buttons > 0 {
+                    // Its push-buttons (E13) in parallel: a short wire up from the teleswitch to a line above the
+                    // branch, the buttons standing on it side by side.
+                    let (bx, bus) = (x + DEVICE_MID, y - BUTTON_BUS);
+                    let last = bx + (br.buttons - 1) as f32 * BUTTON_PITCH;
+                    wire(&mut s, bx, y - DEVICE_TOP, bx, bus, "wire");
+                    if last > bx {
+                        wire(&mut s, bx, bus, last, bus, "wire");
+                    }
+                    let half = 20.0 * BUTTON_SCALE;
+                    for k in 0..br.buttons {
+                        let cx = bx + k as f32 * BUTTON_PITCH;
+                        // The bottom of the circle (32 in its box) on the line.
+                        s.symbols.push(Symbol { x: cx - half, y: bus - 32.0 * BUTTON_SCALE, scale: BUTTON_SCALE, kind: String::from("control_pushbutton"), inline: false, per_box: 1, vertical: false, opts: String::new() });
+                    }
+                    s.hits.push(Hit { x: bx - half, y: bus - 32.0 * BUTTON_SCALE, w: last - bx + 2.0 * half, h: 32.0 * BUTTON_SCALE - 8.0 * BUTTON_SCALE + 2.0, target: Target { t: "branch", id: br.id } });
+                }
             }
             // The numbers of its points, left of the circuit's wire, when the circuit has more than one.
             if numbers.len() > 1 {
@@ -1195,10 +1232,6 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
     };
     if a == 0 && doc.surge {
         note(String::from("surge_arrester"));
-    }
-    // The operator's frame is no symbol of table 2.23 (3.1.2.1 a).
-    if a == 0 && doc.supply.operator_drawn() {
-        note(String::from("operator"));
     }
     for (i, col) in cols.iter().enumerate() {
         let Col::Circuit(c) = col else { continue };
@@ -1488,6 +1521,103 @@ mod tests {
     }
 
     #[test]
+    fn ten_push_buttons_widen_their_column_and_stay_clear_of_the_next_one() {
+        let mut doc = Document::new();
+        let child = doc.differentials[1].id;
+        let mut c = Circuit::new(10, child);
+        let mut b = Branch::new(30, vec![Point::new(11, "light")]);
+        (b.device, b.buttons) = (Some("teleswitch".into()), MAX_BUTTONS);
+        c.branches.push(b);
+        doc.circuits.push(c);
+        doc.circuits.push(Circuit::new(20, child));
+        let scene = unifilaire(&doc, &labels::compute(&doc));
+        let next = scene.hits.iter().find(|h| h.target == Target { t: "circuit", id: 20 }).unwrap().x + 30.0;
+        let last = scene.symbols.iter().filter(|s| s.kind == "control_pushbutton").map(|s| s.x + 40.0 * s.scale).fold(0.0, f32::max);
+        assert_eq!(scene.symbols.iter().filter(|s| s.kind == "control_pushbutton").count(), 10);
+        assert!(last + 20.0 <= next, "last button ends at {last}, the next wire is at {next}");
+        // Two buttons widen nothing: the column of a lone light.
+        doc.circuits[0].branches[0].buttons = 2;
+        let two = col_width(&doc, &Col::Circuit(&doc.circuits[0]));
+        doc.circuits[0].branches[0].device = None;
+        doc.circuits[0].branches[0].buttons = 0;
+        assert_eq!(two, col_width(&doc, &Col::Circuit(&doc.circuits[0])) + DEVICE_W);
+    }
+
+    #[test]
+    fn a_transformer_writes_its_values_and_a_note_goes_under_its_element_without_overlapping_the_next_one() {
+        let mut doc = Document::new();
+        let child = doc.differentials[1].id;
+        let mut c = Circuit::new(10, child);
+        let tr = Point { note: "alimentation du ruban de la cuisine".into(), ..Point::new(11, "transformer") };
+        c.branches.push(Branch::new(30, vec![tr, Point { note: "ruban".into(), ..Point::new(12, "led_strip") }, Point::new(13, "bell")]));
+        c.push_alone(Point { note: "<b>lave-linge</b>".into(), ..Point::new(14, "socket") });
+        doc.circuits.push(c);
+        let l = labels::compute(&doc);
+        let scene = unifilaire(&doc, &l);
+        let text = |t: &str| scene.texts.iter().find(|x| x.text == t).unwrap_or_else(|| panic!("no text {t}"));
+        // The values under the symbol, the note under them, both from the left edge of the element.
+        let hit = |id: Id| scene.hits.iter().find(|h| h.target == Target { t: "point", id }).unwrap().clone();
+        let (values, note) = (text("230/12 V · 60 W"), text("alimentation du ruban de la cuisine"));
+        assert_eq!((values.anchor, note.anchor), ("start", "start"));
+        assert_eq!((values.x, note.x), (hit(11).x + 2.0, hit(11).x + 2.0));
+        assert!(values.y < note.y && note.y - values.y >= 10.0, "two lines");
+        let y = hit(11).y + 25.0;
+        assert_eq!((values.y, note.y), (y + UNDER_VALUES, y + UNDER_NOTE));
+        // The H1 symbol, one for the transformer, where it stands.
+        assert_eq!(scene.symbols.iter().filter(|s| s.kind == "transformer").count(), 1);
+        // The next element starts after the end of the note: two notes never overlap, nor the note a symbol.
+        let note_end = note.x + text_w(&note.text);
+        assert!(hit(12).x >= note_end, "the strip starts at {} before the note ends at {note_end}", hit(12).x);
+        let strip = text("ruban");
+        assert!(strip.x >= note_end);
+        assert!(hit(13).x >= strip.x + text_w("ruban"));
+        // The column holds its widest branch: it ends after the last element and what is written under it.
+        let col = col_width(&doc, &Col::Circuit(&doc.circuits[0]));
+        assert!(col >= BRANCH_START + 34.0 + 5.0 && col > COL_W + note_end - hit(11).x - 60.0, "{col}");
+        // Markup is text: written as typed. The same notes on paper.
+        assert!(scene.texts.iter().any(|t| t.text == "<b>lave-linge</b>"));
+        let page = &printed(&doc, &l)[0];
+        assert!(page.texts.iter().any(|t| t.text == "230/12 V · 60 W") && page.texts.iter().any(|t| t.text == "ruban"));
+        // Without a note, nothing more than before: a lone light is as wide as ever.
+        let mut bare = doc.clone();
+        bare.circuits[0].branches[0].items.iter_mut().for_each(|p| p.note.clear());
+        bare.circuits[0].branches[0].items[0] = Point::new(11, "light");
+        assert!(col_width(&bare, &Col::Circuit(&bare.circuits[0])) < col_width(&doc, &Col::Circuit(&doc.circuits[0])));
+    }
+
+    #[test]
+    fn the_hit_of_an_element_covers_its_note_and_never_overlaps_the_next_branch() {
+        let mut doc = Document::new();
+        let child = doc.differentials[1].id;
+        let mut c = Circuit::new(10, child);
+        let mut first = Point::new(11, "socket");
+        first.note = String::from("lave-linge");
+        c.push_alone(first);
+        c.push_alone(Point::new(12, "socket"));
+        doc.circuits.push(c);
+        let scene = unifilaire(&doc, &labels::compute(&doc));
+        let hit = |id: Id| scene.hits.iter().find(|h| h.target == Target { t: "point", id }).unwrap().clone();
+        let (a, b) = (hit(11), hit(12));
+        let note = scene.texts.iter().find(|t| t.text == "lave-linge").unwrap();
+        assert!(a.y <= note.y - 11.0 && a.y + a.h >= note.y + 2.0, "the note is inside its element's hit");
+        assert!(a.y + a.h <= b.y + 0.01, "the next element's hit starts below it: {} vs {}", a.y + a.h, b.y);
+    }
+
+    #[test]
+    fn forty_characters_of_note_widen_a_column_by_about_two_hundred_and_fifty_units_at_most() {
+        let mut doc = Document::new();
+        let child = doc.differentials[1].id;
+        let mut c = Circuit::new(10, child);
+        c.push_alone(Point::new(11, "light"));
+        doc.circuits.push(c);
+        let plain = col_width(&doc, &Col::Circuit(&doc.circuits[0]));
+        doc.circuits[0].branches[0].items[0].note = "W".repeat(MAX_NOTE_CHARS);
+        let wide = col_width(&doc, &Col::Circuit(&doc.circuits[0]));
+        // Capital Ws are the widest letters: a longer note in the same face does not exist.
+        assert!(wide > plain && wide - plain <= 40.0 * 11.5 * 1.1 * 0.944 + 1.0, "{} wider", wide - plain);
+    }
+
+    #[test]
     fn the_longest_branch_still_fits_a_sheet() {
         let mut doc = Document::new();
         let child = doc.differentials[1].id;
@@ -1547,6 +1677,24 @@ mod tests {
         let scene = unifilaire(&doc, &labels::compute(&doc));
         assert!(scene.symbols.iter().all(|s| s.kind != "contact"));
         assert_eq!(scene.contacts.iter().filter(|c| c.y == Y_SUPPLY + 8.0).count(), 2);
+    }
+
+    #[test]
+    fn only_the_added_symbols_outside_the_table_go_to_the_legend() {
+        let mut doc = Document::new();
+        let child = doc.differentials[1].id;
+        let mut c = crate::model::Circuit::new(10, child);
+        for (i, kind) in ["floodlight", "led_strip", "bell", "smoke_detector", "battery", "freezer"].iter().enumerate() {
+            c.push_alone(crate::model::Point::new(11 + i as u32, kind));
+        }
+        doc.circuits.push(c);
+        let scene = unifilaire(&doc, &labels::compute(&doc));
+        for kind in ["led_strip", "smoke_detector", "battery"] {
+            assert!(scene.legend.contains(&kind.to_string()), "{kind}");
+        }
+        for kind in ["floodlight", "bell", "freezer"] {
+            assert!(!scene.legend.contains(&kind.to_string()), "{kind} is in table 2.23");
+        }
     }
 
     #[test]
@@ -1657,14 +1805,10 @@ mod tests {
         assert!(breaker.x + 35.0 <= meter.x + 7.0 && poles.x + text_w(&poles.text) < meter.x + 7.0 && capacity.y < poles.y);
         assert!(meter.x + 33.0 < cable.x && cable.x + text_w(&cable.text) < head.x);
         assert!(scene.symbols.iter().any(|s| s.kind == "laying_buried" && s.x < breaker.x), "the street cable's laying marks");
-        // The dashed frame holds the street cable, the breaker and the meter, not the supply cable.
-        let dashes: Vec<&Line> = scene.lines.iter().filter(|l| l.y1 == FRAME_TOP && l.y2 == FRAME_TOP).collect();
-        let (left, right) = (dashes.iter().map(|l| l.x1.min(l.x2)).fold(f32::MAX, f32::min), dashes.iter().map(|l| l.x1.max(l.x2)).fold(0.0, f32::max));
-        assert!(dashes.len() > 5, "dashes, not a line");
-        assert!(left < street.x && left < scene.symbols.iter().find(|s| s.kind == "laying_buried").unwrap().x + 5.0 && right > meter.x + 33.0 && right < cable.x);
-        assert!(scene.lines.iter().any(|l| l.y1 == Y_SUPPLY && l.x1 < left), "the line comes in from outside the frame");
-        assert!(scene.legend.contains(&String::from("operator")), "explained in the legend (3.1.2.1 a)");
-        // The network, under the meter, clear of the breaker's texts and inside the frame, whatever the network.
+        // No dashed frame around the operator's part (removed on 22 November 2026), and so nothing in the legend.
+        assert!(!scene.lines.iter().any(|l| l.y1 == Y_SUPPLY - 22.0 && l.y2 == Y_SUPPLY - 22.0), "no frame");
+        assert!(!scene.legend.contains(&String::from("operator")));
+        // The network, under the meter, clear of the breaker's texts and before the supply cable, whatever the network.
         for network in [Network::Mono230, Network::Tri400N] {
             let doc = Document { network, ..full_supply() };
             let scene = unifilaire(&doc, &labels::compute(&doc));
@@ -1672,8 +1816,8 @@ mod tests {
             let net = text(network.text());
             let poles = text(&format!("{}P-40A", network.poles()));
             let half = text_w(&net.text) / 2.0;
-            let right = scene.lines.iter().filter(|l| l.y1 == FRAME_TOP && l.y2 == FRAME_TOP).map(|l| l.x1.max(l.x2)).fold(0.0, f32::max);
-            assert!(net.x - half > poles.x + text_w(&poles.text) && net.x + half < right, "{network:?}");
+            let cable = text(&supply_text(&doc));
+            assert!(net.x - half > poles.x + text_w(&poles.text) && net.x + half < cable.x, "{network:?}");
         }
         // The line is unbroken from the street to the breaker, and from the breaker to the meter.
         assert!(scene.lines.iter().any(|l| l.y1 == Y_SUPPLY && l.y2 == Y_SUPPLY && l.x2 == breaker.x + 5.0));
@@ -1697,7 +1841,7 @@ mod tests {
         doc.supply.meter_breaking_ka_x10 = Some(60);
         let scene = unifilaire(&doc, &labels::compute(&doc));
         assert!(scene.texts.iter().any(|t| t.text == "6000") && scene.texts.iter().any(|t| t.text == "4P"));
-        assert!(scene.legend.contains(&String::from("operator")));
+        assert!(!scene.legend.contains(&String::from("operator")), "no frame, nothing to explain");
         // The page width the diagram may take shrinks by the room the operator's part takes.
         assert!(supply_geo(&doc).lead > supply_geo(&Document::new()).lead);
     }

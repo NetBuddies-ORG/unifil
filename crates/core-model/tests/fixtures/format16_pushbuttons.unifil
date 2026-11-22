@@ -1,0 +1,57 @@
+{
+  "app": "unifil",
+  "format": 16,
+  "document": {
+    "format": 16,
+    "next_id": 60,
+    "meta": { "street": "Rue de l'Exemple", "house": "12", "postcode": "4000", "city": "Liège", "client": "", "responsible": "", "quality": "", "vat": "", "organism": "", "number": "", "version": "1", "date": "", "a3": false },
+    "network": "tri400_n",
+    "supply": { "cable": "XVB", "section_x10": 100, "laying": "embedded" },
+    "surge": false,
+    "boards": [{ "id": 1, "name": "", "feed": null }],
+    "differentials": [
+      { "id": 2, "sensitivity_ma": 300, "kind": "A", "rating_a": 40, "parent": null, "board": 1 },
+      { "id": 3, "sensitivity_ma": 30, "kind": "A", "rating_a": 40, "parent": 2, "board": 1 }
+    ],
+    "circuits": [
+      {
+        "id": 5, "name": "Couloir", "differential": 3, "breaker_a": 16, "section_x10": 15, "three_phase": false,
+        "branches": [
+          { "id": 20, "device": "teleswitch", "segment": null, "items": [
+            { "id": 21, "kind": "control_pushbutton", "quantity": 1, "buttons": 3 },
+            { "id": 22, "kind": "light", "quantity": 1 },
+            { "id": 23, "kind": "light", "quantity": 2 } ] },
+          { "id": 24, "device": null, "segment": { "cable": "XVB", "section_x10": 15, "laying": "surface", "length_m": 9 }, "items": [
+            { "id": 25, "kind": "control_pushbutton", "quantity": 1, "buttons": 1 },
+            { "id": 26, "kind": "control_pushbutton", "quantity": 1, "buttons": 2 },
+            { "id": 27, "kind": "spot", "quantity": 1 } ] },
+          { "id": 28, "device": "teleswitch", "segment": null, "items": [
+            { "id": 29, "kind": "control_pushbutton", "quantity": 1, "buttons": 2 } ] },
+          { "id": 30, "device": "timer", "segment": null, "items": [
+            { "id": 31, "kind": "control_pushbutton", "quantity": 1, "buttons": 6 },
+            { "id": 32, "kind": "control_pushbutton", "quantity": 1, "buttons": 6 },
+            { "id": 33, "kind": "light", "quantity": 1 } ] },
+          { "id": 34, "device": "teleswitch", "segment": null, "items": [
+            { "id": 35, "kind": "control_switch", "quantity": 1 },
+            { "id": 36, "kind": "light", "quantity": 1 } ] },
+          { "id": 37, "device": null, "segment": null, "items": [
+            { "id": 38, "kind": "socket", "quantity": 1 } ] }
+        ]
+      }
+    ],
+    "floors": [
+      {
+        "id": 4, "name": "",
+        "placements": [
+          { "id": 40, "what": { "t": "point", "point": 21 }, "x": 100, "y": 100, "angle": 0 },
+          { "id": 41, "what": { "t": "point", "point": 25 }, "x": 200, "y": 100, "angle": 90 },
+          { "id": 42, "what": { "t": "point", "point": 26 }, "x": 300, "y": 100, "angle": 0 },
+          { "id": 43, "what": { "t": "point", "point": 29 }, "x": 400, "y": 100, "angle": 0 },
+          { "id": 44, "what": { "t": "point", "point": 31 }, "x": 500, "y": 100, "angle": 0 },
+          { "id": 45, "what": { "t": "point", "point": 22 }, "x": 600, "y": 100, "angle": 0 },
+          { "id": 46, "what": { "t": "point", "point": 35 }, "x": 700, "y": 100, "angle": 0 }
+        ]
+      }
+    ]
+  }
+}

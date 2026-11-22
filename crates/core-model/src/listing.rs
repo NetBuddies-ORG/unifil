@@ -28,8 +28,17 @@ pub struct Row {
     pub laying: String,
     /// Kind key and how many, in order of appearance.
     pub content: Vec<(String, u32)>,
+    /// The free notes of its elements, in order, each with the label of its point (a switch carries those of what
+    /// it switches): "A3", "lave-linge". Plain text. Empty when no element has a note.
+    pub notes: Vec<RowNote>,
     /// Name of the sub-board this circuit feeds; empty for a final circuit.
     pub feeds: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct RowNote {
+    pub label: String,
+    pub note: String,
 }
 
 pub fn rows(doc: &Document, labels: &Labels) -> Vec<Row> {
@@ -42,6 +51,7 @@ pub fn rows(doc: &Document, labels: &Labels) -> Vec<Row> {
                 None => content.push((p.kind.clone(), p.quantity)),
             }
         }
+        let notes: Vec<RowNote> = c.items().filter(|p| !p.note.is_empty()).map(|p| RowNote { label: labels.points.get(&p.id).cloned().unwrap_or_default(), note: p.note.clone() }).collect();
         // Its own residual current function, or the nearest differential upstream: a circuit right on a sub-board's
         // feed is protected by those before it.
         let d = doc.upstream(c).into_iter().next();
@@ -64,6 +74,7 @@ pub fn rows(doc: &Document, labels: &Labels) -> Vec<Row> {
             cable: cable_text(doc, c),
             laying: c.laying.clone(),
             content,
+            notes,
             feeds: doc.fed_board(c.id).map_or(String::new(), |b| b.name.clone()),
         }
     }).collect()
@@ -101,5 +112,23 @@ mod tests {
         let seen: Vec<(Id, Id, Id, &str)> = rows.iter().map(|r| (r.circuit, r.board, r.holder, r.letter.as_str())).collect();
         assert_eq!(seen, vec![(first, main, diff, "A"), (feed, main, diff, "B"), (on_feed, garage, garage, "C")]);
         assert_eq!(rows[1].feeds, "Garage");
+    }
+
+    #[test]
+    fn the_notes_of_a_circuit_are_listed_with_the_label_of_their_point() {
+        let mut doc = Document::new();
+        let d = doc.differentials[1].id;
+        let c = circuit(&mut doc, d);
+        for kind in ["control_switch", "light", "socket"] {
+            run(&mut doc, Command::AddBranch { circuit: c, kind: kind.into() });
+        }
+        let ids: Vec<Id> = doc.circuit(c).unwrap().items().map(|p| p.id).collect();
+        run(&mut doc, Command::SetNote { point: ids[2], note: "lave-linge".into() });
+        run(&mut doc, Command::SetNote { point: ids[0], note: "entrée".into() });
+        let rows = rows(&doc, &labels::compute(&doc));
+        // The switch is on a branch of its own here and switches nothing: its label is empty; the socket is A2.
+        assert_eq!(rows[0].notes.iter().map(|n| (n.label.as_str(), n.note.as_str())).collect::<Vec<_>>(), [("", "entrée"), ("A2", "lave-linge")]);
+        let empty = circuit(&mut doc, d);
+        assert!(super::rows(&doc, &labels::compute(&doc)).iter().find(|r| r.circuit == empty).unwrap().notes.is_empty());
     }
 }

@@ -96,7 +96,7 @@
         {#if board !== null}<tr class="board"><th colspan={COLS} scope="colgroup">{board}</th></tr>{/if}
         {#if holder !== null}<tr class="holder"><th colspan={COLS} scope="colgroup">{holder}</th></tr>{/if}
         <!-- svelte-ignore a11y_click_events_have_key_events -->
-        <tr class="row" class:on={current === c.id} class:noted={findings.length > 0} data-circuit={c.id} aria-selected={current === c.id}
+        <tr class="row" class:on={current === c.id} class:noted={findings.length > 0 || row.notes.length > 0} data-circuit={c.id} aria-selected={current === c.id}
           onclick={() => onselect(c.id)} onfocusin={() => { if (current !== c.id) onselect(c.id); }}>
           <th class="letter" scope="row">{row.letter}</th>
           <td><input data-r={n} data-c="0" value={c.name} maxlength="60" aria-label={cell('list.name', row)} onchange={(e) => run({ type: 'rename_circuit', circuit: c.id, name: e.currentTarget.value })} /></td>
@@ -123,6 +123,13 @@
           <td class="content" title={content(row)}>{content(row)}</td>
           <td class="more"><button class="quiet" title={t('list.moreHelp', { letter: row.letter })} onclick={(e) => { e.stopPropagation(); onmore(c.id); }}>{t('list.more')}</button></td>
         </tr>
+        {#if row.notes.length}
+          <!-- Les notes libres du circuit, comme dans la liste imprimée : « A1 : lave-linge ». En texte. -->
+          <tr class="usernotes" class:on={current === c.id}>
+            <td></td>
+            <td colspan={COLS - 1}>{#each row.notes as n, i}{#if i > 0} · {/if}<b>{n.label}</b>{n.label ? ' : ' : ''}{n.note}{/each}</td>
+          </tr>
+        {/if}
         {#each findings as f}
           <tr class="note" class:warn={f.severity === 'warning'} class:on={current === c.id}>
             <td></td>
@@ -170,6 +177,9 @@
   td.more button { display: block; width: 100%; min-height: 43px; padding: 0 10px; border: 0; border-radius: 0; background: transparent; font-size: 13px; color: var(--accent); white-space: nowrap; }
   td.more button:hover { background: var(--accent-bg); }
 
+  tr.usernotes td { padding: 0 10px 8px; border-right: 0; font-size: 13px; line-height: 1.4; color: var(--text-2); }
+  tr.usernotes.on td { background: var(--accent-bg); }
+  tr.usernotes b { font-weight: 600; }
   tr.note td { padding: 0 10px 8px; border-right: 0; font-size: 13px; line-height: 1.4; color: var(--err); }
   tr.note.warn td { color: var(--warn); }
   tr.note svg { width: 16px; height: 16px; margin-right: 4px; vertical-align: -3px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }

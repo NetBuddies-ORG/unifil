@@ -209,9 +209,6 @@ pub struct Point {
     /// Socket outlets in the same box (1 to 4). Only meaningful for sockets.
     #[serde(default = "one")]
     pub per_box: u8,
-    /// Number of push-buttons of a `control_pushbutton` (1 to 6); 1 for anything else.
-    #[serde(default = "one")]
-    pub buttons: u8,
     /// Intermediate switches of a `control_two_way` (0 to 4): E7, E9 x n, E7. 0 for anything else.
     #[serde(default)]
     pub intermediates: u8,
@@ -232,11 +229,57 @@ pub struct Point {
     /// Built-in two-pole switch (F7).
     #[serde(default)]
     pub switched: bool,
+    /// Voltage in, voltage out (in volts) and rated power of a `transformer` (H1: "Uprim/Usec, Pn"), written under
+    /// its symbol; 0 for anything else, and then not written in the file (format 18).
+    #[serde(default, skip_serializing_if = "is_zero_u16")]
+    pub volts_in: u16,
+    #[serde(default, skip_serializing_if = "is_zero_u16")]
+    pub volts_out: u16,
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub power_w: u32,
+    /// A short free note, one line of text (`MAX_NOTE_CHARS` at most, no control character, no space at either end):
+    /// "lave-linge" written on a socket. Shown beside the symbol on the diagram, on the plan, in the list of circuits
+    /// and on paper; never read as anything but text. Empty by default, and then not written (format 18).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub note: String,
+}
+
+fn is_zero_u16(v: &u16) -> bool {
+    *v == 0
+}
+
+fn is_zero_u32(v: &u32) -> bool {
+    *v == 0
+}
+
+/// Longest note, in characters.
+pub const MAX_NOTE_CHARS: usize = 40;
+/// Highest voltage written on a transformer, and its highest power: bounds of common sense, not rules.
+pub const MAX_VOLTS: u16 = 1_000;
+pub const MAX_POWER_W: u32 = 20_000;
+/// What a transformer starts with: 230/12 V, 60 W (an LED strip).
+pub const DEFAULT_VOLTS_IN: u16 = 230;
+pub const DEFAULT_VOLTS_OUT: u16 = 12;
+pub const DEFAULT_POWER_W: u32 = 60;
+
+/// The values of a transformer as a command sets them and as a file must hold them.
+pub fn transformer_ok(volts_in: u16, volts_out: u16, power_w: u32) -> bool {
+    (1..=MAX_VOLTS).contains(&volts_in) && (1..=MAX_VOLTS).contains(&volts_out) && (1..=MAX_POWER_W).contains(&power_w)
 }
 
 impl Point {
     pub fn new(id: Id, kind: &str) -> Self {
-        Point { id, kind: kind.to_string(), quantity: 1, side_by_side: false, per_box: 1, buttons: 1, intermediates: 0, split: 1, earth: true, child_safe: true, waterproof: false, switched: false }
+        let (volts_in, volts_out, power_w) = if kind == "transformer" { (DEFAULT_VOLTS_IN, DEFAULT_VOLTS_OUT, DEFAULT_POWER_W) } else { (0, 0, 0) };
+        Point { id, kind: kind.to_string(), quantity: 1, side_by_side: false, per_box: 1, intermediates: 0, split: 1, earth: true, child_safe: true, waterproof: false, switched: false, volts_in, volts_out, power_w, note: String::new() }
+    }
+
+    pub fn is_transformer(&self) -> bool {
+        self.kind == "transformer"
+    }
+
+    /// What is written under the symbol of a transformer: "230/12 V · 60 W". Not a translatable sentence.
+    pub fn transformer_text(&self) -> Option<String> {
+        self.is_transformer().then(|| format!("{}/{} V · {} W", self.volts_in, self.volts_out, self.power_w))
     }
 
     /// The socket options that are on, as letters in a fixed order: `e` earth, `c` child protection,
@@ -250,7 +293,7 @@ impl Point {
         self.earth && self.child_safe && !self.waterproof && !self.switched
     }
 
-    /// A switch, a dimmer, a push-button, a motion detector…: it switches the lights and appliances after it on its branch (`Branch::groups`).
+    /// A switch, a dimmer, a motion detector…: it switches the lights and appliances after it on its branch (`Branch::groups`).
     pub fn is_control(&self) -> bool {
         catalog::kind(&self.kind).is_some_and(|k| k.switch)
     }
@@ -272,6 +315,17 @@ pub enum Role {
     Plugged { socket: Id },
     /// Everything else: a numbered point.
     Load,
+    /// Anything after a transformer on its branch (a LED strip, a bell, a TV socket…): numbered, drawn and placed
+    /// like a point, but not counted by the rules, which count the transformer for one point. A socket there stays a
+    /// socket; nothing there is "plugged into" a socket. Controls keep their role.
+    Behind,
+}
+
+impl Role {
+    /// Whether the element takes a number (3.1.2.1 a).
+    pub fn numbered(self) -> bool {
+        matches!(self, Role::Load | Role::Behind)
+    }
 }
 
 /// What a control switches on a branch: a run of controls in series, then the run of lights and appliances right
@@ -315,26 +369,51 @@ pub struct Branch {
     /// Board device this branch goes through: key of `catalog::DEVICES`, drawn between the circuit and the branch.
     #[serde(default)]
     pub device: Option<String>,
+    /// Push-buttons of its teleswitch (`device` is "teleswitch"), 1 to `MAX_BUTTONS`, drawn in parallel by it and
+    /// placed one by one on the plan (`Placed::Button`); 0 without a teleswitch (format 17,
+    /// `docs/adr/0025-telerupteur-et-boutons-poussoirs.md`).
+    #[serde(default)]
+    pub buttons: u8,
 }
+
+/// Most push-buttons on one teleswitch.
+pub const MAX_BUTTONS: u8 = 10;
+/// Push-buttons of a teleswitch just put on a branch: a corridor with two entrances.
+pub const DEFAULT_BUTTONS: u8 = 2;
 
 impl Branch {
     pub fn new(id: Id, items: Vec<Point>) -> Self {
-        Branch { id, items, segment: None, device: None }
+        Branch { id, items, segment: None, device: None, buttons: 0 }
+    }
+
+    /// Whether its board device is a teleswitch, which has push-buttons.
+    pub fn has_teleswitch(&self) -> bool {
+        self.device.as_deref() == Some("teleswitch")
+    }
+
+    /// What its board device (a teleswitch, a timer) drives: everything on it that a switch could switch, in order.
+    pub fn driven(&self) -> Vec<Id> {
+        let roles = self.roles();
+        (0..self.items.len()).filter(|&i| self.switchable(roles[i], i)).map(|i| self.items[i].id).collect()
     }
 
     /// The role of each element, in order.
     pub fn roles(&self) -> Vec<Role> {
         let mut out: Vec<Role> = Vec::with_capacity(self.items.len());
+        let mut behind = false;
         for (i, p) in self.items.iter().enumerate() {
             let k = catalog::kind(&p.kind);
             let role = if k.is_some_and(|k| k.switch) {
                 Role::Control
+            } else if behind {
+                Role::Behind
             } else if i > 0 && k.is_some_and(|k| !k.socket && !k.light && !k.passive) && out[i - 1] == Role::Load && self.items[i - 1].kind == "socket" {
                 Role::Plugged { socket: self.items[i - 1].id }
             } else {
                 Role::Load
             };
             out.push(role);
+            behind |= p.is_transformer();
         }
         out
     }
@@ -350,7 +429,7 @@ impl Branch {
     }
 
     fn switchable(&self, role: Role, i: usize) -> bool {
-        role == Role::Load && catalog::kind(&self.items[i].kind).is_some_and(|k| k.light || !(k.socket || k.passive || k.switch || k.source))
+        role.numbered() && catalog::kind(&self.items[i].kind).is_some_and(|k| k.light || !(k.socket || k.passive || k.switch || k.source))
     }
 
     /// Where each group stands on the branch, in order. A control followed by nothing it can switch makes a group
@@ -430,8 +509,13 @@ impl Branch {
         out
     }
 
-    /// The elements that take a number, in order.
+    /// The elements that take a number, in order: their rank is their number (3.1.2.1 a).
     pub fn loads(&self) -> impl Iterator<Item = &Point> {
+        self.items.iter().zip(self.roles()).filter(|(_, r)| r.numbered()).map(|(p, _)| p)
+    }
+
+    /// The numbered elements that the rules count as points: `loads` without what stands behind a transformer.
+    pub fn counted(&self) -> impl Iterator<Item = &Point> {
         self.items.iter().zip(self.roles()).filter(|(_, r)| *r == Role::Load).map(|(p, _)| p)
     }
 }
@@ -515,9 +599,14 @@ impl Circuit {
         self.branches.iter().flat_map(|b| b.items.iter())
     }
 
-    /// The elements that take a number (`Role::Load`), in order: their rank is their number (3.1.2.1 a).
+    /// The elements that take a number (`Role::numbered`), in order: their rank is their number (3.1.2.1 a).
     pub fn loads(&self) -> impl Iterator<Item = &Point> {
         self.branches.iter().flat_map(|b| b.loads().collect::<Vec<_>>())
+    }
+
+    /// The numbered elements that the rules count as points (`Branch::counted`).
+    pub fn counted(&self) -> impl Iterator<Item = &Point> {
+        self.branches.iter().flat_map(|b| b.counted().collect::<Vec<_>>())
     }
 
     /// The elements of an appliance plugged into a socket (`Role::Plugged`), with their socket.
@@ -778,6 +867,9 @@ pub enum Placed {
     /// One of the intermediate switches (E9) of a two-way chain (`control_two_way`): its two two-way switches are
     /// `Point` (format 16; before, every switch of a light was `Control { point }` of that light).
     Intermediate { point: Id },
+    /// One of the push-buttons (E13) of the teleswitch of a branch (format 17; before, a push-button was an element
+    /// of the branch, `Point`).
+    Button { branch: Id },
 }
 
 /// A symbol on the plan; `x`, `y` is its centre.
@@ -937,6 +1029,13 @@ pub struct Document {
     pub floors: Vec<Floor>,
 }
 
+/// 18 (22 November 2026): the transformer (`transformer`, with `Point::volts_in`, `volts_out`, `power_w`; what stands
+/// behind it is not counted, `Role::Behind`) and a free note on each element (`Point::note`). A format 17 file
+/// opens as it was: no note, no transformer (`migrate::to_18`).
+/// 17 (22 November 2026): the push-buttons of a teleswitch are a number on its branch (`Branch::buttons`), drawn in
+/// parallel by it and placed one by one (`Placed::Button`); the push-button is no longer an element of a branch. A
+/// format 16 file opens with each push-button element turned into buttons of the teleswitch of its branch
+/// (`migrate::to_17`).
 /// 16 (17 November 2026): a circuit is a list of branches (`Circuit::branches`), each a list of elements drawn one
 /// after the other (`Branch::items`); a switch is an element of its own, before the lights it switches
 /// (`Branch::groups`); the spot (`spot`); the cable and the board device of a branch (`Branch::segment`, `device`);
@@ -969,7 +1068,7 @@ pub struct Document {
 /// level: every point is still to place.
 /// 5 (11 November 2026): socket options on a point. A format 4 file opens as it was: its sockets get the
 /// default options (earth and child protection), which is how they were drawn.
-pub const FORMAT_VERSION: u32 = 16;
+pub const FORMAT_VERSION: u32 = 18;
 
 /// A differential, or a sub-board's feed: what a circuit hangs on, and what a differential sits under.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1197,7 +1296,7 @@ mod tests {
     #[test]
     fn what_a_switch_would_control_is_what_it_controls_once_inserted() {
         // Every branch of up to four elements of these kinds, every place on it.
-        let kinds = ["control_switch", "control_double", "light", "hood", "socket", "oven", "junction_box"];
+        let kinds = ["control_switch", "control_double", "light", "hood", "socket", "oven", "junction_box", "transformer"];
         let mut checked = 0;
         for len in 0..=4u32 {
             for code in 0..kinds.len().pow(len) {

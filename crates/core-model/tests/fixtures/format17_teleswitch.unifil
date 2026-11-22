@@ -1,0 +1,45 @@
+{
+  "app": "unifil",
+  "format": 17,
+  "document": {
+    "format": 17,
+    "next_id": 60,
+    "meta": { "street": "Rue de l'Exemple", "house": "12", "postcode": "4000", "city": "Liège", "client": "", "responsible": "", "quality": "", "vat": "", "organism": "", "number": "", "version": "1", "date": "", "a3": false },
+    "network": "tri400_n",
+    "supply": { "cable": "XVB", "section_x10": 100, "laying": "embedded" },
+    "surge": false,
+    "boards": [{ "id": 1, "name": "", "feed": null }],
+    "differentials": [
+      { "id": 2, "sensitivity_ma": 300, "kind": "A", "rating_a": 40, "parent": null, "board": 1 },
+      { "id": 3, "sensitivity_ma": 30, "kind": "A", "rating_a": 40, "parent": 2, "board": 1 }
+    ],
+    "circuits": [
+      {
+        "id": 5, "name": "Couloir", "differential": 3, "breaker_a": 16, "section_x10": 15, "three_phase": false,
+        "branches": [
+          { "id": 20, "device": "teleswitch", "buttons": 3, "segment": null, "items": [
+            { "id": 21, "kind": "light", "quantity": 1 },
+            { "id": 22, "kind": "led_strip", "quantity": 2 } ] },
+          { "id": 23, "device": null, "segment": null, "items": [
+            { "id": 24, "kind": "control_two_way", "quantity": 1, "intermediates": 2 },
+            { "id": 25, "kind": "spot", "quantity": 1 } ] },
+          { "id": 26, "device": null, "segment": { "cable": "XVB", "section_x10": 25, "laying": "surface", "length_m": 7 }, "items": [
+            { "id": 27, "kind": "socket", "quantity": 2, "per_box": 2, "waterproof": true },
+            { "id": 28, "kind": "washing_machine", "quantity": 1 } ] }
+        ]
+      }
+    ],
+    "floors": [
+      {
+        "id": 4, "name": "",
+        "placements": [
+          { "id": 40, "what": { "t": "button", "branch": 20 }, "x": 100, "y": 100, "angle": 0 },
+          { "id": 41, "what": { "t": "button", "branch": 20 }, "x": 200, "y": 100, "angle": 90 },
+          { "id": 42, "what": { "t": "intermediate", "point": 24 }, "x": 300, "y": 100, "angle": 0 },
+          { "id": 43, "what": { "t": "point", "point": 24 }, "x": 400, "y": 100, "angle": 0 },
+          { "id": 44, "what": { "t": "point", "point": 27 }, "x": 500, "y": 100, "angle": 0 }
+        ]
+      }
+    ]
+  }
+}

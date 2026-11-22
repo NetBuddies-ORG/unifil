@@ -90,6 +90,9 @@ fn socket_path(per_box: u8, opts: &str) -> String {
     format!(r#"<path d="{d}" style="stroke-linecap:butt"/>"#)
 }
 
+// Projector (G5 to G7): a crossed circle inside an arc open to the right.
+const FLOOD: &str = r#"<circle cx="18" cy="20" r="7"/><path d="M14.4 14 L21.6 26 M21.6 14 L14.4 26 M10.3 10.8 A12 12 0 0 0 10.3 29.2"/>"#;
+
 const INTER: &str = r#"<circle cx="14" cy="28" r="4"/><path d="M17 25 L29 8"/>"#;
 const LONG: &str = r#"<rect x="3" y="12" width="34" height="16"/>"#;
 
@@ -107,9 +110,6 @@ fn fixed(key: &str) -> Option<String> {
         // Open contact of a differential on a horizontal wire (the supply line), from x = 5 to 35 along y = 20:
         // the contacts of the columns, drawn upright, turned a quarter turn.
         "contact" => format!(r#"<path d="M5 20 H11 M35 20 L13 11"/>{}"#, dot(13.0, 11.0, 2.6)),
-        // The operator's part on the diagram, for the legend: a frame in dashes, as drawn around the operator's
-        // breaker and meter (`layout::dashed_rect`). Not in table 2.23: explained in the legend (3.1.2.1 a).
-        "operator" => r#"<path d="M4 10 h5 m3.5 0 h5 m3.5 0 h5 m3.5 0 h5 M36 10 v5 m0 3.5 v5 m0 3.5 v3 M36 30 h-5 m-3.5 0 h-5 m-3.5 0 h-5 m-3.5 0 h-5 M4 30 v-5 m0 -3.5 v-5 m0 -3.5 v-3"/>"#.into(),
         "differential" => format!(r#"<path d="M16 4 V10 M16 36 V30 L7 10"/>{}{}"#, dot(7.0, 10.0, 2.6), txt("ΔI", 29.0, 24.0, 11.0)),
         "circuit" => format!(r#"<path d="M16 4 V10 M16 36 V30 L7 10"/>{}{}"#, dot(7.0, 10.0, 2.6), txt("C", 29.0, 24.0, 11.0)),
         // Breaker with a residual current function (table 2.23 D): both marks on one device. Explained in the legend.
@@ -117,6 +117,38 @@ fn fixed(key: &str) -> Option<String> {
         "data_socket" => r#"<path d="M6 20 H18 M27 10 H18 V30 H27"/>"#.into(),
         // A spot is drawn as a light point (G1); the word "spot" is written by it (`catalog::mention`).
         "light" | "spot" => r#"<path d="M10 10 L30 30 M30 10 L10 30"/>"#.into(),
+        "fluorescent_triple" => r#"<path d="M6 12 V28 M34 12 V28 M6 16 H34 M6 20 H34 M6 24 H34"/>"#.into(),
+        // No official symbol (legend): the tube of G3 as a thin strip with its diodes.
+        "led_strip" => format!(r#"<rect x="5" y="15" width="30" height="10"/>{}{}{}"#, dot(11.0, 20.0, 2.0), dot(20.0, 20.0, 2.0), dot(29.0, 20.0, 2.0)),
+        "floodlight" => FLOOD.into(),
+        // The beam as two arrows: parallel (G6), spreading (G7).
+        "floodlight_narrow" => format!(r#"{FLOOD}<path d="M27 14 H35 M32.5 12 L35 14 L32.5 16 M27 26 H35 M32.5 24 L35 26 L32.5 28"/>"#),
+        "floodlight_wide" => format!(r#"{FLOOD}<path d="M27 17 L35 11 M31 11.5 L35 11 L33.4 14.7 M27 23 L35 29 M31 28.5 L35 29 L33.4 25.3"/>"#),
+        "emergency_light" => format!(r#"<path d="M10 10 L30 30 M30 10 L10 30"/>{}"#, dot(20.0, 20.0, 3.4)),
+        "emergency_block" => format!(r#"{BOX}<path d="M12 12 L28 28 M28 12 L12 28"/>{}"#, dot(20.0, 20.0, 3.0)),
+        "storage_heater" => format!(r#"<rect x="5" y="8" width="30" height="24"/><rect x="10" y="12" width="20" height="16"/>{}"#, vlines(14.0, 26.0, 12.0, 28.0)),
+        "storage_heater_fan" => format!(r#"<rect x="4" y="11" width="32" height="18"/><rect x="8" y="14" width="12" height="12"/>{}<circle cx="25" cy="20" r="3"/><circle cx="31" cy="20" r="3"/>"#, vlines(11.0, 17.0, 14.0, 26.0)),
+        "freezer" => format!(r#"<rect x="3" y="11" width="34" height="18"/>{}{}{}"#, ast(11.0, 20.0, 5.0), ast(20.0, 20.0, 5.0), ast(29.0, 20.0, 5.0)),
+        // Low current and signalling. G12 to G15: the wire reaches the side of the shape at x = 7.
+        "bell" => r#"<path d="M7 11 H21 A9 9 0 0 1 21 29 H7 Z"/>"#.into(),
+        "buzzer" => r#"<path d="M33 11 H19 A9 9 0 0 0 19 29 H33 Z"/>"#.into(),
+        "horn" => r#"<rect x="7" y="13" width="12" height="14"/><path d="M19 16 L33 11 V29 L19 24"/>"#.into(),
+        "siren" => r#"<path d="M7 9 V31 L33 20 Z"/>"#.into(),
+        "clock" => format!(r#"<circle cx="20" cy="20" r="13"/><path d="M20 10 V20 H11"/>{}"#, dot(20.0, 20.0, 1.8)),
+        "master_clock" => format!(r#"<circle cx="20" cy="20" r="15"/><circle cx="20" cy="20" r="10"/><path d="M20 13 V20 H14"/>{}"#, dot(20.0, 20.0, 1.6)),
+        "door_strike" => r#"<rect x="7" y="13" width="16" height="16"/><path d="M15 7 V13 M9 22 q1.5 -4 3 0 t3 0 t3 0 t3 0 M23 13 H26 L33 29 H23"/>"#.into(),
+        // Not in table 2.23 (legend): kept simple and sober.
+        "tv_socket" => lab("TV"),
+        "speaker" => r#"<path d="M7 16 H13 L21 9 V31 L13 24 H7 Z M26 15 A7 7 0 0 1 26 25 M29 11 A12 12 0 0 1 29 29"/>"#.into(),
+        "intercom" => format!(r#"{BOX}<path d="M12 13 H28 M12 18 H28 M12 23 H28"/>{}"#, dot(20.0, 29.0, 1.8)),
+        "smoke_detector" => r#"<circle cx="20" cy="20" r="13"/><path d="M11 20 q3 -5 6 0 t6 0 t6 0"/>"#.into(),
+        "alarm" => format!(r#"<path d="M20 6 L35 33 H5 Z"/>{}"#, txt("!", 20.0, 30.0, 13.0)),
+        "alarm_panel" => format!(r#"{BOX}<path d="M12 13 H28"/>{}{}{}{}{}{}"#, dot(14.0, 21.0, 1.6), dot(20.0, 21.0, 1.6), dot(26.0, 21.0, 1.6), dot(14.0, 28.0, 1.6), dot(20.0, 28.0, 1.6), dot(26.0, 28.0, 1.6)),
+        "pump" => format!(r#"<circle cx="20" cy="20" r="13"/>{}"#, txt("P", 20.0, 25.0, 14.0)),
+        "valve" => r#"<path d="M8 11 V29 L32 11 V29 Z"/>"#.into(),
+        // Transformer (H1): two interlaced circles on the wire, which reaches the outer edge of each.
+        "transformer" => r#"<circle cx="15" cy="20" r="8"/><circle cx="25" cy="20" r="8"/>"#.into(),
+        "battery" => r#"<path d="M5 20 H13 M13 9 V31 M19 14 V26 M25 9 V31 M31 14 V26 M31 20 H35"/>"#.into(),
         "wall_light" => r#"<path d="M8 12 L24 28 M24 12 L8 28 M32 6 V34"/>"#.into(),
         "fluorescent" => r#"<path d="M6 20 H34 M6 13 V27 M34 13 V27"/>"#.into(),
         "cooker" => format!("{BOX}{}{}{}", dot(14.0, 14.0, 2.6), dot(26.0, 14.0, 2.6), dot(26.0, 26.0, 2.6)),
@@ -247,7 +279,7 @@ pub fn name(kind: &str, inline: bool, per_box: u8, opts: &str) -> String {
 /// Every drawing the interface needs whatever the document, by `name`; plus `icon:laying` (laying buttons).
 pub fn all() -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
-    let mut keys: Vec<String> = ["meter", "earth", "earth_switch", "contact", "operator", "differential", "circuit", "rcbo", "surge_arrester", "board", "control_intermediate"].iter().map(|k| k.to_string()).collect();
+    let mut keys: Vec<String> = ["meter", "earth", "earth_switch", "contact", "differential", "circuit", "rcbo", "surge_arrester", "board", "control_intermediate", "control_pushbutton"].iter().map(|k| k.to_string()).collect();
     keys.extend(catalog::KINDS.iter().map(|k| k.key.to_string()));
     keys.extend(catalog::DEVICES.iter().map(|d| format!("device_{}", d.key)));
     keys.extend(catalog::LAYINGS.iter().map(|l| format!("laying_{}", l.key)));
@@ -292,6 +324,33 @@ mod tests {
         }
         for l in catalog::LAYINGS {
             assert!(fixed(&format!("laying_{}", l.key)).is_some(), "{}", l.key);
+        }
+    }
+
+    #[test]
+    fn every_drawing_only_uses_what_the_pdf_reads() {
+        // pdf.rs reads path, circle, rect, text and g; a path only M L H V Q T A Z (either case).
+        for (key, svg) in all() {
+            let mut rest = svg.as_str();
+            while let Some(i) = rest.find('<') {
+                rest = &rest[i + 1..];
+                let tag: String = rest.chars().take_while(|c| c.is_ascii_alphabetic()).collect();
+                assert!(["path", "circle", "rect", "text", "g"].contains(&tag.as_str()) || rest.starts_with('/'), "{key}: <{tag}>");
+            }
+            for d in svg.split(" d=\"").skip(1) {
+                let d = &d[..d.find('"').unwrap()];
+                assert!(d.chars().filter(|c| c.is_ascii_alphabetic()).all(|c| "MLHVQTAZmlhvqtaz".contains(c)), "{key}: {d}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_added_symbols_are_drawn_and_distinct() {
+        let keys = ["fluorescent_triple", "led_strip", "floodlight", "floodlight_narrow", "floodlight_wide", "emergency_light", "emergency_block", "bell", "buzzer", "horn", "siren", "clock", "master_clock", "door_strike", "tv_socket", "speaker", "intercom", "smoke_detector", "alarm", "alarm_panel", "storage_heater", "storage_heater_fan", "freezer", "pump", "valve", "battery", "transformer"];
+        let drawings: Vec<String> = keys.iter().map(|k| upright(k, 1)).collect();
+        for (i, a) in drawings.iter().enumerate() {
+            assert!(!a.is_empty() && *a != BOX, "{}", keys[i]);
+            assert!(drawings.iter().skip(i + 1).all(|b| b != a), "{} is drawn like another", keys[i]);
         }
     }
 

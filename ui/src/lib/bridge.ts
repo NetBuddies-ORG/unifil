@@ -448,7 +448,9 @@ async function web(): Promise<CoreBridge> {
     },
     thumbnail: async () => call({ op: 'thumbnail' }).file ?? '',
     // Le zoom CSS agrandit toute la page ; les navigateurs actuels le reportent sur les coordonnées des clics.
-    setZoom: async (scale) => { document.documentElement.style.zoom = String(Math.min(1.5, Math.max(1, scale))); },
+    // Le zoom CSS agrandit aussi `100vh` : `--text-zoom` permet à la fenêtre de l'application de garder la hauteur de
+    // l'écran (`#app`, App.svelte). Sinon, à 150 %, le bas de l'écran (barre d'état, pied de la fiche) sortait de la fenêtre.
+    setZoom: async (scale) => { const z = String(Math.min(1.5, Math.max(1, scale))); document.documentElement.style.zoom = z; document.documentElement.style.setProperty('--text-zoom', z); },
     // Nouvel onglet, sans accès à cette page (`noopener`) ni adresse d'origine transmise (`noreferrer`).
     openSource: async (url) => { window.open(url, '_blank', 'noopener,noreferrer'); },
     openAuthorSite: async () => { window.open(AUTHOR_SITE, '_blank', 'noopener,noreferrer'); },

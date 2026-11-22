@@ -21,6 +21,9 @@ pub struct Labels {
     pub points: BTreeMap<Id, String>,
     /// Board names as written; empty for a main board left with its default name (the UI names it).
     pub boards: BTreeMap<Id, String>,
+    /// The label of the push-buttons of a teleswitch, by branch: every point it drives (`Branch::driven`), in order,
+    /// like a switch ("A1, A2"); empty while it drives nothing. Only for branches with a teleswitch.
+    pub branches: BTreeMap<Id, String>,
 }
 
 fn letter(index: usize) -> String {
@@ -61,6 +64,10 @@ pub fn compute(doc: &Document) -> Labels {
                     out.points.insert(p.id, text);
                 }
             }
+            if b.has_teleswitch() {
+                let driven: Vec<String> = b.driven().iter().filter_map(|id| out.points.get(id).cloned()).collect();
+                out.branches.insert(b.id, driven.join(", "));
+            }
         }
         out.circuits.insert(c.id, l);
     }
@@ -91,6 +98,19 @@ mod tests {
         let got: Vec<&str> = (31..=36).map(|id| l.points[&id].as_str()).collect();
         assert_eq!(got, ["B1", "B1", "B2, B3", "B2", "B3", "B4"]);
         assert_eq!(numbers(&doc.circuits[1]).len(), 4);
+    }
+
+    #[test]
+    fn a_passive_element_is_numbered_like_any_point_but_never_counted_by_the_rules() {
+        // State of 22 November 2026 (data outlet and signalling alike): the number is drawn on the schematic and
+        // the plan; only `rules::loads` leaves passive kinds out of the eight points. To settle with the expert.
+        let mut doc = Document::new();
+        let child = doc.differentials[1].id;
+        let mut a = Circuit::new(10, child);
+        a.branches.push(Branch::new(20, vec![Point::new(11, "socket"), Point::new(12, "data_socket"), Point::new(13, "bell")]));
+        doc.circuits.push(a);
+        let l = compute(&doc);
+        assert_eq!((l.points[&11].as_str(), l.points[&12].as_str(), l.points[&13].as_str()), ("A1", "A2", "A3"));
     }
 
     #[test]

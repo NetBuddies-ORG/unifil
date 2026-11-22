@@ -100,16 +100,24 @@ pub enum Command {
     /// `option` is one of `SOCKET_OPTIONS`. Only sockets have options.
     SetSocketOption { point: Id, option: String, on: bool },
     /// Another kind of control for a control (a switch becomes a two-way switch…): its symbols on the plan stay
-    /// as far as they go. Its intermediates, buttons and outputs go back to their defaults.
+    /// as far as they go. Its intermediates and outputs go back to their defaults.
     SetSwitchKind { point: Id, kind: String },
-    /// Push-buttons of a `control_pushbutton`, 1 to 6.
-    SetButtons { point: Id, buttons: u8 },
+    /// Push-buttons of the teleswitch of `branch`, 1 to `MAX_BUTTONS`. Fewer push-buttons take the extra E13 off the
+    /// plan in the same step. Refused on a branch without a teleswitch.
+    SetButtons { branch: Id, buttons: u8 },
     /// Intermediate switches of a `control_two_way`: 0 (a plain pair) to `MAX_INTERMEDIATES`. Fewer intermediates
     /// take the extra E9 off the plan in the same step.
     SetIntermediates { point: Id, intermediates: u8 },
     /// Lights on the first output of a `control_double`, 1 to `MAX_ITEMS`; the following ones are on its second.
     SetSplit { point: Id, split: u8 },
-    /// `None` removes the board device of the branch.
+    /// The three values of a `transformer`: voltage in, voltage out (1 to `MAX_VOLTS`) and power (1 to
+    /// `MAX_POWER_W`), in volts and watts. Refused on any other element.
+    SetTransformer { point: Id, volts_in: u16, volts_out: u16, power_w: u32 },
+    /// The free note of any element (`clean_note`): at most `MAX_NOTE_CHARS` characters, one line, no control
+    /// character; spaces at either end are dropped; an empty note takes it away.
+    SetNote { point: Id, note: String },
+    /// `None` removes the board device of the branch. A teleswitch comes with `DEFAULT_BUTTONS` push-buttons, and
+    /// they go with it.
     SetDevice { branch: Id, device: Option<String> },
     SetSurge { on: bool },
     /// Everything that comes in, set at once (`supply_ok`): the cable from the meter to the main board and, when
@@ -633,15 +641,15 @@ pub fn apply(doc: &mut Document, cmd: &Command) -> Result<(), CoreError> {
             }
             if p.kind != *kind {
                 p.kind = kind.clone();
-                (p.buttons, p.intermediates, p.split) = (1, 0, 1);
+                (p.intermediates, p.split) = (0, 1);
             }
         }
-        Command::SetButtons { point, buttons } => {
-            let p = doc.point_mut(*point).ok_or(CoreError::UnknownPoint)?;
-            if !(1..=6).contains(buttons) || p.kind != "control_pushbutton" {
+        Command::SetButtons { branch, buttons } => {
+            let b = doc.branch_mut(*branch).ok_or(CoreError::UnknownBranch)?;
+            if !(1..=MAX_BUTTONS).contains(buttons) || !b.has_teleswitch() {
                 return Err(CoreError::InvalidValue);
             }
-            p.buttons = *buttons;
+            b.buttons = *buttons;
         }
         Command::SetIntermediates { point, intermediates } => {
             let p = doc.point_mut(*point).ok_or(CoreError::UnknownPoint)?;
@@ -657,6 +665,17 @@ pub fn apply(doc: &mut Document, cmd: &Command) -> Result<(), CoreError> {
             }
             p.split = *split;
         }
+        Command::SetTransformer { point, volts_in, volts_out, power_w } => {
+            let p = doc.point_mut(*point).ok_or(CoreError::UnknownPoint)?;
+            if !p.is_transformer() || !transformer_ok(*volts_in, *volts_out, *power_w) {
+                return Err(CoreError::InvalidValue);
+            }
+            (p.volts_in, p.volts_out, p.power_w) = (*volts_in, *volts_out, *power_w);
+        }
+        Command::SetNote { point, note } => {
+            let note = clean_note(note)?;
+            doc.point_mut(*point).ok_or(CoreError::UnknownPoint)?.note = note;
+        }
         Command::SetDevice { branch, device } => {
             let dev = match device {
                 Some(key) => Some(catalog::device(key).ok_or(CoreError::InvalidValue)?),
@@ -668,7 +687,13 @@ pub fn apply(doc: &mut Document, cmd: &Command) -> Result<(), CoreError> {
             if dev.is_some_and(|d| d.light_only) && !b.has_switchable() {
                 return Err(CoreError::InvalidValue);
             }
+            let was = b.has_teleswitch();
             b.device = device.clone();
+            b.buttons = match (was, b.has_teleswitch()) {
+                (true, true) => b.buttons,
+                (false, true) => DEFAULT_BUTTONS,
+                _ => 0,
+            };
         }
         Command::SetSurge { on } => doc.surge = *on,
         Command::SetSupply { supply } => {
@@ -1200,6 +1225,17 @@ fn circuit_slot(doc: &Document, holder: Id, at: usize) -> Option<usize> {
         Some(&i) => i,
         None => of.last().map_or(doc.circuits.len(), |&i| i + 1),
     })
+}
+
+/// A note as typed: spaces at either end dropped, at most `MAX_NOTE_CHARS` characters, a single line of text. A
+/// control character (a line break, a tab, an escape…) or a line or paragraph separator is refused, never
+/// replaced: the note is plain text, never anything else.
+pub fn clean_note(note: &str) -> Result<String, CoreError> {
+    let note = note.trim();
+    if note.chars().count() > MAX_NOTE_CHARS || note.chars().any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}')) {
+        return Err(CoreError::InvalidValue);
+    }
+    Ok(note.to_string())
 }
 
 /// Most branches on one circuit.
@@ -2038,7 +2074,7 @@ mod tests {
     #[test]
     fn a_teleswitch_stays_when_the_last_light_of_its_branch_goes() {
         let mut doc = Document::new();
-        let (a, br, ids) = wired(&mut doc, &["control_pushbutton", "light", "light"]);
+        let (a, br, ids) = wired(&mut doc, &["control_switch", "light", "light"]);
         run(&mut doc, Command::SetDevice { branch: br, device: Some("teleswitch".into()) });
         run(&mut doc, Command::RemoveItem { point: ids[1] });
         assert_eq!(doc.branch(br).unwrap().device.as_deref(), Some("teleswitch"), "a light is left");
@@ -2058,6 +2094,194 @@ mod tests {
         run(&mut doc, Command::SetDevice { branch: br, device: Some("contactor".into()) });
         run(&mut doc, Command::AddItem { branch: br, kind: "socket".into() });
         assert_eq!(doc.branch(br).unwrap().device.as_deref(), Some("contactor"));
+    }
+
+    #[test]
+    fn a_teleswitch_has_its_push_buttons_drawn_in_parallel_and_placed_one_by_one() {
+        let mut doc = Document::new();
+        let (_, br, ids) = wired(&mut doc, &["light", "hood"]);
+        run(&mut doc, Command::SetDevice { branch: br, device: Some("teleswitch".into()) });
+        assert_eq!(doc.branch(br).unwrap().buttons, 2, "two by default");
+        let button = Placed::Button { branch: br };
+        assert_eq!(crate::plan::wanted(&doc, button), 2);
+        // It drives what a switch could: both, written on its buttons.
+        let l = labels::compute(&doc);
+        assert_eq!(l.branches[&br], "A1, A2");
+        let plan = crate::plan::scene(&doc, &l, &doc.floors[0]);
+        let t = plan.to_place.iter().find(|t| t.what == button).unwrap();
+        assert_eq!((t.label.as_str(), t.drawing.as_str(), t.name.as_str(), t.mount.map(|m| m.offset_cm)), ("A1, A2", "control_pushbutton", "kind.control_pushbutton", Some(31)));
+        // On the diagram: the teleswitch heads the branch, its buttons stand side by side above it, on the screen and
+        // on paper alike.
+        run(&mut doc, Command::SetButtons { branch: br, buttons: 3 });
+        let count = |scene: &layout::Scene| scene.symbols.iter().filter(|s| s.kind == "control_pushbutton").count();
+        let scene = layout::unifilaire(&doc, &labels::compute(&doc));
+        let page = layout::printed(&doc, &labels::compute(&doc)).remove(0);
+        assert_eq!((count(&scene), count(&page)), (3, 3));
+        let buttons: Vec<&layout::Symbol> = scene.symbols.iter().filter(|s| s.kind == "control_pushbutton").collect();
+        let teleswitch = scene.symbols.iter().find(|s| s.kind == "device_teleswitch").unwrap();
+        assert!(buttons.windows(2).all(|w| w[0].y == w[1].y && w[1].x > w[0].x), "in a row, in parallel");
+        assert!(buttons[0].y + 40.0 * buttons[0].scale <= teleswitch.y + 15.0, "above the branch");
+        assert!(scene.hits.iter().any(|h| h.target == layout::Target { t: "branch", id: br } && h.y < teleswitch.y + 15.0 - 20.0), "the buttons select the branch");
+        // All placed, then fewer buttons, then no teleswitch: the extra symbols go in the same step.
+        let floor = doc.floors[0].id;
+        for x in 0..3 {
+            run(&mut doc, Command::Place { floor, what: button, x: 100 + x * 100, y: 100, angle: 0 });
+        }
+        assert_eq!(apply(&mut doc, &Command::Place { floor, what: button, x: 500, y: 100, angle: 0 }), Err(CoreError::AlreadyPlaced));
+        run(&mut doc, Command::SetButtons { branch: br, buttons: 1 });
+        assert_eq!(crate::plan::placed(&doc, button), 1);
+        assert_eq!(doc.floors[0].placements[0].x, 100, "the first one keeps its place");
+        // Bounds, and no buttons without a teleswitch.
+        for n in [0, 11] {
+            assert_eq!(apply(&mut doc, &Command::SetButtons { branch: br, buttons: n }), Err(CoreError::InvalidValue), "{n}");
+        }
+        run(&mut doc, Command::SetButtons { branch: br, buttons: 10 });
+        assert_eq!(file::read(&file::write(&doc)).unwrap(), doc);
+        run(&mut doc, Command::SetDevice { branch: br, device: Some("timer".into()) });
+        assert_eq!((doc.branch(br).unwrap().buttons, crate::plan::placed(&doc, button)), (0, 0));
+        assert_eq!(apply(&mut doc, &Command::SetButtons { branch: br, buttons: 2 }), Err(CoreError::InvalidValue));
+        run(&mut doc, Command::SetDevice { branch: br, device: Some("teleswitch".into()) });
+        run(&mut doc, Command::SetButtons { branch: br, buttons: 4 });
+        run(&mut doc, Command::SetDevice { branch: br, device: Some("teleswitch".into()) });
+        assert_eq!(doc.branch(br).unwrap().buttons, 4, "set again, it keeps its buttons");
+        run(&mut doc, Command::SetDevice { branch: br, device: None });
+        assert_eq!(doc.branch(br).unwrap().buttons, 0);
+        assert_eq!(apply(&mut doc, &Command::SetButtons { branch: 9_999, buttons: 2 }), Err(CoreError::UnknownBranch));
+        // A copy of the branch keeps its buttons; the push-button is no element any more.
+        run(&mut doc, Command::SetDevice { branch: br, device: Some("teleswitch".into()) });
+        run(&mut doc, Command::DuplicateBranch { branch: br });
+        assert_eq!(doc.circuits[0].branches[1].buttons, 2);
+        assert_eq!(apply(&mut doc, &Command::AddItem { branch: br, kind: "control_pushbutton".into() }), Err(CoreError::UnknownKind));
+        let _ = ids;
+    }
+
+    #[test]
+    fn a_transformer_counts_for_one_point_and_what_stands_behind_it_for_none() {
+        let mut doc = Document::new();
+        // Eight sockets and, behind a transformer, a LED strip, a bell and a TV socket: nine numbered points on the
+        // circuit, eight counted.
+        let (c, br, ids) = wired(&mut doc, &["transformer", "led_strip", "bell", "tv_socket"]);
+        let [tr, strip, bell, tv] = ids[..] else { panic!() };
+        let branch = doc.branch(br).unwrap();
+        assert_eq!(branch.roles(), vec![Role::Load, Role::Behind, Role::Behind, Role::Behind]);
+        // Behind or not, every one is numbered, drawn and to place; the transformer is the only one counted.
+        let l = labels::compute(&doc);
+        assert_eq!([l.points[&tr].as_str(), l.points[&strip].as_str(), l.points[&bell].as_str(), l.points[&tv].as_str()], ["A1", "A2", "A3", "A4"]);
+        assert_eq!(doc.circuit(c).unwrap().loads().count(), 4);
+        assert_eq!(doc.circuit(c).unwrap().counted().map(|p| p.id).collect::<Vec<_>>(), vec![tr]);
+        assert_eq!([tr, strip, bell, tv].map(|p| crate::plan::wanted(&doc, Placed::Point { point: p })), [1, 1, 1, 1]);
+        // 8 sockets elsewhere on the circuit plus the transformer and 4 behind it: more than eight points would be
+        // an error without the transformer; with it, only the nine counted ones matter.
+        for _ in 0..7 {
+            run(&mut doc, Command::AddBranch { circuit: c, kind: "socket".into() });
+        }
+        assert!(finding(&doc, "too_many_sockets").is_none(), "7 sockets and a transformer: 8 points");
+        run(&mut doc, Command::AddBranch { circuit: c, kind: "socket".into() });
+        assert_eq!(finding(&doc, "too_many_sockets").map(|f| f.value), Some(9), "8 sockets and a transformer");
+        // What is behind still asks what a light or a socket asks: the 30 mA behind which they stand.
+        assert!(finding(&doc, "needs_30ma").is_none());
+        // Behind a transformer, six strips and the transformer are not seven lights: the first circuit never raises the
+        // mixed-circuit warning, which the nine points of the second one do.
+        let mut few = Document::new();
+        wired(&mut few, &["transformer", "led_strip", "led_strip", "led_strip", "led_strip", "led_strip", "led_strip"]);
+        let d0 = child(&few);
+        let c2 = circuit(&mut few, d0, Some("socket"));
+        for _ in 0..8 {
+            run(&mut few, Command::AddBranch { circuit: c2, kind: "light".into() });
+        }
+        assert!(finding(&few, "mixed_too_many_points").is_some(), "nine points on the second circuit");
+        assert_eq!(few.circuits[0].counted().count(), 1);
+        assert!(!rules::check(&few).iter().any(|f| f.circuit == Some(few.circuits[0].id) && f.code == "mixed_too_many_points"));
+    }
+
+    #[test]
+    fn behind_a_transformer_a_socket_stays_a_socket_and_nothing_is_plugged_into_it() {
+        let mut doc = Document::new();
+        let (_, br, ids) = wired(&mut doc, &["transformer", "socket", "oven"]);
+        let [_, socket, oven] = ids[..] else { panic!() };
+        assert_eq!(doc.branch(br).unwrap().roles(), vec![Role::Load, Role::Behind, Role::Behind], "the oven is not plugged into it");
+        let l = labels::compute(&doc);
+        assert_eq!((l.points[&socket].as_str(), l.points[&oven].as_str()), ("A2", "A3"), "both numbered, each its own");
+        // The same socket and oven before any transformer: the oven is plugged in, as before.
+        let mut plain = Document::new();
+        let (_, br, _) = wired(&mut plain, &["socket", "oven"]);
+        assert_eq!(plain.branch(br).unwrap().roles(), vec![Role::Load, Role::Plugged { socket: plain.branch(br).unwrap().items[0].id }]);
+        // A transformer plugged into a socket is plugged like any appliance, and what is behind it is behind it.
+        let mut doc = Document::new();
+        let (_, br, ids) = wired(&mut doc, &["socket", "transformer", "bell"]);
+        assert_eq!(doc.branch(br).unwrap().roles(), vec![Role::Load, Role::Plugged { socket: ids[0] }, Role::Behind]);
+        // A control after a transformer keeps its role and switches what follows it.
+        let mut doc = Document::new();
+        let (_, br, ids) = wired(&mut doc, &["control_switch", "transformer", "control_dimmer", "led_strip"]);
+        assert_eq!(doc.branch(br).unwrap().roles(), vec![Role::Control, Role::Load, Role::Control, Role::Behind]);
+        let groups = doc.branch(br).unwrap().groups();
+        assert_eq!(groups.iter().map(|g| g.served().copied().collect::<Vec<_>>()).collect::<Vec<_>>(), vec![vec![ids[1]], vec![ids[3]]]);
+        // Moved before the transformer, a strip is counted again: the role follows the place.
+        let mut doc = Document::new();
+        let (_, br, ids) = wired(&mut doc, &["transformer", "led_strip"]);
+        run(&mut doc, Command::MoveItem { point: ids[1], branch: br, at: 0 });
+        assert_eq!(doc.branch(br).unwrap().roles(), vec![Role::Load, Role::Load]);
+    }
+
+    #[test]
+    fn a_transformer_has_three_values_that_are_set_in_one_step_and_undone() {
+        let mut doc = Document::new();
+        let (_, _, ids) = wired(&mut doc, &["transformer", "led_strip"]);
+        let [tr, strip] = ids[..] else { panic!() };
+        let t = doc.point(tr).unwrap();
+        assert_eq!((t.volts_in, t.volts_out, t.power_w, t.transformer_text().as_deref()), (230, 12, 60, Some("230/12 V · 60 W")));
+        assert_eq!(doc.point(strip).unwrap().transformer_text(), None);
+        let before = doc.clone();
+        run(&mut doc, Command::SetTransformer { point: tr, volts_in: 230, volts_out: 24, power_w: 150 });
+        assert_eq!(doc.point(tr).unwrap().transformer_text().as_deref(), Some("230/24 V · 150 W"));
+        // Bounds, and nothing but a transformer.
+        for (vi, vo, w) in [(0, 12, 60), (230, 0, 60), (230, 12, 0), (1_001, 12, 60), (230, 1_001, 60), (230, 12, 20_001)] {
+            assert_eq!(apply(&mut doc, &Command::SetTransformer { point: tr, volts_in: vi, volts_out: vo, power_w: w }), Err(CoreError::InvalidValue), "{vi} {vo} {w}");
+        }
+        run(&mut doc, Command::SetTransformer { point: tr, volts_in: 1_000, volts_out: 1, power_w: 20_000 });
+        assert_eq!(apply(&mut doc, &Command::SetTransformer { point: strip, volts_in: 230, volts_out: 12, power_w: 60 }), Err(CoreError::InvalidValue));
+        assert_eq!(apply(&mut doc, &Command::SetTransformer { point: 9_999, volts_in: 230, volts_out: 12, power_w: 60 }), Err(CoreError::UnknownPoint));
+        // It travels in the file, and nothing else carries values.
+        assert_eq!(file::read(&file::write(&doc)).unwrap(), doc);
+        assert!(doc.circuits.iter().flat_map(|c| c.items()).filter(|p| !p.is_transformer()).all(|p| (p.volts_in, p.volts_out, p.power_w) == (0, 0, 0)));
+        // One step: the engine puts everything back (the snapshot is the whole document).
+        let mut e = crate::engine::Engine::new(crate::engine::Entitlements::default());
+        e.handle(crate::engine::Request::Load { document: serde_json::to_value(&before).unwrap(), pictures: Default::default() }).unwrap();
+        e.handle(crate::engine::Request::Apply { command: Command::SetTransformer { point: tr, volts_in: 230, volts_out: 5, power_w: 10 } }).unwrap();
+        e.handle(crate::engine::Request::Undo).unwrap();
+        assert_eq!(e.document(), &before);
+    }
+
+    #[test]
+    fn a_note_is_one_line_of_plain_text_at_most_forty_characters_long() {
+        let mut doc = Document::new();
+        let (_, _, ids) = wired(&mut doc, &["socket", "control_switch"]);
+        let [socket, switch] = ids[..] else { panic!() };
+        run(&mut doc, Command::SetNote { point: socket, note: "  lave-linge  ".into() });
+        assert_eq!(doc.point(socket).unwrap().note, "lave-linge", "spaces at the ends are dropped");
+        // On any element, a control too; written back empty it goes.
+        run(&mut doc, Command::SetNote { point: switch, note: "entrée".into() });
+        run(&mut doc, Command::SetNote { point: switch, note: "   ".into() });
+        assert_eq!(doc.point(switch).unwrap().note, "");
+        // Forty characters, not forty bytes; the forty-first is refused, after the ends are trimmed.
+        let forty = "é".repeat(40);
+        run(&mut doc, Command::SetNote { point: socket, note: forty.clone() });
+        assert_eq!(doc.point(socket).unwrap().note, forty);
+        run(&mut doc, Command::SetNote { point: socket, note: format!(" {forty} ") });
+        for bad in ["é".repeat(41), "deux\nlignes".into(), "un\rdeux".into(), "tab\tulation".into(), "nul\0".into(), "esc\u{1b}[0m".into(), "ligne\u{2028}deux".into(), "pa\u{2029}ra".into(), "a\n\nb".into()] {
+            let before = doc.clone();
+            assert_eq!(apply(&mut doc, &Command::SetNote { point: socket, note: bad.clone() }), Err(CoreError::InvalidValue), "{bad:?}");
+            assert_eq!(doc, before);
+        }
+        assert_eq!(apply(&mut doc, &Command::SetNote { point: 9_999, note: "x".into() }), Err(CoreError::UnknownPoint));
+        // Markup is text: kept as typed, never read; the diagram, the plan and the list carry it unchanged.
+        run(&mut doc, Command::SetNote { point: socket, note: "<b>&amp;</b>".into() });
+        assert_eq!(doc.point(socket).unwrap().note, "<b>&amp;</b>");
+        assert_eq!(file::read(&file::write(&doc)).unwrap(), doc);
+        // Duplicated with its branch, moved with its element.
+        let br = branch(&doc, socket);
+        run(&mut doc, Command::DuplicateBranch { branch: br });
+        assert_eq!(doc.circuits[0].branches[1].items[0].note, "<b>&amp;</b>");
     }
 
     #[test]
@@ -2149,14 +2373,11 @@ mod tests {
         let copy = doc.circuit(c).unwrap().branches[1].clone();
         assert_eq!((copy.items.len(), copy.device.as_deref()), (2, Some("timer")));
         assert_ne!(copy.id, br);
-        assert!(finding(&doc, "device_needs_pushbuttons").is_some(), "a timer is driven by push-buttons");
-        let sw = copy.items[0].id;
-        run(&mut doc, Command::SetSwitchKind { point: sw, kind: "control_pushbutton".into() });
-        run(&mut doc, Command::SetButtons { point: sw, buttons: 3 });
-        assert_eq!(apply(&mut doc, &Command::SetButtons { point: copy.items[1].id, buttons: 3 }), Err(CoreError::InvalidValue));
+        // A timer has no push-buttons in Unifil.
+        assert_eq!(copy.buttons, 0);
+        assert_eq!(apply(&mut doc, &Command::SetButtons { branch: copy.id, buttons: 3 }), Err(CoreError::InvalidValue));
         run(&mut doc, Command::RemoveBranch { branch: br });
         assert_eq!(doc.circuit(c).unwrap().branches.len(), 1);
-        assert!(finding(&doc, "device_needs_pushbuttons").is_none());
         // A timer drives lights only.
         run(&mut doc, Command::AddBranch { circuit: c, kind: "socket".into() });
         let sb = doc.circuit(c).unwrap().branches[1].id;

@@ -269,6 +269,11 @@ fn plan_drawing(p: &mut Page, floor: &crate::model::Floor, scene: &plan::PlanSce
             let [lx, ly] = item.label_at;
             p.items.push(Item::Text { x: x + size * lx, y: y + size * ly + 3.3, text: item.label.clone(), size: 9.5, bold: true, anchor: item.label_anchor, color: INK, rotate: 0.0, alpha: 1.0 });
         }
+        // The free note, under the label, from the same side of the symbol.
+        if !item.note.is_empty() {
+            let [lx, ly] = item.label_at;
+            p.items.push(Item::Text { x: x + size * lx, y: y + size * ly + 3.3 + 9.5, text: item.note.clone(), size: 8.5, bold: false, anchor: item.label_anchor, color: INK, rotate: 0.0, alpha: 1.0 });
+        }
         // A word written by a symbol drawn with another kind's symbol: "spot" under its light point.
         if let Some(key) = item.mention {
             p.items.push(Item::Text { x, y: y + size / 2.0 + 9.0, text: tr(p.texts, key, &[]), size: 8.5, bold: false, anchor: "middle", color: INK, rotate: 0.0, alpha: 1.0 });
@@ -280,6 +285,12 @@ fn plan_drawing(p: &mut Page, floor: &crate::model::Floor, scene: &plan::PlanSce
 fn column_w(j: usize) -> f32 {
     let right = if j + 1 < COLS.len() { COLS[j + 1] } else { AREA_W };
     right - COLS[j] - 12.0
+}
+
+/// The content of a circuit followed by its notes: "2 × Prise · A2 : lave-linge · A5 : serre". Typed text, written as
+/// it is.
+fn with_notes(content: String, notes: &[crate::listing::RowNote]) -> String {
+    notes.iter().fold(content, |out, n| if n.label.is_empty() { format!("{out} · {}", n.note) } else { format!("{out} · {} : {}", n.label, n.note) })
 }
 
 fn cells(row: &Row, texts: &Texts) -> Vec<String> {
@@ -297,7 +308,7 @@ fn cells(row: &Row, texts: &Texts) -> Vec<String> {
         format!("{:?}{} · {}P{}", row.curve, row.breaker_a, row.poles, if row.rcbo { " · ΔI" } else { "" }),
         row.cable.clone(),
         tr(texts, &format!("laying.{}", row.laying), &[]),
-        if !row.feeds.is_empty() { tr(texts, "list.feeds", &[("board", row.feeds.clone())]) } else if content.is_empty() { tr(texts, "list.empty", &[]) } else { content },
+        if !row.feeds.is_empty() { tr(texts, "list.feeds", &[("board", row.feeds.clone())]) } else if content.is_empty() { tr(texts, "list.empty", &[]) } else { with_notes(content, &row.notes) },
     ]
 }
 
@@ -582,6 +593,42 @@ mod tests {
         let sheets = sheets(&doc, &pages, &crate::listing::rows(&doc, &labels), &Entitlements::default(), &texts());
         assert!(sheets[0].items.iter().any(|i| matches!(i, Item::Symbol { key, .. } if key == "hood")));
         assert!(sheets[0].items.iter().any(|i| matches!(i, Item::Text { text, .. } if text == "Hotte")));
+    }
+
+    #[test]
+    fn a_note_is_written_on_the_diagram_the_plan_and_the_list_and_nowhere_changed() {
+        use crate::command::{apply, Command};
+        use crate::model::Placed;
+        let mut doc = Document::new();
+        let child = doc.differentials[1].id;
+        apply(&mut doc, &Command::AddCircuit { differential: child }).unwrap();
+        let c = doc.circuits[0].id;
+        apply(&mut doc, &Command::AddBranch { circuit: c, kind: "socket".into() }).unwrap();
+        apply(&mut doc, &Command::AddBranch { circuit: c, kind: "transformer".into() }).unwrap();
+        let (socket, tr) = (doc.circuits[0].points()[0].id, doc.circuits[0].points()[1].id);
+        apply(&mut doc, &Command::SetNote { point: socket, note: "lave-linge & <i>séchoir</i>".into() }).unwrap();
+        apply(&mut doc, &Command::SetNote { point: tr, note: "ruban cuisine".into() }).unwrap();
+        let floor = doc.floors[0].id;
+        apply(&mut doc, &Command::Place { floor, what: Placed::Point { point: socket }, x: 100, y: 100, angle: 0 }).unwrap();
+        let labels = crate::labels::compute(&doc);
+        let pages = crate::layout::printed(&doc, &labels);
+        let rows = crate::listing::rows(&doc, &labels);
+        assert_eq!(rows[0].notes.iter().map(|n| (n.label.as_str(), n.note.as_str())).collect::<Vec<_>>(), [("A1", "lave-linge & <i>séchoir</i>"), ("A2", "ruban cuisine")]);
+        let sheets = sheets(&doc, &pages, &rows, &Entitlements::default(), &texts());
+        let has = |s: &Sheet, f: &dyn Fn(&str) -> bool| s.items.iter().any(|i| matches!(i, Item::Text { text, .. } if f(text)));
+        // The diagram (drawn from its scene) carries both notes and the values of the transformer.
+        let drawn = |t: &str| pages[0].texts.iter().any(|x| x.text == t);
+        assert!(drawn("lave-linge & <i>séchoir</i>") && drawn("ruban cuisine") && drawn("230/12 V · 60 W"));
+        // The list: the content, then the notes with the label of their point.
+        assert!(sheets.iter().any(|s| has(s, &|t| t.contains("A1 : lave-linge & <i>séchoir</i>") || t.contains("A1 : lave-linge"))));
+        // The plan: under the label of the symbol placed, in smaller type; the one not placed has no symbol.
+        let plan = sheets.last().unwrap();
+        let note = plan.items.iter().find_map(|i| match i {
+            Item::Text { text, size, bold, .. } if text.starts_with("lave-linge") => Some((*size, *bold)),
+            _ => None,
+        });
+        assert_eq!(note, Some((8.5, false)));
+        assert!(!has(plan, &|t| t == "ruban cuisine"));
     }
 
     #[test]

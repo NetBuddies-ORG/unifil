@@ -233,6 +233,12 @@ fn parse(format: u32, mut value: serde_json::Value) -> Result<Document, CoreErro
     if format < 16 {
         crate::migrate::to_16(&mut value, MAX_POINTS)?;
     }
+    if format < 17 {
+        crate::migrate::to_17(&mut value)?;
+    }
+    if format < 18 {
+        crate::migrate::to_18(&value)?;
+    }
     let mut doc: Document = serde_json::from_value(value).map_err(|_| CoreError::FileDamaged)?;
     doc.format = format;
     upgrade(&mut doc)?;
@@ -392,6 +398,8 @@ pub fn validate(doc: &Document) -> Result<(), CoreError> {
                 (1..=MAX_ITEMS).contains(&b.items.len())
                     && b.segment.as_ref().is_none_or(segment_ok)
                     && b.device.as_deref().is_none_or(|key| catalog::device(key).is_some())
+                    // Push-buttons belong to a teleswitch, and a teleswitch has at least one.
+                    && if b.has_teleswitch() { (1..=crate::model::MAX_BUTTONS).contains(&b.buttons) } else { b.buttons == 0 }
             });
         if !circuit_ok {
             return bad;
@@ -403,7 +411,9 @@ pub fn validate(doc: &Document) -> Result<(), CoreError> {
                 && (p.per_box == 1 || kind.socket)
                 && (kind.socket || p.default_socket_options())
                 && (!kind.switch || p.quantity == 1 && !p.side_by_side)
-                && if p.kind == "control_pushbutton" { (1..=6).contains(&p.buttons) } else { p.buttons == 1 }
+                && p.note == p.note.trim()
+                && crate::command::clean_note(&p.note).is_ok()
+                && if p.is_transformer() { crate::model::transformer_ok(p.volts_in, p.volts_out, p.power_w) } else { (p.volts_in, p.volts_out, p.power_w) == (0, 0, 0) }
                 && if p.kind == "control_two_way" { p.intermediates <= crate::command::MAX_INTERMEDIATES } else { p.intermediates == 0 }
                 && if p.kind == "control_double" { (1..=MAX_ITEMS as u8).contains(&p.split) } else { p.split == 1 };
             if !point_ok {
@@ -575,14 +585,15 @@ mod tests {
                 vec![(44, "control_two_way"), (13, "light")],
                 vec![(14, "socket")],
                 vec![(16, "fluorescent")],
-                vec![(48, "control_pushbutton"), (17, "light")],
+                vec![(17, "light")],
             ],
-            "each point on its branch, its switch before it; a light switched with another one joins its branch"
+            "each point on its branch, its switch before it; a light switched with another one joins its branch; a \
+             push-button became a button of the teleswitch of its branch (format 17)"
         );
         assert_eq!(c.branches.iter().map(|b| b.id).collect::<Vec<_>>(), [41, 43, 45, 46, 47, 49]);
         assert_eq!(doc.next_id, 50);
         let p = |id: Id| doc.point(id).unwrap();
-        assert_eq!((p(42).intermediates, p(44).intermediates, p(48).buttons), (0, 3, 2));
+        assert_eq!((p(42).intermediates, p(44).intermediates, c.branches[5].buttons), (0, 3, 2));
         assert_eq!((p(11).quantity, p(14).per_box, p(14).waterproof), (2, 2, true), "everything else stays");
         // The cable and the board device go with the branch; the cable of a light that joined another one is lost.
         assert_eq!(c.branches[2].segment, Some(Segment { cable: "XVB".into(), section_x10: 15, laying: "surface".into(), length_m: Some(12) }));
@@ -591,7 +602,7 @@ mod tests {
         let l = crate::labels::compute(&doc);
         let label = |id: Id| l.points[&id].as_str();
         assert_eq!([label(10), label(11), label(12), label(15), label(13), label(14), label(16), label(17)], ["A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8"]);
-        assert_eq!([label(40), label(42), label(44), label(48)], ["A1, A2", "A3, A4", "A5", "A8"]);
+        assert_eq!([label(40), label(42), label(44), l.branches[&49].as_str()], ["A1, A2", "A3, A4", "A5", "A8"]);
         // The symbols of the switches stand for the new switch elements, at the same places, under the same identifiers.
         let what: Vec<(Id, Placed, i32, u16)> = doc.floors[0].placements.iter().map(|p| (p.id, p.what, p.x, p.angle)).collect();
         assert_eq!(
@@ -616,6 +627,136 @@ mod tests {
         validate(&validated).unwrap();
         validated.format = doc.format;
         assert_eq!(validated, doc);
+    }
+
+    /// A file written by format 16 (before 22 November 2026): push-button elements on a branch with a teleswitch, on
+    /// a branch without one, alone on their branch, two on a branch with a timer; a teleswitch without any; their
+    /// symbols on the plan.
+    const FORMAT_16: &str = include_str!("../tests/fixtures/format16_pushbuttons.unifil");
+
+    #[test]
+    fn a_format_16_file_opens_with_its_push_buttons_on_the_teleswitch_of_their_branch() {
+        use crate::model::Placed;
+        let doc = read(FORMAT_16).unwrap();
+        let c = &doc.circuits[0];
+        let shape: Vec<(Id, Vec<Id>, Option<&str>, u8)> = c.branches.iter().map(|b| (b.id, b.items.iter().map(|p| p.id).collect(), b.device.as_deref(), b.buttons)).collect();
+        assert_eq!(
+            shape,
+            vec![
+                (20, vec![22, 23], Some("teleswitch"), 3),
+                // Two push-buttons, no teleswitch: one, with their buttons added up.
+                (24, vec![27], Some("teleswitch"), 3),
+                // Twice six buttons by a timer: a teleswitch, with at most ten.
+                (30, vec![33], Some("teleswitch"), 10),
+                // A teleswitch that had no push-button: the usual two.
+                (34, vec![35, 36], Some("teleswitch"), 2),
+                (37, vec![38], None, 0),
+            ],
+            "the branch that held a push-button only (28) is gone"
+        );
+        assert_eq!(c.branches[1].segment.as_ref().map(|s| s.length_m), Some(Some(9)), "the rest of the branch stays");
+        assert_eq!(doc.next_id, 60, "no new identifier");
+        // The symbols of the push-buttons are symbols of the buttons of their branch, same identifier and place.
+        let what: Vec<(Id, Placed, i32, u16)> = doc.floors[0].placements.iter().map(|p| (p.id, p.what, p.x, p.angle)).collect();
+        assert_eq!(
+            what,
+            vec![
+                (40, Placed::Button { branch: 20 }, 100, 0),
+                (41, Placed::Button { branch: 24 }, 200, 90),
+                (42, Placed::Button { branch: 24 }, 300, 0),
+                (44, Placed::Button { branch: 30 }, 500, 0),
+                (45, Placed::Point { point: 22 }, 600, 0),
+                (46, Placed::Point { point: 35 }, 700, 0),
+            ]
+        );
+        // Numbers do not change; the buttons carry those of what their teleswitch drives.
+        let l = crate::labels::compute(&doc);
+        let label = |id: Id| l.points[&id].as_str();
+        assert_eq!([label(22), label(23), label(27), label(33), label(36), label(38)], ["A1", "A2", "A3", "A4", "A5", "A6"]);
+        assert_eq!([l.branches[&20].as_str(), l.branches[&24].as_str(), l.branches[&34].as_str()], ["A1, A2", "A3", "A5"]);
+        assert!(!l.branches.contains_key(&37));
+        assert!(!crate::rules::check(&doc).iter().any(|f| f.code == "light_without_switch"), "the teleswitch drives its lights");
+        // Written again, it reads back identical; the browser's copy opens the same way.
+        assert_eq!(read(&write(&doc)).unwrap(), doc);
+        let stored = serde_json::from_str::<serde_json::Value>(FORMAT_16).unwrap()["document"].clone();
+        let back = from_value(stored).unwrap();
+        validate(&back).unwrap();
+        assert_eq!(back, doc);
+    }
+
+    /// A file written by format 17 (before 22 November 2026, the second one): a teleswitch with its buttons, a two-way
+    /// chain, a socket with the appliance plugged into it, placements of buttons.
+    const FORMAT_17: &str = include_str!("../tests/fixtures/format17_teleswitch.unifil");
+
+    #[test]
+    fn a_format_17_file_opens_as_it_was_with_no_note_and_no_transformer() {
+        use crate::model::Placed;
+        let doc = read(FORMAT_17).unwrap();
+        assert_eq!(doc.format, FORMAT_VERSION);
+        let c = &doc.circuits[0];
+        let shape: Vec<(Id, Vec<Id>, u8)> = c.branches.iter().map(|b| (b.id, b.items.iter().map(|p| p.id).collect(), b.buttons)).collect();
+        assert_eq!(shape, vec![(20, vec![21, 22], 3), (23, vec![24, 25], 0), (26, vec![27, 28], 0)]);
+        assert!(c.items().all(|p| p.note.is_empty() && (p.volts_in, p.volts_out, p.power_w) == (0, 0, 0)));
+        assert_eq!((doc.point(24).unwrap().intermediates, doc.point(27).unwrap().per_box, doc.point(22).unwrap().quantity), (2, 2, 2));
+        assert_eq!(c.branches[2].segment.as_ref().map(|s| s.length_m), Some(Some(7)));
+        let what: Vec<Placed> = doc.floors[0].placements.iter().map(|p| p.what).collect();
+        assert_eq!(
+            what,
+            vec![Placed::Button { branch: 20 }, Placed::Button { branch: 20 }, Placed::Intermediate { point: 24 }, Placed::Point { point: 24 }, Placed::Point { point: 27 }]
+        );
+        assert_eq!(doc.next_id, 60, "no new identifier");
+        // Numbers are those of format 17: the appliance on the socket takes none.
+        let l = crate::labels::compute(&doc);
+        assert_eq!([l.points[&21].as_str(), l.points[&22].as_str(), l.points[&25].as_str(), l.points[&27].as_str(), l.points[&28].as_str()], ["A1", "A2", "A3", "A4", "A4"]);
+        // Written again it is of format 18, and reads back identical; no empty note, no zero value in the text.
+        let text = write(&doc);
+        assert!(text.contains("\"format\": 18") && !text.contains("\"note\"") && !text.contains("volts_in") && !text.contains("power_w"), "empty fields are not written");
+        assert_eq!(read(&text).unwrap(), doc);
+        // The browser's copy opens the same way.
+        let stored = serde_json::from_str::<serde_json::Value>(FORMAT_17).unwrap()["document"].clone();
+        let back = from_value(stored).unwrap();
+        validate(&back).unwrap();
+        assert_eq!(back, doc);
+    }
+
+    #[test]
+    fn a_format_17_file_cannot_hold_what_only_format_18_writes() {
+        // A note, a transformer or its values in a file that says it is older: damaged, not repaired.
+        for edit in [
+            (|v: &mut serde_json::Value| v["document"]["circuits"][0]["branches"][0]["items"][0]["note"] = "lave-linge".into()) as fn(&mut serde_json::Value),
+            |v| v["document"]["circuits"][0]["branches"][0]["items"][0]["volts_in"] = 230.into(),
+            |v| v["document"]["circuits"][0]["branches"][0]["items"][0]["kind"] = "transformer".into(),
+        ] {
+            let mut v: serde_json::Value = serde_json::from_str(FORMAT_17).unwrap();
+            edit(&mut v);
+            assert_eq!(read(&v.to_string()).unwrap_err(), CoreError::FileDamaged);
+            let stored = v["document"].clone();
+            assert_eq!(from_value(stored).unwrap_err(), CoreError::FileDamaged);
+        }
+        // The same in a file of format 18 is allowed when it is valid.
+        let doc = read(FORMAT_17).unwrap();
+        let mut with = doc.clone();
+        with.circuits[0].branches[0].items[0].note = String::from("cage d'escalier");
+        with.circuits[0].branches[1].items[1] = Point { kind: String::from("transformer"), ..Point::new(25, "transformer") };
+        assert_eq!(read(&write(&with)).unwrap(), with);
+        // A format 15 or 16 document goes through every step; one older than that did not know notes either.
+        let old = read(FORMAT_15).unwrap();
+        assert_eq!(old.format, FORMAT_VERSION);
+        assert_eq!(read(FORMAT_16).unwrap().format, FORMAT_VERSION);
+    }
+
+    #[test]
+    fn a_format_16_file_keeps_every_placed_push_button_even_beyond_its_buttons() {
+        // One push-button of one button, placed twice (format 16 would not have allowed it, `to_17` keeps both).
+        let mut v: serde_json::Value = serde_json::from_str(FORMAT_16).unwrap();
+        v["document"]["circuits"][0]["branches"][0]["items"][0]["buttons"] = 1.into();
+        v["document"]["floors"][0]["placements"][1]["what"] = serde_json::json!({ "t": "point", "point": 21 });
+        let mut doc = v["document"].clone();
+        crate::migrate::to_17(&mut doc).unwrap();
+        assert_eq!(doc["circuits"][0]["branches"][0]["buttons"], 2);
+        // Not a document: damaged, not a crash.
+        let mut broken = serde_json::json!({ "circuits": [{ "branches": [{ "items": [] }] }] });
+        assert_eq!(crate::migrate::to_17(&mut broken), Err(CoreError::FileDamaged));
     }
 
     #[test]
@@ -675,7 +816,58 @@ mod tests {
             Box::new(|f| f["document"]["circuits"][0]["branches"][0]["items"][0]["side_by_side"] = true.into()),
             Box::new(|f| f["document"]["circuits"][0]["branches"][0]["items"][0]["intermediates"] = 5.into()),
             Box::new(|f| f["document"]["circuits"][0]["branches"][0]["items"][1]["intermediates"] = 1.into()),
-            Box::new(|f| f["document"]["circuits"][0]["branches"][0]["items"][0]["buttons"] = 2.into()),
+            // Push-buttons without a teleswitch; a teleswitch without any, or with too many (format 17).
+            Box::new(|f| f["document"]["circuits"][0]["branches"][0]["buttons"] = 2.into()),
+            Box::new(|f| f["document"]["circuits"][0]["branches"][0]["device"] = "teleswitch".into()),
+            Box::new(|f| {
+                f["document"]["circuits"][0]["branches"][0]["device"] = "teleswitch".into();
+                f["document"]["circuits"][0]["branches"][0]["buttons"] = 11.into();
+            }),
+            // More symbols of push-buttons than the teleswitch has, or for a branch without one.
+            Box::new(|f| {
+                f["document"]["circuits"][0]["branches"][0]["device"] = "teleswitch".into();
+                f["document"]["circuits"][0]["branches"][0]["buttons"] = 1.into();
+                f["document"]["floors"][0]["placements"] = serde_json::json!([
+                    { "id": 50, "what": { "t": "button", "branch": 8 }, "x": 0, "y": 0 },
+                    { "id": 51, "what": { "t": "button", "branch": 8 }, "x": 10, "y": 0 }
+                ]);
+                f["document"]["next_id"] = 60.into();
+            }),
+            Box::new(|f| {
+                f["document"]["floors"][0]["placements"] = serde_json::json!([{ "id": 50, "what": { "t": "button", "branch": 8 }, "x": 0, "y": 0 }]);
+                f["document"]["next_id"] = 60.into();
+            }),
+            // Notes and transformers (format 18): too long, several lines, control characters, spaces at the ends.
+            Box::new(|f| f["document"]["circuits"][0]["branches"][0]["items"][1]["note"] = "x".repeat(41).into()),
+            Box::new(|f| f["document"]["circuits"][0]["branches"][0]["items"][1]["note"] = "deux\nlignes".into()),
+            Box::new(|f| f["document"]["circuits"][0]["branches"][0]["items"][1]["note"] = "tab\t".into()),
+            Box::new(|f| f["document"]["circuits"][0]["branches"][0]["items"][1]["note"] = " espace".into()),
+            Box::new(|f| f["document"]["circuits"][0]["branches"][0]["items"][1]["note"] = "fin ".into()),
+            Box::new(|f| f["document"]["circuits"][0]["branches"][0]["items"][1]["note"] = "a\u{2028}b".into()),
+            Box::new(|f| f["document"]["circuits"][0]["branches"][0]["items"][1]["volts_in"] = 230.into()),
+            Box::new(|f| f["document"]["circuits"][0]["branches"][0]["items"][1]["power_w"] = 60.into()),
+            // A transformer without its values, with a value out of bounds.
+            Box::new(|f| f["document"]["circuits"][0]["branches"][0]["items"][1]["kind"] = "transformer".into()),
+            Box::new(|f| {
+                f["document"]["circuits"][0]["branches"][0]["items"][1]["kind"] = "transformer".into();
+                f["document"]["circuits"][0]["branches"][0]["items"][1]["volts_in"] = 230.into();
+                f["document"]["circuits"][0]["branches"][0]["items"][1]["volts_out"] = 0.into();
+                f["document"]["circuits"][0]["branches"][0]["items"][1]["power_w"] = 60.into();
+            }),
+            Box::new(|f| {
+                f["document"]["circuits"][0]["branches"][0]["items"][1]["kind"] = "transformer".into();
+                f["document"]["circuits"][0]["branches"][0]["items"][1]["volts_in"] = 1001.into();
+                f["document"]["circuits"][0]["branches"][0]["items"][1]["volts_out"] = 12.into();
+                f["document"]["circuits"][0]["branches"][0]["items"][1]["power_w"] = 60.into();
+            }),
+            Box::new(|f| {
+                f["document"]["circuits"][0]["branches"][0]["items"][1]["kind"] = "transformer".into();
+                f["document"]["circuits"][0]["branches"][0]["items"][1]["volts_in"] = 230.into();
+                f["document"]["circuits"][0]["branches"][0]["items"][1]["volts_out"] = 12.into();
+                f["document"]["circuits"][0]["branches"][0]["items"][1]["power_w"] = 20_001.into();
+            }),
+            // The push-button is no element any more.
+            Box::new(|f| f["document"]["circuits"][0]["branches"][0]["items"][0]["kind"] = "control_pushbutton".into()),
             Box::new(|f| f["document"]["circuits"][0]["branches"][0]["items"][1]["split"] = 2.into()),
             Box::new(|f| f["document"]["circuits"][0]["branches"][0]["device"] = "toaster".into()),
             Box::new(|f| f["document"]["circuits"][0]["branches"][0]["segment"] = serde_json::json!({ "cable": "XYZ", "section_x10": 25, "laying": "embedded" })),

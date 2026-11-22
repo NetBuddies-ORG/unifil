@@ -22,13 +22,19 @@ export interface Supply {
   /** En dixièmes d'ohm. */
   earth_ohm_x10: number | null;
 }
-/** Un élément d'une dérivation (format 16) : prise, luminaire, appareil, ou commande (`control_*`) posée avant les
- * luminaires et appareils fixes qu'elle commande. `buttons` : boutons d'un `control_pushbutton` (1 ailleurs) ; `intermediates` : E9 d'un
- * `control_two_way` (0 à 4, 0 ailleurs) ; `split` : luminaires sur la première sortie d'un `control_double` (1 ailleurs). */
-export interface Point { id: Id; kind: string; quantity: number; side_by_side: boolean; per_box: number; buttons: number; intermediates: number; split: number; earth: boolean; child_safe: boolean; waterproof: boolean; switched: boolean }
+/** Un élément d'une dérivation (format 18) : prise, luminaire, appareil, transformateur, ou commande (`control_*`) posée
+ * avant les luminaires et appareils fixes qu'elle commande. `intermediates` : E9 d'un
+ * `control_two_way` (0 à 4, 0 ailleurs) ; `split` : luminaires sur la première sortie d'un `control_double` (1 ailleurs).
+ * `volts_in`, `volts_out` (1 à 1000 V) et `power_w` (1 à 20 000 W) : les trois valeurs d'un `transformer`, écrites sous son
+ * symbole ; absents (0) pour tout autre genre. `note` : une courte note libre, une ligne de texte, 40 caractères au plus,
+ * sans espace aux bouts ; absente quand elle est vide. Toujours du texte, jamais du HTML (docs/adr/0026-transformateur-et-texte-libre.md). */
+export interface Point { id: Id; kind: string; quantity: number; side_by_side: boolean; per_box: number; intermediates: number; split: number; earth: boolean; child_safe: boolean; waterproof: boolean; switched: boolean; volts_in?: number; volts_out?: number; power_w?: number; note?: string }
+/** Longueur maximale d'une note (`MAX_NOTE_CHARS`). */
+export const MAX_NOTE_CHARS = 40;
 /** Une dérivation : une ligne qui part du fil du circuit, ses éléments à la suite (jamais vide, 8 au plus). Le câble propre
- * et l'appareil de tableau sont ceux de la dérivation. */
-export interface Branch { id: Id; items: Point[]; segment: Segment | null; device: string | null }
+ * et l'appareil de tableau sont ceux de la dérivation. `buttons` : boutons-poussoirs de son télérupteur (`device` vaut
+ * `teleswitch`), de 1 à 10, 2 quand on le pose ; 0 sans télérupteur (docs/adr/0025-telerupteur-et-boutons-poussoirs.md). */
+export interface Branch { id: Id; items: Point[]; segment: Segment | null; device: string | null; buttons: number }
 export type SocketOption = 'earth' | 'child_safe' | 'waterproof' | 'switched';
 export interface Circuit {
   id: Id; name: string; differential: Id; breaker_a: number; section_x10: number; three_phase: boolean; cable: string; laying: string;
@@ -42,8 +48,9 @@ export type WallKind = 'exterior' | 'partition';
 export interface Wall { id: Id; x1: number; y1: number; x2: number; y2: number; kind: WallKind }
 export interface Room { id: Id; name: string; x: number; y: number }
 /** Ce qu'un symbole du plan représente : un tableau, un des éléments d'un point (une commande comprise : les deux E7
- * d'un va-et-vient), ou un des interrupteurs intermédiaires (E9) d'un `control_two_way`. */
-export type Placed = { t: 'board'; board: Id } | { t: 'point'; point: Id } | { t: 'intermediate'; point: Id };
+ * d'un va-et-vient), un des interrupteurs intermédiaires (E9) d'un `control_two_way`, ou un des boutons-poussoirs (E13)
+ * du télérupteur d'une dérivation. */
+export type Placed = { t: 'board'; board: Id } | { t: 'point'; point: Id } | { t: 'intermediate'; point: Id } | { t: 'button'; branch: Id };
 export interface Placement { id: Id; what: Placed; x: number; y: number; angle: number }
 export type OpeningKind = 'door' | 'window' | 'garage';
 /** Une ouverture appartient à un mur : `at` est la distance du départ du mur à son bord le plus proche. */
@@ -63,8 +70,8 @@ export interface Document { format: number; next_id: Id; meta: Meta; network: Ne
 /** Comment un symbole se colle à un mur : `turn` degrés amènent son côté mur en haut, son centre est à `offset_cm` de l'axe du mur. */
 export interface Mount { turn: number; offset_cm: number }
 /** `mention` : clé du mot écrit près du symbole (`mention.spot`). */
-export interface PlanItem { id: Id; what: Placed; x: number; y: number; drawing: string; label: string; name: string; angle: number; mount: Mount | null; mention?: string; label_at: [number, number]; label_anchor: 'start' | 'middle' | 'end' }
-export interface ToPlace { what: Placed; drawing: string; label: string; name: string; mention?: string; remaining: number; total: number; mount: Mount | null }
+export interface PlanItem { id: Id; what: Placed; x: number; y: number; drawing: string; label: string; name: string; angle: number; mount: Mount | null; mention?: string; /** Note libre du point, absente si vide. */ note?: string; label_at: [number, number]; label_anchor: 'start' | 'middle' | 'end' }
+export interface ToPlace { what: Placed; drawing: string; label: string; name: string; mention?: string; note?: string; remaining: number; total: number; mount: Mount | null }
 export type Stroke = [number, number][];
 /** Le mur est effacé de (x1, y1) à (x2, y2), puis `lines` se tracent en trait fin. */
 export interface PlanOpening { id: Id; wall: Id; kind: OpeningKind; at: number; width_cm: number; x1: number; y1: number; x2: number; y2: number; /** Épaisseur de son mur. */ wall_cm: number; lines: Stroke[] }
@@ -164,7 +171,9 @@ export interface Scene {
 
 // Une ligne de la liste des circuits : imprimée dans le dossier, et réglable à l'écran (CircuitTable.svelte).
 // `holder` : ce qui porte le circuit, un différentiel ou le sous-tableau lui-même (circuit sur son arrivée).
-export interface Row { circuit: Id; board: Id; holder: Id; letter: string; name: string; sensitivity_ma: number; differential_type: DifferentialType; breaker_a: number; curve: Curve; rcbo: boolean; poles: number; cable: string; laying: string; content: [string, number][]; feeds: string }
+export interface Row { circuit: Id; board: Id; holder: Id; letter: string; name: string; sensitivity_ma: number; differential_type: DifferentialType; breaker_a: number; curve: Curve; rcbo: boolean; poles: number; cable: string; laying: string; content: [string, number][];
+  /** Les notes libres des éléments du circuit, dans l'ordre, chacune avec le repère de son point (celui des points commandés pour une commande, vide si elle ne commande rien). */
+  notes: { label: string; note: string }[]; feeds: string }
 
 /** Ce que donne l'offre (docs/adr/0008-licence.md) : la mention « non valable pour le contrôle » (gratuite) ou le
  * titulaire de la licence en pied de page (pro). Aucune limite de ce qu'on dessine, ouvre ou enregistre. */
@@ -206,8 +215,9 @@ export interface View {
   /** L'adresse de l'installation sur une ligne, composée par le cœur : sert à nommer le projet. */
   address: string;
   /** `points` : tout élément. Une commande porte les repères des luminaires et appareils qu'elle commande (« A1, A2 », vide si aucun),
-   * un appareil branché sur une prise le repère de sa prise. */
-  labels: { circuits: Record<string, string>; points: Record<string, string>; boards: Record<string, string> };
+   * un appareil branché sur une prise le repère de sa prise. `branches` : pour une dérivation à télérupteur, le repère de ses
+   * boutons-poussoirs (ce que le télérupteur commande, « A1, A2 »). */
+  labels: { circuits: Record<string, string>; points: Record<string, string>; boards: Record<string, string>; branches: Record<string, string> };
   scene: Scene;
   pages: Scene[];
   rows: Row[];
@@ -265,8 +275,14 @@ export type Command =
   | { type: 'set_cable'; circuit: Id; cable: string }
   | { type: 'set_laying'; circuit: Id; laying: string }
   | { type: 'set_switch_kind'; point: Id; kind: string }
-  | { type: 'set_buttons'; point: Id; buttons: number }
+  /** Boutons-poussoirs du télérupteur de la dérivation, de 1 à 10 ; refusé sans télérupteur. */
+  | { type: 'set_buttons'; branch: Id; buttons: number }
   | { type: 'set_split'; point: Id; split: number }
+  /** Les trois valeurs d'un transformateur (tension d'entrée et de sortie en volts, puissance en watts) ; refusé sur tout autre élément. */
+  | { type: 'set_transformer'; point: Id; volts_in: number; volts_out: number; power_w: number }
+  /** La note libre d'un élément : espaces des bouts retirés ; refusée au-delà de 40 caractères, avec un retour à la ligne ou un caractère de contrôle. Vide : l'efface. */
+  | { type: 'set_note'; point: Id; note: string }
+  /** Un télérupteur posé arrive avec 2 boutons-poussoirs, qui partent avec lui. */
   | { type: 'set_device'; branch: Id; device: string | null }
   | { type: 'set_curve'; circuit: Id; curve: Curve }
   | { type: 'set_breaking_capacity'; circuit: Id; breaking_ka_x10: number }

@@ -17,6 +17,23 @@
 //! - a light without a switch stays alone on its branch, without a switch.
 //!
 //! Numbers do not change otherwise: a switch takes none.
+//!
+//! Format 18 (`docs/adr/0026-transformateur-et-texte-libre.md`): the transformer and a free note on each element.
+//! A document of format 17 or older opens as it was, with no note (`to_18`).
+//!
+//! Format 17 (`docs/adr/0025-telerupteur-et-boutons-poussoirs.md`): the push-buttons of a teleswitch are a number on
+//! its branch, no longer an element. What a format 16 document becomes (`to_17`):
+//! - every push-button element (`control_pushbutton`) leaves its branch; its buttons are added to those of the
+//!   teleswitch of the branch (at most `MAX_BUTTONS`);
+//! - a branch with a push-button and without a teleswitch gets one, in place of the board device it had if any (a
+//!   timer, a contactor…);
+//! - each symbol of a push-button on the plan becomes a symbol of the push-buttons of its branch (`button`), same
+//!   identifier, place and angle; when there are more such symbols than buttons, the number of buttons grows to
+//!   keep them all;
+//! - a branch that held push-buttons only would be left empty: it goes, with its board device and the symbols of
+//!   its push-buttons (it switched nothing);
+//! - a teleswitch without any push-button element gets the usual `DEFAULT_BUTTONS`, to place;
+//! - numbers do not change: a push-button took none.
 
 use std::collections::{HashMap, HashSet};
 
@@ -25,7 +42,7 @@ use serde_json::Value;
 
 use crate::catalog;
 use crate::command::CoreError;
-use crate::model::{Branch, Id, Point, Segment, MAX_ITEMS};
+use crate::model::{Branch, Id, Point, Segment, DEFAULT_BUTTONS, MAX_BUTTONS, MAX_ITEMS};
 
 fn yes() -> bool {
     true
@@ -84,15 +101,12 @@ impl LegacyPoint {
     /// The switch element this light had, under `id`; `None` without one. A key that no format knew is damage.
     fn switch(&self, id: Id) -> Result<Option<Point>, CoreError> {
         let Some(key) = self.control.as_deref() else { return Ok(None) };
-        let mut p = match key {
+        let p = match key {
             "two_way" => Point::new(id, "control_two_way"),
             "intermediate" => Point { intermediates: self.intermediates.clamp(1, 4), ..Point::new(id, "control_two_way") },
             "switch" | "double" | "dimmer" | "pushbutton" | "detector" | "bipolar" => Point::new(id, &format!("control_{key}")),
             _ => return Err(CoreError::FileDamaged),
         };
-        if key == "pushbutton" {
-            p.buttons = self.buttons;
-        }
         Ok(Some(p))
     }
 }
@@ -124,8 +138,9 @@ pub fn to_16(doc: &mut Value, max_points: usize) -> Result<(), CoreError> {
         next_id = next_id.checked_add(1).ok_or(CoreError::FileDamaged)?;
         Ok::<Id, CoreError>(id)
     };
-    // The switch element made for each light that had one.
+    // The switch element made for each light that had one; the buttons of a push-button, written as format 16 did.
     let mut switch_of: HashMap<Id, (Id, String)> = HashMap::new();
+    let mut buttons_of: HashMap<Id, u8> = HashMap::new();
     for (c, points) in circuits.iter_mut().zip(&legacy) {
         let Some(points) = points else { continue };
         let ids: HashSet<Id> = points.iter().map(|p| p.id).collect();
@@ -141,11 +156,14 @@ pub fn to_16(doc: &mut Value, max_points: usize) -> Result<(), CoreError> {
                     return Err(CoreError::FileDamaged);
                 }
                 let sw = p.switch(fresh()?)?.ok_or(CoreError::FileDamaged)?;
+                if sw.kind == "control_pushbutton" {
+                    buttons_of.insert(sw.id, p.buttons);
+                }
                 switch_of.insert(p.id, (sw.id, sw.kind.clone()));
                 items.push(sw);
             }
             items.push(p.point());
-            branches.push(Branch { id: fresh()?, items, segment: p.segment.clone(), device: p.device.clone() });
+            branches.push(Branch { id: fresh()?, items, segment: p.segment.clone(), device: p.device.clone(), buttons: 0 });
         }
         for p in points.iter() {
             let Some(m) = follows(p) else { continue };
@@ -153,15 +171,28 @@ pub fn to_16(doc: &mut Value, max_points: usize) -> Result<(), CoreError> {
                 Some(b) => b.items.push(p.point()),
                 None => {
                     let id = fresh()?;
-                    branches.push(Branch { id, items: vec![p.point()], segment: p.segment.clone(), device: p.device.clone() });
+                    branches.push(Branch { id, items: vec![p.point()], segment: p.segment.clone(), device: p.device.clone(), buttons: 0 });
                 }
             }
         }
         // Branches in the order of their first point, as the points were.
         let rank: HashMap<Id, usize> = points.iter().enumerate().map(|(i, p)| (p.id, i)).collect();
         branches.sort_by_key(|b| b.items.iter().filter_map(|p| rank.get(&p.id)).min().copied().unwrap_or(usize::MAX));
+        let mut written = serde_json::to_value(&branches).map_err(|_| CoreError::FileDamaged)?;
+        // As format 16 wrote them: no `buttons` on a branch, the buttons on the push-button element (`to_17` follows).
+        for b in written.as_array_mut().into_iter().flatten() {
+            if let Some(o) = b.as_object_mut() {
+                o.remove("buttons");
+            }
+            for item in b.get_mut("items").and_then(Value::as_array_mut).into_iter().flatten() {
+                let id = item.get("id").and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok());
+                if let Some(n) = id.and_then(|id| buttons_of.get(&id)) {
+                    item["buttons"] = Value::from(*n);
+                }
+            }
+        }
         let o = c.as_object_mut().ok_or(CoreError::FileDamaged)?;
-        o.insert(String::from("branches"), serde_json::to_value(&branches).map_err(|_| CoreError::FileDamaged)?);
+        o.insert(String::from("branches"), written);
     }
 
     // Symbols of switches on the plan: they now stand for the switch element.
@@ -189,5 +220,109 @@ pub fn to_16(doc: &mut Value, max_points: usize) -> Result<(), CoreError> {
         }
     }
     doc["next_id"] = Value::from(next_id);
+    Ok(())
+}
+
+fn id_of(v: &Value) -> Result<Id, CoreError> {
+    v.as_u64().and_then(|n| u32::try_from(n).ok()).ok_or(CoreError::FileDamaged)
+}
+
+/// Brings a document of format 16, as read, to format 17: the push-button elements become the push-buttons of the
+/// teleswitch of their branch (module documentation).
+pub fn to_17(doc: &mut Value) -> Result<(), CoreError> {
+    // Each push-button element and its branch; the buttons each branch gets; the branches left empty.
+    let mut owner: HashMap<Id, Id> = HashMap::new();
+    let mut buttons: HashMap<Id, u32> = HashMap::new();
+    let mut gone: HashSet<Id> = HashSet::new();
+    let circuits = doc.get_mut("circuits").and_then(Value::as_array_mut).ok_or(CoreError::FileDamaged)?;
+    for c in circuits.iter_mut() {
+        let Some(branches) = c.get_mut("branches").and_then(Value::as_array_mut) else { continue };
+        let mut kept = Vec::with_capacity(branches.len());
+        for mut b in branches.drain(..) {
+            let id = id_of(b.get("id").ok_or(CoreError::FileDamaged)?)?;
+            let items = b.get_mut("items").and_then(Value::as_array_mut).ok_or(CoreError::FileDamaged)?;
+            let mut found: Vec<(Id, u32)> = Vec::new();
+            let mut rest = Vec::with_capacity(items.len());
+            for item in items.drain(..) {
+                if item.get("kind").and_then(Value::as_str) == Some("control_pushbutton") {
+                    let n = item.get("buttons").and_then(Value::as_u64).unwrap_or(1).clamp(1, 6) as u32;
+                    found.push((id_of(item.get("id").ok_or(CoreError::FileDamaged)?)?, n));
+                } else {
+                    rest.push(item);
+                }
+            }
+            *items = rest;
+            for (p, _) in &found {
+                owner.insert(*p, id);
+            }
+            if found.is_empty() {
+                kept.push(b);
+                continue;
+            }
+            if items.is_empty() {
+                gone.insert(id);
+                continue;
+            }
+            buttons.insert(id, found.iter().map(|(_, n)| n).sum());
+            b["device"] = Value::from("teleswitch");
+            kept.push(b);
+        }
+        *branches = kept;
+    }
+
+    // Symbols of push-buttons on the plan: symbols of the buttons of their branch, as many as there were.
+    let mut placed: HashMap<Id, u32> = HashMap::new();
+    if let Some(floors) = doc.get_mut("floors").and_then(Value::as_array_mut) {
+        for f in floors.iter_mut() {
+            let Some(placements) = f.get_mut("placements").and_then(Value::as_array_mut) else { continue };
+            let mut kept = Vec::with_capacity(placements.len());
+            for mut p in placements.drain(..) {
+                let what = p.get("what").ok_or(CoreError::FileDamaged)?;
+                let pushbutton = what.get("t").and_then(Value::as_str) == Some("point") && what.get("point").map(id_of).transpose()?.is_some_and(|id| owner.contains_key(&id));
+                if !pushbutton {
+                    kept.push(p);
+                    continue;
+                }
+                let branch = owner[&what.get("point").map(id_of).transpose()?.ok_or(CoreError::FileDamaged)?];
+                let n = placed.entry(branch).or_insert(0);
+                // A branch that went had nothing to switch; more symbols than a teleswitch may have buttons cannot be.
+                if gone.contains(&branch) || *n >= MAX_BUTTONS as u32 {
+                    continue;
+                }
+                *n += 1;
+                p["what"] = serde_json::json!({ "t": "button", "branch": branch });
+                kept.push(p);
+            }
+            *placements = kept;
+        }
+    }
+    let circuits = doc.get_mut("circuits").and_then(Value::as_array_mut).ok_or(CoreError::FileDamaged)?;
+    for b in circuits.iter_mut().filter_map(|c| c.get_mut("branches").and_then(Value::as_array_mut)).flatten() {
+        let id = id_of(b.get("id").ok_or(CoreError::FileDamaged)?)?;
+        if let Some(n) = buttons.get(&id) {
+            let n = (*n).max(placed.get(&id).copied().unwrap_or(0)).clamp(1, MAX_BUTTONS as u32);
+            b["buttons"] = Value::from(n);
+        } else if b.get("device").and_then(Value::as_str) == Some("teleswitch") {
+            // A teleswitch without a push-button element (format 16 only said it lacked some): the usual two.
+            b["buttons"] = Value::from(DEFAULT_BUTTONS);
+        }
+    }
+    Ok(())
+}
+
+/// Format 17 to 18: nothing changes, the new fields are empty (`Point::note`, `volts_in`, `volts_out`, `power_w`).
+/// What an older format could not hold is refused, so that no file enters the current format with what no version
+/// of its own format ever wrote: a note, a transformer or its values in a document older than format 18 is damage.
+pub fn to_18(doc: &Value) -> Result<(), CoreError> {
+    let circuits = doc.get("circuits").and_then(Value::as_array).ok_or(CoreError::FileDamaged)?;
+    for c in circuits {
+        let branches = c.get("branches").and_then(Value::as_array).into_iter().flatten();
+        for item in branches.filter_map(|b| b.get("items").and_then(Value::as_array)).flatten() {
+            let new = ["note", "volts_in", "volts_out", "power_w"].iter().any(|k| item.get(*k).is_some());
+            if new || item.get("kind").and_then(Value::as_str) == Some("transformer") {
+                return Err(CoreError::FileDamaged);
+            }
+        }
+    }
     Ok(())
 }
