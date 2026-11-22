@@ -67,6 +67,14 @@ L'utilisateur a demandé le menu de l'accueil à gauche plutôt qu'en haut : une
 - Onglets : un seul style partout, la pastille blanche posée sur le gris des onglets de l'accueil. « Schéma | Liste des circuits » (étape Installation, avant en noir) et les niveaux du Plan (avant en bleu pâle) le reprennent (`.seg` dans `App.svelte` et `Plan.svelte`).
 - Vérifié à l'écran sur le web (`pnpm dev:web`) : Projets et Réglages ; en néerlandais avec le texte à 150 % dans une fenêtre de 960 × 600, « Instellingen » et les autres libellés tiennent sans être coupés. Pas vérifié sur desktop. Sur le web, à 150 %, la page entière défile d'un tiers de sa hauteur : le zoom du navigateur (`setZoom` dans `bridge.ts`) agrandit aussi `#app` (`100vh`). Défaut antérieur à ce lot, qui touche aussi l'étape Installation ; à corriger à part.
 
+## Révision du 22 novembre 2026 — la bibliothèque devient une colonne
+
+Retiré : « la bibliothèque flotte en verre au-dessus du schéma » (troisième lot). À l'étape Installation, la bibliothèque est une colonne fixe à gauche, sur sa propre feuille (fond `--panel`, filet `--line`, rayon `--radius-lg`, détachée de `--gap`), de la largeur de la colonne « Éléments du plan » (288 px), repliable en rail ; le schéma commence après elle et reprend la place quand elle est repliée.
+
+Raisons : le schéma passait sous la bibliothèque et une partie restait cachée (un « Tout voir » mal tombé laissait les circuits A et B dessous) ; c'était incohérent avec l'étape Plan, dont la colonne est à côté du plan ; demande de l'utilisateur du 22 novembre 2026.
+
+La fiche de réglages reste un panneau de verre flottant sur la droite du schéma (choix de l'utilisateur le même jour : « pour la colonne de droite, c'est mieux en flottant ») ; le cadrage continue de compter sa largeur (`PANEL_W`, `roomW()`) pour qu'un élément choisi ne soit jamais caché dessous. La compensation de la bibliothèque (`libInset`) disparaît de tout calcul de la vue : replier ou déplier la bibliothèque change la taille de la zone du schéma, qui se recadre (« Tout voir » automatique) ou garde son centre.
+
 ## Reste à faire
 
 - L'étape Plan garde sa colonne « Éléments du plan » à côté du plan, pas dessus.

@@ -121,25 +121,25 @@ Base commune : un trait horizontal qui descend à angle droit sur un **demi-cerc
 | G1 | Point lumineux (couvre tout appareil d'éclairage, dont les spots : mention « spot ») | Croix en X au bout du trait | ● | ● | ● |
 | G2 | Applique murale | Croix en X à côté d'un trait vertical (le mur) | ● | ● | ● |
 | G3 | Éclairage à fluorescence | Long trait horizontal fermé par deux barres verticales | ● | ● | ● |
-| G4 | Trois tubes fluorescents | Trois traits parallèles entre deux barres, ou G3 barré d'une oblique avec « 3 » | ● | ● | |
-| G5 | Projecteur (à réserver aux projecteurs ; pas pour un spot encastré) | Cercle barré d'une croix, entouré d'un arc | ● | ● | |
-| G6 | Projecteur à faisceau peu divergent | G5 avec deux flèches parallèles | ● | ● | |
-| G7 | Projecteur à faisceau divergent | G5 avec deux flèches qui s'écartent | ● | ● | |
+| G4 | Trois tubes fluorescents | Trois traits parallèles entre deux barres, ou G3 barré d'une oblique avec « 3 » | ● | ● | ● |
+| G5 | Projecteur (à réserver aux projecteurs ; pas pour un spot encastré) | Cercle barré d'une croix, entouré d'un arc | ● | ● | ● |
+| G6 | Projecteur à faisceau peu divergent | G5 avec deux flèches parallèles | ● | ● | ● |
+| G7 | Projecteur à faisceau divergent | G5 avec deux flèches qui s'écartent | ● | ● | ● |
 | G8 | Luminaire à interrupteur incorporé | Croix en X dont une branche se termine par une barbe | ● | ● | |
-| G9 | Éclairage de sécurité sur circuit de sécurité | Croix en X avec un point plein au centre | ● | ● | |
-| G10 | Bloc autonome d'éclairage de sécurité | G9 dans un carré | ● | ● | |
+| G9 | Éclairage de sécurité sur circuit de sécurité | Croix en X avec un point plein au centre | ● | ● | ● |
+| G10 | Bloc autonome d'éclairage de sécurité | G9 dans un carré | ● | ● | ● |
 | G11 | Appareil auxiliaire pour lampe à décharge | Rectangle contenant un rectangle plus petit | ● | ● | |
 | G12 | Sonnerie | Trait aboutissant au côté plat d'un demi-disque | ● | ● | ● |
-| G13 | Vibreur, trembleur | Trait aboutissant au côté arrondi d'un demi-disque | ● | ● | |
-| G14 | Trompe, corne | Trait, carré, puis petit pavillon triangulaire | ● | ● | |
-| G15 | Sirène | Trait aboutissant à un triangle | ● | ● | |
-| G16 | Horloge | Cercle avec deux aiguilles | ● | ● | |
-| G17 | Horloge mère | G16 dans un second cercle | ● | ● | |
+| G13 | Vibreur, trembleur | Trait aboutissant au côté arrondi d'un demi-disque | ● | ● | ● |
+| G14 | Trompe, corne | Trait, carré, puis petit pavillon triangulaire | ● | ● | ● |
+| G15 | Sirène | Trait aboutissant à un triangle | ● | ● | ● |
+| G16 | Horloge | Cercle avec deux aiguilles | ● | ● | ● |
+| G17 | Horloge mère | G16 dans un second cercle | ● | ● | ● |
 | G18 | Gâche électrique | Rectangle contenant une bobine, triangle accolé | ● | ● | ● |
 | G19 | Ventilateur | Carré contenant deux cercles accolés (∞) | ● | ● | ● |
 | G20 | Appareil de chauffage | Rectangle rayé verticalement | ● | ● | ● |
-| G21 | Chauffage à accumulation | G20 dans un rectangle | ● | ● | |
-| G22 | Chauffage à accumulation avec ventilateur | Rectangle contenant un petit G20 et le signe ∞ | ● | ● | |
+| G21 | Chauffage à accumulation | G20 dans un rectangle | ● | ● | ● |
+| G22 | Chauffage à accumulation avec ventilateur | Rectangle contenant un petit G20 et le signe ∞ | ● | ● | ● |
 | G23 | Chauffe-eau électrique | Cercle rayé verticalement | ● | ● | ● |
 | G24 | Chauffe-eau à accumulation | G23 dans un second cercle | ● | ● | ● |
 | G25 | Appareil électrodomestique fixe (général) | Carré vide au bout du trait | ● | ● | ● |
@@ -155,6 +155,10 @@ Base commune : un trait horizontal qui descend à angle droit sur un **demi-cerc
 | G35 | Borne de charge pour véhicules électriques | Pictogramme de borne sur socle, écran en haut, lettres « VE / EV », câble et connecteur sur le côté | ● | ● | ● |
 | G36 | Compteur kWh | Carré avec un bandeau en haut, contenant « kWh » | ● | ● | ● |
 
+**Symboles ajoutés le 22 novembre 2026 (lot 1 du catalogue).** G4 à G7, G9, G10, G13 à G18, G21, G22 et G33 sont dessinés d'après les images p. 54 à 56 (clés `fluorescent_triple`, `floodlight`, `floodlight_narrow`, `floodlight_wide`, `emergency_light`, `emergency_block`, `buzzer`, `horn`, `siren`, `clock`, `master_clock`, `door_strike`, `storage_heater`, `storage_heater_fan`, `freezer`). Dessins à relire par l'expert ❓ : bras des flèches de G6 et G7 (chevrons au lieu de pointes pleines), un seul arc ouvert pour le projecteur, bobine de G18 réduite à une ondulation, rapprochement des tubes de G4 (trois traits, pas la variante « 3 » barrée). G8 et G11 ne sont pas dessinés (avis réglementaire attendu). La famille « Courant faible et signal » (`category.signal`) regroupe G12 à G18 et les symboles hors tableau ci-dessous ; **tous ses éléments sont `passive`** (jamais comptés parmi les 8 points d'un circuit, décision de l'utilisateur) ; le statut de la fumée et de l'alarme comme « jamais comptés » est à faire relire ❓.
+
+**Symboles hors tableau créés avec légende** (3.1.2.1 a, `official: None` dans `catalog.rs`, dessin simple et sobre ❓) : ruban LED (`led_strip`, un élément = une lampe ; variante de G3 : bande mince et trois points), batterie (`battery`, source ; 3.1.2.2 a la cite), prise TV (`tv_socket`), haut-parleur (`speaker`), parlophonie (`intercom`), détecteur de fumée (`smoke_detector`), alarme (`alarm`), centrale d'alarme (`alarm_panel`), pompe (`pump`), vanne (`valve`), plus les existants hotte et pompe à chaleur.
+
 ## H. Sources — [p. 56](reference/rgie-livre1-v07/p56-symboles-G-H.png), [p. 57](reference/rgie-livre1-v07/p57-symboles-H-J.png)
 
 | Id | Intitulé officiel | Forme | Texte associé | V1 |
@@ -165,7 +169,7 @@ Base commune : un trait horizontal qui descend à angle droit sur un **demi-cerc
 | H4 | Onduleur DC → AC | Carré coupé par une diagonale, continu en haut à gauche, sinusoïde en bas à droite | Pmax, U prim., U sec. | ● |
 | H5 | Hacheur DC → DC | Carré coupé par une diagonale, continu des deux côtés | Pmax, U prim., U sec. | |
 
-**Aucun symbole de batterie** ne figure dans le tableau, alors que 3.1.2.2 a cite la batterie parmi les sources. Il faut donc en créer un et le définir dans la légende. Même chose pour : parafoudre, contacteur (jour/nuit), pompe à chaleur, hotte, sonnette avec transformateur, prise TV, détecteur de fumée.
+**Aucun symbole de batterie** ne figure dans le tableau, alors que 3.1.2.2 a cite la batterie parmi les sources. Unifil en crée un (deux cellules, `battery`, 22 novembre 2026) défini dans la légende. Même chose pour : parafoudre, contacteur (jour/nuit), pompe à chaleur, hotte, sonnette avec transformateur, prise TV, détecteur de fumée.
 
 ## J. Domotique — [p. 57](reference/rgie-livre1-v07/p57-symboles-H-J.png)
 

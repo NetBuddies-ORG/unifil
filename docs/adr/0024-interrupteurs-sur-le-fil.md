@@ -28,7 +28,7 @@ Choix de l'utilisateur du 17 novembre 2026 :
 - **Spot.** Un nouvel élément « Spot », dessiné avec le symbole G1 (point lumineux) suivi de la mention « spot », et « x n » quand plusieurs spots s'allument ensemble. G5 à G7 désignent des projecteurs et ne servent pas pour un spot encastré (tableau 2.23 G, p. 54).
 - **Format 16.** Un fichier de format 15, et la copie de secours du navigateur, sont convertis à l'ouverture : chaque point devient une dérivation, avec sa commande devant lui ; une lampe « commandée par l'interrupteur de » une autre rejoint la dérivation de celle-ci ; les symboles d'interrupteur déjà posés sur le plan gardent leur place et leur identifiant.
 
-Hors de ce lot : bouton-poussoir et télérupteur en parallèle (les boutons commandent la bobine, pas la lampe), ramification d'une dérivation. Ces deux points changent le format du fichier : chacun passera d'abord par une séance de questions (`/grill-me`).
+Hors de ce lot : bouton-poussoir et télérupteur en parallèle (fait depuis par l'[ADR 0025](0025-telerupteur-et-boutons-poussoirs.md), format 17), ramification d'une dérivation (changera aussi le format : d'abord une séance de questions, `/grill-me`).
 
 ### Deuxième lot (20 novembre 2026)
 
