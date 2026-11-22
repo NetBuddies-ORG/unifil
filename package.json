@@ -1,7 +1,7 @@
 {
   "name": "unifil",
   "private": true,
-  "version": "0.0.1",
+  "version": "0.1.0",
   "scripts": {
     "wasm": "wasm-pack build crates/core-wasm --release --target web --out-dir ../../ui/src/lib/core-wasm --out-name core --no-pack",
     "ui:dev": "pnpm --filter unifil-ui dev",

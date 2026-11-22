@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/core-model", "crates/core-license", "crates/core-wasm", "crates/license-tool", "src-tauri", "perf"]
 
 [workspace.package]
-version = "0.0.1"
+version = "0.1.0"
 edition = "2021"
 license = "UNLICENSED"
 

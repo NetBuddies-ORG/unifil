@@ -399,7 +399,7 @@ dependencies = [
 
 [[package]]
 name = "core-license"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "core-model",
  "ed25519-compact",
@@ -407,7 +407,7 @@ dependencies = [
 
 [[package]]
 name = "core-model"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -415,7 +415,7 @@ dependencies = [
 
 [[package]]
 name = "core-wasm"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "core-model",
  "serde_json",
@@ -1757,7 +1757,7 @@ dependencies = [
 
 [[package]]
 name = "license-tool"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "core-license",
  "ed25519-compact",
@@ -3828,7 +3828,7 @@ checksum = "c6f5d3c3b1bf09027a88a6bc961fc00497d651009560b5463668dc81b0fa87a8"
 
 [[package]]
 name = "unifil-desktop"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "core-license",
  "core-model",
@@ -3841,7 +3841,7 @@ dependencies = [
 
 [[package]]
 name = "unifil-perf"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "core-model",
  "serde_json",

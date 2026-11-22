@@ -55,7 +55,7 @@ const LICENCE: &str = "licence.txt";
 /// The release date of this version, written by hand with the version number at each release
 /// (docs/adr/0008-licence.md). A licence gives the pro offer to every version released on or before its end of
 /// updates; the computer's clock plays no part.
-const RELEASE_DATE: &str = "2026-11-11";
+const RELEASE_DATE: &str = "2026-11-22";
 
 /// The open project: every project is a file, written again after each change (no "save?" question).
 /// `path` is reserved as soon as the project starts; the file appears with the first change.
