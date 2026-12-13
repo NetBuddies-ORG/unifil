@@ -45,7 +45,8 @@ pub struct Profile {
     pub country: String,
 }
 
-/// The screens of the interface, as `Request::Show` names them. Only the plan and the dossier change the view.
+/// The screens of the interface, as `Request::Show` names them. Only the plan, the dossier and the board view of
+/// the installation change the view.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Screen {
@@ -53,6 +54,8 @@ pub enum Screen {
     Home,
     Project,
     Installation,
+    /// The installation shown as the front of its boards (`board_view`, `docs/adr/0035-vue-tableau.md`).
+    Board,
     Plan,
     Dossier,
 }
@@ -158,6 +161,8 @@ pub struct View {
     /// The printed dossier, sheet by sheet: what the preview shows and the PDF contains. Empty unless the
     /// dossier is shown (`Request::Show`).
     pub sheets: Vec<Sheet>,
+    /// The front of each board, in the order of the boards; empty unless the board view is shown (`Request::Show`).
+    pub boards: Vec<crate::board_view::BoardFace>,
     /// The position plan of the level shown, alone; empty unless the plan is shown (`Request::Show`).
     /// Its `remaining` and `to_place` still count every level.
     pub plans: Vec<crate::plan::PlanScene>,
@@ -270,6 +275,7 @@ impl Engine {
             sheets,
             symbols: symbols::for_document(&self.doc),
             plans,
+            boards: if self.screen == Screen::Board { crate::board_view::faces(&self.doc, &labels) } else { Vec::new() },
             pages,
             rows,
             catalog: catalog::KINDS,
@@ -879,7 +885,7 @@ mod tests {
         e.handle(Request::Apply { command: Command::SetCable { circuit: c, cable: "VOB".into() } }).unwrap();
         assert!(e.view().scene.texts.iter().any(|t| t.text == "VOB 3G2,5"));
         assert!(e.view().findings.iter().any(|f| f.code == "wires_need_conduit"));
-        e.handle(Request::Apply { command: Command::SetLaying { circuit: c, laying: "conduit_embedded".into() } }).unwrap();
+        e.handle(Request::Apply { command: Command::SetInConduit { circuit: c, on: true } }).unwrap();
         assert!(findings(&e).is_empty());
     }
 
@@ -960,6 +966,27 @@ mod tests {
         add_circuit(&mut e);
         e.handle(Request::Undo).unwrap();
         assert!(!e.view().dirty, "undoing back to the saved state is clean again");
+    }
+
+    /// The demonstration project of the web (docs/adr/0036-projet-de-demonstration.md): shipped with the interface,
+    /// it must keep opening as the format changes, and carry nothing that names a real person or place.
+    #[test]
+    fn the_web_demonstration_project_opens_and_names_no_one() {
+        let file = include_str!("../../../ui/src/lib/demo/demo.unifil");
+        let mut e = engine();
+        let reply: serde_json::Value = serde_json::from_str(&e.dispatch(&serde_json::json!({ "op": "open", "file": file }).to_string())).unwrap();
+        assert_eq!(reply["ok"], true, "{}", reply["error"]);
+        let doc = e.document();
+        assert_eq!(doc.floors.len(), 2);
+        assert!(doc.circuits.len() >= 10);
+        assert!(doc.floors.iter().map(|f| f.placements.len()).sum::<usize>() >= 150);
+        let m = &doc.meta;
+        assert_eq!((m.client.as_str(), m.street.as_str(), m.city.as_str()), ("Famille Démo", "Rue de la Démo", "Bruxelles"));
+        assert!(m.responsible.is_empty() && m.organism.is_empty() && m.client_street.is_empty() && m.responsible_street.is_empty());
+        let lower = file.to_lowercase();
+        for word in ["institut", "enseignement", "promotion sociale", "examen", "communauté"] {
+            assert!(!lower.contains(word), "{word}");
+        }
     }
 
     #[test]
@@ -1196,6 +1223,29 @@ mod tests {
         let p = e.document().circuits[0].points()[0].id;
         e.handle(Request::Apply { command: Command::SetQuantity { point: p, quantity: 8 } }).unwrap();
         assert!(e.view().findings.iter().any(|f| f.code == "too_many_sockets" && f.value == 9));
+    }
+
+    #[test]
+    fn the_view_carries_the_boards_only_on_the_board_screen() {
+        let mut e = engine();
+        e.handle(Request::New { date: "2026-11-12".into(), template: Some("house".into()), template_file: None, profile: None }).unwrap();
+        show(&mut e, Screen::Installation);
+        assert!(e.view().boards.is_empty());
+        let reply = e.dispatch(r#"{"op":"show","screen":"board"}"#);
+        assert!(reply.contains("\"boards\":[{"), "the board view is sent");
+        assert!(!e.view().can_undo && !e.view().dirty);
+        let view = e.view();
+        assert_eq!(view.boards, crate::board_view::faces(e.document(), &view.labels));
+        assert_eq!(view.boards.len(), e.document().boards.len());
+        // A change on the board screen answers the boards up to date.
+        let before = view.boards[0].used;
+        let under = e.document().differentials[1].id;
+        e.handle(Request::Apply { command: Command::AddCircuit { differential: under } }).unwrap();
+        let after: u32 = e.view().boards.iter().map(|b| b.used).sum();
+        let total: u32 = view.boards.iter().map(|b| b.used).sum();
+        assert!(after > total && e.view().boards[0].used >= before, "the new breaker takes room");
+        show(&mut e, Screen::Plan);
+        assert!(e.view().boards.is_empty());
     }
 
     #[test]

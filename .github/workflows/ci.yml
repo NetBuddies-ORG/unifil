@@ -1,5 +1,9 @@
 # Vérification à chaque push sur main et à chaque pull request : les commandes du tableau
-# « Validation » de AGENTS.md. Ne publie rien, ne déploie rien, ne lit aucun secret.
+# « Validation » de AGENTS.md. Les jobs de vérification ne publient rien et ne lisent aucun secret.
+#
+# Un push sur main dont toute la vérification est verte met en ligne la version web sur Cloudflare Pages
+# (job `deploy-web`, docs/adr/0032-mise-en-ligne-depuis-la-ci.md). Seul ce job lit des secrets, ceux de
+# l'environnement GitHub `production` ; une pull request ne l'atteint jamais.
 name: CI
 
 on:
@@ -11,10 +15,11 @@ on:
 permissions:
   contents: read
 
-# Un nouveau push sur la même branche annule la vérification en cours.
+# Un nouveau push sur une pull request annule la vérification en cours. Sur main, il attend : une mise en
+# ligne n'est jamais coupée en route, et la version la plus récente passe en dernier.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -24,7 +29,7 @@ env:
 
 jobs:
   core-and-web:
-    name: Core, licence and web target
+    name: Core and web target
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -48,9 +53,6 @@ jobs:
       - name: Test the core
         run: cargo test --locked -p core-model
 
-      - name: Test the licence crate and tool
-        run: cargo test --locked -p core-license -p license-tool
-
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
@@ -64,6 +66,19 @@ jobs:
       # Règle 8 de AGENTS.md : le cœur doit compiler en WebAssembly.
       - name: Build the web target
         run: pnpm build:web
+
+      # La version construite et vérifiée ici est celle qui part en ligne : jamais reconstruite ailleurs.
+      - name: Keep the web build for the deployment
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: cp deploy/cloudflare/_headers ui/dist/_headers
+
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          name: web
+          path: ui/dist
+          retention-days: 7
+          if-no-files-found: error
 
   desktop:
     name: Desktop (${{ matrix.os }})
@@ -109,3 +124,48 @@ jobs:
       # Dont l'absence d'accès réseau (docs/adr/0006-sans-reseau.md).
       - name: Test the desktop shell
         run: cargo test --locked -p unifil-desktop
+
+  # Mise en ligne de la version web, seulement après une vérification entièrement verte d'un push sur main.
+  deploy-web:
+    name: Deploy the web app (Cloudflare Pages)
+    needs: [core-and-web, desktop]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Les secrets vivent dans cet environnement (Settings → Environments), limité à la branche main.
+    environment:
+      name: production
+      url: https://app-unifil.alexianmoins.be/
+    # Deux mises en ligne ne se croisent jamais ; la plus récente attend la précédente.
+    concurrency:
+      group: deploy-web
+      cancel-in-progress: false
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - name: Check the Cloudflare secrets
+        id: secrets
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::warning::CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID is missing from the production environment: nothing deployed (deploy/README.md)."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/download-artifact@v4
+        if: steps.secrets.outputs.ready == 'true'
+        with:
+          name: web
+          path: dist
+
+      - uses: actions/setup-node@v4
+        if: steps.secrets.outputs.ready == 'true'
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      # Wrangler à une version fixée : une nouvelle version ne part pas en ligne sans changement de ce fichier.
+      - name: Deploy to Cloudflare Pages
+        if: steps.secrets.outputs.ready == 'true'
+        run: npx --yes wrangler@4.86.0 pages deploy dist --project-name unifil --branch main --commit-hash "$GITHUB_SHA"

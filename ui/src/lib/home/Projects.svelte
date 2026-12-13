@@ -5,6 +5,7 @@
   import { onMount, tick } from 'svelte';
   import { t } from '../i18n';
   import { FileError, type CoreBridge, type Recent } from '../bridge';
+  import { demoHidden, setDemoHidden } from '../prefs';
   import type { View } from '../types';
   import type { HomeActions } from '../Home.svelte';
 
@@ -29,8 +30,16 @@
   let list = $state<HTMLElement | null>(null);
   // `up` : le menu s'ouvre au-dessus du bouton quand la place manque en dessous.
   let menu = $state<{ r: Recent; x: number; y: number; up: boolean } | null>(null);
+  /** Web : le menu « ⋯ » du projet du navigateur (télécharger, mettre à la corbeille), à la même place. */
+  let webMenu = $state<{ x: number; y: number; up: boolean; demo: boolean } | null>(null);
+  /** Web : le projet de démonstration est en tête de la liste, sauf si on l'a retiré (préférence de l'appareil,
+   * docs/adr/0036-projet-de-demonstration.md). « Voir un exemple » ou « Afficher… » le remet. */
+  let demoShown = $state(!demoHidden());
+  const showDemo = (shown: boolean) => { setDemoHidden(!shown); demoShown = shown; };
   let renaming = $state<{ path: string; value: string } | null>(null);
   let localError = $state('');
+  /** Le dernier projet mis à la corbeille, pour « Annuler » (docs/adr/0034-corbeille-des-projets.md). */
+  let undo = $state<{ id: string; name: string } | null>(null);
   let webThumb = $state('');
 
   const locale = $derived(t('app.locale'));
@@ -79,10 +88,13 @@
     return ['pinned', 'today', 'week', 'older'].map((key) => ({ key, items: shown.filter((r) => of(r) === key) })).filter((g) => g.items.length);
   });
 
-  function openMenu(r: Recent, e: MouseEvent) {
+  function placeMenu(e: MouseEvent, height = 360) {
     const b = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    const up = b.bottom + 360 > window.innerHeight && b.top > 360;
-    menu = { r, x: Math.min(b.right, window.innerWidth - 8), y: up ? b.top - 4 : b.bottom + 4, up };
+    const up = b.bottom + height > window.innerHeight && b.top > height;
+    return { x: Math.min(b.right, window.innerWidth - 8), y: up ? b.top - 4 : b.bottom + 4, up };
+  }
+  function openMenu(r: Recent, e: MouseEvent) {
+    menu = { r, ...placeMenu(e) };
   }
   async function act(run: () => Promise<unknown> | void) {
     localError = '';
@@ -92,12 +104,37 @@
       // faite » (signalé sur « Retirer de la liste », 17 novembre 2026).
       const running = run();
       menu = null;
+      webMenu = null;
       await running;
     } catch (e) {
       menu = null;
+      webMenu = null;
       localError = fileError(e);
     }
   }
+  // Mettre à la corbeille, sans question : le message qui suit offre « Annuler » (docs/04-ux.md, principe 4).
+  const toTrash = (r: Recent) => act(async () => {
+    const id = await bridge.trashRecent!(r.path);
+    undo = { id, name: title(r) };
+    await actions.refresh();
+  });
+  const trashWeb = () => act(async () => {
+    const name = view.address || t('home.untitled');
+    const { id, project } = await bridge.trashCurrent!(new Date().toISOString().slice(0, 10));
+    actions.adopt(project);
+    undo = { id, name };
+    webThumb = await bridge.thumbnail();
+  });
+  const undoTrash = () => act(async () => {
+    if (!undo) return;
+    const project = await bridge.restoreTrash(undo.id);
+    undo = null;
+    if (project) {
+      actions.adopt(project);
+      webThumb = await bridge.thumbnail();
+    }
+    await actions.refresh();
+  });
   const locate = (r: Recent) => act(async () => { if (await bridge.locateRecent?.(r.path)) await actions.refresh(); });
   async function startRename(r: Recent) {
     renaming = { path: r.path, value: r.name };
@@ -116,7 +153,7 @@
 
   // Clavier : taper cherche, ↑ ↓ passent d'un projet à l'autre, Entrée ouvre (le bouton a le focus).
   function onkey(e: KeyboardEvent) {
-    if (e.key === 'Escape' && menu) { menu = null; return; }
+    if (e.key === 'Escape' && (menu || webMenu)) { menu = null; webMenu = null; return; }
     if (renaming || menu || e.ctrlKey || e.metaKey || e.altKey) return;
     const target = e.target as HTMLElement;
     const typing = /^(INPUT|SELECT|TEXTAREA)$/.test(target.tagName);
@@ -181,6 +218,13 @@
 
     <div class="scroll">
       {#if message || localError}<p class="msg" role="alert">{localError || message}</p>{/if}
+      {#if undo}
+        <div class="banner" role="status">
+          <span>{t('trash.done', { name: undo.name })}</span>
+          <button onclick={undoTrash}>{t('action.undo')}</button>
+          <button class="quiet" aria-label={t('action.dismiss')} onclick={() => (undo = null)}>✕</button>
+        </div>
+      {/if}
 
       {#if recovery}
         <div class="banner" role="status">
@@ -198,6 +242,54 @@
         </div>
       {/if}
 
+      {#if web && (demoShown || !nothingYet)}
+        <div class="table web">
+          <div class="thead"><span>{t('col.project')}</span></div>
+          <ul class="rows">
+            {#if demoShown}
+              <!-- En tête, même sans projet : la démonstration s'ouvre sans remplacer le projet du navigateur
+                   (docs/adr/0036-projet-de-demonstration.md). -->
+              <li class="row">
+                <button class="open" data-open onclick={actions.openDemo}>
+                  <span class="c-project">
+                    {@render thumb(null)}
+                    <span class="who">
+                      <span class="title">{t('demo.title')}</span>
+                      <span class="sub">{t('demo.sub')}</span>
+                    </span>
+                  </span>
+                  <span class="c-status"><span class="state"><i></i>{t('demo.badge')}</span></span>
+                </button>
+                <button class="more" aria-label={t('menu.label')} aria-haspopup="menu" onclick={(e) => { e.stopPropagation(); webMenu = { ...placeMenu(e, 120), demo: true }; }}>
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="12" r="1.5" /><circle cx="12" cy="12" r="1.5" /><circle cx="18" cy="12" r="1.5" /></svg>
+                </button>
+              </li>
+            {/if}
+            {#if !nothingYet}
+              <li class="row">
+                <button class="open" data-open onclick={actions.resume}>
+                  <span class="c-project">
+                    {@render thumb(webThumb)}
+                    <span class="who">
+                      <span class="title">{view.address || t('home.untitled')}</span>
+                      <span class="sub">{[view.document.meta.client, t(view.document.circuits.length === 1 ? 'home.circuit' : 'home.circuits', { n: view.document.circuits.length })].filter(Boolean).join(' · ')}</span>
+                    </span>
+                  </span>
+                  <span class="c-status">{#if view.dirty && !canNew}<span class="state warn"><i></i>{t('home.notDownloadedShort')}</span>{:else}<span class="state"><i></i>{t('home.inBrowser')}</span>{/if}</span>
+                </button>
+                <button class="more" aria-label={t('menu.label')} aria-haspopup="menu" onclick={(e) => { e.stopPropagation(); webMenu = { ...placeMenu(e, 120), demo: false }; }}>
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="12" r="1.5" /><circle cx="12" cy="12" r="1.5" /><circle cx="18" cy="12" r="1.5" /></svg>
+                </button>
+              </li>
+            {/if}
+          </ul>
+        </div>
+        {#if !nothingYet && view.dirty && !canNew}<p class="note">{t('home.notDownloaded')}</p>{/if}
+      {/if}
+      {#if web && !demoShown}
+        <p class="note"><button class="link" onclick={() => showDemo(true)}>{t('demo.show')}</button></p>
+      {/if}
+
       {#if nothingYet}
         <!-- Aucun projet encore : l'écran dit quoi faire et offre le bouton pour le faire, au milieu de la page
              (docs/04-ux.md, « Vide » ; docs/adr/0022-barre-du-projet.md). -->
@@ -209,34 +301,14 @@
           <p>{t('home.welcomeSub')}</p>
           <button class="primary start" disabled={!canNew} onclick={() => actions.create(null)}>{t('file.new')}</button>
           <p class="emptylinks">
-            <button class="link" onclick={() => actions.create('example')}>{t('home.example')}</button>
+            <button class="link" onclick={() => { if (web) { showDemo(true); actions.openDemo(); } else actions.create('example'); }}>{t('home.example')}</button>
             <span aria-hidden="true">·</span>
             <button class="link" onclick={ontemplates}>{t('home.firstTemplate')}</button>
             <span aria-hidden="true">·</span>
             <button class="link" onclick={actions.tour}>{t('home.tour')}</button>
           </p>
         </div>
-      {:else if web}
-        <div class="table">
-          <div class="thead"><span>{t('home.browser')}</span></div>
-          <ul class="rows">
-            <li class="row">
-              <button class="open" data-open onclick={actions.resume}>
-                <span class="c-project">
-                  {@render thumb(webThumb)}
-                  <span class="who">
-                    <span class="title">{view.address || t('home.untitled')}</span>
-                    <span class="sub">{[view.document.meta.client, t(view.document.circuits.length === 1 ? 'home.circuit' : 'home.circuits', { n: view.document.circuits.length })].filter(Boolean).join(' · ')}</span>
-                  </span>
-                </span>
-                <span class="c-status">{#if view.dirty && !canNew}<span class="state warn"><i></i>{t('home.notDownloadedShort')}</span>{/if}</span>
-              </button>
-              <button class="textbtn" onclick={actions.download}>{t('file.download')}</button>
-            </li>
-          </ul>
-        </div>
-        {#if view.dirty && !canNew}<p class="note">{t('home.notDownloaded')}</p>{/if}
-      {:else}
+      {:else if !web}
         <div class="table" bind:this={list}>
           <div class="thead">
             <span class="c-project">{t('col.project')}</span>
@@ -313,11 +385,29 @@
       <button role="menuitem" onclick={() => act(() => startRename(r))}>{t('menu.rename')}</button>
       <button role="menuitem" onclick={() => act(() => bridge.revealRecent?.(r.path))}>{t('menu.reveal')}</button>
       <hr />
+      <button role="menuitem" class="danger" onclick={() => toTrash(r)}>{t('trash.put')}</button>
     {:else}
       <button role="menuitem" onclick={() => locate(r)}>{t('menu.locate')}</button>
     {/if}
     <button role="menuitem" onclick={() => act(async () => { await bridge.pinRecent?.(r.path, !r.pinned); await actions.refresh(); })}>{t(r.pinned ? 'menu.unpin' : 'menu.pin')}</button>
     <button role="menuitem" class="danger" onclick={() => act(async () => { await bridge.forgetRecent?.(r.path); await actions.refresh(); })}>{t('menu.forget')}</button>
+  </div>
+{/if}
+
+{#if webMenu}
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+  <div class="scrim" onclick={() => (webMenu = null)}></div>
+  <div class="menu" class:up={webMenu.up} role="menu" style="left: {webMenu.x}px; top: {webMenu.y}px">
+    {#if webMenu.demo}
+      <!-- La démonstration n'est pas un fichier : on la retire de la liste, « Afficher… » la remet. -->
+      <button role="menuitem" onclick={() => act(actions.openDemo)}>{t('menu.open')}</button>
+      <hr />
+      <button role="menuitem" class="danger" onclick={() => act(() => showDemo(false))}>{t('demo.hide')}</button>
+    {:else}
+      <button role="menuitem" onclick={() => act(actions.download)}>{t('file.download')}</button>
+      <hr />
+      <button role="menuitem" class="danger" onclick={trashWeb}>{t('trash.put')}</button>
+    {/if}
   </div>
 {/if}
 
@@ -349,6 +439,8 @@
     .c-client { display: none; }
     .inline-client { display: inline !important; }
   }
+  /* Le projet du navigateur : son nom et son état, puis ses deux boutons ; pas de colonnes client ni date. */
+  .table.web { --cols: minmax(0, 1fr) auto; }
   .thead, .open { display: grid; grid-template-columns: var(--cols); column-gap: 16px; align-items: center; }
   .thead { height: 36px; padding: 0 64px 0 16px; border-bottom: 1px solid var(--line); font-size: 11.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
   .group { display: flex; align-items: center; gap: 8px; height: 32px; margin: 0; padding: 0 16px; border-bottom: 1px solid var(--line); background: rgba(12, 13, 16, .025); font-size: 13px; font-weight: 600; color: var(--text-2); }

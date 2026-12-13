@@ -86,6 +86,9 @@ pub struct Segment {
     pub section_x10: u32,
     /// Key of `catalog::LAYINGS`.
     pub laying: String,
+    /// The cable runs in a conduit, whatever its laying (format 21); never with an overhead one. Written only when set.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub in_conduit: bool,
     /// Typed by hand, for the list of materials; not printed on the diagram (3.1.2.2 b only asks it outside dwellings).
     #[serde(default)]
     pub length_m: Option<u32>,
@@ -145,6 +148,9 @@ pub struct Supply {
     pub section_x10: u32,
     /// Key of `catalog::LAYINGS`.
     pub laying: String,
+    /// The cable runs in a conduit, whatever its laying (format 21); never with an overhead one. Written only when set.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub in_conduit: bool,
     /// Rating of the operator's breaker at the meter, written next to it when known (figure 3.1: "In=32A").
     #[serde(default)]
     pub meter_a: Option<u32>,
@@ -188,16 +194,23 @@ pub struct StreetCable {
     pub conductors: Option<u8>,
     /// Key of `catalog::LAYINGS`.
     pub laying: String,
+    /// The cable runs in a conduit, whatever its laying (format 21); never with an overhead one. Written only when set.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub in_conduit: bool,
 }
 
 impl Default for Supply {
     fn default() -> Self {
-        Supply { cable: default_cable(), section_x10: 100, laying: default_laying(), meter_a: None, conductors: None, fire_class: None, street: None, meter_breaking_ka_x10: None, earth_ohm_x10: None }
+        Supply { cable: default_cable(), section_x10: 100, laying: default_laying(), in_conduit: false, meter_a: None, conductors: None, fire_class: None, street: None, meter_breaking_ka_x10: None, earth_ohm_x10: None }
     }
 }
 
 fn yes() -> bool {
     true
+}
+
+fn is_false(b: &bool) -> bool {
+    !b
 }
 
 fn one() -> u8 {
@@ -592,6 +605,9 @@ pub struct Circuit {
     /// How the cable is laid: key of `catalog::LAYINGS` (symbols of family C).
     #[serde(default = "default_laying")]
     pub laying: String,
+    /// The cable runs in a conduit, whatever its laying (format 21); never with an overhead one. Written only when set.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub in_conduit: bool,
     #[serde(default)]
     pub curve: Curve,
     /// Breaking capacity in tenths of kA (30 = 3 kA, the minimum in a dwelling, 5.3.5.5 e).
@@ -610,7 +626,7 @@ pub struct Circuit {
     #[serde(default)]
     pub fire_class: Option<String>,
     /// What the conduit is made of ("ICTA"), written before the cable: a key of `catalog::CONDUITS`. Only with a
-    /// laying in a conduit (`Laying::conduit`); `None` when not stated, and then not written (format 20).
+    /// cable in a conduit (`in_conduit`); `None` when not stated, and then not written (format 20).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conduit: Option<String>,
     /// Typed by hand, for the list of materials; not printed on the diagram.
@@ -635,6 +651,7 @@ impl Circuit {
             three_phase: false,
             cable: default_cable(),
             laying: default_laying(),
+            in_conduit: false,
             curve: Curve::C,
             breaking_ka_x10: default_breaking(),
             rcd: None,
@@ -747,6 +764,10 @@ pub struct Meta {
     pub date: String,
     /// Print on A3 instead of A4.
     pub a3: bool,
+    /// Sensitivities written in milliamperes ("Δ300mA") instead of amperes ("Δ0,3A"), on the diagram and the
+    /// sheets (format 21). Written only when set.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub milliamps: bool,
 }
 
 pub const META_FIELDS: [&str; 23] = [
@@ -1142,6 +1163,10 @@ pub struct Document {
     pub floors: Vec<Floor>,
 }
 
+/// 21 (13 December 2026): a cable in a conduit is a choice of its own (`in_conduit` on a circuit, a stretch, the
+/// supply and the street cable), whatever its laying; the layings "conduit_embedded" and "conduit" are gone. A
+/// format 20 file opens with them read as "embedded" and "surface" in a conduit (`migrate::to_21`). Sensitivities
+/// may be written in milliamperes (`Meta::milliamps`).
 /// 20 (13 December 2026): the name of a differential (`Differential::name`), the material of a cable's conduit
 /// (`Circuit::conduit`), a waterproof light (`Point::waterproof` on a light), the bipolar dimmer
 /// (`control_dimmer_bipolar`), the signal lamp (`signal_light`), and pictures and coloured zones laid on the plan
@@ -1189,7 +1214,7 @@ pub struct Document {
 /// level: every point is still to place.
 /// 5 (11 November 2026): socket options on a point. A format 4 file opens as it was: its sockets get the
 /// default options (earth and child protection), which is how they were drawn.
-pub const FORMAT_VERSION: u32 = 20;
+pub const FORMAT_VERSION: u32 = 21;
 
 /// A differential, or a sub-board's feed: what a circuit hangs on, and what a differential sits under.
 #[derive(Clone, Copy, Debug, PartialEq)]

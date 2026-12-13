@@ -16,6 +16,7 @@
   import Dossier from './lib/Dossier.svelte';
   import Plan from './lib/Plan.svelte';
   import Unifilaire from './lib/Unifilaire.svelte';
+  import BoardView from './lib/BoardView.svelte';
   import CircuitTable from './lib/CircuitTable.svelte';
   import AddSlots, { type Mark } from './lib/AddSlots.svelte';
   import { MAX_DIFFERENTIAL_NAME, MAX_NOTE_CHARS } from './lib/types';
@@ -30,6 +31,10 @@
   /** Pouvoirs de coupure du disjoncteur de branchement, en dixièmes de kA : 6000 A au moins (5.3.5.5 e). */
   const METER_BREAKING = [60, 100];
   /** L'arrivée, réglée d'un coup (`set_supply`) : une seule commande, une seule étape à annuler. */
+  /** Une pose qui peut être dans un tube (toutes sauf aérien, catalog.rs). */
+  const conduitOk = (laying: string) => !!view?.layings.find((l) => l.key === laying)?.conduit;
+  /** Les marques dessinées pour une pose, dans un tube ou non. */
+  const marksOf = (laying: string, inConduit: boolean | undefined) => (inConduit && view?.layings.find((l) => l.key === laying)?.conduit?.key) || laying;
   function setSupply(change: Partial<Supply>) {
     if (doc) run({ type: 'set_supply', supply: { ...doc.supply, ...change } });
   }
@@ -52,8 +57,10 @@
   const metres = (v: string) => { const n = Math.round(Number(v.replace(',', '.'))); return v.trim() && n > 0 ? n : null; };
   /** Le câble propre d'une dérivation : il part de celui du circuit, puis se règle case par case. */
   function setSegment(b: Branch, change: Partial<Segment> | null, c: Circuit) {
-    const base: Segment = b.segment ?? { cable: c.cable, section_x10: c.section_x10, laying: c.laying, length_m: null };
-    run({ type: 'set_segment', branch: b.id, segment: change === null ? null : { ...base, ...change } });
+    const base: Segment = b.segment ?? { cable: c.cable, section_x10: c.section_x10, laying: c.laying, in_conduit: !!c.in_conduit, length_m: null };
+    const next = { ...base, ...change };
+    // Une pose aérienne n'est jamais dans un tube : la case se décoche avec elle.
+    run({ type: 'set_segment', branch: b.id, segment: change === null ? null : { ...next, in_conduit: !!next.in_conduit && conduitOk(next.laying) } });
   }
   // Transformateur / alimentation (docs/adr/0026-transformateur-et-texte-libre.md) : valeurs courantes proposées ;
   // bornes du cœur (1 à 1000 V, 1 à 20 000 W).
@@ -209,6 +216,9 @@
   // Web : rappel de télécharger quand le travail n'est gardé que par le navigateur depuis un moment.
   const REMIND_AFTER_MS = 15 * 60 * 1000;
   let remind = $state(false);
+  // Web : le projet de démonstration est ouvert ; rien ne s'enregistre ni ne se télécharge
+  // (docs/adr/0036-projet-de-demonstration.md).
+  let demo = $state(false);
   // « Plus tard » : le rappel se tait pour le même délai, sans faire croire que le fichier a été téléchargé.
   let remindQuietUntil = 0;
 
@@ -261,7 +271,10 @@
   async function goHome(start: 'projects' | 'templates' | 'settings' = 'projects') {
     homeStart = start;
     await flush();
-    await bridge?.home().catch(() => {});
+    const back = await bridge?.home().catch(() => null);
+    // En quittant la démonstration, le moteur reprend le projet du navigateur.
+    if (back) { show(back); afterOpen(); }
+    demo = false;
     touring = false;
     popover = null;
     drag = null;
@@ -292,7 +305,8 @@
   let ready = $state(false);
   // Numéro de la dernière requête : une réponse à `show` arrivée après une modification plus récente est ignorée.
   let sent = 0;
-  const shown = $derived(screen === 'home' ? 'home' : step);
+  // La vue « Tableau » de l'étape Installation est un écran à part pour le cœur : lui seul reçoit les tableaux.
+  const shown = $derived(screen === 'home' ? 'home' : step === 'installation' && instView === 'board' ? 'board' : step);
   /** Le niveau affiché par l'étape Plan (`Plan.svelte`) : un état de l'écran, annoncé avec lui. */
   let planFloor = $state<number | null>(null);
   $effect(() => {
@@ -341,7 +355,7 @@
       saveTimer = setTimeout(flush, SAVE_DELAY_MS);
     }
     // Pas de minuterie (processeur au repos) : le rappel se décide à chaque modification.
-    if (bridge.target === 'web') remind = reply.view.dirty && reply.view.document.circuits.length > 0 && Date.now() - lastDownload() > REMIND_AFTER_MS && Date.now() > remindQuietUntil;
+    if (bridge.target === 'web') remind = !demo && reply.view.dirty && reply.view.document.circuits.length > 0 && Date.now() - lastDownload() > REMIND_AFTER_MS && Date.now() > remindQuietUntil;
     return reply.ok;
   }
   const run = (command: Command) => send({ op: 'apply', command });
@@ -420,6 +434,12 @@
     if (project?.reply.ok) importReport = project.reply.report ?? [];
     return project;
   }, enter('installation'));
+  /** Web : le projet de démonstration, modifiable, jamais gardé ; le projet du navigateur ne change pas. */
+  const openDemo = () => fileAction(async (b) => {
+    const project = await b.openDemo!();
+    if (project.reply.ok) demo = true;
+    return project;
+  }, enter('installation'));
   const openRecent = (path: string) => fileAction((b) => b.openRecent!(path), enter('installation'));
   /** Rend vrai si la copie a bien été écrite (ou téléchargée). */
   const saveCopy = async () => {
@@ -449,6 +469,7 @@
     createPersonal: newFromPersonal,
     open: openProject,
     openTrikker,
+    openDemo,
     openRecent,
     duplicate: (r, mode) => {
       const v = Number(r.version) || 1;
@@ -472,6 +493,9 @@
       if (screen === 'project') { step = 'installation'; instView = 'schema'; libOpen = true; touring = true; }
     },
     refresh: loadRecents,
+    // Web : le projet du navigateur mis à la corbeille ou restauré, sans quitter l'accueil
+    // (docs/adr/0034-corbeille-des-projets.md).
+    adopt: (project) => { show(project); if (project.reply.ok) afterOpen(); },
     dismissUnclean: () => (unclean = null),
     // Le fichier du projet, puis le travail repris en une étape (« Annuler » ramène la version du fichier), écrit
     // aussitôt dans le fichier. S'il ne peut pas l'être, la copie de secours reste et la barre le dit.
@@ -500,7 +524,7 @@
     if (file && bridge?.openFile) await fileAction((b) => b.openFile!(file), enter('installation'));
   }
   const fileStatus = $derived(
-    bridge?.target === 'web' ? (notKept ? t('file.notKept') : t('file.browser')) : saveFailed ? t('file.failed') : saving || view?.dirty ? t('file.saving') : t('file.saved'),
+    demo ? t('demo.status') : bridge?.target === 'web' ? (notKept ? t('file.notKept') : t('file.browser')) : saveFailed ? t('file.failed') : saving || view?.dirty ? t('file.saving') : t('file.saved'),
   );
 
   // Les dessins des symboles viennent du cœur avec la vue. La table ne change que quand une prise prend des
@@ -594,7 +618,7 @@
   const selPoint = $derived(selected?.t === 'point' && doc ? findItem(selected.id) : null);
   const selBranch = $derived(selected?.t === 'branch' && doc ? findBranch(selected.id) : null);
   /** Le volet de réglages ne s'ouvre que pour un élément choisi : sinon, tout l'écran va au schéma. */
-  const panelOpen = $derived(!!selected && (instView === 'schema' || listMore) && (selected.t === 'meter' || (selected.t === 'surge' && !!doc?.surge) || !!selDiff || !!selBoard || !!selCircuit || !!selBranch || !!selPoint));
+  const panelOpen = $derived(!!selected && (instView !== 'list' || listMore) && (selected.t === 'meter' || (selected.t === 'surge' && !!doc?.surge) || !!selDiff || !!selBoard || !!selCircuit || !!selBranch || !!selPoint));
   const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   const popHits = $derived(popQuery.trim() && view ? view.catalog.map((k) => k.key).filter((key) => norm(t('kind.' + key)).includes(norm(popQuery.trim()))) : []);
   const popRecent = $derived(view ? recent.filter((key) => view!.catalog.some((k) => k.key === key)) : []);
@@ -1545,6 +1569,7 @@
     // Raccourcis habituels, jamais nécessaires : Ctrl/Cmd + S enregistre (télécharge sur le web), Ctrl/Cmd + O ouvre.
     if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === 's' || e.key === 'o' || e.key === 'n')) {
       e.preventDefault();
+      if (demo) return; // la démonstration ne s'enregistre pas et n'est remplacée que depuis l'accueil
       if (e.key === 'o') openProject();
       else if (e.key === 'n') { if (screen === 'home' && canNew) newProject(); }
       else if (screen === 'project') saveNow();
@@ -1560,8 +1585,8 @@
       if (redo ? view?.can_redo : view?.can_undo) send({ op: redo ? 'redo' : 'undo' });
       return;
     }
-    // Dans la liste des circuits, ces gestes restent ceux du schéma : une touche ne doit pas y supprimer un circuit.
-    if (screen === 'project' && step === 'installation' && instView === 'list') return;
+    // Dans la liste des circuits et la vue du tableau, ces gestes restent ceux du schéma : une touche ne doit pas y supprimer un circuit.
+    if (screen === 'project' && step === 'installation' && instView !== 'schema') return;
     if (screen === 'project' && step === 'installation' && !touring) {
       // Suppr : supprime l'élément choisi. Ctrl/Cmd + D : duplique le circuit choisi.
       if ((e.key === 'Delete' || e.key === 'Backspace') && selected && !popover) { e.preventDefault(); removeSelected(); return; }
@@ -1631,13 +1656,13 @@
       </button>
     </div>
     <span class="sepv" aria-hidden="true"></span>
-    <button class="save" class:done={savedFlash} title={t(bridge?.target === 'web' ? 'file.downloadTip' : 'file.saveTip')} onclick={saveNow}>
+    {#if !demo}<button class="save" class:done={savedFlash} title={t(bridge?.target === 'web' ? 'file.downloadTip' : 'file.saveTip')} onclick={saveNow}>
       <svg viewBox="0 0 24 24" aria-hidden="true">
         {#if savedFlash}<path d="M5 12.5l4.5 4.5L19 7.5" />
         {:else if bridge?.target === 'web'}<path d="M12 4.5V15M7.5 10.5 12 15l4.5-4.5M5 19.5h14" />
         {:else}<path d="M5.5 4.5h10.5l3.5 3.5v11.5h-14zM8.5 4.5v4.5h6.5V4.5M8.5 19.5v-6h7v6" />{/if}
       </svg>{t(bridge?.target === 'web' ? 'file.downloadProject' : 'file.save')}
-    </button>
+    </button>{/if}
     <span class="sr" role="status">{savedFlash ? t(bridge?.target === 'web' ? 'file.downloaded' : 'file.saved') : ''}</span>
   </div>
 </header>
@@ -1672,6 +1697,7 @@
         {#each view?.layings ?? [] as l (l.key)}<option value={l.key}>{t('laying.' + l.key)}</option>{/each}
       </select>
     </label>
+    <label class="chk"><input type="checkbox" checked={!!sg.in_conduit} disabled={!conduitOk(sg.laying)} onchange={(e) => setSegment(b, { in_conduit: e.currentTarget.checked }, c)} /> {t('circuit.inConduit')}</label>
     <label class="f">{t('circuit.length')}
       <input type="number" min="1" max="1000" inputmode="numeric" value={sg.length_m ?? ''} onchange={(e) => setSegment(b, { length_m: metres(e.currentTarget.value) }, c)} />
     </label>
@@ -1768,7 +1794,7 @@
 {:else if screen === 'home'}
   <Home {bridge} {view} {recents} {canNew} {message} {unclean} {recovery} start={homeStart} actions={homeActions} />
 {:else if step === 'project'}
-  <Project meta={doc.meta} address={view?.address ?? ""} {run} onnext={() => (step = 'installation')} target={bridge.target} {fileName} {message} onsavecopy={saveCopy} onsavetemplate={saveTemplate} />
+  <Project meta={doc.meta} address={view?.address ?? ""} {run} onnext={() => (step = 'installation')} target={bridge.target} {fileName} {message} {demo} onsavecopy={saveCopy} onsavetemplate={saveTemplate} />
 {:else if step === 'plan'}
   <Plan {view} {run} {message} bind:floorId={planFloor} {selected} onselect={(target) => (selected = target)} onshow={showInSchema}
     arrive={planPlace} onplaced={() => (planPlace = null)} onadded={(key) => { pushRecentKind(key); recent = recentKinds(); }}
@@ -1776,13 +1802,14 @@
     image={(floor, data, x, y) => send({ op: 'image', floor, data, x, y })}
     picture={async (key) => (await bridge!.send({ op: 'picture', key })).file ?? ''} />
 {:else if step === 'dossier'}
-  <Dossier {view} busy={pdfBusy} notice={pdfNotice} {message} onpdf={exportPdf} ontrikker={exportTrikker} report={trikkerReport}
+  <Dossier {view} busy={pdfBusy} notice={pdfNotice} {message} onpdf={exportPdf} ontrikker={demo ? undefined : exportTrikker} report={trikkerReport}
     onclosereport={() => (trikkerReport = null)}
-    onpaper={(a3) => { pdfNotice = ''; run({ type: 'set_paper', a3 }); }} onfix={() => (step = 'installation')} />
+    onpaper={(a3) => { pdfNotice = ''; run({ type: 'set_paper', a3 }); }}
+    onunit={(on) => { pdfNotice = ''; run({ type: 'set_milliamps', on }); }} onfix={() => (step = 'installation')} />
 {:else}
-  <main class:withlib={instView !== 'list'}>
-    {#if instView === 'list'}
-      <!-- La liste prend toute la largeur : la bibliothèque sert au schéma. -->
+  <main class:withlib={instView === 'schema'}>
+    {#if instView !== 'schema'}
+      <!-- La liste et le tableau prennent toute la largeur : la bibliothèque sert au schéma. -->
     {:else if libOpen}
       <aside class="lib">
         <Library catalog={view.catalog} devices={view.devices} onpick={pick} oncollapse={() => { libOpen = false; setLibraryOpen(false); }}
@@ -1796,11 +1823,12 @@
       </aside>
     {/if}
 
-    <div class="work" class:wide={instView === 'list'}>
+    <div class="work" class:wide={instView !== 'schema'}>
       <div class="viewbar">
         <div class="seg" role="group" aria-label={t('installation.view')}>
           <button class:on={instView === 'schema'} aria-pressed={instView === 'schema'} onclick={() => showInstallation('schema')}>{t('installation.schema')}</button>
           <button class:on={instView === 'list'} aria-pressed={instView === 'list'} onclick={() => showInstallation('list')}>{t('installation.list')}</button>
+          <button class:on={instView === 'board'} aria-pressed={instView === 'board'} onclick={() => showInstallation('board')}>{t('installation.board')}</button>
         </div>
         {#if instView === 'list' && view.rows.length}
           <span class="count">{t(view.rows.length > 1 ? 'list.countN' : 'list.count', { n: view.rows.length })}</span>
@@ -1808,7 +1836,18 @@
         {/if}
       </div>
       <div class="stage">
-        {#if instView === 'list'}
+        {#if instView === 'board'}
+          <div class="listwrap" style="right: {panelOpen ? PANEL_W : 0}px">
+            <BoardView {view} {selected} {boardName} onselect={(target) => { selected = target; popover = null; }} />
+          </div>
+          {#if message}<p class="msg" role="alert">{message}</p>{/if}
+          {#if notice}
+            <div class="toast" role="status" style="left: calc(50% - {(panelOpen ? PANEL_W : 0) / 2}px); bottom: 24px">
+              <span>{notice.text}</span>
+              {#if view.can_undo}<button onclick={undoNotice}>{t('action.undo')}</button>{/if}
+            </div>
+          {/if}
+        {:else if instView === 'list'}
           <div class="listwrap" style="right: {panelOpen ? PANEL_W : 0}px">
             <CircuitTable {view} {selected} breakers={BREAKERS} sections={SECTIONS} {section} {boardName} {holderLabel} {run}
               onselect={(id) => { selected = { t: 'circuit', id }; }} onmore={(id) => { selected = { t: 'circuit', id }; listMore = true; }} onschema={() => showInstallation('schema')} />
@@ -1891,10 +1930,11 @@
               </select>
             </label>
             <label class="f">{t('supply.laying')}
-              <select value={sp.laying} onchange={(e) => setSupply({ laying: e.currentTarget.value })}>
+              <select value={sp.laying} onchange={(e) => setSupply({ laying: e.currentTarget.value, in_conduit: !!sp.in_conduit && conduitOk(e.currentTarget.value) })}>
                 {#each view.layings as l (l.key)}<option value={l.key}>{t('laying.' + l.key)}</option>{/each}
               </select>
             </label>
+            <label class="chk"><input type="checkbox" checked={!!sp.in_conduit} disabled={!conduitOk(sp.laying)} onchange={(e) => setSupply({ in_conduit: e.currentTarget.checked })} /> {t('circuit.inConduit')}</label>
             <label class="f">{t('circuit.fire')}
               <select value={sp.fire_class ?? ''} onchange={(e) => setSupply({ fire_class: e.currentTarget.value || null })}>
                 <option value="">{t('circuit.fireUnknown')}</option>
@@ -1915,7 +1955,7 @@
               </select>
             </label>
             <label class="f">{t('supply.street')}
-              <select value={sp.street?.cable ?? ''} onchange={(e) => { const cable = e.currentTarget.value; setSupply({ street: cable ? { cable, section_x10: sp.street?.section_x10 ?? sp.section_x10, conductors: sp.street?.conductors ?? null, laying: sp.street?.laying ?? 'buried' } : null }); }}>
+              <select value={sp.street?.cable ?? ''} onchange={(e) => { const cable = e.currentTarget.value; setSupply({ street: cable ? { cable, section_x10: sp.street?.section_x10 ?? sp.section_x10, conductors: sp.street?.conductors ?? null, laying: sp.street?.laying ?? 'buried', in_conduit: !!sp.street?.in_conduit } : null }); }}>
                 <option value="">{t('supply.meterUnknown')}</option>
                 {#each view.cables as cable}<option value={cable}>{t('cable.' + cable)}</option>{/each}
               </select>
@@ -1934,10 +1974,11 @@
                 </select>
               </label>
               <label class="f">{t('supply.streetLaying')}
-                <select value={st.laying} onchange={(e) => setSupply({ street: { ...st, laying: e.currentTarget.value } })}>
+                <select value={st.laying} onchange={(e) => setSupply({ street: { ...st, laying: e.currentTarget.value, in_conduit: !!st.in_conduit && conduitOk(e.currentTarget.value) } })}>
                   {#each view.layings as l (l.key)}<option value={l.key}>{t('laying.' + l.key)}</option>{/each}
                 </select>
               </label>
+              <label class="chk"><input type="checkbox" checked={!!st.in_conduit} disabled={!conduitOk(st.laying)} onchange={(e) => setSupply({ street: { ...st, in_conduit: e.currentTarget.checked } })} /> {t('circuit.inConduit')}</label>
             {/if}
             <p class="muted">{t('supply.help')}</p>
             <h3>{t('supply.earthTitle')}</h3>
@@ -2100,14 +2141,16 @@
             <label class="f">{t('circuit.laying')}
               <!-- Le symbole de la pose choisie, tel qu'il est dessiné sur le schéma, à côté de son nom. -->
               <span class="withicon">
-                <svg viewBox="0 0 40 40" aria-hidden="true"><g class="sy">{@html layingIcon(c.laying)}</g></svg>
+                <svg viewBox="0 0 40 40" aria-hidden="true"><g class="sy">{@html layingIcon(marksOf(c.laying, c.in_conduit))}</g></svg>
                 <select value={c.laying} onchange={(e) => run({ type: 'set_laying', circuit: c.id, laying: e.currentTarget.value })}>
                   {#each view.layings as l (l.key)}<option value={l.key}>{t('laying.' + l.key)}</option>{/each}
                 </select>
               </span>
             </label>
-            <!-- Le matériau du tube, écrit devant le câble (« ICTA - XVB 3G2,5 ») : seulement pour une pose sous tube. -->
-            {#if view.layings.find((l) => l.key === c.laying)?.conduit}
+            <!-- Dans un tube, quelle que soit la pose (format 21) ; jamais en aérien, la case est alors grisée. -->
+            <label class="chk"><input type="checkbox" checked={!!c.in_conduit} disabled={!conduitOk(c.laying)} onchange={(e) => run({ type: 'set_in_conduit', circuit: c.id, on: e.currentTarget.checked })} /> {t('circuit.inConduit')}</label>
+            <!-- Le matériau du tube, écrit devant le câble (« ICTA - XVB 3G2,5 ») : seulement pour un câble dans un tube. -->
+            {#if c.in_conduit}
               <label class="f">{t('circuit.conduit')}
                 <select value={c.conduit ?? ''} onchange={(e) => run({ type: 'set_conduit', circuit: c.id, conduit: e.currentTarget.value || null })}>
                   <option value="">{t('conduit.none')}</option>

@@ -387,3 +387,40 @@ pub fn to_20(doc: &Value) -> Result<(), CoreError> {
     }
     Ok(())
 }
+
+/// Format 20 to 21: a cable in a conduit is no longer a laying of its own. "conduit_embedded" (C8) becomes "embedded"
+/// in a conduit, "conduit" (C4) "surface" in a conduit, as the export to Trikker already read them; the material of
+/// the conduit stays. On a circuit, a stretch, the supply and the street cable. A file that says it is older cannot
+/// hold `in_conduit` nor `Meta::milliamps`: such a file is damaged, not repaired.
+pub fn to_21(doc: &mut Value) -> Result<(), CoreError> {
+    fn one(cable: &mut Value) -> Result<(), CoreError> {
+        let Some(map) = cable.as_object_mut() else { return Ok(()) };
+        if map.contains_key("in_conduit") {
+            return Err(CoreError::FileDamaged);
+        }
+        let old = map.get("laying").and_then(Value::as_str).unwrap_or_default();
+        if let Some((_, laying)) = crate::catalog::OLD_CONDUIT_LAYINGS.iter().find(|(from, _)| *from == old) {
+            map.insert("laying".into(), Value::from(*laying));
+            map.insert("in_conduit".into(), Value::Bool(true));
+        }
+        Ok(())
+    }
+    if doc.get("meta").and_then(|m| m.get("milliamps")).is_some() {
+        return Err(CoreError::FileDamaged);
+    }
+    if let Some(supply) = doc.get_mut("supply") {
+        if let Some(street) = supply.get_mut("street") {
+            one(street)?;
+        }
+        one(supply)?;
+    }
+    for c in doc.get_mut("circuits").and_then(Value::as_array_mut).into_iter().flatten() {
+        for b in c.get_mut("branches").and_then(Value::as_array_mut).into_iter().flatten() {
+            if let Some(segment) = b.get_mut("segment") {
+                one(segment)?;
+            }
+        }
+        one(c)?;
+    }
+    Ok(())
+}

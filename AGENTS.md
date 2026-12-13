@@ -75,7 +75,7 @@ Documentation, instructions et interface en français. Code, identifiants et mes
 
 ## Validation
 
-Depuis la racine. `.github/workflows/ci.yml` (écrit le 12 novembre 2026) lance les lignes Cœur, Cible web et Cible desktop (Windows, macOS, Linux) à chaque push sur `main` et à chaque pull request ; il ne publie ni ne déploie rien. Le site vitrine n'y est pas vérifié.
+Depuis la racine. `.github/workflows/ci.yml` (écrit le 12 novembre 2026) lance les lignes Cœur, Cible web et Cible desktop (Windows, macOS, Linux) à chaque push sur `main` et à chaque pull request. Après un push sur `main` entièrement vert, son job `deploy-web` met en ligne la version web sur Cloudflare Pages (`docs/adr/0032-mise-en-ligne-depuis-la-ci.md`) ; rien d'autre n'est publié. Le site vitrine n'y est pas vérifié.
 
 | Zone | Commandes |
 | --- | --- |
@@ -88,7 +88,7 @@ Un changement d'interface se vérifie aussi à l'écran (`pnpm dev:web`, `pnpm d
 
 ## Git et publication
 
-- Branche principale : `main`. Un push déclenche la vérification (`.github/workflows/ci.yml`), aucun déploiement. Une branche par sujet.
+- Branche principale : `main`. Un push déclenche la vérification (`.github/workflows/ci.yml`) ; sur `main`, une vérification verte met aussi la version web en ligne. Pousser sur `main` revient donc à publier : un agent ne pousse que sur demande explicite de l'utilisateur. Une branche par sujet.
 - Pas de `git commit`, `git push`, tag ni publication sans demande explicite de l'utilisateur.
 - Installeurs desktop : `.github/workflows/release.yml` (écrit le 12 novembre 2026, jamais exécuté à cette date). Lancé à la main, il construit les installeurs sans rien publier ; sur un tag `v<version>` poussé par l'utilisateur, il les attache à une release en brouillon, que l'utilisateur publie lui-même. Installeurs non signés. Avant un tag : même numéro dans `src-tauri/tauri.conf.json`, `package.json`, `ui/package.json` et `Cargo.toml` (le workflow le vérifie).
 - Messages de commit en anglais, à l'impératif, sujet court (« Add circuit listing to the dossier »).

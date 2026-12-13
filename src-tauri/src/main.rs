@@ -12,7 +12,7 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command as Process;
 use std::sync::Mutex;
-use std::time::UNIX_EPOCH;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use core_model::engine::Profile;
 use core_model::file::{MAX_FILE_BYTES, MAX_TEMPLATE_BYTES};
@@ -49,6 +49,10 @@ const TEMPLATE_EXTENSION: &str = "json";
 /// be deleted), so that files dropped in the folder cannot exhaust the memory.
 const TEMPLATES_BUDGET: u64 = 20 * 1024 * 1024;
 const MAX_THUMB_BYTES: u64 = 2 * 1024 * 1024;
+/// The trash of Unifil, in the configuration folder (docs/adr/0034-corbeille-des-projets.md).
+const TRASH: &str = "trash";
+/// Days a project stays in the trash; older ones are removed for good when the trash is read.
+const TRASH_DAYS: u64 = 30;
 /// The open project: every project is a file, written again after each change (no "save?" question).
 /// `path` is reserved as soon as the project starts; the file appears with the first change.
 struct Project {
@@ -231,11 +235,7 @@ fn recent_projects(app: AppHandle) -> Vec<RecentView> {
     list.sort_by_key(|r| !r.pinned); // stable: keeps the recent order inside each group
     list.into_iter().map(|r| {
         let meta = fs::metadata(&r.path).ok();
-        let folder = r.path.parent().map(|d| match home.as_deref().and_then(|h| d.strip_prefix(h).ok()) {
-            Some(rest) if rest.as_os_str().is_empty() => String::from("~"),
-            Some(rest) => format!("~/{}", rest.display()),
-            None => d.display().to_string(),
-        }).unwrap_or_default();
+        let folder = shown_folder(home.as_deref(), &r.path);
         let thumbnail = thumb_file(&app, &r.path)
             .filter(|f| fs::metadata(f).is_ok_and(|m| m.len() <= MAX_THUMB_BYTES))
             .and_then(|f| fs::read_to_string(f).ok());
@@ -255,6 +255,15 @@ fn recent_projects(app: AppHandle) -> Vec<RecentView> {
             thumbnail,
         }
     }).collect()
+}
+
+/// The folder of `path` as the home screen writes it, with the home folder written `~`.
+fn shown_folder(home: Option<&Path>, path: &Path) -> String {
+    path.parent().map(|d| match home.and_then(|h| d.strip_prefix(h).ok()) {
+        Some(rest) if rest.as_os_str().is_empty() => String::from("~"),
+        Some(rest) => format!("~/{}", rest.display()),
+        None => d.display().to_string(),
+    }).unwrap_or_default()
 }
 
 /// A path of the recent list, or an error: the interface cannot make the shell touch any other file.
@@ -351,6 +360,215 @@ fn reveal_recent(app: AppHandle, path: String) -> Result<(), String> {
         Process::new("xdg-open").arg(path.parent().unwrap_or(&path)).spawn()
     };
     spawned.map(|_| ()).map_err(|_| String::from("file_read_failed"))
+}
+
+// ---------------------------------------------------------------- trash (docs/adr/0034-corbeille-des-projets.md)
+
+/// What the trash keeps beside a project's file (`<id>.json`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct Trashed {
+    /// Where the file was.
+    path: PathBuf,
+    /// When it was put in the trash, in seconds since 1970.
+    deleted: u64,
+    /// Its line of the recent list, given back when it is restored.
+    recent: Recent,
+}
+
+/// A project of the trash as the home screen shows it. The interface only ever gives back its `id`.
+#[derive(Serialize)]
+struct TrashView {
+    id: String,
+    name: String,
+    folder: String,
+    address: String,
+    client: String,
+    deleted: u64,
+    thumbnail: Option<String>,
+}
+
+/// Puts a project of the recent list in the trash of Unifil; returns its identifier there, for "Annuler".
+#[tauri::command]
+fn trash_recent(app: AppHandle, state: State<'_, AppState>, path: String) -> Result<String, String> {
+    let path = known(&app, &path)?;
+    let failed = || String::from("trash_failed");
+    if !path.extension().is_some_and(|e| e.eq_ignore_ascii_case(EXTENSION)) || !path.is_file() {
+        return Err(failed());
+    }
+    // From the home screen nothing is open; the open project is never taken from under the engine.
+    if lock(&state)?.path.as_deref() == Some(path.as_path()) {
+        return Err(failed());
+    }
+    let config = config_dir(&app).ok_or_else(failed)?;
+    let recent = recent_list(&app).into_iter().find(|r| r.path == path).ok_or_else(failed)?;
+    let thumb = thumb_file(&app, &path);
+    let id = trash_project(&config.join(TRASH), &config, &path, recent, thumb.as_deref(), now_secs()).map_err(|_| failed())?;
+    let list: Vec<Recent> = recent_list(&app).into_iter().filter(|r| r.path != path).collect();
+    save_recent(&app, &list);
+    Ok(id)
+}
+
+/// The projects in the trash, the most recently deleted first. Those kept longer than `TRASH_DAYS` go for good.
+#[tauri::command]
+fn list_trash(app: AppHandle) -> Vec<TrashView> {
+    let Some(config) = config_dir(&app) else { return vec![] };
+    let trash = config.join(TRASH);
+    let home = app.path().home_dir().ok();
+    trash_entries(&trash, now_secs())
+        .into_iter()
+        .map(|(id, t)| {
+            let svg = trash.join(format!("{id}.svg"));
+            let thumbnail = fs::metadata(&svg).is_ok_and(|m| m.len() <= MAX_THUMB_BYTES).then(|| fs::read_to_string(&svg).ok()).flatten();
+            TrashView {
+                name: t.path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(),
+                folder: shown_folder(home.as_deref(), &t.path),
+                address: t.recent.address,
+                client: t.recent.client,
+                deleted: t.deleted,
+                thumbnail,
+                id,
+            }
+        })
+        .collect()
+}
+
+/// Puts a project of the trash back where it was, at the top of the recent list.
+#[tauri::command]
+fn restore_trash(app: AppHandle, id: String) -> Result<(), String> {
+    let failed = || String::from("trash_failed");
+    if !is_trash_id(&id) {
+        return Err(failed());
+    }
+    let config = config_dir(&app).ok_or_else(failed)?;
+    let trash = config.join(TRASH);
+    let (target, t) = restore_project(&trash, &config, &id, &default_folder(&app)?).map_err(|_| failed())?;
+    if let Some(thumb) = thumb_file(&app, &target) {
+        let _ = move_file(&trash.join(format!("{id}.svg")), &thumb);
+    }
+    save_recent(&app, &push_recent(recent_list(&app), Recent { path: target, pinned: false, ..t.recent }));
+    remove_trashed(&trash, &id);
+    Ok(())
+}
+
+/// Removes for good one project of the trash (`id`), or all of them.
+#[tauri::command]
+fn purge_trash(app: AppHandle, id: Option<String>) -> Result<(), String> {
+    let config = config_dir(&app).ok_or_else(|| String::from("trash_failed"))?;
+    let trash = config.join(TRASH);
+    match id {
+        Some(id) if is_trash_id(&id) => remove_trashed(&trash, &id),
+        Some(_) => return Err(String::from("trash_failed")),
+        None => {
+            for e in fs::read_dir(&trash).into_iter().flatten().flatten() {
+                let name = e.file_name().to_string_lossy().into_owned();
+                if name.split('.').next().is_some_and(is_trash_id) {
+                    let _ = fs::remove_file(e.path());
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn now_secs() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+/// An identifier of the trash: digits only, so that it can never name another file.
+fn is_trash_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 32 && id.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// Moves a file, to another disk too (copy, then remove the original).
+fn move_file(from: &Path, to: &Path) -> std::io::Result<()> {
+    if fs::rename(from, to).is_ok() {
+        return Ok(());
+    }
+    fs::copy(from, to)?;
+    if let Err(e) = fs::remove_file(from) {
+        let _ = fs::remove_file(to);
+        return Err(e);
+    }
+    Ok(())
+}
+
+/// Puts the project file `path` in `trash`, with what the list knew of it, its picture and, when it is this
+/// project's, the recovery copy of `config`. Returns its identifier.
+fn trash_project(trash: &Path, config: &Path, path: &Path, recent: Recent, thumb: Option<&Path>, now: u64) -> std::io::Result<String> {
+    fs::create_dir_all(trash)?;
+    let mut n = now.saturating_mul(1000);
+    let id = loop {
+        let id = format!("{n:016}");
+        if !trash.join(format!("{id}.json")).exists() && !trash.join(format!("{id}.unifil")).exists() {
+            break id;
+        }
+        n += 1;
+    };
+    // The description first: a file in the trash without it could not be shown nor restored.
+    let entry = Trashed { path: path.to_path_buf(), deleted: now, recent };
+    write_atomic(&trash.join(format!("{id}.json")), &serde_json::to_string_pretty(&entry).map_err(std::io::Error::other)?)?;
+    if let Err(e) = move_file(path, &trash.join(format!("{id}.unifil"))) {
+        let _ = fs::remove_file(trash.join(format!("{id}.json")));
+        return Err(e);
+    }
+    if let Some(t) = thumb.filter(|t| t.is_file()) {
+        let _ = move_file(t, &trash.join(format!("{id}.svg")));
+    }
+    if recovery_of(config).as_deref() == Some(path) && move_file(&config.join(RECOVERY), &trash.join(format!("{id}.recovery.unifil"))).is_ok() {
+        clear_recovery(config);
+    }
+    Ok(id)
+}
+
+/// The description of the project `id` of the trash.
+fn trashed(trash: &Path, id: &str) -> Option<Trashed> {
+    let mut text = String::new();
+    fs::File::open(trash.join(format!("{id}.json"))).ok()?.take(64 * 1024).read_to_string(&mut text).ok()?;
+    serde_json::from_str(&text).ok()
+}
+
+/// Removes every file of the project `id` from the trash.
+fn remove_trashed(trash: &Path, id: &str) {
+    for ext in ["unifil", "svg", "recovery.unifil", "json"] {
+        let _ = fs::remove_file(trash.join(format!("{id}.{ext}")));
+    }
+}
+
+/// The projects of the trash, the most recently deleted first. One kept `TRASH_DAYS` or more, or that cannot be
+/// read back, is removed for good.
+fn trash_entries(trash: &Path, now: u64) -> Vec<(String, Trashed)> {
+    let mut out = Vec::new();
+    for e in fs::read_dir(trash).into_iter().flatten().flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        let Some(id) = name.strip_suffix(".json").filter(|id| is_trash_id(id)) else { continue };
+        match trashed(trash, id) {
+            Some(t) if now.saturating_sub(t.deleted) < TRASH_DAYS * 86_400 && trash.join(format!("{id}.unifil")).is_file() => out.push((id.to_string(), t)),
+            _ => remove_trashed(trash, id),
+        }
+    }
+    out.sort_by(|a, b| b.1.deleted.cmp(&a.1.deleted).then_with(|| b.0.cmp(&a.0)));
+    out
+}
+
+/// Puts the project `id` of the trash back in its folder, under its name or `name (2)` when the place is taken;
+/// in `fallback` when its folder is gone. Its recovery copy comes back too, unless another one waits. Returns
+/// where it went and what the trash kept of it; the entry stays until the caller removes it.
+fn restore_project(trash: &Path, config: &Path, id: &str, fallback: &Path) -> std::io::Result<(PathBuf, Trashed)> {
+    let t = trashed(trash, id).ok_or(std::io::ErrorKind::NotFound)?;
+    let stem = t.path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let dir = t.path.parent().filter(|d| d.is_dir()).map(Path::to_path_buf).unwrap_or_else(|| fallback.to_path_buf());
+    fs::create_dir_all(&dir)?;
+    let target = if t.path.parent() == Some(dir.as_path()) && !t.path.exists() { t.path.clone() } else { free_path(&dir, &clean_stem(&stem)) };
+    move_file(&trash.join(format!("{id}.unifil")), &target)?;
+    let copy = trash.join(format!("{id}.recovery.unifil"));
+    if copy.is_file() && recovery_of(config).is_none() {
+        if let Ok(text) = fs::read_to_string(&copy) {
+            if write_recovery(config, &target, &text).is_ok() {
+                let _ = fs::remove_file(&copy);
+            }
+        }
+    }
+    Ok((target, t))
 }
 
 /// Opens an official source of the RGIE (Livre 1, Moniteur belge) in the default browser. Only an address the
@@ -952,7 +1170,7 @@ fn main() {
         .manage(AppState { project: Mutex::new(Project { engine, path: None }), pending: Mutex::new(project_argument()), ready: Mutex::new(false), recovery_mine: Mutex::new(false) })
         .invoke_handler(tauri::generate_handler![
             dispatch, startup, home, recent_projects, open_recent, forget_recent, pin_recent, rename_recent, duplicate_recent,
-            reveal_recent, locate_recent, open_source, set_zoom, get_profile, set_profile, new_project, open_project, open_trikker, save_project, save_project_as, export_pdf, export_trikker,
+            reveal_recent, locate_recent, trash_recent, list_trash, restore_trash, purge_trash, open_source, set_zoom, get_profile, set_profile, new_project, open_project, open_trikker, save_project, save_project_as, export_pdf, export_trikker,
             list_templates, save_template, rename_template, delete_template, open_author_site,
             resume_recovery, discard_recovery
         ])
@@ -1123,5 +1341,71 @@ mod tests {
         assert_eq!(free_path(&dir, "Projet"), dir.join("Projet (2).unifil"));
         assert!(!dir.join(".Projet.unifil.tmp").exists());
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    fn recent(path: &Path) -> Recent {
+        Recent { path: path.to_path_buf(), address: String::from("Rue Haute 1, Namur"), client: String::from("Dupont"), number: String::new(), version: String::new(), circuits: 3, errors: 0, pinned: true }
+    }
+
+    #[test]
+    fn a_project_goes_to_the_trash_and_comes_back_where_it_was() {
+        let root = std::env::temp_dir().join(format!("unifil-trash-{}", std::process::id()));
+        let (config, folder) = (root.join("config"), root.join("Projets"));
+        let trash = config.join(TRASH);
+        let file = folder.join("Maison.unifil");
+        write_atomic(&file, "{\"maison\":1}").unwrap();
+        let thumb = config.join("thumbs").join("x.svg");
+        write_atomic(&thumb, "<svg/>").unwrap();
+        // Its recovery copy goes with it.
+        write_recovery(&config, &file, "work").unwrap();
+        let id = trash_project(&trash, &config, &file, recent(&file), Some(&thumb), 1_000).unwrap();
+        assert!(is_trash_id(&id));
+        assert!(!file.exists() && !thumb.exists());
+        assert_eq!(recovery_of(&config), None);
+        let entries = trash_entries(&trash, 1_000 + 86_400);
+        assert_eq!(entries.len(), 1);
+        assert_eq!((entries[0].1.path.clone(), entries[0].1.recent.client.as_str()), (file.clone(), "Dupont"));
+        let (back, t) = restore_project(&trash, &config, &id, &root.join("Défaut")).unwrap();
+        assert_eq!(back, file);
+        assert_eq!(fs::read_to_string(&file).unwrap(), "{\"maison\":1}");
+        assert_eq!(t.recent.address, "Rue Haute 1, Namur");
+        assert_eq!(recovery_of(&config), Some(file.clone()));
+        assert_eq!(fs::read_to_string(config.join(RECOVERY)).unwrap(), "work");
+        remove_trashed(&trash, &id);
+        assert!(trash_entries(&trash, 1_000).is_empty());
+
+        // The name taken meanwhile: "Maison (2)". The folder gone: the default folder.
+        clear_recovery(&config);
+        let id = trash_project(&trash, &config, &file, recent(&file), None, 2_000).unwrap();
+        write_atomic(&file, "other").unwrap();
+        let (back, _) = restore_project(&trash, &config, &id, &root.join("Défaut")).unwrap();
+        assert_eq!(back, folder.join("Maison (2).unifil"));
+        assert_eq!(fs::read_to_string(&file).unwrap(), "other");
+        remove_trashed(&trash, &id);
+        let id = trash_project(&trash, &config, &back, recent(&back), None, 3_000).unwrap();
+        fs::remove_dir_all(&folder).unwrap();
+        let (back, _) = restore_project(&trash, &config, &id, &root.join("Défaut")).unwrap();
+        assert_eq!(back, root.join("Défaut").join("Maison (2).unifil"));
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn the_trash_forgets_after_thirty_days_and_takes_only_its_identifiers() {
+        let root = std::env::temp_dir().join(format!("unifil-trash-old-{}", std::process::id()));
+        let trash = root.join(TRASH);
+        let file = root.join("Vieux.unifil");
+        write_atomic(&file, "{}").unwrap();
+        let id = trash_project(&trash, &root, &file, recent(&file), None, 0).unwrap();
+        // Two projects in the same second get two identifiers.
+        write_atomic(&file, "{}").unwrap();
+        let other = trash_project(&trash, &root, &file, recent(&file), None, 0).unwrap();
+        assert_ne!(id, other);
+        assert_eq!(trash_entries(&trash, TRASH_DAYS * 86_400 - 1).len(), 2);
+        assert!(trash_entries(&trash, TRASH_DAYS * 86_400).is_empty());
+        assert!(!trash.join(format!("{id}.unifil")).exists() && !trash.join(format!("{other}.json")).exists());
+        for bad in ["", "../recent", "12a", "1.json", "123456789012345678901234567890123"] {
+            assert!(!is_trash_id(bad), "{bad}");
+        }
+        fs::remove_dir_all(&root).unwrap();
     }
 }

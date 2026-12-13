@@ -37,5 +37,5 @@ Le porteur veut pouvoir remettre un projet dessiné dans Unifil à quelqu'un qui
 
 - Chaque correspondance porte un statut dans `docs/08-export-trikker.md` : « vu dans l'exemple », « déduit », « vérifié dans Trikker ». Une nouvelle valeur ne s'ajoute à `trikker.rs` qu'après l'avoir vue dans un fichier de Trikker.
 - Une mise à jour de Trikker peut changer son format : un fichier refusé se signale ici, avec la version de Trikker.
-- Un fichier d'exemple venu d'un utilisateur ne s'ajoute jamais tel quel au dépôt (données personnelles) : on le réécrit à la main.
+- Un fichier d'exemple venu d'un utilisateur ne s'ajoute jamais tel quel au dépôt (données personnelles) : on le réécrit à la main. Seule exception, le projet de démonstration du web, converti et au cadre fictif ([ADR 0036](0036-projet-de-demonstration.md)).
 - Questions ouvertes : noms des champs d'adresse et du réseau dans le fichier ; valeurs du double allumage, du permutateur, du télérupteur, du gradateur, des options de prise ; sens de `Rotation` et des portes.

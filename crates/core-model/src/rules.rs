@@ -344,7 +344,7 @@ pub fn check(doc: &Document) -> Vec<Finding> {
         if c.branches.iter().any(|b| b.device.as_deref().and_then(catalog::device).is_some_and(|d| d.light_only) && !b.has_switchable()) {
             out.push(warn("device_controls_nothing"));
         }
-        if c.cable == "VOB" && !catalog::laying(&c.laying).is_some_and(|l| l.conduit) {
+        if c.cable == "VOB" && !c.in_conduit {
             out.push(warn("wires_need_conduit"));
         }
         // Table 2.23 E: a double switch switches two circuits separately: something on each of its two outputs.

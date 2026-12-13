@@ -1,7 +1,7 @@
 # ADR 0030 — Unifil ouvre un fichier de Trikker (`.trik`) comme un nouveau projet, en approchant et en signalant
 
 - Date : 13 décembre 2026.
-- Statut : lot 0 et lot 1 réalisés et vérifiés en local, 13 décembre 2026 (cœur, version web compilée et essayée à l'écran, desktop compilé). Lot 2 (plan) à faire. L'ouverture sur desktop n'a pas été essayée à l'écran.
+- Statut : lots 0, 1 et 2 réalisés et vérifiés en local, 13 décembre 2026 (cœur, version web compilée et essayée à l'écran, desktop compilé). Les fonds de plan et les images du fichier ne sont pas repris. L'ouverture sur desktop n'a pas été essayée à l'écran.
 - Remplace : la règle « Sens unique » de l'[ADR 0029](0029-export-trikker.md), pour la lecture seulement.
 - Complète : [ADR 0029](0029-export-trikker.md) (table de correspondance partagée), [ADR 0003](0003-fichier-unifil.md) (validation d'un document venu de l'extérieur), [ADR 0010](0010-tableaux.md), [ADR 0011](0011-cable-et-protection.md), [ADR 0024](0024-interrupteurs-sur-le-fil.md), [ADR 0025](0025-telerupteur-et-boutons-poussoirs.md), [ADR 0028](0028-minuterie-et-prise-commandee.md).
 
@@ -45,12 +45,14 @@ Fait le 13 décembre 2026 sous macOS :
 - Le fichier fourni par le porteur (hors dépôt) s'importe en 9 ms : 30 circuits, 155 éléments, 5 différentiels (le 10 mA du troisième niveau ramené sous la tête et signalé).
 - `pnpm build:web` (module compressé 533 Ko pour un budget de 1,5 Mo), `cargo build -p unifil-desktop`, `cargo test -p unifil-desktop`.
 - À l'écran, version web construite : « Ouvrir un fichier Trikker… » sur l'accueil, le fichier d'essai s'ouvre en nouveau projet gardé par le navigateur, la liste « À vérifier » s'affiche et se ferme. Textes en FR et NL (l'interface n'a pas encore d'allemand).
-- **Non vérifié** : l'ouverture sur desktop à l'écran ; Windows et Linux.
+- Lot 2 : `trikker_read::tests::the_plan_of_a_trikker_file_is_read_into_levels`, `a_plan_written_for_trikker_reads_back` (aller-retour du plan, qui a montré que l'export n'écrivait qu'un symbole par luminaire de plusieurs lampes : corrigé), `a_plan_drawn_left_of_zero_is_moved_onto_the_plan`. Le fichier du porteur s'importe en 27 ms avec son plan : 2 niveaux, 35 murs, 28 ouvertures, 11 noms de pièces, 9 meubles, 11 zones, 181 symboles posés ; restent à placer les 12 points que Trikker ne posait pas non plus.
+- **Non vérifié** : l'ouverture sur desktop à l'écran ; Windows et Linux ; le rendu de Trikker pour le sens des portes, des escaliers et des meubles.
 
 ## Conséquences
 
 - `docs/08-export-trikker.md` sert aux deux sens : une correspondance lue doit avoir été vue dans un fichier de Trikker.
-- Un fichier d'exemple d'utilisateur n'entre jamais tel quel dans le dépôt (données personnelles) : les tests utilisent un fichier réécrit à la main.
+- Un fichier d'exemple d'utilisateur n'entre jamais tel quel dans le dépôt (données personnelles) : les tests utilisent un fichier réécrit à la main. Seule exception, le projet de démonstration du web, converti et au cadre fictif ([ADR 0036](0036-projet-de-demonstration.md)).
 - Réalisation : `crates/core-model/src/trikker_read.rs` (lecteur XML et construction par les commandes), `Request::OpenTrikker`, `CoreError::NotATrikkerFile` ; desktop `open_trikker` (nouveau fichier `.unifil` dans le dossier par défaut, nommé comme le fichier Trikker) ; web `openTrikker` ; bouton de l'accueil et liste « À vérifier » (`trikkerImport.<code>`).
 - Un sous-tableau n'a pas de nom dans le fichier : il s'appelle TD2, TD3… et c'est signalé.
+- Plan (lot 2) : `crates/core-model/src/trikker_plan.rs`, règles de lecture dans `docs/08-export-trikker.md`. Les murs extérieurs sont devinés (Trikker n'écrit pas d'épaisseur) ; les images (`Figuur`) deviennent des meubles d'après le nom de leur fichier, jamais des images : un PNG ne s'imprime pas dans le dossier, et aucune image du fichier n'entre dans le projet.
 - Questions ouvertes : boiler (G24) ou chauffe-eau (G23) ; `HalfWaterdicht` d'une prise ou d'un luminaire ; lampe de signalisation ; un luminaire alimenté derrière un autre ; boîte de dérivation `CompactSymbool` (à relire avec `expert-rgie`).

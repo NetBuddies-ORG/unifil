@@ -35,25 +35,25 @@ pub(crate) struct El {
 }
 
 impl El {
-    fn attr(&self, name: &str) -> Option<&str> {
+    pub(crate) fn attr(&self, name: &str) -> Option<&str> {
         self.attrs.iter().find(|(n, _)| n == name).map(|(_, v)| v.as_str())
     }
 
-    fn yes(&self, name: &str) -> bool {
+    pub(crate) fn yes(&self, name: &str) -> bool {
         self.attr(name).is_some_and(|v| v.eq_ignore_ascii_case("ja") || v.eq_ignore_ascii_case("true"))
     }
 
-    fn child(&self, name: &str) -> Option<&El> {
+    pub(crate) fn child(&self, name: &str) -> Option<&El> {
         self.kids.iter().find(|k| k.name == name)
     }
 
     /// The nodes wired after this one: the elements of its `Children`.
-    fn children(&self) -> &[El] {
+    pub(crate) fn children(&self) -> &[El] {
         self.child("Children").map(|c| c.kids.as_slice()).unwrap_or(&[])
     }
 
     /// The text of a child element, trimmed; `None` when absent or empty.
-    fn text_of(&self, name: &str) -> Option<&str> {
+    pub(crate) fn text_of(&self, name: &str) -> Option<&str> {
         self.child(name).map(|c| c.text.trim()).filter(|t| !t.is_empty())
     }
 }
@@ -240,7 +240,7 @@ fn unescape(raw: &str) -> Result<String, CoreError> {
 // ---------------------------------------------------------------- reading the project
 
 /// Who a report line is about: a circuit (written with its letter once the project is built), or a word.
-enum About {
+pub(crate) enum About {
     Nothing,
     Circuit(Id),
     Text(String),
@@ -256,11 +256,16 @@ struct Item {
     controlled: bool,
     intermediates: u8,
     note: String,
+    /// Ids of the file's nodes this element stands for, whose symbols on the plan become its own: one per
+    /// socket merged into it, the two ends of a two-way chain.
+    ids: Vec<String>,
+    /// Ids of the intermediate switches of a two-way chain, placed as `Placed::Intermediate`.
+    inter_ids: Vec<String>,
 }
 
 impl Item {
     fn new(kind: &'static str) -> Self {
-        Item { kind, quantity: 1, per_box: 1, waterproof: false, controlled: false, intermediates: 0, note: String::new() }
+        Item { kind, quantity: 1, per_box: 1, waterproof: false, controlled: false, intermediates: 0, note: String::new(), ids: vec![], inter_ids: vec![] }
     }
 
     fn is(&self, f: impl Fn(&catalog::Kind) -> bool) -> bool {
@@ -274,6 +279,8 @@ struct Run {
     device: Option<(&'static str, u8)>,
     segment: Option<Segment>,
     items: Vec<Item>,
+    /// Ids of the push-buttons of its board device, placed as `Placed::Button`.
+    buttons: Vec<String>,
 }
 
 impl Run {
@@ -283,15 +290,17 @@ impl Run {
     }
 }
 
-struct Im {
-    doc: Document,
-    notes: Vec<(&'static str, About)>,
+pub(crate) struct Im {
+    pub(crate) doc: Document,
+    pub(crate) notes: Vec<(&'static str, About)>,
     /// The two differentials of an empty document: kept only if something was put on them.
-    defaults: [Id; 2],
+    pub(crate) defaults: [Id; 2],
     /// Sub-boards made, to name the next one.
-    boards: u32,
+    pub(crate) boards: u32,
     /// The circuit being read, for the report.
-    circuit: Option<Id>,
+    pub(crate) circuit: Option<Id>,
+    /// What each node of the file became, for its symbols on the plan.
+    pub(crate) placed: BTreeMap<String, Placed>,
 }
 
 /// Reads a Trikker file into a new project, with what was approached. The project holds no history and no plan
@@ -307,7 +316,7 @@ pub fn read(text: &str) -> Result<(Document, Vec<Note>), CoreError> {
     }
     let doc = Document::new();
     let defaults = [doc.differentials[0].id, doc.differentials[1].id];
-    let mut im = Im { doc, notes: Vec::new(), defaults, boards: 0, circuit: None };
+    let mut im = Im { doc, notes: Vec::new(), defaults, boards: 0, circuit: None, placed: BTreeMap::new() };
     if root.attr("Version") != Some(crate::trikker::VERSION) {
         im.note("version", About::Text(root.attr("Version").unwrap_or("?").chars().take(20).collect()));
     }
@@ -315,8 +324,8 @@ pub fn read(text: &str) -> Result<(Document, Vec<Note>), CoreError> {
     // The start node that holds the installation; the other one holds the names of the rooms on the plan.
     let start = nodes.kids.iter().find(|s| holds(s, &["Teller", "AutomatischeSchakelaar"])).ok_or(CoreError::NotATrikkerFile)?;
     im.tree(start);
-    if root.child("Grondplan").is_some_and(|g| holds(g, &["GrondplanNode", "Muur"])) {
-        im.note("plan", About::Nothing);
+    if let Some(g) = root.child("Grondplan").filter(|g| holds(g, &["GrondplanNode", "Muur"])) {
+        crate::trikker_plan::read(&mut im, g, nodes);
     }
     im.finish();
     file::validate(&im.doc).map_err(|_| CoreError::FileDamaged)?;
@@ -341,12 +350,12 @@ fn tenths(s: &str) -> Option<u32> {
     (v.is_finite() && v > 0.0 && v < 10_000.0).then(|| (v * 10.0).round() as u32)
 }
 
-fn number(s: Option<&str>) -> Option<u32> {
+pub(crate) fn number(s: Option<&str>) -> Option<u32> {
     s.and_then(|s| s.trim().parse::<f64>().ok()).filter(|v| v.is_finite() && *v >= 0.0 && *v < 1e9).map(|v| v.round() as u32)
 }
 
 /// One line of free text: no control character, at most `max` characters.
-fn line(s: &str, max: usize) -> (String, bool) {
+pub(crate) fn line(s: &str, max: usize) -> (String, bool) {
     let clean: String = s.chars().map(|c| if c.is_control() || matches!(c, '\u{2028}' | '\u{2029}') { ' ' } else { c }).collect();
     let words = clean.split_whitespace().collect::<Vec<_>>().join(" ");
     let cut = words.chars().count() > max;
@@ -358,7 +367,7 @@ fn is_belgium(country: &str) -> bool {
 }
 
 impl Im {
-    fn note(&mut self, code: &'static str, about: About) {
+    pub(crate) fn note(&mut self, code: &'static str, about: About) {
         self.notes.push((code, about));
     }
 
@@ -367,7 +376,7 @@ impl Im {
     }
 
     /// Applies a command to a copy: refused, it leaves the document as it was.
-    fn run(&mut self, cmd: Command) -> bool {
+    pub(crate) fn run(&mut self, cmd: Command) -> bool {
         let mut next = self.doc.clone();
         match apply(&mut next, &cmd) {
             Ok(()) => {
@@ -430,13 +439,13 @@ impl Im {
             let (kind, section, laying, conductors, fire) = self.cable_values(c, &command::SUPPLY_SECTIONS_X10);
             supply.cable = kind;
             supply.section_x10 = section;
-            supply.laying = laying;
+            (supply.laying, supply.in_conduit) = laying;
             supply.conductors = conductors;
             supply.fire_class = fire;
         }
         if let Some(st) = street {
-            let (cable, section_x10, laying, conductors, _) = self.cable_values(st, &command::SUPPLY_SECTIONS_X10);
-            supply.street = Some(StreetCable { cable, section_x10, conductors, laying });
+            let (cable, section_x10, (laying, in_conduit), conductors, _) = self.cable_values(st, &command::SUPPLY_SECTIONS_X10);
+            supply.street = Some(StreetCable { cable, section_x10, conductors, laying, in_conduit });
         }
         if !self.run(Command::SetSupply { supply }) {
             self.note("supply", About::Nothing);
@@ -448,7 +457,7 @@ impl Im {
     }
 
     /// Type, section (nearest of `sections`), laying, conductors and fire class of a `Leiding`.
-    fn cable_values(&mut self, c: &El, sections: &[u32]) -> (String, u32, String, Option<u8>, Option<String>) {
+    fn cable_values(&mut self, c: &El, sections: &[u32]) -> (String, u32, (String, bool), Option<u8>, Option<String>) {
         let kind = c.attr("GeleiderType").map(str::trim).unwrap_or("");
         let kind = match catalog::CABLES.iter().find(|k| k.eq_ignore_ascii_case(kind)) {
             Some(k) => k.to_string(),
@@ -465,22 +474,19 @@ impl Im {
             self.note("section", self.here());
         }
         let in_pipe = c.yes("InBuis");
-        let laying = match (c.attr("Plaatsing"), in_pipe) {
-            (Some("InWand"), true) => "conduit_embedded",
-            (Some("InWand"), false) => "embedded",
-            (Some("OpWand"), true) => "conduit",
-            (Some("OpWand"), false) => "surface",
-            (Some("Ondergronds"), _) => "buried",
-            (None, true) => "conduit_embedded",
-            (None, false) => "embedded",
-            (Some(_), _) => {
+        // The laying and the conduit are two settings, as in Trikker (format 21).
+        let laying = match c.attr("Plaatsing") {
+            Some("InWand") | None => "embedded",
+            Some("OpWand") => "surface",
+            Some("Ondergronds") => "buried",
+            Some(_) => {
                 self.note("laying", self.here());
-                if in_pipe { "conduit_embedded" } else { "embedded" }
+                "embedded"
             }
         };
         let conductors = number(c.attr("AantalGeleiders")).map(|n| n.min(255) as u8).filter(|n| command::CONDUCTORS.contains(n));
         let fire = c.attr("Brandklasse").and_then(|f| catalog::FIRE_CLASSES.iter().find(|k| k.eq_ignore_ascii_case(f.trim()))).map(|f| f.to_string());
-        (kind, near.unwrap_or(sections[0].max(25)), laying.to_string(), conductors, fire)
+        (kind, near.unwrap_or(sections[0].max(25)), (laying.to_string(), in_pipe), conductors, fire)
     }
 
     // ------------------------------------------------------------ boards and differentials
@@ -632,10 +638,13 @@ impl Im {
     }
 
     fn circuit_cable(&mut self, id: Id, cable: &El) {
-        let (kind, section_x10, laying, conductors, fire) = self.cable_values(cable, &command::SECTIONS_X10);
+        let (kind, section_x10, (laying, in_conduit), conductors, fire) = self.cable_values(cable, &command::SECTIONS_X10);
         self.run(Command::SetCable { circuit: id, cable: kind });
         self.run(Command::SetSection { circuit: id, section_x10 });
         self.run(Command::SetLaying { circuit: id, laying });
+        if in_conduit {
+            self.run(Command::SetInConduit { circuit: id, on: true });
+        }
         if cable.attr("MateriaalKarakteristiek").is_some_and(|m| m.trim().eq_ignore_ascii_case("ICTA")) {
             self.run(Command::SetConduit { circuit: id, conduit: Some("icta".into()) });
         } else if cable.attr("MateriaalKarakteristiek").is_some() {
@@ -703,14 +712,14 @@ impl Im {
             }
             let mut chunks: Vec<Vec<Item>> = run.items.chunks(MAX_ITEMS).map(|c| c.to_vec()).collect();
             let first = chunks.remove(0);
-            self.make_branch(circuit, first, run.device, run.segment.clone());
+            self.make_branch(circuit, first, run.device, run.segment.clone(), &run.buttons);
             for rest in chunks {
-                self.make_branch(circuit, rest, None, run.segment.clone());
+                self.make_branch(circuit, rest, None, run.segment.clone(), &[]);
             }
         }
     }
 
-    fn make_branch(&mut self, circuit: Id, items: Vec<Item>, device: Option<(&'static str, u8)>, segment: Option<Segment>) {
+    fn make_branch(&mut self, circuit: Id, items: Vec<Item>, device: Option<(&'static str, u8)>, segment: Option<Segment>, button_ids: &[String]) {
         let Some(first) = items.first() else { return };
         if !self.run(Command::AddBranch { circuit, kind: first.kind.into() }) {
             self.note("circuit_full", About::Circuit(circuit));
@@ -724,6 +733,12 @@ impl Im {
             }
             let Some(point) = self.doc.branch(branch).and_then(|b| b.items.last()).map(|p| p.id) else { continue };
             self.item_values(point, item);
+            for id in &item.ids {
+                self.placed.insert(id.clone(), Placed::Point { point });
+            }
+            for id in &item.inter_ids {
+                self.placed.insert(id.clone(), Placed::Intermediate { point });
+            }
         }
         if let Some(s) = segment {
             if !self.run(Command::SetSegment { branch, segment: Some(s) }) {
@@ -737,6 +752,9 @@ impl Im {
                 let ok = self.doc.branch(branch).is_some_and(|b| b.buttons_ok(buttons));
                 if !ok || !self.run(Command::SetButtons { branch, buttons }) {
                     self.note("buttons", About::Circuit(circuit));
+                }
+                for id in button_ids {
+                    self.placed.insert(id.clone(), Placed::Button { branch });
                 }
             } else if buttons > 0 {
                 self.note("buttons", About::Circuit(circuit));
@@ -771,9 +789,11 @@ impl Im {
         match n.name.as_str() {
             "Drukknop" | "Relais" => {
                 let mut buttons: u32 = 0;
+                let mut ids = Vec::new();
                 let mut cur = n;
                 while cur.name == "Drukknop" {
                     buttons += number(cur.attr("Aantal")).filter(|&a| a > 0).unwrap_or(1);
+                    ids.extend(cur.attr("Id").map(String::from));
                     match cur.children().iter().find(|c| c.name == "Drukknop" || c.name == "Relais") {
                         Some(next) => cur = next,
                         None => break,
@@ -793,14 +813,14 @@ impl Im {
                         "relay"
                     }
                 };
-                Run { device: Some((device, buttons.min(255) as u8)), segment: None, items: self.series(cur.children(), false) }
+                Run { device: Some((device, buttons.min(255) as u8)), segment: None, items: self.series(cur.children(), false), buttons: ids }
             }
             "Leiding" => {
-                let (cable, section_x10, laying, _, _) = self.cable_values(n, &command::SECTIONS_X10);
+                let (cable, section_x10, (laying, in_conduit), _, _) = self.cable_values(n, &command::SECTIONS_X10);
                 if holds(n, &["Relais", "Drukknop"]) {
                     self.note("device_inside", self.here());
                 }
-                Run { segment: Some(Segment { cable, section_x10, laying, length_m: None }), device: None, items: self.series(n.children(), false) }
+                Run { segment: Some(Segment { cable, section_x10, laying, in_conduit, length_m: None }), items: self.series(n.children(), false), ..Run::default() }
             }
             _ => Run { items: self.node(n, false), ..Run::default() },
         }
@@ -824,6 +844,7 @@ impl Im {
             "Bewegingsdetector" => {
                 let mut it = Item::new("control_detector");
                 it.note = note;
+                it.ids.extend(n.attr("Id").map(String::from));
                 let mut out = vec![it];
                 out.extend(self.series(n.children(), true));
                 return out;
@@ -879,6 +900,7 @@ impl Im {
             }
         };
         item.note = note;
+        item.ids.extend(n.attr("Id").map(String::from));
         let mut out = vec![item];
         out.extend(self.series(n.children(), false));
         out
@@ -902,11 +924,13 @@ impl Im {
             }
             let mut it = Item::new("control_two_way");
             it.note = note;
+            it.ids.extend(n.attr("Id").map(String::from));
             let Some(end) = end else {
                 // A two-way switch alone: read as a single switch.
                 self.note("two_way_alone", self.here());
                 let mut single = Item::new("control_switch");
                 single.note = it.note;
+                single.ids = it.ids;
                 let mut out = vec![single];
                 out.extend(self.series(n.children(), true));
                 return out;
@@ -915,16 +939,20 @@ impl Im {
                 self.note("intermediates", self.here());
             }
             it.intermediates = inter.min(command::MAX_INTERMEDIATES as u32) as u8;
+            it.ids.extend(end.attr("Id").map(String::from));
             // What hangs beside the chain on its first switches, then what the last one switches.
-            let mut out = vec![it];
             let mut link = n;
             while !std::ptr::eq(link, end) {
                 let next = link.children().iter().find(|c| c.name == "Schakelaar").unwrap_or(end);
+                if !std::ptr::eq(link, n) {
+                    it.inter_ids.extend(link.attr("Id").map(String::from));
+                }
                 if link.children().iter().any(|c| c.name != "Schakelaar" && c.name != "Nota") {
                     self.note("two_way_branch", self.here());
                 }
                 link = next;
             }
+            let mut out = vec![it];
             out.extend(self.series(end.children(), true));
             return out;
         }
@@ -942,6 +970,7 @@ impl Im {
         }
         let mut it = Item::new(kind);
         it.note = note;
+        it.ids.extend(n.attr("Id").map(String::from));
         let mut out = vec![it];
         out.extend(self.series(n.children(), true));
         out
@@ -1057,6 +1086,7 @@ fn merge_sockets(items: &mut Vec<Item>) {
             let same = |a: &Item, b: &Item| a.kind == "socket" && a.per_box == b.per_box && a.waterproof == b.waterproof && a.controlled == b.controlled && a.note.is_empty() && b.note.is_empty();
             if it.kind == "socket" && same(last, &it) && last.quantity < 8 {
                 last.quantity += 1;
+                last.ids.extend(it.ids);
                 continue;
             }
         }
@@ -1274,7 +1304,7 @@ pub(crate) mod tests {
         // Circuits.
         assert_eq!(doc.circuits.len(), 3);
         let sockets = &doc.circuits[0];
-        assert_eq!((sockets.name.as_str(), sockets.breaker_a, sockets.laying.as_str(), sockets.conduit.as_deref()), ("Prises", 20, "conduit_embedded", Some("icta")));
+        assert_eq!((sockets.name.as_str(), sockets.breaker_a, sockets.laying.as_str(), sockets.in_conduit, sockets.conduit.as_deref()), ("Prises", 20, "embedded", true, Some("icta")));
         assert_eq!(sockets.section_x10, 25);
         // Two identical double sockets become one socket x2; the radiator stays plugged into its socket.
         let items: Vec<(&str, u32, u8)> = sockets.branches.iter().flat_map(|b| b.items.iter().map(|p| (p.kind.as_str(), p.quantity, p.per_box))).collect();
@@ -1299,6 +1329,121 @@ pub(crate) mod tests {
         assert!(codes(&notes).contains(&"network"));
     }
 
+    /// The plan of `SAMPLE`: a ground floor of 4 m by 3 m with a partition, a door, a window, a zone, a WC and a
+    /// stair, and the symbols of the installation; an upper floor with the name of a room and the board.
+    const PLAN: &str = r#"<Grondplan><Pages>
+  <GrondplanPage Id="p1"><Muren /><GrondplanElementen>
+    <Muur><P1 X="0" Y="0" /><P2 X="4000" Y="0" /></Muur>
+    <Muur><P1 X="4000" Y="0" /><P2 X="4000" Y="3000" /></Muur>
+    <Muur><P1 X="4000" Y="3000" /><P2 X="0" Y="3000" /></Muur>
+    <Muur><P1 X="0" Y="3000" /><P2 X="0" Y="0" /></Muur>
+    <Muur><P1 X="2000" Y="0" /><P2 X="2000" Y="3000" /></Muur>
+    <Deur Type="LinksDraaiend" Gespiegeld="Ja"><P1 X="500" Y="3000" /><P2 X="1300" Y="3000" /></Deur>
+    <Raam><P1 X="2500" Y="0" /><P2 X="3500" Y="0" /></Raam>
+    <Raam><P1 X="9000" Y="9000" /><P2 X="9500" Y="9000" /></Raam>
+    <Vlak Breedte="1000" Hoek="-90" Hoogte="600" Transparantie="50"><Center X="1000" Y="1000" /><KleurAsInt>-9226747</KleurAsInt></Vlak>
+    <Figuur Breedte="400" Hoek="180" Hoogte="650" FileName="03_02_wc.png" ImageAsBase64="AAAA"><Center X="3000" Y="2500" /></Figuur>
+    <Figuur Breedte="400" Hoek="0" Hoogte="400" FileName="99_plante.png"><Center X="3000" Y="1500" /></Figuur>
+    <Trap Breedte="900"><P1 X="1000" Y="2500" /><P2 X="1000" Y="500" /></Trap>
+  </GrondplanElementen><GrondplanNodes>
+    <GrondplanNode><NodeId>9</NodeId><Position X="300" Y="300" /><Rotation>0</Rotation></GrondplanNode>
+    <GrondplanNode><NodeId>10</NodeId><Position X="600" Y="300" /><Rotation>1.5707964</Rotation></GrondplanNode>
+    <GrondplanNode><NodeId>24</NodeId><Position X="2200" Y="300" /><Rotation>0</Rotation></GrondplanNode>
+    <GrondplanNode><NodeId>25</NodeId><Position X="2200" Y="1500" /><Rotation>0</Rotation></GrondplanNode>
+    <GrondplanNode><NodeId>26</NodeId><Position X="2200" Y="2700" /><Rotation>3.1415927</Rotation></GrondplanNode>
+    <GrondplanNode><NodeId>27</NodeId><Position X="3000" Y="1000" /><Rotation>0</Rotation></GrondplanNode>
+    <GrondplanNode><NodeId>27</NodeId><Position X="3000" Y="2000" /><Rotation>0</Rotation></GrondplanNode>
+    <GrondplanNode><NodeId>30</NodeId><Position X="1500" Y="2800" /><Rotation>0</Rotation></GrondplanNode>
+    <GrondplanNode><NodeId>50</NodeId><Position X="100" Y="100" /><Rotation>0</Rotation></GrondplanNode>
+    <GrondplanNode><NodeId>gone</NodeId><Position X="100" Y="100" /><Rotation>0</Rotation></GrondplanNode>
+  </GrondplanNodes></GrondplanPage>
+  <GrondplanPage Id="p2"><Muren /><GrondplanElementen /><GrondplanNodes>
+    <GrondplanNode><NodeId>61</NodeId><Position X="1000" Y="1000" /><Rotation>0</Rotation></GrondplanNode>
+    <GrondplanNode><NodeId>62</NodeId><Position X="500" Y="500" /><Rotation>0</Rotation></GrondplanNode>
+  </GrondplanNodes></GrondplanPage>
+</Pages></Grondplan>"#;
+
+    #[test]
+    fn the_plan_of_a_trikker_file_is_read_into_levels() {
+        let text = SAMPLE.replace("<Grondplan />", PLAN).replace(r#"<Nota Id="61" Tekst="Cuisine" TekstGrootte="4" />"#, r#"<Nota Id="61" Tekst="Cuisine&#xA;" TekstGrootte="4" /><VerdeelbordGrondplan Id="62" />"#);
+        let (doc, notes) = read(&text).unwrap();
+        let floors: Vec<&str> = doc.floors.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(floors, vec!["", "+1"]);
+        let ground = &doc.floors[0];
+        // Millimetres become centimetres; the four sides are outside walls, the partition is not.
+        assert_eq!(ground.walls.len(), 5);
+        assert_eq!(ground.walls.iter().filter(|w| w.kind == WallKind::Exterior).count(), 4);
+        assert_eq!((ground.walls[4].x1, ground.walls[4].y2, ground.walls[4].kind), (200, 300, WallKind::Partition));
+        let door = ground.openings.iter().find(|o| o.kind == OpeningKind::Door).unwrap();
+        assert_eq!((door.wall, door.width_cm), (ground.walls[2].id, 80));
+        assert_eq!(door.at, 400 - 130, "measured from the start of its wall, which runs the other way");
+        assert_eq!(door.flip & 2, 2, "turned to the other side");
+        let window = ground.openings.iter().find(|o| o.kind == OpeningKind::Window).unwrap();
+        assert_eq!((window.wall, window.at, window.width_cm), (ground.walls[0].id, 250, 100));
+        assert_eq!(ground.openings.len(), 2, "a window on no wall is left out");
+        assert_eq!((ground.zones[0].width_cm, ground.zones[0].depth_cm, ground.zones[0].angle), (100, 60, 270));
+        assert_eq!(ground.furniture.iter().map(|f| (f.kind.as_str(), f.width_cm, f.depth_cm, f.angle)).collect::<Vec<_>>(), vec![("wc", 40, 65, 180)]);
+        assert_eq!((ground.stairs[0].x, ground.stairs[0].y, ground.stairs[0].width_cm, ground.stairs[0].length_cm, ground.stairs[0].angle), (100, 150, 90, 200, 0));
+        // Symbols: the two merged sockets on their one point, the two ends of the two-way chain and its intermediate,
+        // the two lamps, a push-button; the board upstairs.
+        let count = |what: fn(&Placed) -> bool| doc.floors.iter().flat_map(|f| &f.placements).filter(|p| what(&p.what)).count();
+        assert_eq!(count(|p| matches!(p, Placed::Intermediate { .. })), 1);
+        assert_eq!(count(|p| matches!(p, Placed::Button { .. })), 1);
+        assert_eq!(count(|p| matches!(p, Placed::Point { .. })), 6);
+        assert_eq!(doc.floors[1].placements.iter().map(|p| p.what).collect::<Vec<_>>(), vec![Placed::Board { board: doc.main_board() }]);
+        let sockets = ground.placements.iter().find(|p| p.x == 60).unwrap();
+        assert_eq!(sockets.angle, 90);
+        let socket = match sockets.what {
+            Placed::Point { point } => doc.point(point).unwrap(),
+            _ => panic!("a point"),
+        };
+        assert_eq!((socket.kind.as_str(), socket.quantity), ("socket", 2));
+        assert_eq!(doc.floors[1].rooms.iter().map(|r| (r.name.as_str(), r.x, r.y)).collect::<Vec<_>>(), vec![("Cuisine", 100, 100)]);
+        let c = codes(&notes);
+        for code in ["plan", "wall_kind", "door_swing", "stair", "furniture", "floor_name", "plan_opening", "plan_figure", "plan_skipped"] {
+            assert!(c.contains(&code), "{code} in {c:?}");
+        }
+        assert!(notes.iter().any(|n| n.code == "plan_skipped" && n.items == vec!["Aardingsstrip".to_string()]));
+        assert!(notes.iter().any(|n| n.code == "plan_figure" && n.items == vec!["99_plante.png".to_string()]));
+    }
+
+    #[test]
+    fn a_plan_written_for_trikker_reads_back() {
+        let text = SAMPLE.replace("<Grondplan />", PLAN).replace(r#"<Nota Id="61" Tekst="Cuisine" TekstGrootte="4" />"#, r#"<Nota Id="61" Tekst="Cuisine" TekstGrootte="4" /><VerdeelbordGrondplan Id="62" />"#);
+        let (doc, _) = read(&text).unwrap();
+        let (xml, _) = crate::trikker::export(&doc, &crate::picture::Pictures::new(), &crate::dossier::Texts::new(), "2026-12-13T10:00:00+01:00", "fr");
+        let (again, _) = read(&xml).unwrap();
+        // The export moves the plan to its own origin: compared by sizes, not by place.
+        let shape = |d: &Document| {
+            d.floors
+                .iter()
+                .map(|f| {
+                    let walls: Vec<_> = f.walls.iter().map(|w| (crate::plan::length_cm(w.x1, w.y1, w.x2, w.y2), w.kind)).collect();
+                    let openings: Vec<_> = f.openings.iter().map(|o| (o.kind, o.at, o.width_cm, o.flip)).collect();
+                    let stairs: Vec<_> = f.stairs.iter().map(|s| (s.width_cm, s.length_cm, s.angle)).collect();
+                    let rooms: Vec<_> = f.rooms.iter().map(|r| r.name.clone()).collect();
+                    let mut symbols: Vec<_> = f.placements.iter().map(|p| (std::mem::discriminant(&p.what), p.angle)).collect();
+                    symbols.sort_by_key(|s| s.1);
+                    (walls, openings, stairs, rooms, symbols, f.zones.iter().map(|z| (z.width_cm, z.depth_cm, z.angle)).collect::<Vec<_>>())
+                })
+                .collect::<Vec<_>>()
+        };
+        let (mut want, got) = (shape(&doc), shape(&again));
+        // A piece of furniture goes to Trikker as a grey zone.
+        want[0].5.push((40, 65, 180));
+        assert_eq!(got, want);
+    }
+
+    #[test]
+    fn a_plan_drawn_left_of_zero_is_moved_onto_the_plan() {
+        let plan = r#"<Grondplan><Pages><GrondplanPage Id="p"><GrondplanElementen>
+            <Muur><P1 X="-2000" Y="-1000" /><P2 X="1000" Y="-1000" /></Muur>
+          </GrondplanElementen></GrondplanPage></Pages></Grondplan>"#;
+        let (doc, _) = read(&SAMPLE.replace("<Grondplan />", plan)).unwrap();
+        let w = &doc.floors[0].walls[0];
+        assert_eq!((w.x1, w.y1, w.x2, w.y2), (50, 50, 350, 50));
+    }
+
     #[test]
     fn a_project_written_for_trikker_reads_back() {
         let (doc, _) = read(SAMPLE).unwrap();
@@ -1317,6 +1462,18 @@ pub(crate) mod tests {
         assert_eq!(shape(&again), shape(&doc));
         let sens = |d: &Document| d.differentials.iter().map(|x| (x.sensitivity_ma, x.parent.is_some())).collect::<Vec<_>>();
         assert_eq!(sens(&again), sens(&doc));
+    }
+
+    #[test]
+    fn a_buried_cable_in_a_conduit_goes_to_trikker_and_back_with_both() {
+        let (mut doc, _) = read(SAMPLE).unwrap();
+        let id = doc.circuits[0].id;
+        crate::command::apply(&mut doc, &Command::SetLaying { circuit: id, laying: "buried".into() }).unwrap();
+        crate::command::apply(&mut doc, &Command::SetInConduit { circuit: id, on: true }).unwrap();
+        let (xml, _) = crate::trikker::export(&doc, &crate::picture::Pictures::new(), &crate::dossier::Texts::new(), "2026-12-13T10:00:00+01:00", "fr");
+        assert!(xml.lines().any(|l| l.contains("InBuis=\"Ja\"") && l.contains("Plaatsing=\"Ondergronds\"")), "two settings, as in Trikker");
+        let (again, _) = read(&xml).unwrap();
+        assert!(again.circuits.iter().any(|c| c.laying == "buried" && c.in_conduit), "the conduit of a buried cable is no longer lost");
     }
 
     #[test]

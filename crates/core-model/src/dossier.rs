@@ -487,7 +487,8 @@ mod tests {
         doc.circuits.push(c);
         let labels = crate::labels::compute(&doc);
         let pages = crate::layout::printed(&doc, &labels);
-        assert_eq!(pages[0].legend, vec![String::from("socket/1:ecw")]);
+        // Besides the two writings of ours that every sheet with circuits defines.
+        assert_eq!(pages[0].legend, ["breaking_capacity", "differential_text", "socket/1:ecw"].map(String::from).to_vec());
         let mut texts = texts();
         for (k, v) in [("kind.socket", "Prise"), ("legend.socket.earth", "contact de terre"), ("legend.socket.child_safe", "sécurité enfant"), ("legend.socket.waterproof", "étanche")] {
             texts.insert(k.into(), v.into());

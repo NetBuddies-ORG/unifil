@@ -12,15 +12,16 @@ export type Curve = 'B' | 'C' | 'D';
 /** La fonction différentielle d'un disjoncteur différentiel (un appareil, un circuit). */
 export interface Rcd { sensitivity_ma: number; kind: DifferentialType }
 /** Le câble propre au tronçon qui mène à un point ; conducteurs et conducteur de protection suivent le circuit. */
-export interface Segment { cable: string; section_x10: number; laying: string; length_m: number | null }
+/** `in_conduit` (format 21) : dans un tube, quelle que soit la pose ; absent du fichier quand faux. */
+export interface Segment { cable: string; section_x10: number; laying: string; in_conduit?: boolean; length_m: number | null }
 /** Un tableau (docs/adr/0010-tableaux.md) : le principal (`feed` nul) ou un sous-tableau alimenté par un circuit. */
 export interface Board { id: Id; name: string; feed: Id | null }
 /** Le câble du compteur au tableau principal, et le calibre du disjoncteur du gestionnaire de réseau s'il est connu. */
 /** Câble du gestionnaire de réseau, de la rue au compteur (model.rs, `StreetCable`). `conductors` vide : selon le réseau. */
-export interface StreetCable { cable: string; section_x10: number; conductors: number | null; laying: string }
+export interface StreetCable { cable: string; section_x10: number; conductors: number | null; laying: string; in_conduit?: boolean }
 /** L'arrivée (model.rs, `Supply`). La partie du gestionnaire se dessine dès que `street` ou `meter_breaking_ka_x10` est indiqué. */
 export interface Supply {
-  cable: string; section_x10: number; laying: string; meter_a: number | null;
+  cable: string; section_x10: number; laying: string; in_conduit?: boolean; meter_a: number | null;
   conductors: number | null; fire_class: string | null; street: StreetCable | null; meter_breaking_ka_x10: number | null;
   /** En dixièmes d'ohm. */
   earth_ohm_x10: number | null;
@@ -45,10 +46,14 @@ export interface Circuit {
   id: Id; name: string; differential: Id; breaker_a: number; section_x10: number; three_phase: boolean; cable: string; laying: string;
   curve: Curve; breaking_ka_x10: number; rcd: Rcd | null; conductors: number | null; protective: boolean; fire_class: string | null; length_m: number | null;
   branches: Branch[];
-  /** Matériau du tube (format 20), une clé de `View.conduits`, seulement pour une pose sous tube ; absent sinon. */
+  /** Dans un tube (format 21), quelle que soit la pose, jamais aérien ; absent du fichier quand faux. */
+  in_conduit?: boolean;
+  /** Matériau du tube (format 20), une clé de `View.conduits`, seulement pour un câble dans un tube ; absent sinon. */
   conduit?: string | null;
 }
-export interface Meta { street: string; house: string; postcode: string; city: string; country: string; client: string; client_street: string; client_house: string; client_postcode: string; client_city: string; client_country: string; responsible: string; quality: string; vat: string; responsible_street: string; responsible_house: string; responsible_postcode: string; responsible_city: string; responsible_country: string; organism: string; number: string; version: string; date: string; a3: boolean }
+export interface Meta { street: string; house: string; postcode: string; city: string; country: string; client: string; client_street: string; client_house: string; client_postcode: string; client_city: string; client_country: string; responsible: string; quality: string; vat: string; responsible_street: string; responsible_house: string; responsible_postcode: string; responsible_city: string; responsible_country: string; organism: string; number: string; version: string; date: string; a3: boolean;
+  /** Sensibilités écrites en mA (« Δ300mA ») plutôt qu'en A (« Δ0,3A ») ; format 21, absent du fichier quand faux. */
+  milliamps?: boolean }
 // Plan de position : tout est en centimètres entiers, de 0 à 10 000 (plan.rs, model.rs).
 /** Un mur extérieur (30 cm) ou une cloison (10 cm, et tout mur d'un fichier plus ancien) ; ses bouts sont sur son axe. */
 export type WallKind = 'exterior' | 'partition';
@@ -150,8 +155,40 @@ export interface Finding {
 // Scène de l'unifilaire calculée par le cœur : l'interface dessine ces primitives telles quelles.
 export type TargetType = 'meter' | 'board' | 'differential' | 'circuit' | 'branch' | 'point' | 'surge';
 export interface Device { key: string; official: string | null; light_only: boolean }
-export interface Laying { key: string; official: string; below: boolean; conduit: boolean }
+/** `conduit` : les marques de la pose dans un tube (`laying_<key>`, C8 seul officiel) ; `null` : jamais dans un tube (aérien). */
+export interface Laying { key: string; official: string; below: boolean; conduit: { key: string; official: string | null } | null }
 export interface Target { t: TargetType; id: Id }
+/** Un appareil sur le rail (`board_view::Slot`) : rangée et premier module depuis 0, largeur en modules de 17,5 mm. */
+export interface BoardSlot {
+  kind: 'differential' | 'breaker' | 'rcbo' | 'feed' | 'surge' | 'device';
+  target: Target;
+  row: number;
+  start: number;
+  modules: number;
+  poles: number;
+  letter: string;
+  lines: string[];
+  device: string;
+  cable: string;
+  feeds: Id | null;
+}
+/** La face avant d'un tableau, calculée par le cœur : coffret proposé, place prise et libre. */
+export interface BoardFace {
+  board: Id;
+  name: string;
+  fed_by: string;
+  rows: number;
+  row_modules: number;
+  used: number;
+  free: number;
+  free_percent: number;
+  slots: BoardSlot[];
+  /** La place libre au bout de chaque rangée, trous laissés par un groupe passé à la rangée suivante compris. */
+  spare: { row: number; start: number; modules: number }[];
+  /** Le câble qui vient du compteur, pour le tableau principal ; vide pour un sous-tableau. */
+  supply: string;
+  earth_terminals: number;
+}
 export interface Scene {
   width: number;
   height: number;
@@ -233,6 +270,8 @@ export interface View {
   sheets: Sheet[];
   /** Le plan de position, une scène par niveau (même ordre que `document.floors`). */
   plans: PlanScene[];
+  /** La face avant de chaque tableau (`board_view.rs`) ; vide hors de la vue « Tableau » de l'étape Installation. */
+  boards: BoardFace[];
   /** Dessins des symboles par nom : source unique de l'écran et du PDF. */
   symbols: Record<string, string>;
   catalog: Kind[];
@@ -284,6 +323,7 @@ export type Command =
   | { type: 'set_socket_option'; point: Id; option: SocketOption; on: boolean }
   | { type: 'set_cable'; circuit: Id; cable: string }
   | { type: 'set_laying'; circuit: Id; laying: string }
+  | { type: 'set_in_conduit'; circuit: Id; on: boolean }
   | { type: 'set_switch_kind'; point: Id; kind: string }
   /** Boutons-poussoirs du télérupteur de la dérivation, de 1 à 10 ; refusé sans télérupteur. */
   | { type: 'set_buttons'; branch: Id; buttons: number }
@@ -311,6 +351,7 @@ export type Command =
   | { type: 'set_meta'; field: string; value: string }
   | { type: 'clear_client_address' }
   | { type: 'set_paper'; a3: boolean }
+  | { type: 'set_milliamps'; on: boolean }
   | { type: 'add_wall'; floor: Id; x1: number; y1: number; x2: number; y2: number; kind: WallKind }
   | { type: 'set_wall_kind'; wall: Id; kind: WallKind }
   | { type: 'set_wall_length'; wall: Id; length_cm: number }
@@ -384,7 +425,7 @@ export type Request =
   | { op: 'texts'; texts: Record<string, string> }
   /** L'écran affiché : la vue ne porte le dossier (`sheets`, `pages`) et le plan (`plans`) que sur leur écran
    * (docs/adr/0015-vue-par-ecran.md). `floor` : le niveau du plan, le premier par défaut. N'est pas une étape. */
-  | { op: 'show'; screen: 'home' | 'project' | 'installation' | 'plan' | 'dossier'; floor?: number }
+  | { op: 'show'; screen: 'home' | 'project' | 'installation' | 'board' | 'plan' | 'dossier'; floor?: number }
   | { op: 'pdf' }
   /** Le projet au format de Trikker (`.trik`) dans `file`, et ce qui a été approché dans `report` (docs/adr/0029-export-trikker.md). */
   | { op: 'trikker'; date: string; lang: string };

@@ -31,6 +31,20 @@ export interface Recent {
   thumbnail: string | null;
 }
 
+/** Un projet de la corbeille d'Unifil (docs/adr/0034-corbeille-des-projets.md). L'interface ne rend que son `id`. */
+export interface Trashed {
+  id: string;
+  /** Nom du fichier sans extension (desktop) ; vide sur le web. */
+  name: string;
+  /** Dossier d'origine, avec `~` pour le dossier personnel (desktop) ; vide sur le web. */
+  folder: string;
+  address: string;
+  client: string;
+  /** Mis à la corbeille, en secondes depuis 1970. */
+  deleted: number;
+  thumbnail: string | null;
+}
+
 /** Ce que l'interface apprend au lancement. */
 export interface Startup {
   /** Projet que le système a demandé d'ouvrir (double-clic sur un fichier). */
@@ -65,8 +79,12 @@ export interface CoreBridge {
   discardRecovery?(): Promise<void>;
   /** Web : appelé quand le navigateur cesse (`false`) ou recommence (`true`) de garder le projet. */
   onKept?(handler: (kept: boolean) => void): void;
-  /** Retour à l'accueil : le projet est enregistré et refermé. */
-  home(): Promise<void>;
+  /** Retour à l'accueil : le projet est enregistré et refermé. Web : en quittant la démonstration, le projet du
+   * navigateur est relu et renvoyé ici ; sinon `null`. */
+  home(): Promise<Project | null | void>;
+  /** Web : ouvre le projet de démonstration (docs/adr/0036-projet-de-demonstration.md). Il se modifie, mais rien
+   * n'est écrit dans le navigateur tant qu'il est ouvert ; le projet du navigateur reste tel quel. */
+  openDemo?(): Promise<Project>;
   /** Projets récents, épinglés d'abord. Web : aucun (un seul projet, celui du navigateur). */
   recent(): Promise<Recent[]>;
   openRecent?(path: string): Promise<Project>;
@@ -76,6 +94,17 @@ export interface CoreBridge {
   /** Une copie à côté du projet : nouvelle version du dossier, ou même schéma pour un autre client. */
   duplicateRecent?(path: string, mode: 'version' | 'client', date: string, stem: string): Promise<Project>;
   revealRecent?(path: string): Promise<void>;
+  /** Desktop : met le fichier d'un projet récent dans la corbeille d'Unifil ; renvoie son identifiant, pour « Annuler ». */
+  trashRecent?(path: string): Promise<string>;
+  /** Web : met le projet du navigateur dans la corbeille ; le navigateur repart d'un projet vide, renvoyé ici. */
+  trashCurrent?(date: string): Promise<{ id: string; project: Project }>;
+  /** La corbeille, les plus récemment supprimés d'abord ; ceux de plus de 30 jours sont effacés en la lisant. */
+  trash(): Promise<Trashed[]>;
+  /** Remet un projet de la corbeille. Desktop : dans son dossier, en tête de la liste ; renvoie `null`. Web : il
+   * devient le projet du navigateur (seulement si celui-ci est vide ou téléchargé), renvoyé ici. */
+  restoreTrash(id: string): Promise<Project | null>;
+  /** Efface pour de bon un projet de la corbeille, ou toute la corbeille (`null`). */
+  purgeTrash(id: string | null): Promise<void>;
   /** Un fichier déplacé : l'utilisateur montre où il est. `false` s'il annule. */
   locateRecent?(path: string): Promise<boolean>;
   /** Desktop : appelé à chaque projet ouvert depuis l'extérieur (glisser-déposer, double-clic). */
@@ -139,14 +168,19 @@ const MAX_FILE_BYTES = 40 * 1024 * 1024;
 const WEB_DB = 'unifil-web';
 const PICTURE_STORE = 'pictures';
 const DOCUMENT_STORE = 'document';
+// Corbeille du web (docs/adr/0034-corbeille-des-projets.md) : par identifiant, le fichier `.unifil` complet (images
+// comprises) et ce que la section « Corbeille » en montre.
+const TRASH_STORE = 'trash';
+const TRASH_DAYS = 30;
+type WebTrashed = Trashed & { file: string };
 const DOCUMENT_KEY = 'current';
 let webDb: Promise<IDBDatabase> | null = null;
 function store<T>(name: string, mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
   webDb ??= new Promise((resolve, reject) => {
-    // Version 1 : les images seules ; version 2 : le document aussi.
-    const r = indexedDB.open(WEB_DB, 2);
+    // Version 1 : les images seules ; version 2 : le document aussi ; version 3 : la corbeille.
+    const r = indexedDB.open(WEB_DB, 3);
     r.onupgradeneeded = () => {
-      for (const s of [PICTURE_STORE, DOCUMENT_STORE]) if (!r.result.objectStoreNames.contains(s)) r.result.createObjectStore(s);
+      for (const s of [PICTURE_STORE, DOCUMENT_STORE, TRASH_STORE]) if (!r.result.objectStoreNames.contains(s)) r.result.createObjectStore(s);
     };
     r.onsuccess = () => resolve(r.result);
     r.onerror = () => reject(r.error);
@@ -206,6 +240,10 @@ async function desktop(): Promise<CoreBridge> {
     renameRecent: (path, stem) => call<void>('rename_recent', { path, stem }),
     duplicateRecent: async (path, mode, date, stem) => project(await call<Opened>('duplicate_recent', { path, mode, date, stem })),
     revealRecent: (path) => call<void>('reveal_recent', { path }),
+    trashRecent: (path) => call<string>('trash_recent', { path }),
+    trash: () => call<Trashed[]>('list_trash'),
+    restoreTrash: async (id) => { await call<void>('restore_trash', { id }); return null; },
+    purgeTrash: (id) => call<void>('purge_trash', { id }),
     locateRecent: (path) => call<boolean>('locate_recent', { path }),
     onExternalOpen: async (handler) => {
       const { listen } = await import('@tauri-apps/api/event');
@@ -298,8 +336,11 @@ async function web(): Promise<CoreBridge> {
       kept.delete(String(k));
     }
   };
+  // Démonstration ouverte : le moteur tient l'exemple, et rien ne s'écrit (document, images, corbeille).
+  let demo = false;
   const send = async (request: Request) => {
     const reply = call(request);
+    if (demo) return reply;
     if (reply.ok && (request.op === 'new' || request.op === 'import' || request.op === 'open_trikker')) {
       // Une image restée là n'est qu'une copie de trop : on ne bloque pas le projet pour elle.
       await forgetPictures(reply.view.document).catch(() => undefined);
@@ -354,7 +395,7 @@ async function web(): Promise<CoreBridge> {
     }
   };
 
-  return {
+  const bridge: CoreBridge = {
     target: 'web',
     send,
     init: async (date) => {
@@ -397,8 +438,59 @@ async function web(): Promise<CoreBridge> {
     },
     startup: async () => ({ opened: null, unclean: null, unclean_name: null, recovery: null }),
     onKept: (handler) => { onKept = handler; handler(keptOk); },
-    home: async () => {},
+    home: async () => {
+      if (!demo) return null;
+      // Le moteur ne tient qu'un document : on relit celui du navigateur, comme au démarrage.
+      demo = false;
+      return { reply: await bridge.init(new Date().toISOString().slice(0, 10)), name: null };
+    },
+    openDemo: async () => {
+      // Ce qui attend d'être écrit l'est d'abord : le projet du navigateur est à jour avant que le moteur change.
+      await writer;
+      const file = (await import('./demo/demo.unifil?raw')).default;
+      demo = true;
+      const reply = call({ op: 'open', file });
+      if (!reply.ok) demo = false;
+      return { reply, name: null };
+    },
     recent: async () => [],
+    trashCurrent: async (date) => {
+      // Le fichier complet, tel qu'un téléchargement : le cœur le relira pour le restaurer.
+      const file = call({ op: 'save' }).file;
+      if (file === undefined) throw new FileError('trash_failed');
+      const current = call({ op: 'get' });
+      const kept = await trashed();
+      let n = Date.now();
+      while (kept.some((x) => x.id === String(n).padStart(16, '0'))) n++;
+      const entry: WebTrashed = {
+        id: String(n).padStart(16, '0'), name: '', folder: '', address: current.view.address ?? '', client: current.view.document.meta.client ?? '',
+        deleted: Math.floor(Date.now() / 1000), thumbnail: call({ op: 'thumbnail' }).file ?? null, file,
+      };
+      try {
+        await store(TRASH_STORE, 'readwrite', (s) => s.put(entry, entry.id));
+      } catch {
+        throw new FileError('trash_failed'); // rien n'est effacé tant que la corbeille ne l'a pas
+      }
+      // Le navigateur ne garde plus rien : au prochain démarrage, il repart de l'écran de bienvenue. Les images du
+      // projet sont dans son fichier, à la corbeille ; celles qui restent à côté partent au prochain démarrage.
+      waiting = null; // une écriture en attente ne remet pas le projet supprimé
+      await writer;
+      await store(DOCUMENT_STORE, 'readwrite', (s) => s.delete(DOCUMENT_KEY)).catch(() => undefined);
+      removeLocal();
+      return { id: entry.id, project: { reply: call({ op: 'new', date, profile: getProfile() }), name: null } };
+    },
+    trash: async () => (await trashed()).map(({ file: _file, ...shown }) => shown),
+    restoreTrash: async (id) => {
+      const entry = (await trashed()).find((x) => x.id === id);
+      if (!entry) throw new FileError('trash_failed');
+      // Relu par le cœur comme tout fichier ; il ne quitte la corbeille qu'une fois accepté.
+      const reply = await send({ op: 'import', file: entry.file });
+      if (reply.ok) await store(TRASH_STORE, 'readwrite', (s) => s.delete(id));
+      return { reply, name: null };
+    },
+    purgeTrash: async (id) => {
+      await store(TRASH_STORE, 'readwrite', (s) => (id === null ? s.clear() : s.delete(id)));
+    },
     getProfile: async () => getProfile(),
     setProfile: async (profile) => {
       try {
@@ -468,6 +560,22 @@ async function web(): Promise<CoreBridge> {
     openSource: async (url) => { window.open(url, '_blank', 'noopener,noreferrer'); },
     openAuthorSite: async () => { window.open(AUTHOR_SITE, '_blank', 'noopener,noreferrer'); },
   };
+  return bridge;
+}
+
+/** La corbeille du web, les plus récents d'abord ; ce qui a plus de 30 jours, ou ne se lit pas, part pour de bon. */
+async function trashed(): Promise<WebTrashed[]> {
+  const all = await store<unknown[]>(TRASH_STORE, 'readonly', (s) => s.getAll()).catch(() => [] as unknown[]);
+  const limit = Date.now() / 1000 - TRASH_DAYS * 86_400;
+  const ok = (x: unknown): x is WebTrashed => {
+    const e = x as WebTrashed;
+    return typeof e?.id === 'string' && typeof e.file === 'string' && typeof e.deleted === 'number';
+  };
+  const keep = all.filter((x): x is WebTrashed => ok(x) && x.deleted > limit);
+  for (const x of all) {
+    if (ok(x) && x.deleted <= limit) await store(TRASH_STORE, 'readwrite', (s) => s.delete(x.id)).catch(() => undefined);
+  }
+  return keep.sort((a, b) => b.deleted - a.deleted || b.id.localeCompare(a.id));
 }
 
 function readLocal(): string | null {

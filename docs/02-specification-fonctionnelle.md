@@ -124,7 +124,7 @@ Le nom du client, l'EAN, le logo, le n° de procès-verbal et la liaison à la t
 | Mise à jour automatique signée, avec mise à jour séparée des règles et symboles | V1 |
 | Symboles personnalisés avec légende | V1.x |
 | Export vers Trikker (`.trik`), dans un seul sens | Fait le 30 novembre 2026, ouverture dans Trikker à vérifier ([ADR 0029](adr/0029-export-trikker.md), `docs/08-export-trikker.md`) |
-| Import de fichiers Trikker | Schéma unifilaire fait le 13 décembre 2026 : toujours un nouveau projet, ce qui diffère est approché et signalé ; plan de position à faire ([ADR 0030](adr/0030-import-trikker.md)) |
+| Import de fichiers Trikker | Fait le 13 décembre 2026, schéma et plan de position : toujours un nouveau projet, ce qui diffère est approché et signalé ; fonds de plan et images non repris ([ADR 0030](adr/0030-import-trikker.md)) |
 | Synchronisation cloud, travail à plusieurs | Plus tard |
 
 ## 9. Hors périmètre

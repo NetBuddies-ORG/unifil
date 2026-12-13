@@ -25,6 +25,7 @@ pub struct Row {
     pub rcbo: bool,
     pub poles: u8,
     pub cable: String,
+    /// A key of `catalog::LAYINGS`, or of its `ConduitMark` for a cable in a conduit.
     pub laying: String,
     /// Kind key and how many, in order of appearance.
     pub content: Vec<(String, u32)>,
@@ -72,7 +73,8 @@ pub fn rows(doc: &Document, labels: &Labels) -> Vec<Row> {
             rcbo: c.rcd.is_some(),
             poles: if c.three_phase { doc.network.poles() } else { 2 },
             cable: cable_text(doc, c),
-            laying: c.laying.clone(),
+            // In a conduit: the key of its marks ("conduit_embedded"), translated as the laying and the conduit.
+            laying: crate::catalog::laying_marks(&c.laying, c.in_conduit).map_or_else(|| c.laying.clone(), |(k, _)| k.to_string()),
             content,
             notes,
             feeds: doc.fed_board(c.id).map_or(String::new(), |b| b.name.clone()),

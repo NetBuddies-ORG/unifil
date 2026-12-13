@@ -54,7 +54,8 @@ Le premier écran d'accueil (nouveau, ouvrir, liste des récents) faisait « gro
   - renommer ;
   - afficher le fichier ;
   - épingler ;
-  - retirer de la liste ;
+  - retirer de la liste (le fichier reste) ;
+  - mettre à la corbeille, avec « Annuler » ; la section « Corbeille » garde le projet 30 jours ([ADR 0034](0034-corbeille-des-projets.md), 13 décembre 2026) ;
   - retrouver un fichier déplacé.
 - **Fermeture anormale :** un bandeau signale le projet ouvert lors d'un arrêt anormal (fichier `session.lock`, retiré à la fermeture normale) et propose de le rouvrir.
 

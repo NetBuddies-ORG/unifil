@@ -37,6 +37,10 @@ export const setSortOrder = (v: Sort) => write('sort', v);
 export const seenNews = () => read('seen-news') ?? '';
 export const setSeenNews = (date: string) => write('seen-news', date);
 
+/** Web : le projet de démonstration retiré de la liste des projets (docs/adr/0036-projet-de-demonstration.md). */
+export const demoHidden = () => read('demo-hidden') === '1';
+export const setDemoHidden = (hidden: boolean) => write('demo-hidden', hidden ? '1' : '0');
+
 /** Dernier téléchargement du projet du navigateur (web), en millisecondes. */
 export const lastDownload = () => Number(read('last-download')) || 0;
 export const setLastDownload = (t: number) => write('last-download', String(t));
@@ -50,8 +54,8 @@ export const planListOpen = () => read('plan-list') !== 'closed';
 export const setPlanListOpen = (open: boolean) => write('plan-list', open ? 'open' : 'closed');
 
 /** Étape Installation : le schéma, ou la liste des circuits à régler ligne par ligne. */
-export type InstallationView = 'schema' | 'list';
-export const installationView = (): InstallationView => (read('installation-view') === 'list' ? 'list' : 'schema');
+export type InstallationView = 'schema' | 'list' | 'board';
+export const installationView = (): InstallationView => { const v = read('installation-view'); return v === 'list' || v === 'board' ? v : 'schema'; };
 export const setInstallationView = (v: InstallationView) => write('installation-view', v);
 
 /** Symboles ajoutés récemment par le menu d'ajout ou la bibliothèque, du plus récent au plus ancien. */

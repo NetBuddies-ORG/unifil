@@ -83,6 +83,7 @@ const COMMAND_RULES = [
   [at(String.raw`argocd\s+\S`), 'argocd agit sur les déploiements'],
   [at(String.raw`doppler\s+\S`), 'doppler gère les secrets des environnements'],
   [at(String.raw`((ssh|scp|sftp)\s+\S|rsync\s+[^;&|\n]*\S:)`), 'aucun accès aux serveurs'],
+  // (ssh vers le VPS du porteur est traité plus bas : lecture seule, exception unique.)
   [at(String.raw`docker\s+push\b`), 'la publication des images est un acte humain'],
   [at(NPX + String.raw`eas(-cli)?(@\S+)?\s+(submit|update)\b`), 'la publication mobile est un acte humain'],
   [at(GH + String.raw`workflow\s+run\b[^;&|\n]*(promote|release|rollback|stage|deploy)`, 'i'), 'promotion, release, rollback et déploiement sont des actes humains'],
@@ -121,10 +122,41 @@ const block = (reason) => {
   process.exit(2);
 };
 
+// Exception unique (demandée par le porteur, 22 novembre 2026) : LECTURE SEULE sur son VPS.
+// Une seule commande `ssh`, vers ce serveur et cet utilisateur, dont la commande distante est une suite de
+// lectures listées ci-dessous, séparées par `;`. Pas d'autre cible, pas de chaîne, pas d'écriture ni de sudo.
+const VPS_READ_ONLY = /^ssh\s+root@100\.115\.97\.42\s+'([^']*)'$/;
+// Les redirections `2>/dev/null` et `2>&1` ne servent qu'à taire les erreurs : elles sont retirées avant l'examen.
+const VPS_HARMLESS = / ?2>\/dev\/null| ?2>&1/g;
+const VPS_READS = [
+  /^hostnamectl$/,
+  /^uptime$/,
+  /^df -h \/$/,
+  /^ss -tlnp$/,
+  /^systemctl list-units --type=service --state=running --no-pager$/,
+  /^ls -la \/srv \/var\/www$/,
+  /^ls -la \/srv$/,
+  /^caddy version$/,
+  /^nginx -v$/,
+  /^ufw status verbose$/,
+  /^cat \/etc\/caddy\/Caddyfile$/,
+];
+const isVpsReadOnly = (cmd) => {
+  const m = VPS_READ_ONLY.exec(cmd.trim());
+  if (!m) return false;
+  const inner = m[1].replace(VPS_HARMLESS, '');
+  if (/[$`|&<>\\]/.test(inner)) return false;
+  return inner.split(';').every((part) => VPS_READS.some((re) => re.test(part.trim())));
+};
+
 // Écart par rapport au gabarit : l'outil PowerShell (shell principal sous Windows) passe par les mêmes règles.
 if (tool === 'Bash' || tool === 'PowerShell') {
   const cmd = String(args.command ?? '');
-  for (const [re, reason] of COMMAND_RULES) if (re.test(cmd)) block(reason);
+  const vpsRead = isVpsReadOnly(cmd);
+  for (const [re, reason] of COMMAND_RULES) {
+    if (vpsRead && reason === 'aucun accès aux serveurs') continue;
+    if (re.test(cmd)) block(reason);
+  }
   const writes = WRITE_VERB.test(cmd.replace(HARMLESS_REDIRECTS, ''));
   if (PROD_IN_COMMAND?.test(cmd.replace(/\.\//g, '')) && writes) block('écriture dans un chemin de production');
   if (GUARDRAIL_PATHS.test(cmd) && writes) block('les garde-fous (réglages, hooks, hooks Git) ne se modifient pas depuis une commande shell');

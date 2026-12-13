@@ -298,15 +298,14 @@ impl Ex<'_> {
 
     #[allow(clippy::too_many_arguments)]
     #[allow(clippy::too_many_arguments)]
-    fn cable(&mut self, role: Part, id: Id, cable: &str, section_x10: u32, conductors: u8, protective: bool, laying: &str, fire: Option<&str>, conduit: Option<&str>, place: &str) -> String {
+    fn cable(&mut self, role: Part, id: Id, cable: &str, section_x10: u32, conductors: u8, protective: bool, laying: &str, in_conduit: bool, fire: Option<&str>, conduit: Option<&str>, place: &str) -> String {
         let node = guid(role, id, 0);
         let mut a = vec![("Id", node.clone()), ("GeleiderType", cable.to_string())];
         if let Some(f) = fire {
             a.push(("Brandklasse", f.to_string()));
         }
         a.push(("GeleiderDoorsnede", section(section_x10)));
-        let lay = catalog::laying(laying);
-        if lay.is_some_and(|l| l.conduit) {
+        if in_conduit {
             a.push(("InBuis", yes(true)));
             match conduit {
                 Some("icta") => a.push(("MateriaalKarakteristiek", "ICTA".into())),
@@ -319,8 +318,8 @@ impl Ex<'_> {
             a.push(("Beschermingsgeleider", yes(false)));
         }
         let plaatsing = match laying {
-            "embedded" | "conduit_embedded" => Some("InWand"),
-            "surface" | "conduit" => Some("OpWand"),
+            "embedded" => Some("InWand"),
+            "surface" => Some("OpWand"),
             "buried" => Some("Ondergronds"),
             _ => {
                 self.note("laying", place.to_string());
@@ -348,7 +347,7 @@ impl Ex<'_> {
         let s = &doc.supply;
         let poles = doc.network.poles();
         if let Some(st) = &s.street {
-            self.cable(Part::StreetCable, 0, &st.cable, st.section_x10, st.conductors.unwrap_or(poles), false, &st.laying, None, None, "arrivée");
+            self.cable(Part::StreetCable, 0, &st.cable, st.section_x10, st.conductors.unwrap_or(poles), false, &st.laying, st.in_conduit, None, None, "arrivée");
         }
         if s.meter_a.is_some() || s.meter_breaking_ka_x10.is_some() {
             self.note("meter_breaker", String::new());
@@ -358,7 +357,7 @@ impl Ex<'_> {
         }
         self.x.open("Teller", &[("Id", guid(Part::Meter, 0, 0))]);
         self.x.open("Children", &[]);
-        self.cable(Part::SupplyCable, 0, &s.cable, s.section_x10, s.conductors.unwrap_or(poles), false, &s.laying, s.fire_class.as_deref(), None, "arrivée");
+        self.cable(Part::SupplyCable, 0, &s.cable, s.section_x10, s.conductors.unwrap_or(poles), false, &s.laying, s.in_conduit, s.fire_class.as_deref(), None, "arrivée");
         let main = doc.main_board();
         self.board_content(main, true);
         self.end("Leiding");
@@ -439,7 +438,7 @@ impl Ex<'_> {
         self.x.open("AutomatischeSchakelaar", &a);
         self.x.open("Children", &[]);
         let letter = self.labels.circuits.get(&c.id).cloned().unwrap_or_default();
-        self.cable(Part::CircuitCable, c.id, &c.cable, c.section_x10, layout::conductors(doc, c), c.protective, &c.laying, c.fire_class.as_deref(), c.conduit.as_deref(), &letter);
+        self.cable(Part::CircuitCable, c.id, &c.cable, c.section_x10, layout::conductors(doc, c), c.protective, &c.laying, c.in_conduit, c.fire_class.as_deref(), c.conduit.as_deref(), &letter);
         if let Some(b) = doc.fed_board(c.id) {
             self.x.open("Verdeelbord", &[("Id", guid(Part::SubBoard, b.id, 0))]);
             self.x.open("Children", &[]);
@@ -459,7 +458,7 @@ impl Ex<'_> {
         let doc = self.doc;
         if let Some(seg) = &br.segment {
             let letter = self.labels.circuits.get(&c.id).cloned().unwrap_or_default();
-            self.cable(Part::BranchCable, br.id, &seg.cable, seg.section_x10, layout::conductors(doc, c), c.protective, &seg.laying, c.fire_class.as_deref(), None, &letter);
+            self.cable(Part::BranchCable, br.id, &seg.cable, seg.section_x10, layout::conductors(doc, c), c.protective, &seg.laying, seg.in_conduit, c.fire_class.as_deref(), None, &letter);
         }
         // The board device and its push-buttons come first: what it drives hangs under it.
         let mut opened: Vec<&'static str> = Vec::new();
@@ -650,8 +649,8 @@ impl Ex<'_> {
             }
             return;
         }
-        // A light keeps its number of lights on one node, as Trikker does (`Aantal`), placed once; an appliance has
-        // one node per item, so that each one keeps its place on the plan.
+        // A light keeps its number of lights on one node, as Trikker does (`Aantal`); its node comes back once per
+        // lamp on the plan (seen 13 December 2026). An appliance has one node per item.
         let light = k.is_some_and(|k| k.light);
         let nodes = if light { 1 } else { p.quantity };
         if p.quantity > 1 && !light {
@@ -662,7 +661,9 @@ impl Ex<'_> {
         }
         for q in 0..nodes {
             let node = guid(Part::Point, p.id, q);
-            self.remember(Placed::Point { point: p.id }, &node);
+            for _ in 0..if light { p.quantity.max(1) } else { 1 } {
+                self.remember(Placed::Point { point: p.id }, &node);
+            }
             let (tag, mut a, extra): (&str, Vec<(&str, String)>, Option<String>) = if light {
                 let mut a = vec![("Id", node)];
                 let mut extra = None;

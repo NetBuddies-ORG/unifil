@@ -25,7 +25,8 @@ pub fn svg(doc: &Document) -> String {
     let mut out = String::with_capacity(8 * 1024);
     let _ = write!(out, r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {} {}"><style>{STYLE}</style>"#, n(scene.width), n(scene.height));
     out.push_str(r##"<rect width="100%" height="100%" fill="#fff"/>"##);
-    for l in scene.lines.iter().filter(|l| l.class != "ghost") {
+    // No text in a thumbnail: the frame of a breaking capacity would stand empty.
+    for l in scene.lines.iter().filter(|l| l.class != "ghost" && l.class != "frame") {
         let class = if l.class == "bus" { "b" } else { "w" };
         let _ = write!(out, r#"<line class="{class}" x1="{}" y1="{}" x2="{}" y2="{}"/>"#, n(l.x1), n(l.y1), n(l.x2), n(l.y2));
     }

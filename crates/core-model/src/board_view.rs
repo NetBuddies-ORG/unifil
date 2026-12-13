@@ -1,0 +1,445 @@
+//! The front of each distribution board, computed from the document (`docs/adr/0035-vue-tableau.md`): the devices
+//! on the DIN rail, row after row, with the room they take and the room left. Nothing here is stored: the devices
+//! are the differentials, the circuits, the board devices of their branches and the surge arrester; the order on
+//! the rail is the order of the diagram. A third view of the single model, beside the diagram and the plan.
+//!
+//! The widths are the market's usual ones, not the RGIE's (Livre 1 says nothing of the room in a board; advice of
+//! the RGIE expert, 13 December 2026). The enclosure is only proposed: the smallest one, in rows of
+//! `ROW_MODULES`, that keeps `RESERVE_PERCENT` of its room free.
+
+use serde::Serialize;
+
+use crate::layout::{self, Target};
+use crate::labels::Labels;
+use crate::model::*;
+
+/// Modules on one row of rail: a common size of household enclosures. To be made adjustable with the enclosure.
+pub const ROW_MODULES: u32 = 13;
+/// Room proposed free in an enclosure, in percent: a habit of the trade, not a rule of Livre 1.
+pub const RESERVE_PERCENT: u32 = 20;
+
+/// What a place on the rail holds. Plain keys: the interface names them in its language.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SlotKind {
+    Differential,
+    Breaker,
+    /// A breaker with its own residual current function (`Circuit::rcd`).
+    Rcbo,
+    /// The breaker of a circuit that feeds a sub-board.
+    Feed,
+    Surge,
+    /// A board device of a branch: its key in `catalog::DEVICES` is `device`.
+    Device,
+}
+
+/// One device on the rail.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Slot {
+    pub kind: SlotKind,
+    /// What choosing it chooses: the differential, the circuit (its breaker and its board devices), the surge arrester.
+    pub target: Target,
+    /// Row, from 0 at the top, and first module, from 0 at the left.
+    pub row: u32,
+    pub start: u32,
+    /// Width in modules of 17.5 mm.
+    pub modules: u32,
+    pub poles: u8,
+    /// The letter of its circuit, for a breaker and a board device; empty otherwise.
+    pub letter: String,
+    /// What is written on its front, in the diagram's words: "C20", "40A Δ0,03A", "Type A".
+    pub lines: Vec<String>,
+    /// Key of `catalog::DEVICES` for a board device; empty otherwise.
+    pub device: String,
+    /// The cable leaving it ("XVB 3G2,5"), for a breaker; empty otherwise.
+    pub cable: String,
+    /// The sub-board it feeds, for a feed.
+    pub feeds: Option<Id>,
+}
+
+/// Free room on a row: `modules` free modules from `start`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct Spare {
+    pub row: u32,
+    pub start: u32,
+    pub modules: u32,
+}
+
+/// The front of one board.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct BoardFace {
+    pub board: Id,
+    /// The board's name as written; empty for a main board left with its default name.
+    pub name: String,
+    /// Letter of the circuit that feeds it; empty for the main board.
+    pub fed_by: String,
+    pub rows: u32,
+    pub row_modules: u32,
+    /// Modules taken by the devices, and left free in the proposed enclosure.
+    pub used: u32,
+    pub free: u32,
+    /// Free room in percent of the enclosure, rounded down.
+    pub free_percent: u32,
+    pub slots: Vec<Slot>,
+    /// The free room, row by row, at the end of each row (the gaps left when a group moves to the next row included).
+    pub spare: Vec<Spare>,
+    /// The cable coming in from the meter, as on the diagram ("XVB 4G10"), for the main board; empty otherwise.
+    pub supply: String,
+    /// Terminals on the earth bar: one per circuit leaving the board, and one for the cable coming in.
+    pub earth_terminals: u32,
+}
+
+/// Poles of a circuit's breaker: two on a single-phase circuit (a line and the neutral, or two phases), all the live
+/// conductors on a three-phase one.
+fn breaker_poles(doc: &Document, c: &Circuit) -> u8 {
+    if c.three_phase { doc.network.poles() } else { 2 }
+}
+
+/// Usual width in modules of each device.
+fn breaker_modules(doc: &Document, c: &Circuit) -> u32 {
+    let single_neutral = matches!(doc.network, Network::Mono230 | Network::Tri400N) && !c.three_phase;
+    match (c.rcd.is_some(), single_neutral) {
+        // 1P+N: one module; with its residual current function, two.
+        (false, true) => 1,
+        (true, true) => 2,
+        // Two phases (2 x 230 V, or one circuit between two phases of 3 x 230 V): 2P.
+        (false, false) if !c.three_phase => 2,
+        (true, false) if !c.three_phase => 2,
+        (false, false) => breaker_poles(doc, c) as u32,
+        (true, false) => 4,
+    }
+}
+
+fn differential_modules(doc: &Document) -> u32 {
+    if doc.network.poles() > 2 { 4 } else { 2 }
+}
+
+fn surge_modules(doc: &Document) -> u32 {
+    doc.network.poles() as u32
+}
+
+/// Width of a board device: a contactor of a three-phase circuit takes two, a load shedder two, the rest one.
+pub fn device_modules(key: &str, three_phase: bool) -> u32 {
+    match key {
+        "contactor" if three_phase => 2,
+        "load_shedder" => 2,
+        _ => 1,
+    }
+}
+
+fn breaker_line(c: &Circuit) -> String {
+    format!("{:?}{}", c.curve, c.breaker_a)
+}
+
+fn circuit_slots(doc: &Document, labels: &Labels, c: &Circuit) -> Vec<Slot> {
+    let letter = labels.circuits.get(&c.id).cloned().unwrap_or_default();
+    let feeds = doc.fed_board(c.id).map(|b| b.id);
+    let kind = if feeds.is_some() {
+        SlotKind::Feed
+    } else if c.rcd.is_some() {
+        SlotKind::Rcbo
+    } else {
+        SlotKind::Breaker
+    };
+    let mut lines = vec![breaker_line(c)];
+    if let Some(r) = c.rcd {
+        lines.push(format!("{} {:?}", layout::sensitivity_text(doc, r.sensitivity_ma), r.kind));
+    }
+    let target = Target { t: "circuit", id: c.id };
+    let mut out = vec![Slot {
+        kind,
+        target,
+        row: 0,
+        start: 0,
+        modules: breaker_modules(doc, c),
+        poles: breaker_poles(doc, c),
+        letter: letter.clone(),
+        lines,
+        device: String::new(),
+        cable: layout::cable_text(doc, c),
+        feeds,
+    }];
+    // Its board devices right after it, in the order of its branches.
+    for b in &c.branches {
+        if let Some(key) = b.device.as_deref() {
+            out.push(Slot {
+                kind: SlotKind::Device,
+                target: Target { t: "branch", id: b.id },
+                row: 0,
+                start: 0,
+                modules: device_modules(key, c.three_phase),
+                poles: if c.three_phase { doc.network.poles() } else { 2 },
+                letter: letter.clone(),
+                lines: vec![],
+                device: key.to_string(),
+                cable: String::new(),
+                feeds: None,
+            });
+        }
+    }
+    out
+}
+
+fn differential_slot(doc: &Document, d: &Differential) -> Slot {
+    Slot {
+        kind: SlotKind::Differential,
+        target: Target { t: "differential", id: d.id },
+        row: 0,
+        start: 0,
+        modules: differential_modules(doc),
+        poles: doc.network.poles(),
+        letter: String::new(),
+        lines: vec![format!("{}A {}", d.rating_a, layout::sensitivity_text(doc, d.sensitivity_ma)), format!("Type {:?}", d.kind)],
+        device: String::new(),
+        cable: String::new(),
+        feeds: None,
+    }
+}
+
+/// The devices of one board in groups kept together on a row when they can be: the circuits right on a sub-board's
+/// feed, then each differential with its own circuits, in the diagram's order (`Document::board_circuits`). On the
+/// main board the surge arrester follows the first head.
+fn groups(doc: &Document, labels: &Labels, board: Id) -> Vec<Vec<Slot>> {
+    let mut out = Vec::new();
+    let circuits_of = |holder: Id| -> Vec<Slot> { doc.circuits.iter().filter(|c| c.differential == holder).flat_map(|c| circuit_slots(doc, labels, c)).collect() };
+    let direct = circuits_of(board);
+    if !direct.is_empty() {
+        out.push(direct);
+    }
+    let main = board == doc.main_board();
+    for (i, head) in doc.differentials.iter().filter(|d| d.parent.is_none() && d.board == board).enumerate() {
+        let mut g = vec![differential_slot(doc, head)];
+        g.extend(circuits_of(head.id));
+        out.push(g);
+        if main && i == 0 && doc.surge {
+            out.push(vec![Slot {
+                kind: SlotKind::Surge,
+                target: Target { t: "surge", id: 0 },
+                row: 0,
+                start: 0,
+                modules: surge_modules(doc),
+                poles: doc.network.poles(),
+                letter: String::new(),
+                lines: vec![],
+                device: String::new(),
+                cable: String::new(),
+                feeds: None,
+            }]);
+        }
+        for child in doc.differentials.iter().filter(|d| d.parent == Some(head.id)) {
+            let mut g = vec![differential_slot(doc, child)];
+            g.extend(circuits_of(child.id));
+            out.push(g);
+        }
+    }
+    out
+}
+
+/// Lays the groups on rows of `width` modules: a group that does not fit in what is left of a row starts the next
+/// one, unless it is wider than a whole row, and is then cut where the row ends. Returns the rows taken.
+fn pack(groups: &mut [Vec<Slot>], width: u32) -> u32 {
+    let (mut row, mut at) = (0u32, 0u32);
+    for g in groups.iter_mut() {
+        let total: u32 = g.iter().map(|s| s.modules).sum();
+        if at > 0 && at + total > width && total <= width {
+            row += 1;
+            at = 0;
+        }
+        for s in g.iter_mut() {
+            if at + s.modules > width && at > 0 {
+                row += 1;
+                at = 0;
+            }
+            s.row = row;
+            s.start = at;
+            at += s.modules;
+        }
+    }
+    if at == 0 && row > 0 { row } else { row + 1 }
+}
+
+/// The front of every board, in the order of `Document::ordered_boards`.
+pub fn faces(doc: &Document, labels: &Labels) -> Vec<BoardFace> {
+    doc.ordered_boards()
+        .into_iter()
+        .map(|board| {
+            let mut gs = groups(doc, labels, board.id);
+            let taken = pack(&mut gs, ROW_MODULES);
+            let slots: Vec<Slot> = gs.into_iter().flatten().collect();
+            let used: u32 = slots.iter().map(|s| s.modules).sum();
+            // The smallest enclosure that keeps the reserve: used <= (100 - reserve) % of rows x width.
+            let keep = 100 - RESERVE_PERCENT;
+            let for_reserve = (used * 100).div_ceil(keep * ROW_MODULES).max(1);
+            let rows = taken.max(for_reserve);
+            let room = rows * ROW_MODULES;
+            let free = room - used;
+            let spare = (0..rows)
+                .filter_map(|row| {
+                    let end = slots.iter().filter(|s| s.row == row).map(|s| s.start + s.modules).max().unwrap_or(0);
+                    (end < ROW_MODULES).then_some(Spare { row, start: end, modules: ROW_MODULES - end })
+                })
+                .collect();
+            let circuits = doc.circuits.iter().filter(|c| doc.board_of(c) == Some(board.id)).count() as u32;
+            BoardFace {
+                board: board.id,
+                name: labels.boards.get(&board.id).cloned().unwrap_or_default(),
+                fed_by: board.feed.and_then(|f| labels.circuits.get(&f).cloned()).unwrap_or_default(),
+                rows,
+                row_modules: ROW_MODULES,
+                used,
+                free,
+                free_percent: free * 100 / room,
+                slots,
+                spare,
+                supply: if board.feed.is_none() { layout::supply_text(doc) } else { String::new() },
+                earth_terminals: circuits + 1,
+            }
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::catalog;
+    use crate::labels;
+
+    /// A new document (3 x 400 V + N, a 300 mA head and a 30 mA under it) with `n` circuits under the 30 mA.
+    fn doc_with(n: usize) -> Document {
+        let mut doc = Document::new();
+        let under = doc.differentials[1].id;
+        for _ in 0..n {
+            let id = doc.fresh_id();
+            doc.circuits.push(Circuit::new(id, under));
+        }
+        doc
+    }
+
+    fn face(doc: &Document) -> BoardFace {
+        faces(doc, &labels::compute(doc)).remove(0)
+    }
+
+    #[test]
+    fn a_single_phase_breaker_takes_one_module_and_a_four_pole_differential_four() {
+        let doc = doc_with(3);
+        let f = face(&doc);
+        let kinds: Vec<(SlotKind, u32)> = f.slots.iter().map(|s| (s.kind, s.modules)).collect();
+        assert_eq!(kinds, vec![(SlotKind::Differential, 4), (SlotKind::Differential, 4), (SlotKind::Breaker, 1), (SlotKind::Breaker, 1), (SlotKind::Breaker, 1)]);
+        assert_eq!(f.used, 11);
+        assert_eq!(f.slots[2].letter, "A");
+        assert_eq!(f.slots[2].lines, vec!["C20"]);
+        assert_eq!(f.slots[2].cable, "XVB 3G2,5");
+    }
+
+    #[test]
+    fn widths_follow_the_network_and_the_circuit() {
+        let mut doc = doc_with(3);
+        doc.circuits[1].three_phase = true;
+        doc.circuits[2].rcd = Some(Rcd { sensitivity_ma: 30, kind: DifferentialType::A });
+        let f = face(&doc);
+        assert_eq!(f.slots[3].modules, 4, "3P+N on 3 x 400 V + N");
+        assert_eq!((f.slots[4].kind, f.slots[4].modules), (SlotKind::Rcbo, 2));
+        assert_eq!(f.slots[4].lines, vec!["C20", "Δ0,03A A"]);
+        doc.network = Network::Mono230;
+        doc.circuits[1].three_phase = false;
+        let f = face(&doc);
+        assert_eq!(f.slots[0].modules, 2, "a two-pole differential");
+        assert_eq!(f.slots[3].modules, 1);
+        doc.network = Network::Bi230;
+        assert_eq!(face(&doc).slots[3].modules, 2, "two phases: 2P");
+    }
+
+    #[test]
+    fn the_enclosure_keeps_a_fifth_free() {
+        // 4 + 4 + 2 = 10 modules on one row of 13: 10 <= 0.8 x 13, one row, 3 free (23 %).
+        let f = face(&doc_with(2));
+        assert_eq!((f.used, f.rows, f.free), (10, 1, 3));
+        // 4 + 4 + 1 = 9: one row, 4 free (30 %).
+        let f = face(&doc_with(1));
+        assert_eq!((f.rows, f.free, f.free_percent), (1, 4, 30));
+        // 11 > 10.4: a second row is proposed, 15 free.
+        let f = face(&doc_with(3));
+        assert_eq!((f.used, f.rows, f.free), (11, 2, 15));
+        assert!(f.free_percent >= RESERVE_PERCENT);
+        assert_eq!(f.spare, vec![Spare { row: 0, start: 11, modules: 2 }, Spare { row: 1, start: 0, modules: 13 }]);
+        assert_eq!(f.spare.iter().map(|s| s.modules).sum::<u32>(), f.free);
+    }
+
+    #[test]
+    fn a_group_that_does_not_fit_starts_the_next_row() {
+        let mut doc = doc_with(4);
+        // A second 30 mA under the head, with 4 circuits: 4 + 4 + 4 = 12 on row 0, then 4 + 4 on row 1.
+        let head = doc.differentials[0].id;
+        let main = doc.main_board();
+        let second = doc.fresh_id();
+        doc.differentials.push(Differential { id: second, sensitivity_ma: 30, kind: DifferentialType::A, rating_a: 40, parent: Some(head), board: main, name: String::new() });
+        for _ in 0..4 {
+            let id = doc.fresh_id();
+            doc.circuits.push(Circuit::new(id, second));
+        }
+        let f = face(&doc);
+        let diff2 = f.slots.iter().find(|s| s.target.id == second).unwrap();
+        assert_eq!((diff2.row, diff2.start), (1, 0), "kept with its circuits on a new row");
+        assert!(f.slots.iter().all(|s| s.start + s.modules <= ROW_MODULES));
+    }
+
+    #[test]
+    fn a_group_wider_than_a_row_is_cut() {
+        let f = face(&doc_with(12));
+        assert!(f.slots.iter().all(|s| s.start + s.modules <= ROW_MODULES));
+        assert_eq!(f.slots.last().unwrap().row, 1);
+        assert_eq!(f.used, 4 + 4 + 12);
+    }
+
+    #[test]
+    fn the_surge_arrester_follows_the_head_and_board_devices_their_breaker() {
+        let mut doc = doc_with(1);
+        doc.surge = true;
+        let p = doc.fresh_id();
+        let b = doc.fresh_id();
+        let mut branch = Branch::new(b, vec![Point::new(p, "light")]);
+        branch.device = Some("teleswitch".into());
+        branch.buttons = 2;
+        doc.circuits[0].branches.push(branch);
+        let f = face(&doc);
+        let kinds: Vec<SlotKind> = f.slots.iter().map(|s| s.kind).collect();
+        assert_eq!(kinds, vec![SlotKind::Differential, SlotKind::Surge, SlotKind::Differential, SlotKind::Breaker, SlotKind::Device]);
+        assert_eq!(f.slots[4].device, "teleswitch");
+        assert_eq!(f.slots[4].letter, "A");
+        assert_eq!(f.slots[4].target, Target { t: "branch", id: b });
+    }
+
+    #[test]
+    fn every_board_device_of_the_catalog_has_a_width() {
+        for d in catalog::DEVICES {
+            assert!((1..=4).contains(&device_modules(d.key, false)) && (1..=4).contains(&device_modules(d.key, true)), "{}", d.key);
+        }
+    }
+
+    #[test]
+    fn a_sub_board_has_its_own_face_after_the_main_one() {
+        let mut doc = doc_with(2);
+        let feed = doc.circuits[1].id;
+        let sub = doc.fresh_id();
+        doc.boards.push(Board { id: sub, name: "Garage".into(), feed: Some(feed) });
+        let id = doc.fresh_id();
+        doc.circuits.push(Circuit::new(id, sub));
+        let fs = faces(&doc, &labels::compute(&doc));
+        assert_eq!(fs.len(), 2);
+        let main_feed = fs[0].slots.iter().find(|s| s.target.id == feed).unwrap();
+        assert_eq!((main_feed.kind, main_feed.feeds), (SlotKind::Feed, Some(sub)));
+        assert_eq!((fs[1].name.as_str(), fs[1].fed_by.as_str()), ("Garage", "B"));
+        assert_eq!(fs[1].slots.len(), 1);
+        assert_eq!(fs[1].slots[0].letter, "C");
+        assert_eq!(fs[0].earth_terminals, 3);
+        assert_eq!(fs[1].earth_terminals, 2);
+    }
+
+    #[test]
+    fn an_empty_board_still_has_one_row() {
+        let mut doc = Document::new();
+        doc.differentials.clear();
+        let f = face(&doc);
+        assert_eq!((f.used, f.rows, f.free), (0, 1, ROW_MODULES));
+    }
+}

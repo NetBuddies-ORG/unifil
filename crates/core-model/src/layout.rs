@@ -15,7 +15,12 @@ const Y_SUPPLY: f32 = 30.0;
 const Y_BUS_HEAD: f32 = 95.0;
 const Y_BUS_CHILD: f32 = 150.0;
 const Y_BREAKER: f32 = 162.0;
-const Y_POINTS: f32 = 318.0;
+/// Where the first point of a circuit is drawn. Under the breaker, room for its texts, the laying marks and the
+/// cable name written upwards along the wire, even a long one ("RIG - EXVB 5G16 B2ca").
+const Y_POINTS: f32 = 388.0;
+/// Middle of the room left under a breaker's texts and above the first point: the cable name and the laying marks
+/// are centred on it, so that a short name leaves no gap above it (user's request, 13 December 2026).
+const Y_CABLE: f32 = (Y_BREAKER + 52.0 + Y_POINTS - 20.0) / 2.0;
 /// Pitch between two branches of a circuit: leaves room for the labels written under switches.
 const ROW_H: f32 = 60.0;
 /// Width taken on a branch by one switch symbol (drawn at `CONTROL_SCALE`).
@@ -48,7 +53,7 @@ pub struct Line {
     pub y1: f32,
     pub x2: f32,
     pub y2: f32,
-    /// "wire", "bus" or "ghost" (dashed lead to a "+").
+    /// "wire", "bus", "ghost" (dashed lead to a "+") or "frame" (thin, around a breaking capacity).
     pub class: &'static str,
 }
 
@@ -458,9 +463,31 @@ fn span_of(p: &Point) -> (u32, f32, f32) {
     (count, SYM_W + extra, extra)
 }
 
-/// The two lines written right of a differential's contact: its rating, then its type and poles.
+/// A sensitivity after the sign of the residual current function (Δ, table 2.23 D): "Δ0,3A", or "Δ300mA" when the
+/// project writes milliamperes (`Meta::milliamps`, format 21).
+pub fn sensitivity_text(doc: &Document, ma: u32) -> String {
+    if doc.meta.milliamps {
+        format!("Δ{ma}mA")
+    } else {
+        format!("Δ{}A", fr(ma as f32 / 1000.0))
+    }
+}
+
+/// The two lines written right of a differential's contact: its rating and sensitivity ("40A Δ0,3A", as the user
+/// asked on 13 December 2026, the official D5 writing "40/0.3A"), then its type and poles.
 fn differential_texts(doc: &Document, d: &Differential) -> [String; 2] {
-    [format!("{}/{}A", d.rating_a, fr(d.sensitivity_ma as f32 / 1000.0)), format!("Type {:?} · {}P", d.kind, doc.network.poles())]
+    [format!("{}A {}", d.rating_a, sensitivity_text(doc, d.sensitivity_ma)), format!("Type {:?} · {}P", d.kind, doc.network.poles())]
+}
+
+/// A breaking capacity in amperes ("3000"), framed as it is marked on the device (5.3.5.5 e), the text starting at
+/// `x` on the baseline `y`. Thin lines of class "frame".
+fn framed(s: &mut Scene, x: f32, y: f32, ka_x10: u32) {
+    let t = (ka_x10 * 100).to_string();
+    let (x0, x1, y0, y1) = (x - 3.0, x + text_w(&t) + 1.0, y - 10.5, y + 3.0);
+    for (a, b, c, d) in [(x0, y0, x1, y0), (x1, y0, x1, y1), (x1, y1, x0, y1), (x0, y1, x0, y0)] {
+        s.lines.push(Line { x1: a, y1: b, x2: c, y2: d, class: "frame" });
+    }
+    s.texts.push(Text { x, y, text: t, anchor: "start", vertical: false, bold: false, page_ref: None, key: None });
 }
 
 /// The widest text written by a differential: its two lines and its name (format 20).
@@ -842,15 +869,21 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
                 wire(&mut s, x0, Y_SUPPLY, bx + 5.0, Y_SUPPLY, "wire");
                 if let Some(st) = &doc.supply.street {
                     let laying = catalog::laying(&st.laying);
-                    if let Some(l) = laying {
-                        s.symbols.push(Symbol { x: x0 + STREET_X, y: Y_SUPPLY - 26.0, scale: 1.0, kind: format!("laying_{}", l.key), inline: false, per_box: 1, vertical: false, opts: String::new() });
+                    if let Some((marks, _)) = catalog::laying_marks(&st.laying, st.in_conduit) {
+                        s.symbols.push(Symbol { x: x0 + STREET_X, y: Y_SUPPLY - 26.0, scale: 1.0, kind: format!("laying_{marks}"), inline: false, per_box: 1, vertical: false, opts: String::new() });
                     }
                     let y = if laying.is_some_and(|l| !l.below) { Y_SUPPLY + 14.0 } else { Y_SUPPLY - 6.0 };
                     text(&mut s, x0 + STREET_X + 4.0, y, street_text(doc, st), "start", false, false);
                 }
                 symbol(&mut s, bx, Y_SUPPLY - 20.0, 1.0, "contact");
+                // The breaking capacity, when stated, comes first and is framed like the circuits' ones.
+                let framed_first = doc.supply.meter_breaking_ka_x10;
                 for (i, t) in meter_breaker_texts(doc).into_iter().enumerate() {
-                    text(&mut s, bx + 8.0, Y_SUPPLY + 20.0 + 13.0 * i as f32, t, "start", false, false);
+                    let y = Y_SUPPLY + 20.0 + 15.0 * i as f32;
+                    match framed_first.filter(|_| i == 0) {
+                        Some(k) => framed(&mut s, bx + 8.0, y, k),
+                        None => text(&mut s, bx + 8.0, y, t, "start", false, false),
+                    }
                 }
                 wire(&mut s, bx + 35.0, Y_SUPPLY, x0 + geo.meter + 7.0, Y_SUPPLY, "wire");
             }
@@ -889,8 +922,8 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
             }
             // The cable from the meter to the board (3.1.2.2 a) with its laying marks (family C), the text on the
             // other side of the line.
-            if let Some(l) = catalog::laying(&doc.supply.laying) {
-                s.symbols.push(Symbol { x: x0 + SUPPLY_LAYING_X + geo.after, y: Y_SUPPLY - 26.0, scale: 1.0, kind: format!("laying_{}", l.key), inline: false, per_box: 1, vertical: false, opts: String::new() });
+            if let Some((marks, _)) = catalog::laying_marks(&doc.supply.laying, doc.supply.in_conduit) {
+                s.symbols.push(Symbol { x: x0 + SUPPLY_LAYING_X + geo.after, y: Y_SUPPLY - 26.0, scale: 1.0, kind: format!("laying_{marks}"), inline: false, per_box: 1, vertical: false, opts: String::new() });
             }
             let text_y = if geo.text_below { Y_SUPPLY + 14.0 } else { Y_SUPPLY - 6.0 };
             text(&mut s, x0 + SUPPLY_TEXT_X + geo.after, text_y, supply_text(doc), "start", false, false);
@@ -1085,22 +1118,24 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
         s.contacts.push(Contact { x, y: Y_BREAKER });
         wire(&mut s, x, Y_BREAKER + 30.0, x, y_end, "wire");
         text(&mut s, x - 14.0, Y_BREAKER + 44.0, labels.circuits.get(&c.id).cloned().unwrap_or_default(), "end", false, true);
-        text(&mut s, x + 6.0, Y_BREAKER + 14.0, format!("{:?}{}", c.curve, c.breaker_a), "start", false, false);
+        let rating = format!("{:?}{}", c.curve, c.breaker_a);
+        // The breaking capacity framed beside the rating, as Trikker shows it (user's request, 13 December 2026).
+        framed(&mut s, x + 6.0 + text_w(&rating) + 6.0, Y_BREAKER + 14.0, c.breaking_ka_x10);
+        text(&mut s, x + 6.0, Y_BREAKER + 14.0, rating, "start", false, false);
         if let Some(r) = c.rcd {
             // A combined breaker: its residual current function under the rating (D6 and D5 together, table 2.23 D).
-            text(&mut s, x + 6.0, Y_BREAKER + 40.0, format!("{}A {:?}", fr(r.sensitivity_ma as f32 / 1000.0), r.kind), "start", false, false);
+            text(&mut s, x + 6.0, Y_BREAKER + 40.0, format!("{} type {:?}", sensitivity_text(doc, r.sensitivity_ma), r.kind), "start", false, false);
         }
         text(&mut s, x + 6.0, Y_BREAKER + 26.0, format!("{}P", if c.three_phase { poles } else { 2 }), "start", false, false);
-        // Number of conductors (C12): an oblique stroke across the wire with the count.
-        wire(&mut s, x - 5.0, Y_BREAKER + 62.0, x + 5.0, Y_BREAKER + 54.0, "wire");
-        text(&mut s, x + 8.0, Y_BREAKER + 57.0, conductors(doc, c).to_string(), "start", false, false);
+        // No oblique stroke with the number of conductors (C12): the cable name already gives it ("3G2,5").
         // Laying marks (family C) on one side of the wire, cable name on the other.
         let laying = catalog::laying(&c.laying);
-        if let Some(l) = laying {
-            s.symbols.push(Symbol { x, y: Y_POINTS - 62.0, scale: 1.0, kind: format!("laying_{}", l.key), inline: false, per_box: 1, vertical: true, opts: String::new() });
+        if let Some((marks, _)) = catalog::laying_marks(&c.laying, c.in_conduit) {
+            // Turned along the wire, the marks span 16 units on each side of `y`.
+            s.symbols.push(Symbol { x, y: Y_CABLE, scale: 1.0, kind: format!("laying_{marks}"), inline: false, per_box: 1, vertical: true, opts: String::new() });
         }
         let below = laying.is_some_and(|l| l.below);
-        text(&mut s, if below { x - 6.0 } else { x + 14.0 }, Y_POINTS - 34.0, cable_text(doc, c), "start", true, false);
+        text(&mut s, if below { x - 6.0 } else { x + 14.0 }, Y_CABLE, cable_text(doc, c), "middle", true, false);
         s.hits.push(Hit { x: x - 30.0, y: Y_BREAKER - 6.0, w: cw - 8.0, h: Y_POINTS - Y_BREAKER - 22.0, target });
 
         if let Some(board) = fed {
@@ -1265,8 +1300,28 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
             legend.push(key);
         }
     };
+    // Marks of a laying in a conduit that table 2.23 does not draw (format 21).
+    let ours = |laying: &str, in_conduit: bool| match catalog::laying_marks(laying, in_conduit) {
+        Some((key, false)) => Some(format!("laying_{key}")),
+        _ => None,
+    };
+    if a == 0 {
+        let street = doc.supply.street.as_ref().and_then(|st| ours(&st.laying, st.in_conduit));
+        for key in street.into_iter().chain(ours(&doc.supply.laying, doc.supply.in_conduit)) {
+            note(key);
+        }
+    }
     if a == 0 && doc.surge {
         note(String::from("surge_arrester"));
+    }
+    // Writings of ours, defined in the legend (3.1.2.1 a; advice of the RGIE expert, 13 December 2026): the framed
+    // breaking capacity, and "40A Δ0,3A" in the unit the project chose.
+    let circuits_here = cols.iter().enumerate().any(|(i, col)| in_range(i) && matches!(col, Col::Circuit(_)));
+    if circuits_here || (a == 0 && doc.supply.meter_breaking_ka_x10.is_some() && doc.supply.operator_drawn()) {
+        note(String::from("breaking_capacity"));
+    }
+    if !doc.differentials.is_empty() {
+        note(String::from(if doc.meta.milliamps { "differential_text_ma" } else { "differential_text" }));
     }
     for (i, col) in cols.iter().enumerate() {
         let Col::Circuit(c) = col else { continue };
@@ -1278,6 +1333,9 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
         }
         for d in c.branches.iter().filter_map(|b| b.device.as_deref().and_then(catalog::device)).filter(|d| d.official.is_none()) {
             note(format!("device_{}", d.key));
+        }
+        if let Some(key) = ours(&c.laying, c.in_conduit) {
+            note(key);
         }
         if let Some(key) = c.conduit.as_deref().and_then(catalog::conduit).and_then(|m| m.legend_key) {
             note(key.to_string());
@@ -1327,6 +1385,58 @@ mod tests {
     }
 
     #[test]
+    fn a_long_cable_name_stays_clear_of_the_breaker_texts_without_a_lone_count() {
+        let mut doc = Document::new();
+        let mut c = Circuit::new(10, doc.differentials[0].id);
+        c.cable = "EXVB".into();
+        c.section_x10 = 160;
+        c.conductors = Some(5);
+        c.fire_class = Some("B2ca".into());
+        c.in_conduit = true;
+        c.conduit = Some("rigid".into());
+        c.rcd = Some(Rcd { sensitivity_ma: 30, kind: DifferentialType::A });
+        c.push_alone(Point::new(11, "socket"));
+        doc.circuits.push(c);
+        let scene = unifilaire(&doc, &labels::compute(&doc));
+        let name = scene.texts.iter().find(|t| t.vertical && t.text == "RIG - EXVB 5G16 B2ca").unwrap();
+        // Written upwards, centred on `y`: its top stays below the last text under the breaker (combined RCD at
+        // +40), its foot above the first point.
+        let (top, foot) = (name.y - text_w(&name.text) / 2.0, name.y + text_w(&name.text) / 2.0);
+        assert!(top >= Y_BREAKER + 52.0, "cable name reaches {top}, into the breaker texts");
+        assert!(foot <= Y_POINTS - 20.0, "cable name reaches {foot}, onto the first point");
+        assert_eq!(name.anchor, "middle", "a short name is centred too: no gap under the breaker");
+        // The number of conductors is in the name only, not repeated beside an oblique stroke (C12).
+        assert!(!scene.texts.iter().any(|t| t.text == "5"), "a lone count is redundant with \"5G16\"");
+    }
+
+    #[test]
+    fn breaking_capacities_are_framed_and_sensitivities_follow_the_chosen_unit() {
+        let mut doc = Document::new();
+        let mut c = Circuit::new(10, doc.differentials[1].id);
+        c.breaking_ka_x10 = 45;
+        c.rcd = Some(Rcd { sensitivity_ma: 30, kind: DifferentialType::A });
+        c.push_alone(Point::new(11, "socket"));
+        doc.circuits.push(c);
+        doc.supply.meter_breaking_ka_x10 = Some(100);
+        let scene = unifilaire(&doc, &labels::compute(&doc));
+        // "4500" beside "C20", "10000" under the operator's breaker, each in a frame of four thin lines.
+        for t in ["4500", "10000"] {
+            let at = scene.texts.iter().find(|x| x.text == t).unwrap_or_else(|| panic!("{t}"));
+            let around = scene.lines.iter().filter(|l| l.class == "frame" && l.x1.min(l.x2) <= at.x && l.x1.max(l.x2) >= at.x + text_w(t) && l.y1 == l.y2 && (at.y - 12.0..=at.y + 4.0).contains(&l.y1)).count();
+            assert_eq!(around, 2, "{t} framed: a line above, a line below");
+        }
+        let rating = scene.texts.iter().find(|x| x.text == "C20").unwrap();
+        let box_ = scene.texts.iter().find(|x| x.text == "4500").unwrap();
+        assert!(box_.x > rating.x + text_w("C20") && box_.y == rating.y, "on the rating's line, after it");
+        assert!(scene.texts.iter().any(|t| t.text == "40A Δ0,3A") && scene.texts.iter().any(|t| t.text == "Δ0,03A type A"));
+        // In milliamperes when the project says so.
+        doc.meta.milliamps = true;
+        let scene = unifilaire(&doc, &labels::compute(&doc));
+        assert!(scene.texts.iter().any(|t| t.text == "40A Δ300mA") && scene.texts.iter().any(|t| t.text == "Δ30mA type A"));
+        assert!(scene.legend.contains(&"differential_text_ma".to_string()) && scene.legend.contains(&"breaking_capacity".to_string()), "defined in the legend");
+    }
+
+    #[test]
     fn decimal_comma_without_trailing_zero() {
         assert_eq!(fr(2.5), "2,5");
         assert_eq!(fr(0.03), "0,03");
@@ -1343,8 +1453,8 @@ mod tests {
         assert_eq!(scene.symbols.iter().filter(|s| s.kind == "contact").count(), 1);
         // "+" after the meter, at the end of each bus, and in the empty column.
         assert_eq!(scene.plus.len(), 4);
-        assert!(scene.texts.iter().any(|t| t.text == "40/0,3A"));
-        assert!(scene.texts.iter().any(|t| t.text == "40/0,03A"));
+        assert!(scene.texts.iter().any(|t| t.text == "40A Δ0,3A"));
+        assert!(scene.texts.iter().any(|t| t.text == "40A Δ0,03A"));
     }
 
     #[test]
@@ -1386,7 +1496,7 @@ mod tests {
         assert!(pages.iter().all(|p| p.inserts.is_empty()), "no insertion marks on paper");
         // Sheet 1 says the head bus goes on; sheet 2 says where the supply and the bus come from.
         assert!(pages[0].texts.iter().any(|t| t.page_ref.as_ref().is_some_and(|r| r.to && r.page == 2)));
-        assert!(pages[1].texts.iter().any(|t| t.page_ref.as_ref().is_some_and(|r| !r.to && r.page == 1 && r.detail == "40/0,3A")));
+        assert!(pages[1].texts.iter().any(|t| t.page_ref.as_ref().is_some_and(|r| !r.to && r.page == 1 && r.detail == "40A Δ0,3A")));
         assert!(pages[1].symbols.iter().all(|sym| sym.kind != "meter"));
         // While editing, the break is shown; on A3 everything fits on one sheet.
         assert_eq!(unifilaire(&doc, &labels).breaks.len(), 1);
@@ -1687,7 +1797,7 @@ mod tests {
         let items: Vec<Point> = (0..MAX_ITEMS as Id).map(|i| Point { quantity: 2, side_by_side: true, ..Point::new(11 + i, "light") }).collect();
         let mut b = Branch::new(30, items);
         b.items[0] = Point { intermediates: 4, ..Point::new(11, "control_two_way") };
-        b.segment = Some(Segment { cable: "XVB".into(), section_x10: 25, laying: "embedded".into(), length_m: None });
+        b.segment = Some(Segment { cable: "XVB".into(), section_x10: 25, laying: "embedded".into(), in_conduit: false, length_m: None });
         b.device = Some("contactor".into());
         c.branches.push(b);
         doc.circuits.push(c);
@@ -1725,7 +1835,7 @@ mod tests {
             assert!(has_wire(&scene, cx + 30.0, Y_SUPPLY, x, Y_SUPPLY));
             assert!(has_wire(&scene, x, Y_SUPPLY, x, Y_BUS_HEAD));
             // Its texts under the contact, nowhere else.
-            assert!(scene.texts.iter().any(|t| t.text == "40/0,3A" && t.x == cx && t.y > Y_SUPPLY && t.y < Y_BUS_HEAD));
+            assert!(scene.texts.iter().any(|t| t.text == "40A Δ0,3A" && t.x == cx && t.y > Y_SUPPLY && t.y < Y_BUS_HEAD));
             assert!(scene.contacts.iter().all(|c| c.y != Y_SUPPLY + 8.0), "no contact hanging from the supply line");
             assert!(scene.hits.iter().any(|h| h.target == Target { t: "differential", id: head } && h.x <= cx && h.y <= Y_SUPPLY));
         }
@@ -1825,7 +1935,7 @@ mod tests {
         doc.supply = Supply {
             conductors: Some(4),
             fire_class: Some("Cca".into()),
-            street: Some(StreetCable { cable: "EXVB".into(), section_x10: 100, conductors: Some(4), laying: "buried".into() }),
+            street: Some(StreetCable { cable: "EXVB".into(), section_x10: 100, conductors: Some(4), laying: "buried".into(), in_conduit: false }),
             meter_breaking_ka_x10: Some(100),
             meter_a: Some(40),
             earth_ohm_x10: Some(304),
@@ -1895,7 +2005,7 @@ mod tests {
     #[test]
     fn a_street_cable_alone_or_a_breaking_capacity_alone_draws_the_operators_part() {
         let mut doc = Document::new();
-        doc.supply.street = Some(StreetCable { cable: "EXVB".into(), section_x10: 160, conductors: None, laying: "buried".into() });
+        doc.supply.street = Some(StreetCable { cable: "EXVB".into(), section_x10: 160, conductors: None, laying: "buried".into(), in_conduit: false });
         let scene = unifilaire(&doc, &labels::compute(&doc));
         assert!(scene.texts.iter().any(|t| t.text == "EXVB 4X16") && scene.texts.iter().any(|t| t.text == "4P"));
         let mut doc = Document::new();

@@ -52,7 +52,12 @@ pub enum Command {
     SetSection { circuit: Id, section_x10: u32 },
     SetThreePhase { circuit: Id, on: bool },
     SetCable { circuit: Id, cable: String },
+    /// One of `catalog::LAYINGS`. A laying that cannot be in a conduit (overhead) takes the conduit and its material
+    /// away in the same step.
     SetLaying { circuit: Id, laying: String },
+    /// The cable runs in a conduit, whatever its laying (format 21); refused on an overhead one. Out of a conduit,
+    /// the material of the conduit goes in the same step.
+    SetInConduit { circuit: Id, on: bool },
     SetCurve { circuit: Id, curve: Curve },
     /// In tenths of kA: one of `BREAKING_KA_X10`.
     SetBreakingCapacity { circuit: Id, breaking_ka_x10: u32 },
@@ -63,8 +68,7 @@ pub enum Command {
     SetProtectiveConductor { circuit: Id, on: bool },
     /// One of `catalog::FIRE_CLASSES`, or `None` when not stated.
     SetFireClass { circuit: Id, fire_class: Option<String> },
-    /// One of `catalog::CONDUITS`, or `None` when not stated. Only on a circuit laid in a conduit; a laying out of
-    /// a conduit (`SetLaying`) takes it away in the same step.
+    /// One of `catalog::CONDUITS`, or `None` when not stated. Only on a cable in a conduit (`SetInConduit`).
     SetConduit { circuit: Id, conduit: Option<String> },
     /// Metres, from 1 to `MAX_LENGTH_M`; `None` when not known.
     SetLength { circuit: Id, length_m: Option<u32> },
@@ -140,6 +144,8 @@ pub enum Command {
     /// The client lives where the installation is: its own address is emptied, in one step.
     ClearClientAddress,
     SetPaper { a3: bool },
+    /// Sensitivities written in milliamperes rather than amperes (format 21).
+    SetMilliamps { on: bool },
     // Position plan. Coordinates are whole centimetres, from 0 to `PLAN_MAX_CM`.
     /// A wall from (`x1`, `y1`) to (`x2`, `y2`), on its axis; an outside wall or a partition (the default).
     AddWall {
@@ -349,13 +355,13 @@ pub const MAX_EARTH_OHM_X10: u32 = 9_999;
 
 /// The supply as a command sets it and as a file must hold it: every value from its list.
 pub fn supply_ok(s: &Supply) -> bool {
-    let cable_ok = |cable: &str, section_x10: u32, laying: &str, conductors: Option<u8>| {
-        catalog::CABLES.contains(&cable) && SUPPLY_SECTIONS_X10.contains(&section_x10) && catalog::laying(laying).is_some() && conductors.is_none_or(|n| CONDUCTORS.contains(&n))
+    let cable_ok = |cable: &str, section_x10: u32, laying: &str, in_conduit: bool, conductors: Option<u8>| {
+        catalog::CABLES.contains(&cable) && SUPPLY_SECTIONS_X10.contains(&section_x10) && catalog::laying_ok(laying, in_conduit) && conductors.is_none_or(|n| CONDUCTORS.contains(&n))
     };
-    cable_ok(&s.cable, s.section_x10, &s.laying, s.conductors)
+    cable_ok(&s.cable, s.section_x10, &s.laying, s.in_conduit, s.conductors)
         && s.meter_a.is_none_or(|a| METER_A.contains(&a))
         && s.fire_class.as_deref().is_none_or(|f| catalog::FIRE_CLASSES.contains(&f))
-        && s.street.as_ref().is_none_or(|t| cable_ok(&t.cable, t.section_x10, &t.laying, t.conductors))
+        && s.street.as_ref().is_none_or(|t| cable_ok(&t.cable, t.section_x10, &t.laying, t.in_conduit, t.conductors))
         && s.meter_breaking_ka_x10.is_none_or(|k| METER_BREAKING_KA_X10.contains(&k))
         && s.earth_ohm_x10.is_none_or(|r| (1..=MAX_EARTH_OHM_X10).contains(&r))
 }
@@ -518,14 +524,24 @@ pub fn apply(doc: &mut Document, cmd: &Command) -> Result<(), CoreError> {
             let l = catalog::laying(laying).ok_or(CoreError::InvalidValue)?;
             let c = doc.circuit_mut(*circuit).ok_or(CoreError::UnknownCircuit)?;
             c.laying = laying.clone();
-            if !l.conduit {
+            if l.conduit.is_none() {
+                c.in_conduit = false;
+                c.conduit = None;
+            }
+        }
+        Command::SetInConduit { circuit, on } => {
+            let c = doc.circuit_mut(*circuit).ok_or(CoreError::UnknownCircuit)?;
+            if !catalog::laying_ok(&c.laying, *on) {
+                return Err(CoreError::InvalidValue);
+            }
+            c.in_conduit = *on;
+            if !on {
                 c.conduit = None;
             }
         }
         Command::SetConduit { circuit, conduit } => {
             let c = doc.circuit_mut(*circuit).ok_or(CoreError::UnknownCircuit)?;
-            let in_conduit = catalog::laying(&c.laying).is_some_and(|l| l.conduit);
-            if conduit.as_deref().is_some_and(|m| !in_conduit || catalog::conduit(m).is_none()) {
+            if conduit.as_deref().is_some_and(|m| !c.in_conduit || catalog::conduit(m).is_none()) {
                 return Err(CoreError::InvalidValue);
             }
             c.conduit = conduit.clone();
@@ -801,6 +817,7 @@ pub fn apply(doc: &mut Document, cmd: &Command) -> Result<(), CoreError> {
             }
         }
         Command::SetPaper { a3 } => doc.meta.a3 = *a3,
+        Command::SetMilliamps { on } => doc.meta.milliamps = *on,
         Command::AddWall { floor, x1, y1, x2, y2, kind } => {
             if !plan::in_plan(*x1, *y1) || !plan::in_plan(*x2, *y2) || plan::length_cm(*x1, *y1, *x2, *y2) < plan::MIN_WALL_CM as u32 {
                 return Err(CoreError::InvalidValue);
@@ -1292,7 +1309,7 @@ pub fn length_ok(length_m: Option<u32>) -> bool {
 
 /// A point's own cable: known type, section and laying, and a sensible length.
 pub fn segment_ok(s: &Segment) -> bool {
-    catalog::CABLES.contains(&s.cable.as_str()) && SECTIONS_X10.contains(&s.section_x10) && catalog::laying(&s.laying).is_some() && length_ok(s.length_m)
+    catalog::CABLES.contains(&s.cable.as_str()) && SECTIONS_X10.contains(&s.section_x10) && catalog::laying_ok(&s.laying, s.in_conduit) && length_ok(s.length_m)
 }
 
 /// A board name as typed: without control characters, trimmed, at most `MAX_BOARD_NAME` characters, not empty.
@@ -1683,19 +1700,42 @@ mod tests {
     }
 
     #[test]
-    fn a_conduit_material_needs_a_laying_in_a_conduit_and_goes_before_the_cable() {
+    fn a_conduit_material_needs_a_cable_in_a_conduit_and_goes_before_the_cable() {
         let mut doc = Document::new();
         let c = circuit(&mut doc, child_of_new(), Some("socket"));
         assert_eq!(apply(&mut doc, &Command::SetConduit { circuit: c, conduit: Some("icta".into()) }), Err(CoreError::InvalidValue), "embedded, not in a conduit");
-        run(&mut doc, Command::SetLaying { circuit: c, laying: "conduit_embedded".into() });
+        run(&mut doc, Command::SetInConduit { circuit: c, on: true });
         assert_eq!(apply(&mut doc, &Command::SetConduit { circuit: c, conduit: Some("pvc".into()) }), Err(CoreError::InvalidValue));
         run(&mut doc, Command::SetConduit { circuit: c, conduit: Some("icta".into()) });
         run(&mut doc, Command::SetFireClass { circuit: c, fire_class: Some("Cca".into()) });
         assert_eq!(layout::cable_text(&doc, doc.circuit(c).unwrap()), "ICTA - XVB 3G2,5 Cca");
         run(&mut doc, Command::SetConduit { circuit: c, conduit: Some("rigid".into()) });
         assert!(layout::unifilaire(&doc, &labels::compute(&doc)).legend.contains(&"conduit_rigid".to_string()), "RIG explained");
-        run(&mut doc, Command::SetLaying { circuit: c, laying: "surface".into() });
+        run(&mut doc, Command::SetInConduit { circuit: c, on: false });
         assert_eq!(doc.circuit(c).unwrap().conduit, None, "out of a conduit, no material");
+    }
+
+    #[test]
+    fn any_laying_but_overhead_can_be_in_a_conduit() {
+        let mut doc = Document::new();
+        let c = circuit(&mut doc, child_of_new(), Some("socket"));
+        for laying in ["embedded", "surface", "buried"] {
+            run(&mut doc, Command::SetLaying { circuit: c, laying: laying.into() });
+            run(&mut doc, Command::SetInConduit { circuit: c, on: true });
+            let got = doc.circuit(c).unwrap();
+            assert_eq!((got.laying.as_str(), got.in_conduit), (laying, true), "the laying stays, the conduit is added");
+            // Only C8 is of table 2.23; the laying's marks with the circle of C4 are explained in the legend.
+            let legend = layout::unifilaire(&doc, &labels::compute(&doc)).legend;
+            assert_eq!(legend.iter().any(|k| k.starts_with("laying_")), laying != "embedded", "{laying}");
+        }
+        run(&mut doc, Command::SetConduit { circuit: c, conduit: Some("rigid".into()) });
+        // Overhead: never in a conduit; choosing it takes the conduit and its material away.
+        run(&mut doc, Command::SetLaying { circuit: c, laying: "overhead".into() });
+        let got = doc.circuit(c).unwrap();
+        assert_eq!((got.in_conduit, got.conduit.as_deref()), (false, None));
+        assert_eq!(apply(&mut doc, &Command::SetInConduit { circuit: c, on: true }), Err(CoreError::InvalidValue));
+        assert!(!segment_ok(&Segment { in_conduit: true, laying: "overhead".into(), ..segment("XVB", 25) }));
+        assert!(segment_ok(&Segment { in_conduit: true, laying: "buried".into(), ..segment("XVB", 25) }));
     }
 
     #[test]
@@ -1828,7 +1868,7 @@ mod tests {
         let full = Supply {
             conductors: Some(4),
             fire_class: Some("Cca".into()),
-            street: Some(StreetCable { cable: "EXVB".into(), section_x10: 100, conductors: Some(4), laying: "buried".into() }),
+            street: Some(StreetCable { cable: "EXVB".into(), section_x10: 100, conductors: Some(4), laying: "buried".into(), in_conduit: false }),
             meter_breaking_ka_x10: Some(100),
             meter_a: Some(40),
             earth_ohm_x10: Some(304),
@@ -1842,6 +1882,7 @@ mod tests {
             Supply { street: Some(StreetCable { cable: "ABC".into(), ..full.street.clone().unwrap() }), ..full.clone() },
             Supply { street: Some(StreetCable { laying: "nowhere".into(), ..full.street.clone().unwrap() }), ..full.clone() },
             Supply { street: Some(StreetCable { section_x10: 15, ..full.street.clone().unwrap() }), ..full.clone() },
+            Supply { laying: "overhead".into(), in_conduit: true, ..full.clone() },
             Supply { meter_breaking_ka_x10: Some(45), ..full.clone() },
             Supply { earth_ohm_x10: Some(0), ..full.clone() },
             Supply { earth_ohm_x10: Some(MAX_EARTH_OHM_X10 + 1), ..full.clone() },
@@ -1893,7 +1934,7 @@ mod tests {
     }
 
     fn segment(cable: &str, section_x10: u32) -> Segment {
-        Segment { cable: cable.into(), section_x10, laying: "embedded".into(), length_m: Some(18) }
+        Segment { cable: cable.into(), section_x10, laying: "embedded".into(), in_conduit: false, length_m: Some(18) }
     }
 
     #[test]
@@ -1938,7 +1979,7 @@ mod tests {
         // On the diagram, in the legend and in the list.
         let l = labels::compute(&doc);
         let scene = layout::unifilaire(&doc, &l);
-        assert!(scene.texts.iter().any(|t| t.text == "0,03A B") && scene.legend.contains(&String::from("rcbo")));
+        assert!(scene.texts.iter().any(|t| t.text == "Δ0,03A type B") && scene.legend.contains(&String::from("rcbo")));
         assert!(crate::listing::rows(&doc, &l).iter().any(|r| r.rcbo && r.sensitivity_ma == 30));
         // One device, one circuit: not on the feed of a sub-board.
         let (feed, _) = sub_board(&mut doc, d, "Garage");

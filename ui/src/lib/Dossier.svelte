@@ -6,7 +6,7 @@
   import Unifilaire from './Unifilaire.svelte';
   import type { TrikkerNote, View } from './types';
 
-  let { view, busy, notice, message, onpaper, onfix, onpdf, ontrikker, report, onclosereport }: {
+  let { view, busy, notice, message, onpaper, onunit, onfix, onpdf, ontrikker, report, onclosereport }: {
     view: View;
     /** Le PDF est en préparation. */
     busy: boolean;
@@ -14,10 +14,13 @@
     notice: string;
     message: string;
     onpaper: (a3: boolean) => void;
+    /** Sensibilités des différentiels écrites en mA (`true`) ou en A, sur le schéma et les feuilles (format 21). */
+    onunit: (milliamps: boolean) => void;
     onfix: () => void;
     onpdf: () => void;
     /** Produit le fichier Trikker (docs/adr/0029-export-trikker.md). */
-    ontrikker: () => void;
+    /** Absent pour le projet de démonstration, qui ne sort pas d'Unifil. */
+    ontrikker?: () => void;
     /** Ce que le dernier fichier Trikker dit autrement que le projet ; `null` : rien à montrer. */
     report: TrikkerNote[] | null;
     onclosereport: () => void;
@@ -39,7 +42,12 @@
     <label>{t('dossier.paper')}
       <select value={view.document.meta.a3 ? 'A3' : 'A4'} onchange={(e) => onpaper(e.currentTarget.value === 'A3')}><option>A4</option><option>A3</option></select>
     </label>
-    <button disabled={busy} onclick={ontrikker}>{t('dossier.trikker')}</button>
+    <label>{t('dossier.sensitivity')}
+      <select value={view.document.meta.milliamps ? 'mA' : 'A'} onchange={(e) => onunit(e.currentTarget.value === 'mA')}>
+        <option value="A">{t('dossier.sensitivityA')}</option><option value="mA">{t('dossier.sensitivityMa')}</option>
+      </select>
+    </label>
+    {#if ontrikker}<button disabled={busy} onclick={ontrikker}>{t('dossier.trikker')}</button>{/if}
     <button class="primary" disabled={busy} onclick={onpdf}>{busy ? t('dossier.pdfBusy') : t('dossier.pdf')}</button>
   </div>
 

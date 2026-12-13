@@ -161,9 +161,9 @@ pub fn read_template(text: &str) -> Result<(String, Document), CoreError> {
 }
 
 /// A template keeps nothing of the client nor of the person who drew it: every title block field is
-/// emptied, the version goes back to "1". Only the paper size stays, a habit rather than a fact.
+/// emptied, the version goes back to "1". Only the paper size and the unit of sensitivities stay, habits rather than facts.
 pub fn blank_title_block(doc: &mut Document) {
-    doc.meta = Meta { version: String::from("1"), a3: doc.meta.a3, ..Meta::default() };
+    doc.meta = Meta { version: String::from("1"), a3: doc.meta.a3, milliamps: doc.meta.milliamps, ..Meta::default() };
 }
 
 /// A template keeps nothing of the dwelling either: its walls, its room names, where each point is and the
@@ -244,6 +244,9 @@ fn parse(format: u32, mut value: serde_json::Value) -> Result<Document, CoreErro
     }
     if format < 20 {
         crate::migrate::to_20(&value)?;
+    }
+    if format < 21 {
+        crate::migrate::to_21(&mut value)?;
     }
     let mut doc: Document = serde_json::from_value(value).map_err(|_| CoreError::FileDamaged)?;
     doc.format = format;
@@ -393,13 +396,13 @@ pub fn validate(doc: &Document) -> Result<(), CoreError> {
             && SECTIONS_X10.contains(&c.section_x10)
             && (!c.three_phase || doc.network.is_three_phase())
             && catalog::CABLES.contains(&c.cable.as_str())
-            && catalog::laying(&c.laying).is_some()
+            && catalog::laying_ok(&c.laying, c.in_conduit)
             && c.name.chars().count() <= 60
             && BREAKING_KA_X10.contains(&c.breaking_ka_x10)
             && c.rcd.is_none_or(|r| RCBO_SENSITIVITIES_MA.contains(&r.sensitivity_ma) && doc.fed_board(c.id).is_none())
             && c.conductors.is_none_or(|n| CONDUCTORS.contains(&n))
             && c.fire_class.as_deref().is_none_or(|f| catalog::FIRE_CLASSES.contains(&f))
-            && c.conduit.as_deref().is_none_or(|m| catalog::conduit(m).is_some() && catalog::laying(&c.laying).is_some_and(|l| l.conduit))
+            && c.conduit.as_deref().is_none_or(|m| catalog::conduit(m).is_some() && c.in_conduit)
             && length_ok(c.length_m)
             && c.branches.len() <= crate::command::MAX_BRANCHES
             && c.branches.iter().all(|b| {
@@ -606,7 +609,7 @@ mod tests {
         assert_eq!((p(42).intermediates, p(44).intermediates, c.branches[5].buttons), (0, 3, 2));
         assert_eq!((p(11).quantity, p(14).per_box, p(14).waterproof), (2, 2, true), "everything else stays");
         // The cable and the board device go with the branch; the cable of a light that joined another one is lost.
-        assert_eq!(c.branches[2].segment, Some(Segment { cable: "XVB".into(), section_x10: 15, laying: "surface".into(), length_m: Some(12) }));
+        assert_eq!(c.branches[2].segment, Some(Segment { cable: "XVB".into(), section_x10: 15, laying: "surface".into(), in_conduit: false, length_m: Some(12) }));
         assert_eq!((c.branches[1].segment.as_ref(), c.branches[5].device.as_deref()), (None, Some("teleswitch")));
         // Numbers: a switch takes none; only the light that joined a branch further up changes its number.
         let l = crate::labels::compute(&doc);
@@ -1065,6 +1068,39 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_format_20_file_reads_its_conduit_layings_as_a_laying_in_a_conduit() {
+        let doc = sample();
+        let as_20 = |edit: fn(&mut serde_json::Value)| tamper(&doc, |f| {
+            f["format"] = 20.into();
+            f["document"]["format"] = 20.into();
+            edit(f);
+        });
+        assert_eq!(read(&as_20(|_| {})).unwrap(), doc);
+        let old = read(&as_20(|f| {
+            f["document"]["circuits"][0]["laying"] = "conduit_embedded".into();
+            f["document"]["circuits"][0]["conduit"] = "icta".into();
+            f["document"]["supply"]["laying"] = "conduit".into();
+        }))
+        .unwrap();
+        let a = &old.circuits[0];
+        assert_eq!((a.laying.as_str(), a.in_conduit, a.conduit.as_deref()), ("embedded", true, Some("icta")), "C8, material kept");
+        assert_eq!((old.supply.laying.as_str(), old.supply.in_conduit), ("surface", true), "C4");
+        // A file that says it is older cannot hold the new field; in the current format, the old layings are gone and
+        // an overhead cable is never in a conduit.
+        assert_eq!(read(&as_20(|f| f["document"]["circuits"][0]["in_conduit"] = true.into())).unwrap_err(), CoreError::FileDamaged);
+        assert_eq!(read(&as_20(|f| f["document"]["meta"]["milliamps"] = true.into())).unwrap_err(), CoreError::FileDamaged);
+        for edit in [
+            (|f: &mut serde_json::Value| f["document"]["circuits"][0]["laying"] = "conduit_embedded".into()) as fn(&mut serde_json::Value),
+            |f| {
+                f["document"]["circuits"][0]["laying"] = "overhead".into();
+                f["document"]["circuits"][0]["in_conduit"] = true.into();
+            },
+        ] {
+            assert_eq!(read(&tamper(&doc, edit)).unwrap_err(), CoreError::FileDamaged);
+        }
+    }
+
     /// What format 6 and older wrote: no board, no supply, differentials without their board.
     fn before_boards(f: &mut serde_json::Value) {
         let d = f["document"].as_object_mut().unwrap();
@@ -1138,7 +1174,7 @@ mod tests {
         use crate::command::{apply, Command};
         use crate::model::{StreetCable, Supply};
         let mut doc = sample();
-        let street = StreetCable { cable: "EXVB".into(), section_x10: 100, conductors: Some(4), laying: "buried".into() };
+        let street = StreetCable { cable: "EXVB".into(), section_x10: 100, conductors: Some(4), laying: "buried".into(), in_conduit: false };
         let supply = Supply { street: Some(street), meter_breaking_ka_x10: Some(100), fire_class: Some("Cca".into()), conductors: Some(4), earth_ohm_x10: Some(250), ..Supply::default() };
         apply(&mut doc, &Command::SetSupply { supply }).unwrap();
         assert_eq!(read(&write(&doc)).unwrap().supply, doc.supply);

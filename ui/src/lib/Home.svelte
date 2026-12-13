@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  import type { Recent } from './bridge';
+  import type { Project, Recent } from './bridge';
 
   /** Ce que l'accueil demande à l'application : tout ce qui ouvre ou crée un projet passe par elle. */
   export interface HomeActions {
@@ -16,6 +16,10 @@
     download(): void;
     tour(): void;
     refresh(): Promise<void>;
+    /** Web : ouvre le projet de démonstration, sans toucher au projet du navigateur. */
+    openDemo(): void;
+    /** Web : le projet du navigateur a changé sans quitter l'accueil (mis à la corbeille, restauré). */
+    adopt(project: Project): void;
     dismissUnclean(): void;
     /** Desktop : reprendre, ou non, le travail de la copie de secours (docs/adr/0021-copie-de-secours.md). */
     resumeRecovery(): Promise<void>;
@@ -35,6 +39,7 @@
   import Learn from './home/Learn.svelte';
   import Rgie from './home/Rgie.svelte';
   import Settings from './home/Settings.svelte';
+  import Trash from './home/Trash.svelte';
   import { seenNews, setSeenNews } from './prefs';
   import { AUTHOR, BETA } from './about';
 
@@ -54,7 +59,7 @@
     actions: HomeActions;
   } = $props();
 
-  type Section = 'projects' | 'templates' | 'learn' | 'rgie' | 'settings';
+  type Section = 'projects' | 'templates' | 'trash' | 'learn' | 'rgie' | 'settings';
   // L'accueil est recréé à chaque retour : `start` ne compte qu'à l'arrivée.
   // svelte-ignore state_referenced_locally
   let section = $state<Section>(start);
@@ -76,14 +81,15 @@
   const ICON: Record<Section, string> = {
     projects: 'M4 6.5h6l1.5 2H20v9.75H4z',
     templates: 'M4.5 4.5h6.5v6.5H4.5zM13 4.5h6.5v6.5H13zM4.5 13h6.5v6.5H4.5zM13 13h6.5v6.5H13z',
+    trash: 'M4.5 6.5h15M9.5 6.5V4h5v2.5M6.5 6.5l1 13.5h9l1-13.5M10.25 10v6.5M13.75 10v6.5',
     learn: 'M3.5 6.5 12 3l8.5 3.5L12 10zM6.5 8v5c0 1.6 2.5 3 5.5 3s5.5-1.4 5.5-3V8M20.5 6.5V12',
     rgie: 'M6 3.5h9l3 3v14H6zM9 9h6M9 12.5h6M9 16h4',
     // Une roue dentée à huit dents et son moyeu (13 novembre 2026) : l'ancien soleil se lisait comme de l'éclairage.
     settings: 'M10.56 5.76L10.69 3.7L13.31 3.7L13.44 5.76A6.4 6.4 0 0 1 15.39 6.57L16.94 5.2L18.8 7.06L17.43 8.61A6.4 6.4 0 0 1 18.24 10.56L20.3 10.69L20.3 13.31L18.24 13.44A6.4 6.4 0 0 1 17.43 15.39L18.8 16.94L16.94 18.8L15.39 17.43A6.4 6.4 0 0 1 13.44 18.24L13.31 20.3L10.69 20.3L10.56 18.24A6.4 6.4 0 0 1 8.61 17.43L7.06 18.8L5.2 16.94L6.57 15.39A6.4 6.4 0 0 1 5.76 13.44L3.7 13.31L3.7 10.69L5.76 10.56A6.4 6.4 0 0 1 6.57 8.61L5.2 7.06L7.06 5.2L8.61 6.57A6.4 6.4 0 0 1 10.56 5.76ZM9.4 12a2.6 2.6 0 1 0 5.2 0a2.6 2.6 0 1 0 -5.2 0',
   };
-  const TITLE: Record<Section, string> = { projects: 'home.projects', templates: 'templates.title', learn: 'learn.title', rgie: 'home.nav.rgie', settings: 'settings.title' };
+  const TITLE: Record<Section, string> = { projects: 'home.projects', templates: 'templates.title', trash: 'trash.title', learn: 'learn.title', rgie: 'home.nav.rgie', settings: 'settings.title' };
   // Deux groupes séparés par un filet : le travail, puis la connaissance. Réglages tout en bas.
-  const GROUPS: Section[][] = [['projects', 'templates'], ['learn', 'rgie']];
+  const GROUPS: Section[][] = [['projects', 'templates', 'trash'], ['learn', 'rgie']];
 
   function go(s: Section, tab?: 'news' | 'rules') {
     if (tab) rgieTab = tab;
@@ -138,6 +144,8 @@
       <div class="scroll">
         {#if section === 'templates'}
           <Templates {bridge} {canNew} {message} {actions} />
+        {:else if section === 'trash'}
+          <Trash {bridge} {canNew} {actions} />
         {:else if section === 'learn'}
           <Learn {view} bind:tab={learnTab} />
         {:else if section === 'rgie'}

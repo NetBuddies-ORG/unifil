@@ -3,7 +3,7 @@
   import { t } from './i18n';
   import type { Command, Meta } from './types';
 
-  let { meta, address, run, onnext, target, fileName, message, onsavecopy, onsavetemplate }: {
+  let { meta, address, run, onnext, target, fileName, message, demo = false, onsavecopy, onsavetemplate }: {
     meta: Meta;
     /** L'adresse sur une ligne, composée par le cœur (`View.address`). */
     address: string;
@@ -12,6 +12,8 @@
     target: 'desktop' | 'web';
     fileName: string | null;
     message: string;
+    /** Projet de démonstration (web) : ni fichier ni modèle. */
+    demo?: boolean;
     onsavecopy: () => void;
     /** Garde l'installation comme modèle personnel ; `text` : le refus traduit, vide si tout va bien. */
     onsavetemplate: (name: string) => Promise<{ ok: boolean; text: string }>;
@@ -34,7 +36,7 @@
     templateError = result.ok ? '' : result.text;
   }
 
-  type Field = Exclude<keyof Meta, 'a3'>;
+  type Field = Exclude<keyof Meta, 'a3' | 'milliamps'>;
   // Les cases du client restent repliées tant qu'il habite à l'adresse de l'installation : vides = même adresse.
   const CLIENT = ['client_street', 'client_house', 'client_postcode', 'client_city', 'client_country'] as const;
   const clientFilled = $derived(CLIENT.some((f) => meta[f] !== ''));
@@ -98,7 +100,9 @@
     <!-- Après ce qu'on vient remplir : le fichier, puis le modèle (13 novembre 2026). Sur le web, le bouton
          « Télécharger le fichier » est celui de la barre du projet ; il n'est pas répété ici. -->
     <h2 id="project-file">{t('project.file')}</h2>
-    {#if target === 'web'}
+    {#if demo}
+      <p class="where">{t('demo.where')}</p>
+    {:else if target === 'web'}
       <p class="where">{t('file.where.web')}</p>
     {:else}
       {#if fileName}<p class="where">{t('file.where.desktop', { name: fileName })}</p>{/if}
@@ -107,6 +111,7 @@
       </div>
     {/if}
 
+    {#if !demo}
     <h2>{t('project.template')}</h2>
     <p class="where">{t('project.templateSub')}</p>
     <form class="tpl" onsubmit={saveTemplate}>
@@ -118,6 +123,7 @@
     </form>
     {#if templateDone}<p class="done" role="status">{templateDone}</p>{/if}
     {#if templateError}<p class="msg" role="alert">{templateError}</p>{/if}
+    {/if}
   </div>
 </div>
 

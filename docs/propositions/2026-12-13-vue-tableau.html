@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Unifil — analyse : une vue « Tableau » dans l'étape Installation (13 décembre 2026)</title>
+<!--
+  PROPOSITION, pas une décision. Note d'analyse autonome, sans réseau, sans lien avec le code de ui/.
+  Demande de l'utilisateur du 13 décembre 2026, inspirée d'une fonction vue dans un autre logiciel :
+  un troisième onglet « Tableau » à côté de « Schéma » et « Liste des circuits », qui montre le tableau
+  qu'on construit (coffret, compteur, différentiels, disjoncteurs, câbles) et la place qu'il prend.
+  On s'inspire de la fonction, pas de la forme (AGENTS.md) : le dessin ci-dessous est propre à Unifil.
+  Rien ici n'est codé ; aucune ADR n'est écrite tant que l'utilisateur n'a pas répondu aux questions (§ 9).
+-->
+<style>
+  :root { --ink: #0c0d10; --ink-2: #3b3f48; --muted: #6b707b; --hair: #e2e2dd; --paper: #f7f7f4; --ok: #16794a; --warn: #a0580a; --err: #c8321f;
+    --font: "Inter Variable", "Inter", "Segoe UI", system-ui, sans-serif; --mono: ui-monospace, "Cascadia Code", Consolas, monospace; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 15px/1.55 var(--font); }
+  main { max-width: 920px; margin: 0 auto; padding: 48px 28px 96px; }
+  h1 { font-size: 28px; line-height: 1.2; letter-spacing: -.02em; margin: 0 0 6px; }
+  h2 { font-size: 19px; margin: 44px 0 10px; padding-top: 18px; border-top: 1px solid var(--hair); }
+  h3 { font-size: 15px; margin: 22px 0 6px; }
+  p, li { color: var(--ink-2); }
+  .lede { font-size: 16px; color: var(--ink-2); }
+  .meta { color: var(--muted); font-size: 13px; margin-bottom: 22px; }
+  code { font: 13px var(--mono); background: #ecece7; padding: 1px 5px; border-radius: 4px; }
+  table { width: 100%; border-collapse: collapse; margin: 10px 0 14px; font-size: 14px; background: #fff; }
+  th, td { text-align: left; vertical-align: top; padding: 7px 10px; border-bottom: 1px solid var(--hair); }
+  th { font-weight: 600; background: #f0f0ec; }
+  .tag { display: inline-block; font-size: 12px; font-weight: 600; padding: 1px 7px; border-radius: 99px; white-space: nowrap; }
+  .ok { background: #e3f3ea; color: var(--ok); } .warn { background: #fbeedd; color: var(--warn); } .no { background: #f8e3df; color: var(--err); } .info { background: #e8eaf3; color: #33406b; }
+  .box { background: #fff; border: 1px solid var(--hair); border-radius: 12px; padding: 14px 18px; margin: 14px 0; }
+  .reco { border-left: 4px solid var(--ok); }
+  figure { margin: 18px 0; background: #fff; border: 1px solid var(--hair); border-radius: 12px; padding: 16px; }
+  figcaption { font-size: 13px; color: var(--muted); margin-top: 8px; }
+  svg text { font-family: var(--font); }
+  ol.q > li { margin-bottom: 12px; }
+</style>
+</head>
+<body>
+<main>
+
+<h1>Une vue « Tableau » dans l'étape Installation</h1>
+<div class="meta">Note d'analyse · 13 décembre 2026 · statut : <span class="tag ok">décidé</span> le 13 décembre 2026 (les cinq réponses proposées sont acceptées, § 9) · étape 1 réalisée : <code>docs/adr/0035-vue-tableau.md</code></div>
+
+<p class="lede">L'idée : un troisième onglet à côté de « Schéma » et « Liste des circuits », qui montre la face avant de chaque tableau tel qu'il sera monté — le coffret, ses rangées de rail, les différentiels, les disjoncteurs, le parafoudre, les télérupteurs, le bornier de terre, et les câbles qui en sortent. L'électricien voit d'un coup d'œil la place que prend l'installation, la taille du coffret à commander et ce qu'il reste en réserve.</p>
+
+<div class="box reco">
+<strong>Recommandation en une phrase.</strong> Une vue de face <em>calculée par le cœur</em>, dessinée en SVG comme l'unifilaire, avec un léger relief pour « faire tableau » ; pas de vraie 3D. Rien n'est saisi deux fois : les appareils viennent des différentiels, des circuits et des appareils de branche existants ; seuls la taille du coffret (facultative) et d'éventuels sauts de rangée sont neufs, et ils n'existent que pour cette vue.
+</div>
+
+<h2>1. Ce qui est déjà décidé (et que la vue doit respecter)</h2>
+<ul>
+  <li><strong>Un seul modèle</strong> (<code>AGENTS.md</code>, règle 1). La vue est une troisième lecture du même document, comme l'unifilaire et le plan. Un appareil n'est jamais créé « dans le tableau » à part : un disjoncteur <em>est</em> le circuit, un différentiel <em>est</em> le <code>Differential</code>.</li>
+  <li><strong>Toute mutation passe par une commande</strong> du cœur. Réordonner sur le rail réutilise les commandes existantes (<code>MoveCircuit</code>, <code>MoveDifferential</code>), annulables.</li>
+  <li><strong>Mise en page par le cœur.</strong> Le schéma est composé par <code>crates/core-model/src/layout.rs</code> et dessiné tel quel à l'écran, dans le PDF et la miniature. Une nouvelle vue suit le même chemin.</li>
+  <li><strong>Vue par écran</strong> (<code>docs/adr/0015-vue-par-ecran.md</code>) : la scène du tableau n'est calculée et envoyée que quand l'onglet est affiché.</li>
+  <li><strong>Tableaux et sous-tableaux</strong> (<code>docs/adr/0010-tableaux.md</code>) : un tableau principal, des sous-tableaux alimentés par un circuit d'un autre tableau, trois niveaux au plus, dix tableaux au plus.</li>
+  <li><strong>Vocabulaire</strong> (<code>docs/04-ux.md</code>) : le mot « Tableau » a été volontairement évité pour la liste des circuits <em>parce qu'il</em> désigne le tableau électrique. Ici c'est exactement ce qu'on montre : l'onglet peut s'appeler « Tableau ».</li>
+</ul>
+
+<h2>2. Ce que la vue montrerait</h2>
+
+<figure>
+<svg viewBox="0 0 860 470" width="100%" role="img" aria-label="Esquisse : un tableau principal de trois rangées de 13 modules, le compteur à gauche, un sous-tableau à droite">
+  <defs>
+    <linearGradient id="dev" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#e9e9e4"/></linearGradient>
+    <linearGradient id="box" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f3f3f0"/><stop offset="1" stop-color="#dcdcd6"/></linearGradient>
+    <pattern id="spare" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" stroke="#c9c9c2" stroke-width="2"/></pattern>
+  </defs>
+  <!-- compteur, hors du coffret -->
+  <rect x="14" y="40" width="96" height="120" rx="6" fill="#fff" stroke="#9a9a93"/>
+  <rect x="28" y="56" width="68" height="26" rx="3" fill="#eef0f2" stroke="#9a9a93"/>
+  <text x="62" y="74" font-size="12" text-anchor="middle" fill="#3b3f48">kWh</text>
+  <text x="62" y="104" font-size="11" text-anchor="middle" fill="#3b3f48">Compteur</text>
+  <text x="62" y="120" font-size="10" text-anchor="middle" fill="#6b707b">2P-40A</text>
+  <path d="M62 160 V 200 H 150 V 96 H 168" fill="none" stroke="#3b3f48" stroke-width="2.2"/>
+  <text x="70" y="216" font-size="10" fill="#6b707b">XVB 2X10 Cca</text>
+  <!-- coffret principal -->
+  <rect x="160" y="22" width="476" height="404" rx="12" fill="url(#box)" stroke="#8d8d86"/>
+  <rect x="172" y="34" width="452" height="380" rx="8" fill="#fbfbf9" stroke="#c4c4bd"/>
+  <text x="182" y="54" font-size="13" font-weight="600" fill="#0c0d10">Tableau principal</text>
+  <text x="614" y="54" font-size="11" text-anchor="end" fill="#6b707b">3 × 13 modules · 31 utilisés · 8 libres (21 %)</text>
+  <!-- rangée 1 -->
+  <rect x="182" y="70" width="432" height="8" fill="#b9b9b2"/>
+  <g font-size="9" text-anchor="middle" fill="#0c0d10">
+    <rect x="186" y="64" width="64" height="86" rx="4" fill="url(#dev)" stroke="#7d7d76"/><text x="218" y="100">Δ 300 mA</text><text x="218" y="112">40 A · 2P</text><text x="218" y="140" fill="#6b707b">général</text>
+    <rect x="252" y="64" width="64" height="86" rx="4" fill="url(#dev)" stroke="#7d7d76"/><text x="284" y="100">Δ 30 mA</text><text x="284" y="112">40 A · A</text>
+    <rect x="318" y="64" width="31" height="86" rx="4" fill="url(#dev)" stroke="#7d7d76"/><text x="333" y="100" font-weight="600">A</text><text x="333" y="112">C20</text>
+    <rect x="351" y="64" width="31" height="86" rx="4" fill="url(#dev)" stroke="#7d7d76"/><text x="366" y="100" font-weight="600">B</text><text x="366" y="112">C20</text>
+    <rect x="384" y="64" width="31" height="86" rx="4" fill="url(#dev)" stroke="#7d7d76"/><text x="399" y="100" font-weight="600">C</text><text x="399" y="112">C16</text>
+    <rect x="417" y="64" width="31" height="86" rx="4" fill="url(#dev)" stroke="#7d7d76"/><text x="432" y="100" font-weight="600">D</text><text x="432" y="112">C16</text>
+    <rect x="450" y="64" width="31" height="86" rx="4" fill="url(#dev)" stroke="#7d7d76"/><text x="465" y="100" font-weight="600">E</text><text x="465" y="112">C20</text>
+    <rect x="483" y="64" width="31" height="86" rx="4" fill="#eef4ff" stroke="#2b3bff" stroke-width="1.6"/><text x="498" y="100" font-weight="600">F</text><text x="498" y="112">C20</text>
+    <rect x="516" y="64" width="64" height="86" rx="4" fill="url(#dev)" stroke="#7d7d76"/><text x="548" y="100">Parafoudre</text><text x="548" y="112">2P</text>
+  </g>
+  <rect x="582" y="64" width="30" height="86" rx="4" fill="url(#spare)" stroke="#c9c9c2" stroke-dasharray="3 3"/>
+  <!-- peigne sous le 30 mA -->
+  <path d="M260 156 H 512" stroke="#c8321f" stroke-width="2" opacity=".55"/>
+  <!-- câbles sortants rangée 1 -->
+  <g stroke="#6b707b" stroke-width="1.4"><path d="M333 64 V 44"/><path d="M366 64 V 44"/><path d="M399 64 V 44"/><path d="M432 64 V 44"/><path d="M465 64 V 44"/><path d="M498 64 V 44"/></g>
+  <!-- rangée 2 -->
+  <rect x="182" y="190" width="432" height="8" fill="#b9b9b2"/>
+  <g font-size="9" text-anchor="middle" fill="#0c0d10">
+    <rect x="186" y="184" width="64" height="86" rx="4" fill="url(#dev)" stroke="#7d7d76"/><text x="218" y="220">Δ 30 mA</text><text x="218" y="232">40 A · A</text>
+    <rect x="252" y="184" width="31" height="86" rx="4" fill="url(#dev)" stroke="#7d7d76"/><text x="267" y="220" font-weight="600">G</text><text x="267" y="232">C16</text>
+    <rect x="285" y="184" width="31" height="86" rx="4" fill="url(#dev)" stroke="#7d7d76"/><text x="300" y="220" font-weight="600">H</text><text x="300" y="232">C16</text>
+    <rect x="318" y="184" width="31" height="86" rx="4" fill="url(#dev)" stroke="#7d7d76"/><text x="333" y="216">TLR</text><text x="333" y="228" fill="#6b707b">H</text>
+    <rect x="351" y="184" width="31" height="86" rx="4" fill="url(#dev)" stroke="#7d7d76"/><text x="366" y="220" font-weight="600">I</text><text x="366" y="232">C20</text>
+    <rect x="384" y="184" width="64" height="86" rx="4" fill="url(#dev)" stroke="#7d7d76"/><text x="416" y="214" font-weight="600">J</text><text x="416" y="226">C32 · 2P</text><text x="416" y="238" fill="#6b707b">→ Garage</text>
+  </g>
+  <rect x="450" y="184" width="162" height="86" rx="4" fill="url(#spare)" stroke="#c9c9c2" stroke-dasharray="3 3"/>
+  <text x="531" y="231" font-size="10" text-anchor="middle" fill="#6b707b">5 modules libres</text>
+  <!-- rangée 3 : terre -->
+  <rect x="182" y="310" width="432" height="8" fill="#b9b9b2"/>
+  <rect x="186" y="304" width="160" height="30" rx="4" fill="#e7f1e2" stroke="#5c8a4a"/>
+  <text x="266" y="323" font-size="10" text-anchor="middle" fill="#2f5a21">Bornier de terre · 12 bornes</text>
+  <rect x="350" y="304" width="31" height="60" rx="4" fill="url(#dev)" stroke="#7d7d76"/><text x="365" y="334" font-size="9" text-anchor="middle">⏚</text>
+  <text x="392" y="330" font-size="10" fill="#6b707b">sectionneur de terre</text>
+  <rect x="182" y="372" width="432" height="30" rx="4" fill="url(#spare)" stroke="#c9c9c2" stroke-dasharray="3 3"/>
+  <!-- câble vers sous-tableau -->
+  <path d="M416 270 V 446 H 690 V 344" fill="none" stroke="#3b3f48" stroke-width="2"/>
+  <text x="560" y="460" font-size="10" fill="#6b707b">J · XVB 3G6</text>
+  <!-- sous-tableau -->
+  <rect x="664" y="150" width="182" height="194" rx="10" fill="url(#box)" stroke="#8d8d86"/>
+  <rect x="674" y="160" width="162" height="174" rx="7" fill="#fbfbf9" stroke="#c4c4bd"/>
+  <text x="684" y="180" font-size="12" font-weight="600">Garage</text>
+  <text x="826" y="180" font-size="10" text-anchor="end" fill="#6b707b">1 × 8 · 3 libres</text>
+  <rect x="680" y="204" width="150" height="7" fill="#b9b9b2"/>
+  <g font-size="9" text-anchor="middle">
+    <rect x="684" y="198" width="27" height="78" rx="4" fill="url(#dev)" stroke="#7d7d76"/><text x="697" y="232" font-weight="600">K</text><text x="697" y="244">C16</text>
+    <rect x="713" y="198" width="27" height="78" rx="4" fill="url(#dev)" stroke="#7d7d76"/><text x="726" y="232" font-weight="600">L</text><text x="726" y="244">C20</text>
+    <rect x="742" y="198" width="27" height="78" rx="4" fill="url(#dev)" stroke="#7d7d76"/><text x="755" y="226" font-weight="600">M</text><text x="755" y="238">C16</text><text x="755" y="250">Δ30</text>
+  </g>
+  <rect x="771" y="198" width="57" height="78" rx="4" fill="url(#spare)" stroke="#c9c9c2" stroke-dasharray="3 3"/>
+</svg>
+<figcaption>Esquisse de principe, valeurs inventées. Un module = une case ; les cases hachurées sont la réserve ; F est le circuit choisi (même sélection que sur le schéma). Le compteur est hors du coffret ; le départ J mène au sous-tableau « Garage ». Ce n'est pas un écran : la forme sera revue avec <code>concepteur-ux</code> et <code>rendu-export</code>.</figcaption>
+</figure>
+
+<h3>Ce qu'on y lit</h3>
+<table>
+  <tr><th>Élément</th><th>D'où il vient dans le modèle</th><th>Largeur habituelle (modules de 17,5 mm)</th></tr>
+  <tr><td>Différentiel en tête et différentiels 30 mA</td><td><code>Differential</code> (sensibilité, type, calibre, <code>board</code>, <code>parent</code>)</td><td>2 en 2 pôles, 4 en 4 pôles ; pôles d'après <code>Network::poles</code></td></tr>
+  <tr><td>Disjoncteur d'un circuit</td><td><code>Circuit</code> (courbe, calibre, <code>three_phase</code>, pouvoir de coupure)</td><td>1 (1P+N compact) ou 2 ; 3 ou 4 en triphasé</td></tr>
+  <tr><td>Disjoncteur différentiel</td><td><code>Circuit.rcd</code></td><td>1 à 2 en 1P+N, 4 et plus en triphasé</td></tr>
+  <tr><td>Départ d'un sous-tableau</td><td><code>Board.feed</code> : le circuit qui alimente</td><td>comme un disjoncteur, avec « → nom du sous-tableau »</td></tr>
+  <tr><td>Parafoudre</td><td><code>Document.surge</code> (tableau principal)</td><td>2 en monophasé, 4 en triphasé</td></tr>
+  <tr><td>Télérupteur, minuterie, contacteur, interrupteur horaire, relais, interrupteur crépusculaire, délesteur</td><td><code>Branch.device</code> (clé de <code>catalog::DEVICES</code>)</td><td>1 à 2 selon l'appareil, posé juste après le disjoncteur de son circuit</td></tr>
+  <tr><td>Bornier de terre, sectionneur de terre</td><td>toujours là (dessinés aujourd'hui sur l'unifilaire, ADR 0010)</td><td>bornier hors rail ou sur rail ; nombre de bornes = circuits + arrivée</td></tr>
+  <tr><td>Compteur, disjoncteur de branchement, câble d'arrivée</td><td><code>Document.supply</code></td><td>hors du coffret (partie du gestionnaire de réseau) ; dessinés à côté</td></tr>
+  <tr><td>Câbles qui sortent</td><td>câble de chaque circuit (<code>layout::cable_text</code>)</td><td>un trait par disjoncteur, avec la lettre ; le texte du câble au survol ou dans la nomenclature</td></tr>
+  <tr><td>Sous-tableaux</td><td><code>Document.boards</code>, ordre de <code>ordered_boards</code></td><td>un coffret par tableau, relié au départ qui l'alimente</td></tr>
+</table>
+<p>Les largeurs ci-dessus sont des valeurs d'usage du marché, pas du RGIE : elles diffèrent selon le fabricant (un disjoncteur 1P+N fait 1 ou 2 modules). C'est la question 2 du § 9.</p>
+
+<h2>3. Ce que le modèle contient déjà, et ce qui manque</h2>
+
+<h3>Déjà là — la vue se calcule sans rien saisir de plus</h3>
+<ul>
+  <li>La liste et l'ordre des appareils de chaque tableau : têtes, différentiels dessous, circuits dans l'ordre du schéma (<code>ordered_circuits</code>), appareils de branche, parafoudre, départs.</li>
+  <li>Les pôles : réseau (<code>Network::poles</code>) et <code>Circuit.three_phase</code>.</li>
+  <li>Les lettres, les calibres, les sensibilités, l'unité mA / A (<code>Meta::milliamps</code>, format 21).</li>
+  <li>Les câbles et leur texte, l'arrivée, le compteur.</li>
+</ul>
+
+<h3>Manque — à ajouter, sans rien dupliquer</h3>
+<table>
+  <tr><th>Donnée</th><th>Proposition</th><th>Stockée ?</th></tr>
+  <tr><td>Largeur en modules par appareil</td><td>Table constante dans le cœur, à côté de <code>catalog::DEVICES</code> (« 1P+N : 1 module », etc.). Une propriété du <em>genre</em> d'appareil, pas du projet.</td><td>Non : constante du catalogue. Un réglage global « disjoncteurs 1P+N en 1 ou 2 modules » pourrait aller dans les réglages de l'appareil (voir question 2).</td></tr>
+  <tr><td>Ordre sur le rail</td><td>Celui du schéma, déjà stocké. Réordonner dans la vue <em>est</em> réordonner le schéma (mêmes commandes).</td><td>Non : aucun second ordre. C'est la condition pour rester sur « un seul modèle ».</td></tr>
+  <tr><td>Rangées</td><td>Calculées : on remplit une rangée, on passe à la suivante sans couper un groupe « différentiel + ses circuits » s'il tient sur une rangée neuve (à confirmer avec l'utilisateur). En étape 3 seulement : un « saut de rangée » forcé avant un appareil.</td><td>Étape 3 : une liste d'identifiants « commence une rangée » sur le <code>Board</code>.</td></tr>
+  <tr><td>Taille du coffret</td><td>Proposée par le cœur (plus petit coffret courant qui tient avec la réserve). L'électricien peut la fixer (« 4 rangées de 13 »).</td><td>Oui, facultatif : <code>Board.enclosure</code>, absent = automatique. Format de fichier + 1, migration triviale.</td></tr>
+  <tr><td>Réserve</td><td>Un pourcentage d'usage proposé (voir § 4), réglable.</td><td>Oui, facultatif, par projet ou par tableau (question 3).</td></tr>
+  <tr><td>Bornier de terre</td><td>Nombre de bornes calculé (circuits + arrivée + liaisons).</td><td>Non.</td></tr>
+</table>
+<p>Seuls la taille du coffret, la réserve et les sauts de rangée seraient neufs, et aucune autre vue ne les lit : rien n'est dupliqué. Le contrat (<code>Command</code>, <code>View</code>) change ; <code>ui/src/lib/types.ts</code> suit dans le même changement (<code>AGENTS.md</code>).</p>
+
+<h2>4. Pourquoi c'est utile à l'électricien</h2>
+<ul>
+  <li><strong>La place prise</strong> : « 31 modules sur 39 » se lit sans compter.</li>
+  <li><strong>Le coffret à commander</strong> : nombre de rangées et de modules, proposé automatiquement.</li>
+  <li><strong>La réserve</strong> : visible (cases hachurées) et chiffrée ; un avertissement doux si elle tombe sous le seuil choisi.</li>
+  <li><strong>La liste de matériel</strong> : la vue rend évident ce que la nomenclature (prévue depuis l'ADR 0011, « lot 8b ») doit compter — appareils par genre, pôles et calibre, bornes, coffret, peignes. Les deux partagent le même calcul.</li>
+  <li><strong>Un contrôle visuel</strong> : un circuit oublié sous le mauvais différentiel se voit sur le rail comme sur le schéma, avec un autre regard.</li>
+</ul>
+
+<h3>Ce que le RGIE dit, et ne dit pas</h3>
+<div id="rgie" class="box">
+  <p>Avis de l'agent <code>expert-rgie</code> du 13 décembre 2026, sur le Livre 1 version 07 (pages 65-66, 166-167, 174-179 et 220-235 relues). Il n'a modifié aucun fichier. Statuts : ✅ vérifié dans le texte, ❓ à vérifier, « hors Livre 1 ».</p>
+  <p><strong>En bref :</strong> le Livre 1 parle peu de la face avant. Il n'impose ni réserve de place, ni ordre sur le rail, ni sens d'alimentation, ni hauteur chiffrée. La vue est donc une <em>aide de produit</em>, sans valeur réglementaire.</p>
+  <table>
+    <tr><th>Sujet</th><th>Ce que dit le texte</th><th>Statut</th></tr>
+    <tr><td>Réserve de place</td><td>Rien dans 5.3.5.1. L'usage (20 à 30 % de modules libres, une rangée libre) vient selon l'expert de la norme produit des coffrets et des installateurs, sans source officielle lue. <strong>Ne rien coder</strong> : afficher le remplissage comme information.</td><td><span class="tag warn">❓ hors Livre 1</span></td></tr>
+    <tr><td>Repérage</td><td>Dispositifs de commande, de protection et de sectionnement repérés de façon claire, visible et indélébile ; circuits en amont de l'interrupteur général repérés comme tels (3.1.3.1, p. 65-66). Chaque tableau a un repère individuel et sa tension indiquée (3.1.3.3 a, p. 66). Aucun format imposé : une planche d'étiquettes est une aide utile.</td><td><span class="tag ok">✅</span></td></tr>
+    <tr><td>Enveloppe</td><td>Domestique : tableau de classe I ou II, avec paroi arrière et porte, en matière incombustible et non hygroscopique (5.3.5.1 a, p. 166).</td><td><span class="tag ok">✅</span></td></tr>
+    <tr><td>Accessibilité</td><td>Facilement accessible sans moyens spéciaux (5.3.5.1 c, p. 166). Ni hauteur, ni dégagement chiffré.</td><td><span class="tag ok">✅</span></td></tr>
+    <tr><td>Salle de bain</td><td>Tableau interdit dans les volumes 0, 1 et 2 (7.1.5.2 a, p. 233) ; différentiels des circuits de la salle de bain hors du local (7.1.4.3, p. 232).</td><td><span class="tag ok">✅</span></td></tr>
+    <tr><td>Tarifs différents</td><td>Appareils de circuits à tarifs différents sur des panneaux distincts, écartés de 10 cm au moins, ou dans des tableaux distincts, sauf accord du gestionnaire de réseau (5.3.5.1 c, p. 167). Sens de « panneau » (rangée ? plaque ?) à demander à un organisme agréé.</td><td><span class="tag ok">✅</span> texte, <span class="tag warn">❓</span> sens</td></tr>
+    <tr><td>Interrupteur-sectionneur général</td><td>Sur le tableau principal, tous les conducteurs de ligne, 40 A au moins en domestique ; peut être assuré par l'appareil du gestionnaire de réseau (5.3.5.1 b, p. 166). Que le différentiel général tienne ce rôle n'est pas écrit.</td><td><span class="tag ok">✅</span> / <span class="tag warn">❓</span></td></tr>
+    <tr><td>Terre</td><td>Symbole du sectionneur de terre ✅ (tableau 2.23 B) ; règle de son emplacement non trouvée ; borne principale de terre dans les figures 5.32-5.33, mais aucune exigence de bornier dans le tableau.</td><td><span class="tag warn">❓</span></td></tr>
+    <tr><td>Ordre sur le rail, peignes, IP / IK</td><td>Rien dans les passages lus : règles de l'art et notices des fabricants. Seul l'ordre électrique (différentiel en amont de ses circuits) compte, déjà codé. IP / IK : chapitre 5.1 non lu.</td><td><span class="tag warn">❓</span></td></tr>
+  </table>
+  <p><strong>Règles qu'on pourrait coder plus tard</strong> (chacune avec son article, dans un lot à part avec <code>expert-rgie</code>, pas dans cette vue) :</p>
+  <ul>
+    <li>Tableau dans les volumes 0, 1 ou 2 (7.1.5.2 a), et tableau d'une salle de bain qui porte le 30 mA de ses circuits (7.1.4.3) : à corriger. Possible seulement si le plan sait qu'un tableau est dans une salle de bain ou un volume ; aujourd'hui les zones du plan ne comptent dans aucune règle (ADR 0031) : décision de produit.</li>
+    <li>Interrupteur-sectionneur général absent ou sous 40 A, sans mention « assuré par le gestionnaire » (5.3.5.1 b) : à vérifier, jamais à corriger.</li>
+    <li>Tension du tableau non indiquée (3.1.3.3 a) : simple conseil, puisque le texte vise l'étiquette du tableau réel.</li>
+    <li>Circuits à tarifs différents mêlés (5.3.5.1 c) : il faudrait que le modèle connaisse le tarif d'un circuit.</li>
+  </ul>
+  <p><strong>À ne pas coder, faute de texte</strong> : réserve, nombre de rangées, taille du coffret, ordre des appareils, alimentation par le haut ou par peigne, hauteur, dégagement, IP / IK, présence d'un parafoudre, place du bornier. Ce sont des aides, présentées comme telles (« usage », « à titre indicatif »).</p>
+  <p>L'expert propose aussi des ajouts à <code>docs/01-domaine-rgie.md</code> (portée de lecture du 13 décembre 2026, 5.3.5.1 a et c, une sous-section « Vue Tableau ») ; ils ne sont <em>pas</em> faits, cette note ne touche que <code>docs/propositions/</code>. Incertitudes restantes : chapitre 5.1, règle du sectionneur de terre individuel, Partie 8, comparaison FR / NL de ces passages ; l'organisme agréé décide.</p>
+</div>
+
+<h2>5. Choix de rendu : vraie 3D ou vue de face calculée</h2>
+<table>
+  <tr><th></th><th>Vraie 3D (WebGL, par ex. three.js)</th><th>Vue de face SVG calculée par le cœur</th></tr>
+  <tr><td>Poids</td><td>Une bibliothèque 3D pèse de l'ordre de 120 à 180 Ko compressés (ordre de grandeur, non mesuré ici), plus des modèles d'appareils. L'interface fait aujourd'hui environ 141 Ko compressés (<code>ui/dist</code> du 13 décembre 2026) pour un budget de 300 Ko (<code>docs/adr/0002-cible-web.md</code>) : on approcherait du plafond pour un seul onglet.</td><td>Quelques fonctions de mise en page dans le cœur, aucune dépendance. Le module WebAssembly (environ 530 Ko compressés le 13 décembre 2026, budget 1,5 Mo) grossit de quelques kilo-octets.</td></tr>
+  <tr><td>Dépendance</td><td>Nouvelle dépendance à justifier (règle 7 de <code>AGENTS.md</code>), mises à jour à suivre.</td><td>Aucune.</td></tr>
+  <tr><td>Dossier PDF</td><td>Le PDF est vectoriel et écrit par le cœur (<code>docs/adr/0004-pdf-vectoriel.md</code>) : il faudrait refaire une vue 2D pour l'imprimer. Deux dessins à maintenir.</td><td>Le même dessin sert à l'écran, au PDF et à la miniature, comme l'unifilaire.</td></tr>
+  <tr><td>Systèmes</td><td>WebGL dans WebKitGTK sous Linux est le point fragile déjà noté dans <code>docs/03-architecture.md</code>.</td><td>SVG, déjà éprouvé sur les trois systèmes.</td></tr>
+  <tr><td>Utilisateurs</td><td>Tourner une caméra au pavé tactile contredit « on décrit, on ne dessine pas » et « utilisable sans clavier ni clic droit » (<code>docs/04-ux.md</code>). La 3D cache des appareils derrière d'autres.</td><td>Une face avant, comme le tableau qu'on a devant soi : tout se voit, tout se clique.</td></tr>
+  <tr><td>Tests</td><td>Difficiles à automatiser.</td><td>Tests du cœur sur la scène, comme <code>layout.rs</code>.</td></tr>
+  <tr><td>« Effet waouh »</td><td>Fort.</td><td>Moyen ; un léger relief (dégradé sur les appareils, épaisseur du coffret, ombre) donne l'air d'un vrai tableau sans 3D.</td></tr>
+</table>
+<div class="box reco"><strong>Recommandation :</strong> vue de face en SVG, composée par un nouveau module du cœur (par exemple <code>board_view.rs</code>, à côté de <code>layout.rs</code>), avec les mêmes primitives de scène (traits, textes, cibles de clic). La 3D est écartée : elle coûte le budget de l'interface, une dépendance et un second dessin pour le PDF, pour un gain d'aspect. On pourra revenir sur un aperçu 3D plus tard si un besoin réel apparaît (présentation au client), sans toucher au calcul.</div>
+
+<h2>6. Interactions</h2>
+<ul>
+  <li><strong>Sélection croisée</strong> : choisir un disjoncteur choisit son circuit ; le circuit reste choisi en passant au schéma, à la liste ou au plan (comme aujourd'hui entre Schéma et Liste). Le volet du circuit s'ouvre comme sur le schéma. Un différentiel choisit le différentiel ; le compteur ouvre la fiche du compteur ; un coffret ouvre la fiche du tableau (taille, réserve).</li>
+  <li><strong>Glisser pour réordonner</strong> (étape 2) : un disjoncteur glissé sur le rail déplace le circuit (<code>MoveCircuit</code>), avec les repères d'insertion du cœur comme sur le schéma ; un différentiel glissé emmène ses circuits (<code>MoveDifferential</code>). Les lettres se recalculent : le message « Déplacé : C2 s'appelle maintenant C1 » existe déjà. Pas de changement de tableau par glisser, comme sur le schéma (ADR 0010).</li>
+  <li><strong>Équivalents au clic</strong> : « ↑ Monter / ↓ Descendre » du volet, déjà là (principe 8 de <code>docs/04-ux.md</code>).</li>
+  <li><strong>Constats</strong> : un appareil concerné par une vérification porte la même pastille que sur le schéma.</li>
+  <li><strong>Pas d'ajout depuis cette vue</strong> au début : ajouter un circuit se fait sur le schéma, qui sait où le brancher. À reconsidérer après essai.</li>
+  <li><strong>Accessibilité</strong> : chaque appareil est une cible de 40 px au moins à 100 %, atteignable au clavier dans l'ordre du rail, avec une phrase pour le lecteur d'écran (« Disjoncteur du circuit F, C20, 1 module, sous le différentiel 30 mA »).</li>
+</ul>
+
+<h2>7. Export dans le dossier PDF</h2>
+<ul>
+  <li>Une feuille « Tableau » par tableau, ou une feuille pour tous s'ils tiennent, après l'unifilaire, avec le cartouche habituel (<code>dossier.rs</code>, <code>pdf.rs</code>).</li>
+  <li>Facultative, cochée ou non dans l'étape Dossier (question 4) : elle n'est pas exigée par le RGIE (§ 4) et ne doit pas alourdir le dossier remis à l'organisme de contrôle sans que l'électricien le veuille.</li>
+  <li>Le même calcul peut produire, plus tard, une planche d'étiquettes de repérage à coller sous les appareils (lettre + nom du circuit), avec le nom et la tension du tableau : le repérage est exigé (3.1.3.1, 3.1.3.3 a), sa forme est libre (§ 4).</li>
+</ul>
+
+<h2>8. Découpage en étapes livrables</h2>
+<table>
+  <tr><th>Étape</th><th>Contenu</th><th>Terminé quand</th></tr>
+  <tr><td>1. Lecture seule</td><td>Table des largeurs dans le cœur ; scène du tableau calculée (rangées automatiques, coffret proposé, réserve chiffrée) ; onglet « Tableau » ; sélection croisée au clic ; envoyée seulement sur cet onglet (ADR 0015).</td><td>Le projet de référence (3 tableaux, 40 circuits) s'affiche, chaque appareil cliquable ouvre son circuit ; tests du cœur sur les largeurs et le remplissage ; mesures dans les budgets.</td></tr>
+  <tr><td>2. Glisser et réordonner</td><td>Glisser un disjoncteur ou un différentiel, avec les commandes existantes et les repères du cœur.</td><td>Un déplacement dans la vue Tableau donne le même document qu'un déplacement sur le schéma ; annulable.</td></tr>
+  <tr><td>3. Coffret et réserve réglables</td><td><code>Board.enclosure</code>, réserve, sauts de rangée ; format de fichier + 1 et migration ; avertissement de réserve faible (conseil sans article).</td><td>Un fichier de l'ancien format s'ouvre tel quel ; aller-retour par le fichier ; le volet du tableau règle la taille.</td></tr>
+  <tr><td>4. Dossier</td><td>Feuille « Tableau » facultative dans le PDF ; éventuellement étiquettes.</td><td>PDF identique sur les trois systèmes, ouvert et relu en image.</td></tr>
+  <tr><td>5. Nomenclature (lien)</td><td>La liste de matériel du lot 8b réutilise le même comptage (appareils, bornes, coffret).</td><td>Les quantités de la vue et de la nomenclature ne peuvent pas diverger (un seul calcul).</td></tr>
+</table>
+
+<h2>9. Questions à poser à l'utilisateur</h2>
+<ol class="q">
+  <li><strong>Vue de face SVG plutôt que vraie 3D ?</strong> <em>Réponse proposée :</em> oui, vue de face avec un léger relief ; la 3D est écartée pour le poids, le PDF et la prise en main. <span class="tag no">bloquante</span></li>
+  <li><strong>Largeurs des appareils : une table fixe, ou un choix « compact / standard » ?</strong> <em>Réponse proposée :</em> une table fixe d'usage (1P+N = 1 module, 2P = 2, 4P = 4…), plus un seul réglage global « disjoncteurs 1P+N en 2 modules » ; pas de catalogue par fabricant. <span class="tag no">bloquante</span></li>
+  <li><strong>Réserve : quel seuil, et faut-il prévenir ?</strong> <em>Réponse proposée :</em> 20 % proposés par défaut, réglables, affichés en chiffre ; un simple conseil, sans article, si on descend dessous (le seuil ne vient pas du Livre 1, voir § 4). <span class="tag warn">non bloquante</span></li>
+  <li><strong>La feuille « Tableau » va-t-elle dans le dossier PDF ?</strong> <em>Réponse proposée :</em> oui, mais facultative et décochée par défaut, pour ne pas alourdir le dossier de contrôle. <span class="tag warn">non bloquante</span></li>
+  <li><strong>Rangées : couper un groupe « différentiel + ses circuits » entre deux rangées ?</strong> <em>Réponse proposée :</em> non tant qu'il tient sur une rangée neuve ; sinon on coupe et on dessine le peigne sur les deux rangées. Les sauts de rangée forcés viennent à l'étape 3. <span class="tag warn">non bloquante</span></li>
+</ol>
+<p><strong>Réponse de l'utilisateur (13 décembre 2026)</strong> : les cinq réponses proposées sont acceptées. Le réglage global « 1P+N en 2 modules » vient avec le coffret réglable (étape 3), pour ne pas changer le format de fichier à l'étape 1.</p>
+<p><strong>Hypothèses retenues</strong> : l'onglet s'appelle « Tableau » ; le compteur est dessiné hors du coffret ; un appareil de branche (télérupteur…) suit immédiatement le disjoncteur de son circuit ; un tableau par coffret ; pas d'ajout de circuit depuis cette vue.</p>
+
+<h2>10. Risques</h2>
+<ul>
+  <li><strong>Fausse précision</strong> : un coffret « proposé » qui ne correspond à aucun produit réel, ou des largeurs fausses pour la marque de l'électricien. Parade : chiffres arrondis à l'usage, coffret réglable, mention « à titre indicatif ».</li>
+  <li><strong>Glissement vers un second modèle</strong> : la tentation de stocker un ordre de rail à part. Parade : règle écrite dans l'ADR — l'ordre du rail <em>est</em> l'ordre du schéma.</li>
+  <li><strong>Lecture réglementaire abusive</strong> : faire croire qu'une réserve ou un ordre est exigé par le RGIE. Parade : aucun constat sans article, règle 4 de <code>AGENTS.md</code> ; les conseils sont marqués « usage ».</li>
+  <li><strong>Performance</strong> : une scène de plus à calculer. Parade : calculée seulement sur l'onglet (ADR 0015) ; mesurée sur le projet de référence avant fusion.</li>
+  <li><strong>Inspiration trop proche</strong> d'un logiciel concurrent : dessin propre à Unifil, relu par <code>concepteur-ux</code>.</li>
+  <li><strong>Charge de maintenance</strong> : chaque nouvel appareil du catalogue doit recevoir sa largeur. Parade : un test du cœur qui échoue si une clé de <code>catalog::DEVICES</code> n'a pas de largeur.</li>
+</ul>
+
+<h2>11. Critères d'acceptation (étape 1)</h2>
+<ul>
+  <li>Un troisième onglet « Tableau » apparaît à côté de « Schéma » et « Liste des circuits » ; le choix est gardé sur l'appareil comme les deux autres.</li>
+  <li>Chaque tableau du projet est dessiné : appareils dans l'ordre du schéma, largeur en modules, rangées, réserve chiffrée (« 31 modules utilisés sur 39, 8 libres »), coffret proposé.</li>
+  <li>Le compteur, le câble d'arrivée et les départs vers les sous-tableaux sont dessinés ; chaque disjoncteur montre sa lettre et son calibre.</li>
+  <li>Cliquer un appareil choisit le circuit (ou le différentiel) ; il reste choisi sur le schéma, la liste et le plan.</li>
+  <li>Aucune donnée nouvelle dans le fichier à l'étape 1 ; un projet existant s'ouvre et s'affiche sans rien saisir.</li>
+  <li>Tous les textes passent par l'i18n (FR, NL, DE).</li>
+  <li>Tests du cœur : largeurs par genre, remplissage des rangées, compte de la réserve, triphasé, sous-tableaux, catalogue complet.</li>
+  <li><code>pnpm test</code>, <code>pnpm build:web</code>, <code>cargo build -p unifil-desktop</code> passent ; module WebAssembly et JavaScript de l'interface dans leurs budgets ; temps d'un clic sur l'onglet mesuré sur le projet de référence.</li>
+  <li>Vérifié à l'écran sur le web ; ce qui ne l'est pas (desktop, Windows, Linux) est écrit comme tel.</li>
+</ul>
+
+<h2>12. Zones touchées</h2>
+<p>Cœur : nouveau module de mise en page du tableau, <code>catalog.rs</code> (largeurs), <code>engine.rs</code> (écran annoncé), plus tard <code>model.rs</code>, <code>command.rs</code>, <code>file.rs</code>, <code>migrate.rs</code>, <code>dossier.rs</code>, <code>pdf.rs</code>. Interface : <code>Project.svelte</code> / <code>App.svelte</code> (onglet), un nouveau composant de vue, <code>types.ts</code>, <code>i18n*.ts</code>. Documentation : une ADR à la décision, <code>docs/04-ux.md</code>, <code>docs/02-specification-fonctionnelle.md</code>.</p>
+
+</main>
+</body>
+</html>

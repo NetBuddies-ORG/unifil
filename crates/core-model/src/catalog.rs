@@ -162,24 +162,50 @@ pub const CABLES: &[&str] = &["XVB", "EXVB", "XGB", "VOB", "VVB"];
 /// Reaction to fire classes of cables (table 4.6). The real class is the manufacturer's.
 pub const FIRE_CLASSES: &[&str] = &["Aca", "B1ca", "B2ca", "Cca", "Dca", "Eca", "Fca"];
 
-/// How a cable is laid (family C). `below`: marks drawn on the other side of the wire.
+/// How a cable is laid (family C). `below`: marks drawn on the other side of the wire. Whether it runs in a conduit
+/// is a choice of its own (`Circuit::in_conduit`, format 21), offered when `conduit` says how to draw it.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub struct Laying {
     pub key: &'static str,
     pub official: &'static str,
     pub below: bool,
-    /// The cable runs in a conduit (wires such as VOB require it).
-    pub conduit: bool,
+    /// The marks of this laying in a conduit; `None`: never in a conduit (overhead).
+    pub conduit: Option<ConduitMark>,
+}
+
+/// The marks of a laying in a conduit. Only "embedded in a conduit" has a symbol of its own (C8); the others are the
+/// laying's marks with the circle of C4 beside them, a combination of ours explained in the legend (3.1.2.1 a).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct ConduitMark {
+    /// Drawn as `laying_{key}`.
+    pub key: &'static str,
+    /// The symbol of table 2.23, `None` for a combination of ours.
+    pub official: Option<&'static str>,
 }
 
 pub const LAYINGS: &[Laying] = &[
-    Laying { key: "embedded", official: "C6", below: false, conduit: false },
-    Laying { key: "conduit_embedded", official: "C8", below: false, conduit: true },
-    Laying { key: "surface", official: "C7", below: true, conduit: false },
-    Laying { key: "conduit", official: "C4", below: false, conduit: true },
-    Laying { key: "overhead", official: "C3", below: false, conduit: false },
-    Laying { key: "buried", official: "C2", below: false, conduit: false },
+    Laying { key: "embedded", official: "C6", below: false, conduit: Some(ConduitMark { key: "conduit_embedded", official: Some("C8") }) },
+    Laying { key: "surface", official: "C7", below: true, conduit: Some(ConduitMark { key: "conduit_surface", official: None }) },
+    Laying { key: "overhead", official: "C3", below: false, conduit: None },
+    Laying { key: "buried", official: "C2", below: false, conduit: Some(ConduitMark { key: "conduit_buried", official: None }) },
 ];
+
+/// Layings of format 20 and before that carried the conduit, read again as a laying and a conduit (`migrate::to_21`).
+pub const OLD_CONDUIT_LAYINGS: &[(&str, &str)] = &[("conduit_embedded", "embedded"), ("conduit", "surface")];
+
+/// What is drawn on a cable: the key of its marks (`laying_{key}`) and whether they are of table 2.23.
+pub fn laying_marks(laying: &str, in_conduit: bool) -> Option<(&'static str, bool)> {
+    let l = self::laying(laying)?;
+    match l.conduit.filter(|_| in_conduit) {
+        Some(m) => Some((m.key, m.official.is_some())),
+        None => Some((l.key, true)),
+    }
+}
+
+/// A laying, and whether a conduit is possible with it: what a document may hold.
+pub fn laying_ok(laying: &str, in_conduit: bool) -> bool {
+    self::laying(laying).is_some_and(|l| !in_conduit || l.conduit.is_some())
+}
 
 /// What a cable's conduit is made of (format 20), written before the cable ("ICTA - XVB 3G2,5 Cca"). The Livre 1
 /// does not note it (3.1.2.2 a asks only the laying, C4 / C8): an extra piece of information, with no rule. `text`

@@ -129,6 +129,10 @@ fn fixed(key: &str) -> Option<String> {
         "differential" => format!(r#"<path d="M16 4 V10 M16 36 V30 L7 10"/>{}{}"#, dot(7.0, 10.0, 2.6), txt("ΔI", 29.0, 24.0, 11.0)),
         "circuit" => format!(r#"<path d="M16 4 V10 M16 36 V30 L7 10"/>{}{}"#, dot(7.0, 10.0, 2.6), txt("C", 29.0, 24.0, 11.0)),
         // Breaker with a residual current function (table 2.23 D): both marks on one device. Explained in the legend.
+        // Legend entries for writings of ours (advice of the RGIE expert, 13 December 2026): a breaking capacity in
+        // its frame, and a differential's rating and sensitivity after Δ, drawn by the differential's symbol.
+        "breaking_capacity" => format!(r#"<rect x="4" y="13" width="32" height="14"/>{}"#, txt("3000", 20.0, 24.0, 9.0)),
+        "differential_text" | "differential_text_ma" => return fixed("differential"),
         "rcbo" => format!(r#"<path d="M16 4 V10 M16 36 V30 L7 10"/>{}{}{}"#, dot(7.0, 10.0, 2.6), txt("C", 29.0, 17.0, 10.0), txt("ΔI", 29.0, 30.0, 10.0)),
         "data_socket" => r#"<path d="M6 20 H18 M27 10 H18 V30 H27"/>"#.into(),
         // A spot is drawn as a light point (G1); the word "spot" is written by it (`catalog::mention`).
@@ -218,7 +222,11 @@ fn fixed(key: &str) -> Option<String> {
         "laying_embedded" => format!("{}{}", comb(5.0, 15.0), comb(25.0, 15.0)),
         "laying_conduit_embedded" => format!(r#"{}<circle cx="29" cy="18" r="3.2"/>"#, comb(5.0, 15.0)),
         "laying_surface" => format!("{}{}", comb(5.0, 30.0), comb(25.0, 30.0)),
-        "laying_conduit" => r#"<circle cx="20" cy="18" r="3.2"/>"#.into(),
+        // A laying in a conduit with no symbol of its own (format 21): its marks and the circle of C4 beside them,
+        // on their stroke so that the legend shows them as drawn (the stroke lies on the wire in the diagram).
+        // Apparent: the circle on the side of the combs, the cable's text being written on the other one.
+        "laying_conduit_surface" => format!(r#"<path d="M4 26 H36"/>{}<circle cx="29" cy="34" r="3.2"/>"#, comb(5.0, 30.0)),
+        "laying_conduit_buried" => r#"<path d="M4 26 H36 M5 14 H19 M8 17.5 H16 M10.5 21 H13.5"/><circle cx="29" cy="18" r="3.2"/>"#.into(),
         "laying_overhead" => r#"<circle cx="20" cy="26" r="4"/>"#.into(),
         "laying_buried" => r#"<path d="M13 14 H27 M16 17.5 H24 M18.5 21 H21.5"/>"#.into(),
         _ => return None,
@@ -314,10 +322,10 @@ pub fn name(kind: &str, inline: bool, per_box: u8, opts: &str) -> String {
 /// Every drawing the interface needs whatever the document, by `name`; plus `icon:laying` (laying buttons).
 pub fn all() -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
-    let mut keys: Vec<String> = ["meter", "earth", "earth_switch", "contact", "differential", "circuit", "rcbo", "surge_arrester", "board", "control_intermediate", "control_pushbutton"].iter().map(|k| k.to_string()).collect();
+    let mut keys: Vec<String> = ["meter", "earth", "earth_switch", "contact", "differential", "circuit", "rcbo", "surge_arrester", "board", "control_intermediate", "control_pushbutton", "breaking_capacity", "differential_text", "differential_text_ma"].iter().map(|k| k.to_string()).collect();
     keys.extend(catalog::KINDS.iter().map(|k| k.key.to_string()));
     keys.extend(catalog::DEVICES.iter().map(|d| format!("device_{}", d.key)));
-    keys.extend(catalog::LAYINGS.iter().map(|l| format!("laying_{}", l.key)));
+    keys.extend(catalog::LAYINGS.iter().flat_map(|l| [Some(l.key), l.conduit.map(|m| m.key)]).flatten().map(|k| format!("laying_{k}")));
     for key in keys {
         out.insert(key.clone(), upright(&key, 1));
     }
@@ -325,8 +333,8 @@ pub fn all() -> BTreeMap<String, String> {
         out.insert(name("socket", false, per_box, DEFAULT_SOCKET), upright("socket", per_box));
         out.insert(name("socket", true, per_box, DEFAULT_SOCKET), on_diagram("socket", true, per_box, DEFAULT_SOCKET));
     }
-    for l in catalog::LAYINGS {
-        out.insert(format!("icon:{}", l.key), laying_icon(l.key));
+    for key in catalog::LAYINGS.iter().flat_map(|l| [Some(l.key), l.conduit.map(|m| m.key)]).flatten() {
+        out.insert(format!("icon:{key}"), laying_icon(key));
     }
     out
 }
@@ -360,8 +368,8 @@ mod tests {
         for d in catalog::DEVICES {
             assert!(fixed(&format!("device_{}", d.key)).is_some(), "{}", d.key);
         }
-        for l in catalog::LAYINGS {
-            assert!(fixed(&format!("laying_{}", l.key)).is_some(), "{}", l.key);
+        for key in catalog::LAYINGS.iter().flat_map(|l| [Some(l.key), l.conduit.map(|m| m.key)]).flatten() {
+            assert!(fixed(&format!("laying_{key}")).is_some(), "{key}");
         }
     }
 

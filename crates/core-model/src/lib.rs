@@ -4,6 +4,7 @@
 //! It therefore never touches the file system, the network, threads or the system clock:
 //! the shell that embeds it provides those services. See `docs/adr/0002-cible-web.md`.
 
+pub mod board_view;
 pub mod catalog;
 pub mod command;
 pub mod dossier;
@@ -23,6 +24,7 @@ pub mod symbols;
 pub mod templates;
 pub mod thumbnail;
 pub mod trikker;
+pub mod trikker_plan;
 pub mod trikker_read;
 
 pub use command::{Command, CoreError};

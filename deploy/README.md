@@ -109,11 +109,16 @@ Une fois :
 3. Dans le tableau de bord : Workers & Pages → `unifil` → Custom domains → `app-unifil.alexianmoins.be`. Cloudflare crée l'enregistrement DNS et le certificat. Ce nom ne doit pas pointer en même temps vers le VPS.
 4. SSL/TLS → Edge Certificates → « Always Use HTTPS » activé, pour que `http://` redirige vers `https://`.
 
-À chaque version, depuis la racine du dépôt, une fois la CI verte et les changements commités :
+À chaque version : un push sur `main`. Une fois la vérification entièrement verte, le job `deploy-web` de `.github/workflows/ci.yml` envoie la version construite par la CI (`docs/adr/0032-mise-en-ligne-depuis-la-ci.md`). `./deploy/cloudflare.sh` reste pour un envoi depuis le poste de travail.
 
-```bash
-./deploy/cloudflare.sh
-```
+### Mise en ligne depuis GitHub (une fois)
+
+1. **Clé Cloudflare** : My Profile → API Tokens → Create Token → modèle « Custom token », une seule permission : Account → Cloudflare Pages → Edit, limitée à votre compte. Pas d'autre permission.
+2. **Identifiant du compte** : dans le tableau de bord, Workers & Pages, colonne de droite « Account ID ».
+3. **Environnement GitHub** : dans le dépôt, Settings → Environments → New environment → `production`. Deployment branches and tags → « Selected branches and tags » → `main` seulement.
+4. Dans cet environnement, deux secrets : `CLOUDFLARE_API_TOKEN` (la clé) et `CLOUDFLARE_ACCOUNT_ID` (l'identifiant). Jamais dans le code, jamais dans un message.
+
+Sans ces secrets, la vérification reste verte et le job `deploy-web` le signale sans rien envoyer. Après un transfert du dépôt vers un autre compte, vérifier que l'environnement et ses secrets sont toujours là.
 
 Revenir en arrière : Workers & Pages → `unifil` → Deployments → choisir une version précédente → « Rollback ».
 
@@ -132,6 +137,6 @@ Revenir en arrière : Workers & Pages → `unifil` → Deployments → choisir u
 ## Ce qui reste hors de ce guide
 
 - **Installeurs desktop** : construits par `.github/workflows/release.yml` et attachés à une release GitHub en brouillon. Le dépôt étant privé, ces fichiers ne sont pas téléchargeables par le public : où les servir reste à décider. Signature non faite.
-- **Mise en ligne automatique depuis la CI** : elle demanderait une clé SSH en secret GitHub ; à décider dans un ADR.
+- **Mise en ligne automatique sur le VPS** : elle demanderait une clé SSH en secret GitHub. La version web part déjà toute seule sur Cloudflare Pages (`docs/adr/0032-mise-en-ligne-depuis-la-ci.md`).
 - **Journaux d'accès** : Caddy n'en écrit pas avec cette configuration, donc aucune adresse IP de visiteur n'est gardée. En activer crée une donnée personnelle à mentionner sur le site.
 - **Sauvegarde** : rien à sauvegarder sur le serveur, tout se reconstruit depuis le dépôt.

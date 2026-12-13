@@ -477,7 +477,11 @@ fn scene(c: &mut Canvas, scene: &Scene, texts: &Texts) {
     c.fill_color(INK);
     c.caps(0, 0);
     for l in scene.lines.iter().filter(|l| l.class != "ghost") {
-        c.line_width(if l.class == "bus" { 3.0 } else { STROKE });
+        c.line_width(match l.class {
+            "bus" => 3.0,
+            "frame" => 0.8,
+            _ => STROKE,
+        });
         c.move_to(l.x1, l.y1);
         c.line_to(l.x2, l.y2);
         c.op("S");

@@ -1,0 +1,5987 @@
+{
+  "app": "unifil",
+  "format": 21,
+  "document": {
+    "format": 21,
+    "next_id": 542,
+    "meta": {
+      "street": "Rue de la Démo",
+      "house": "2",
+      "postcode": "1000",
+      "city": "Bruxelles",
+      "country": "",
+      "client": "Famille Démo",
+      "client_street": "",
+      "client_house": "",
+      "client_postcode": "",
+      "client_city": "",
+      "client_country": "",
+      "responsible": "",
+      "quality": "",
+      "vat": "",
+      "responsible_street": "",
+      "responsible_house": "",
+      "responsible_postcode": "",
+      "responsible_city": "",
+      "responsible_country": "",
+      "organism": "",
+      "number": "DEMO-001",
+      "version": "",
+      "date": "2026-12-13",
+      "a3": false
+    },
+    "network": "tri400_n",
+    "supply": {
+      "cable": "XVB",
+      "section_x10": 100,
+      "laying": "surface",
+      "in_conduit": true,
+      "meter_a": null,
+      "conductors": 4,
+      "fire_class": "Cca",
+      "street": {
+        "cable": "EXVB",
+        "section_x10": 100,
+        "conductors": 4,
+        "laying": "buried",
+        "in_conduit": true
+      },
+      "meter_breaking_ka_x10": null,
+      "earth_ohm_x10": null
+    },
+    "surge": false,
+    "boards": [
+      {
+        "id": 1,
+        "name": "",
+        "feed": null
+      }
+    ],
+    "differentials": [
+      {
+        "id": 5,
+        "sensitivity_ma": 300,
+        "kind": "A",
+        "rating_a": 40,
+        "parent": null,
+        "board": 1
+      },
+      {
+        "id": 76,
+        "sensitivity_ma": 30,
+        "kind": "A",
+        "rating_a": 40,
+        "parent": 5,
+        "board": 1,
+        "name": "RDC"
+      },
+      {
+        "id": 142,
+        "sensitivity_ma": 30,
+        "kind": "A",
+        "rating_a": 40,
+        "parent": 5,
+        "board": 1
+      },
+      {
+        "id": 218,
+        "sensitivity_ma": 10,
+        "kind": "A",
+        "rating_a": 40,
+        "parent": 5,
+        "board": 1
+      },
+      {
+        "id": 234,
+        "sensitivity_ma": 30,
+        "kind": "A",
+        "rating_a": 40,
+        "parent": 5,
+        "board": 1
+      }
+    ],
+    "circuits": [
+      {
+        "id": 6,
+        "name": "Taque electrique",
+        "differential": 5,
+        "breaker_a": 32,
+        "section_x10": 60,
+        "three_phase": false,
+        "cable": "XVB",
+        "laying": "embedded",
+        "curve": "C",
+        "breaking_ka_x10": 30,
+        "rcd": null,
+        "conductors": null,
+        "protective": true,
+        "fire_class": "Cca",
+        "length_m": null,
+        "branches": [
+          {
+            "id": 8,
+            "items": [
+              {
+                "id": 7,
+                "kind": "junction_box",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
+              {
+                "id": 9,
+                "kind": "cooker",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          }
+        ]
+      },
+      {
+        "id": 10,
+        "name": "Four",
+        "differential": 5,
+        "breaker_a": 20,
+        "section_x10": 25,
+        "three_phase": false,
+        "cable": "XVB",
+        "laying": "embedded",
+        "curve": "C",
+        "breaking_ka_x10": 30,
+        "rcd": null,
+        "conductors": null,
+        "protective": true,
+        "fire_class": "Cca",
+        "length_m": null,
+        "branches": [
+          {
+            "id": 12,
+            "items": [
+              {
+                "id": 11,
+                "kind": "socket",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
+              {
+                "id": 13,
+                "kind": "oven",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          }
+        ]
+      },
+      {
+        "id": 14,
+        "name": "Chauffe eau",
+        "differential": 5,
+        "breaker_a": 20,
+        "section_x10": 25,
+        "three_phase": false,
+        "cable": "XVB",
+        "laying": "embedded",
+        "curve": "C",
+        "breaking_ka_x10": 30,
+        "rcd": null,
+        "conductors": null,
+        "protective": true,
+        "fire_class": "Cca",
+        "length_m": null,
+        "branches": [
+          {
+            "id": 16,
+            "items": [
+              {
+                "id": 15,
+                "kind": "socket",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
+              {
+                "id": 17,
+                "kind": "boiler",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              }
+            ],
+            "segment": null,
+            "device": "time_switch",
+            "buttons": 0
+          }
+        ]
+      },
+      {
+        "id": 18,
+        "name": "Salon 1",
+        "differential": 5,
+        "breaker_a": 20,
+        "section_x10": 25,
+        "three_phase": false,
+        "cable": "XVB",
+        "laying": "embedded",
+        "curve": "C",
+        "breaking_ka_x10": 30,
+        "rcd": null,
+        "conductors": null,
+        "protective": true,
+        "fire_class": "Cca",
+        "length_m": null,
+        "branches": [
+          {
+            "id": 20,
+            "items": [
+              {
+                "id": 19,
+                "kind": "socket",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
+              {
+                "id": 21,
+                "kind": "heater",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false,
+                "note": "Salon 2"
+              },
+              {
+                "id": 22,
+                "kind": "socket",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
+              {
+                "id": 23,
+                "kind": "heater",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false,
+                "note": "Salon 1"
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          }
+        ]
+      },
+      {
+        "id": 24,
+        "name": "Salle à manger 1",
+        "differential": 5,
+        "breaker_a": 20,
+        "section_x10": 25,
+        "three_phase": false,
+        "cable": "XVB",
+        "laying": "embedded",
+        "curve": "C",
+        "breaking_ka_x10": 30,
+        "rcd": null,
+        "conductors": null,
+        "protective": true,
+        "fire_class": "Cca",
+        "length_m": null,
+        "branches": [
+          {
+            "id": 26,
+            "items": [
+              {
+                "id": 25,
+                "kind": "socket",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
+              {
+                "id": 27,
+                "kind": "heater",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false,
+                "note": "Salle à manger 1.2"
+              },
+              {
+                "id": 28,
+                "kind": "socket",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
+              {
+                "id": 29,
+                "kind": "heater",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false,
+                "note": "Salle à manger 1.1"
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          }
+        ]
+      },
+      {
+        "id": 30,
+        "name": "Salle à manger 2",
+        "differential": 5,
+        "breaker_a": 20,
+        "section_x10": 25,
+        "three_phase": false,
+        "cable": "XVB",
+        "laying": "embedded",
+        "in_conduit": true,
+        "curve": "C",
+        "breaking_ka_x10": 30,
+        "rcd": null,
+        "conductors": null,
+        "protective": true,
+        "fire_class": "Cca",
+        "length_m": null,
+        "branches": [
+          {
+            "id": 32,
+            "items": [
+              {
+                "id": 31,
+                "kind": "socket",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
+              {
+                "id": 33,
+                "kind": "heater",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false,
+                "note": "Salle à manger 2.2"
+              },
+              {
+                "id": 34,
+                "kind": "socket",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
+              {
+                "id": 35,
+                "kind": "heater",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false,
+                "note": "Salle à manger 2.1"
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          }
+        ]
+      },
+      {
+        "id": 36,
+        "name": "Escalier",
+        "differential": 5,
+        "breaker_a": 20,
+        "section_x10": 25,
+        "three_phase": false,
+        "cable": "XVB",
+        "laying": "embedded",
+        "curve": "C",
+        "breaking_ka_x10": 30,
+        "rcd": null,
+        "conductors": null,
+        "protective": true,
+        "fire_class": "Cca",
+        "length_m": null,
+        "branches": [
+          {
+            "id": 38,
+            "items": [
+              {
+                "id": 37,
+                "kind": "socket",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
+              {
+                "id": 39,
+                "kind": "heater",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false,
+                "note": "Escalier 2"
+              },
+              {
+                "id": 40,
+                "kind": "socket",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
+              {
+                "id": 41,
+                "kind": "heater",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false,
+                "note": "Escalier 1"
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          }
+        ]
+      },
+      {
+        "id": 42,
+        "name": "Salle de bain",
+        "differential": 5,
+        "breaker_a": 20,
+        "section_x10": 25,
+        "three_phase": false,
+        "cable": "XVB",
+        "laying": "embedded",
+        "curve": "C",
+        "breaking_ka_x10": 30,
+        "rcd": null,
+        "conductors": null,
+        "protective": true,
+        "fire_class": "Cca",
+        "length_m": null,
+        "branches": [
+          {
+            "id": 44,
+            "items": [
+              {
+                "id": 43,
+                "kind": "socket",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": true,
+                "switched": false
+              },
+              {
+                "id": 45,
+                "kind": "heater",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false,
+                "note": "Salle de bain"
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          }
+        ]
+      },
+      {
+        "id": 46,
+        "name": "Chambre 1",
+        "differential": 5,
+        "breaker_a": 20,
+        "section_x10": 25,
+        "three_phase": false,
+        "cable": "XVB",
+        "laying": "embedded",
+        "curve": "C",
+        "breaking_ka_x10": 30,
+        "rcd": null,
+        "conductors": null,
+        "protective": true,
+        "fire_class": "Cca",
+        "length_m": null,
+        "branches": [
+          {
+            "id": 48,
+            "items": [
+              {
+                "id": 47,
+                "kind": "socket",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
+              {
+                "id": 49,
+                "kind": "heater",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false,
+                "note": "Chambre 1.2"
+              },
+              {
+                "id": 50,
+                "kind": "socket",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
+              {
+                "id": 51,
+                "kind": "heater",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false,
+                "note": "Chambre 1.1"
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          }
+        ]
+      },
+      {
+        "id": 52,
+        "name": "Chambre 2",
+        "differential": 5,
+        "breaker_a": 20,
+        "section_x10": 25,
+        "three_phase": false,
+        "cable": "XVB",
+        "laying": "embedded",
+        "curve": "C",
+        "breaking_ka_x10": 30,
+        "rcd": null,
+        "conductors": null,
+        "protective": true,
+        "fire_class": "Cca",
+        "length_m": null,
+        "branches": [
+          {
+            "id": 54,
+            "items": [
+              {
+                "id": 53,
+                "kind": "socket",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
+              {
+                "id": 55,
+                "kind": "heater",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false,
+                "note": "Chambre 2.2"
+              },
+              {
+                "id": 56,
+                "kind": "socket",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
+              {
+                "id": 57,
+                "kind": "heater",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false,
+                "note": "Chambre 2.1"
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          }
+        ]
+      },
+      {
+        "id": 58,
+        "name": "Chambre 3",
+        "differential": 5,
+        "breaker_a": 20,
+        "section_x10": 25,
+        "three_phase": false,
+        "cable": "XVB",
+        "laying": "embedded",
+        "curve": "C",
+        "breaking_ka_x10": 30,
+        "rcd": null,
+        "conductors": null,
+        "protective": true,
+        "fire_class": "Cca",
+        "length_m": null,
+        "branches": [
+          {
+            "id": 60,
+            "items": [
+              {
+                "id": 59,
+                "kind": "socket",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
+              {
+                "id": 61,
+                "kind": "heater",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false,
+                "note": "Chambre 3.2"
+              },
+              {
+                "id": 62,
+                "kind": "socket",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
+              {
+                "id": 63,
+                "kind": "heater",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false,
+                "note": "Chambre 3.1"
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          }
+        ]
+      },
+      {
+        "id": 64,
+        "name": "Dressing",
+        "differential": 5,
+        "breaker_a": 20,
+        "section_x10": 25,
+        "three_phase": false,
+        "cable": "XVB",
+        "laying": "embedded",
+        "curve": "C",
+        "breaking_ka_x10": 30,
+        "rcd": null,
+        "conductors": null,
+        "protective": true,
+        "fire_class": "Cca",
+        "length_m": null,
+        "branches": [
+          {
+            "id": 66,
+            "items": [
+              {
+                "id": 65,
+                "kind": "socket",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
+              {
+                "id": 67,
+                "kind": "heater",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false,
+                "note": "Dressing 1.2"
+              },
+              {
+                "id": 68,
+                "kind": "socket",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
+              {
+                "id": 69,
+                "kind": "heater",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false,
+                "note": "Dressing 1.1"
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          }
+        ]
+      },
+      {
+        "id": 70,
+        "name": "Salle de jeux",
+        "differential": 5,
+        "breaker_a": 20,
+        "section_x10": 25,
+        "three_phase": false,
+        "cable": "XVB",
+        "laying": "embedded",
+        "curve": "C",
+        "breaking_ka_x10": 30,
+        "rcd": null,
+        "conductors": null,
+        "protective": true,
+        "fire_class": "Cca",
+        "length_m": null,
+        "branches": [
+          {
+            "id": 72,
+            "items": [
+              {
+                "id": 71,
+                "kind": "socket",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
+              {
+                "id": 73,
+                "kind": "heater",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false,
+                "note": "sdj 1.2"
+              },
+              {
+                "id": 74,
+                "kind": "socket",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
+              {
+                "id": 75,
+                "kind": "heater",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false,
+                "note": "sdj 1.1"
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          }
+        ]
+      },
+      {
+        "id": 77,
+        "name": "Lave vaisselle",
+        "differential": 76,
+        "breaker_a": 20,
+        "section_x10": 25,
+        "three_phase": false,
+        "cable": "XVB",
+        "laying": "embedded",
+        "in_conduit": true,
+        "curve": "C",
+        "breaking_ka_x10": 30,
+        "rcd": null,
+        "conductors": null,
+        "protective": true,
+        "fire_class": "Cca",
+        "length_m": null,
+        "branches": [
+          {
+            "id": 79,
+            "items": [
+              {
+                "id": 78,
+                "kind": "socket",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
+              {
+                "id": 80,
+                "kind": "dishwasher",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          }
+        ]
+      },
+      {
+        "id": 81,
+        "name": "Lave linge",
+        "differential": 76,
+        "breaker_a": 20,
+        "section_x10": 25,
+        "three_phase": false,
+        "cable": "XVB",
+        "laying": "embedded",
+        "in_conduit": true,
+        "curve": "C",
+        "breaking_ka_x10": 30,
+        "rcd": null,
+        "conductors": null,
+        "protective": true,
+        "fire_class": "Cca",
+        "length_m": null,
+        "branches": [
+          {
+            "id": 83,
+            "items": [
+              {
+                "id": 82,
+                "kind": "socket",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
+              {
+                "id": 84,
+                "kind": "washing_machine",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          }
+        ]
+      },
+      {
+        "id": 85,
+        "name": "Sechoir",
+        "differential": 76,
+        "breaker_a": 20,
+        "section_x10": 25,
+        "three_phase": false,
+        "cable": "XVB",
+        "laying": "embedded",
+        "in_conduit": true,
+        "curve": "C",
+        "breaking_ka_x10": 30,
+        "rcd": null,
+        "conductors": null,
+        "protective": true,
+        "fire_class": "Cca",
+        "length_m": null,
+        "branches": [
+          {
+            "id": 87,
+            "items": [
+              {
+                "id": 86,
+                "kind": "socket",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
+              {
+                "id": 88,
+                "kind": "dryer",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          }
+        ]
+      },
+      {
+        "id": 89,
+        "name": "Mixte RDC 1",
+        "differential": 76,
+        "breaker_a": 20,
+        "section_x10": 25,
+        "three_phase": false,
+        "cable": "VOB",
+        "laying": "embedded",
+        "in_conduit": true,
+        "curve": "C",
+        "breaking_ka_x10": 30,
+        "rcd": null,
+        "conductors": null,
+        "protective": true,
+        "fire_class": "Cca",
+        "conduit": "icta",
+        "length_m": null,
+        "branches": [
+          {
+            "id": 91,
+            "items": [
+              {
+                "id": 90,
+                "kind": "control_dimmer_bipolar",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
+              {
+                "id": 92,
+                "kind": "wall_light",
+                "quantity": 2,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false,
+                "note": "Hall"
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          },
+          {
+            "id": 94,
+            "items": [
+              {
+                "id": 93,
+                "kind": "light",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false,
+                "note": "WC"
+              }
+            ],
+            "segment": null,
+            "device": "timer",
+            "buttons": 1
+          },
+          {
+            "id": 96,
+            "items": [
+              {
+                "id": 95,
+                "kind": "control_two_way",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
+              {
+                "id": 97,
+                "kind": "wall_light",
+                "quantity": 4,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false,
+                "note": "Escalier - lampes"
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          },
+          {
+            "id": 99,
+            "items": [
+              {
+                "id": 98,
+                "kind": "control_detector",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
+              {
+                "id": 100,
+                "kind": "transformer",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false,
+                "volts_in": 230,
+                "volts_out": 12,
+                "power_w": 60
+              },
+              {
+                "id": 101,
+                "kind": "led_strip",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false,
+                "note": "Escalier - Ruban LED"
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          },
+          {
+            "id": 103,
+            "items": [
+              {
+                "id": 102,
+                "kind": "control_bipolar",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
+              {
+                "id": 104,
+                "kind": "spot",
+                "quantity": 2,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false,
+                "note": "Buanderie - spots"
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          },
+          {
+            "id": 106,
+            "items": [
+              {
+                "id": 105,
+                "kind": "socket",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 2,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false,
+                "note": "Buanderie"
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          }
+        ]
+      },
+      {
+        "id": 107,
+        "name": "Mixte RDC 2",
+        "differential": 76,
+        "breaker_a": 20,
+        "section_x10": 25,
+        "three_phase": false,
+        "cable": "VOB",
+        "laying": "embedded",
+        "in_conduit": true,
+        "curve": "C",
+        "breaking_ka_x10": 30,
+        "rcd": null,
+        "conductors": null,
+        "protective": true,
+        "fire_class": "Cca",
+        "conduit": "icta",
+        "length_m": null,
+        "branches": [
+          {
+            "id": 109,
+            "items": [
+              {
+                "id": 108,
+                "kind": "socket",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 4,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false,
+                "note": "Salon - prises"
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          },
+          {
+            "id": 111,
+            "items": [
+              {
+                "id": 110,
+                "kind": "control_dimmer_bipolar",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
+              {
+                "id": 112,
+                "kind": "light",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false,
+                "note": "Salon"
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          },
+          {
+            "id": 114,
+            "items": [
+              {
+                "id": 113,
+                "kind": "control_dimmer_bipolar",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
+              {
+                "id": 115,
+                "kind": "wall_light",
+                "quantity": 2,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false,
+                "note": "Salle à manger 2 - murs"
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          },
+          {
+            "id": 117,
+            "items": [
+              {
+                "id": 116,
+                "kind": "control_bipolar",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
+              {
+                "id": 118,
+                "kind": "light",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false,
+                "note": "Salle à manger 2"
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          },
+          {
+            "id": 120,
+            "items": [
+              {
+                "id": 119,
+                "kind": "control_bipolar",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
+              {
+                "id": 121,
+                "kind": "light",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false,
+                "note": "Salle à manger 1"
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          },
+          {
+            "id": 123,
+            "items": [
+              {
+                "id": 122,
+                "kind": "socket",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 2,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false,
+                "note": "Salle à manger 2 - Prises"
+              },
+              {
+                "id": 124,
+                "kind": "socket",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 2,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false,
+                "note": "Salle à manger 1 - Prises"
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          }
+        ]
+      },
+      {
+        "id": 125,
+        "name": "Prises RDC",
+        "differential": 76,
+        "breaker_a": 20,
+        "section_x10": 25,
+        "three_phase": false,
+        "cable": "VOB",
+        "laying": "embedded",
+        "in_conduit": true,
+        "curve": "C",
+        "breaking_ka_x10": 30,
+        "rcd": null,
+        "conductors": null,
+        "protective": true,
+        "fire_class": "Cca",
+        "conduit": "icta",
+        "length_m": null,
+        "branches": [
+          {
+            "id": 127,
+            "items": [
+              {
+                "id": 126,
+                "kind": "control_bipolar",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
+              {
+                "id": 128,
+                "kind": "light",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false,
+                "note": "Cuisine"
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          },
+          {
+            "id": 130,
+            "items": [
+              {
+                "id": 129,
+                "kind": "socket",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 2,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false,
+                "note": "Prises cuisines"
+              },
+              {
+                "id": 131,
+                "kind": "socket",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 4,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false,
+                "note": "Prises cuisines"
+              },
+              {
+                "id": 132,
+                "kind": "socket",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
+              {
+                "id": 133,
+                "kind": "fan",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false,
+                "note": "Cuisine - Hotte"
+              },
+              {
+                "id": 134,
+                "kind": "socket",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
+              {
+                "id": 135,
+                "kind": "microwave",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false,
+                "note": "Micro onde"
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          }
+        ]
+      },
+      {
+        "id": 136,
+        "name": "Frigo",
+        "differential": 76,
+        "breaker_a": 16,
+        "section_x10": 25,
+        "three_phase": false,
+        "cable": "VOB",
+        "laying": "embedded",
+        "in_conduit": true,
+        "curve": "C",
+        "breaking_ka_x10": 30,
+        "rcd": null,
+        "conductors": null,
+        "protective": true,
+        "fire_class": "Cca",
+        "conduit": "icta",
+        "length_m": null,
+        "branches": [
+          {
+            "id": 138,
+            "items": [
+              {
+                "id": 137,
+                "kind": "socket",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
+              {
+                "id": 139,
+                "kind": "fridge",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false,
+                "note": "Frigo"
+              },
+              {
+                "id": 140,
+                "kind": "socket",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
+              {
+                "id": 141,
+                "kind": "freezer",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false,
+                "note": "Congélateur"
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          }
+        ]
+      },
+      {
+        "id": 143,
+        "name": "",
+        "differential": 142,
+        "breaker_a": 20,
+        "section_x10": 25,
+        "three_phase": false,
+        "cable": "VOB",
+        "laying": "embedded",
+        "in_conduit": true,
+        "curve": "C",
+        "breaking_ka_x10": 30,
+        "rcd": null,
+        "conductors": null,
+        "protective": true,
+        "fire_class": "Cca",
+        "conduit": "icta",
+        "length_m": null,
+        "branches": [
+          {
+            "id": 145,
+            "items": [
+              {
+                "id": 144,
+                "kind": "spot",
+                "quantity": 4,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false,
+                "note": "Couloir - eclairage"
+              }
+            ],
+            "segment": null,
+            "device": "teleswitch",
+            "buttons": 3
+          },
+          {
+            "id": 147,
+            "items": [
+              {
+                "id": 146,
+                "kind": "socket",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 2,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false,
+                "note": "Couloir - prises 1"
+              },
+              {
+                "id": 148,
+                "kind": "socket",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 2,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false,
+                "note": "Couloir - prises 2"
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          }
+        ]
+      },
+      {
+        "id": 149,
+        "name": "Chambre 1 (évolutive)",
+        "differential": 142,
+        "breaker_a": 20,
+        "section_x10": 25,
+        "three_phase": false,
+        "cable": "VOB",
+        "laying": "embedded",
+        "in_conduit": true,
+        "curve": "C",
+        "breaking_ka_x10": 30,
+        "rcd": null,
+        "conductors": null,
+        "protective": true,
+        "fire_class": "Cca",
+        "conduit": "icta",
+        "length_m": null,
+        "branches": [
+          {
+            "id": 151,
+            "items": [
+              {
+                "id": 150,
+                "kind": "socket",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 2,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false,
+                "note": "Chambre 1 - prises"
+              },
+              {
+                "id": 152,
+                "kind": "socket",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 2,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false,
+                "note": "Chambres 1 - prises"
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          },
+          {
+            "id": 154,
+            "items": [
+              {
+                "id": 153,
+                "kind": "control_pull",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
+              {
+                "id": 155,
+                "kind": "wall_light",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false,
+                "note": "Chambre 1 - chevet 2"
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          },
+          {
+            "id": 157,
+            "items": [
+              {
+                "id": 156,
+                "kind": "control_pull",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
+              {
+                "id": 158,
+                "kind": "wall_light",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false,
+                "note": "Chambre 1 - chevet 1"
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          },
+          {
+            "id": 160,
+            "items": [
+              {
+                "id": 159,
+                "kind": "control_two_way",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 1,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
+              {
+                "id": 161,
+                "kind": "light",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false,
+                "note": "Chambre 1 - eclairage"
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          },
+          {
+            "id": 163,
+            "items": [
+              {
+                "id": 162,
+                "kind": "socket",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 4,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          }
+        ]
+      },
+      {
+        "id": 164,
+        "name": "Chambre 2 (évolutive)",
+        "differential": 142,
+        "breaker_a": 20,
+        "section_x10": 25,
+        "three_phase": false,
+        "cable": "VOB",
+        "laying": "embedded",
+        "in_conduit": true,
+        "curve": "C",
+        "breaking_ka_x10": 30,
+        "rcd": null,
+        "conductors": null,
+        "protective": true,
+        "fire_class": "Cca",
+        "conduit": "icta",
+        "length_m": null,
+        "branches": [
+          {
+            "id": 166,
+            "items": [
+              {
+                "id": 165,
+                "kind": "socket",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 2,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false,
+                "note": "Chambre 2 - prises"
+              },
+              {
+                "id": 167,
+                "kind": "socket",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 2,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false,
+                "note": "Chambre 2 - prises"
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          },
+          {
+            "id": 169,
+            "items": [
+              {
+                "id": 168,
+                "kind": "control_pull",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
+              {
+                "id": 170,
+                "kind": "wall_light",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false,
+                "note": "Chambre 2 - chevet 2"
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          },
+          {
+            "id": 172,
+            "items": [
+              {
+                "id": 171,
+                "kind": "control_pull",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
+              {
+                "id": 173,
+                "kind": "wall_light",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false,
+                "note": "Chambre 2 - chevet 1"
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          },
+          {
+            "id": 175,
+            "items": [
+              {
+                "id": 174,
+                "kind": "control_two_way",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 1,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
+              {
+                "id": 176,
+                "kind": "light",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false,
+                "note": "Chambre 2 - eclairage"
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          },
+          {
+            "id": 178,
+            "items": [
+              {
+                "id": 177,
+                "kind": "socket",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 4,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          }
+        ]
+      },
+      {
+        "id": 179,
+        "name": "Chambre 3 (évolutive)",
+        "differential": 142,
+        "breaker_a": 20,
+        "section_x10": 25,
+        "three_phase": false,
+        "cable": "VOB",
+        "laying": "embedded",
+        "in_conduit": true,
+        "curve": "C",
+        "breaking_ka_x10": 30,
+        "rcd": null,
+        "conductors": null,
+        "protective": true,
+        "fire_class": "Cca",
+        "conduit": "icta",
+        "length_m": null,
+        "branches": [
+          {
+            "id": 181,
+            "items": [
+              {
+                "id": 180,
+                "kind": "control_pull",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
+              {
+                "id": 182,
+                "kind": "wall_light",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false,
+                "note": "Chambre 3 - chevet"
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          },
+          {
+            "id": 184,
+            "items": [
+              {
+                "id": 183,
+                "kind": "socket",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 2,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false,
+                "note": "Chambre 3 - prises"
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          },
+          {
+            "id": 186,
+            "items": [
+              {
+                "id": 185,
+                "kind": "control_two_way",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 1,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
+              {
+                "id": 187,
+                "kind": "light",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false,
+                "note": "Chambre 3 - eclairage"
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          },
+          {
+            "id": 189,
+            "items": [
+              {
+                "id": 188,
+                "kind": "socket",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 2,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
+              {
+                "id": 190,
+                "kind": "socket",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 4,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          }
+        ]
+      },
+      {
+        "id": 191,
+        "name": "",
+        "differential": 142,
+        "breaker_a": 20,
+        "section_x10": 25,
+        "three_phase": false,
+        "cable": "VOB",
+        "laying": "embedded",
+        "in_conduit": true,
+        "curve": "C",
+        "breaking_ka_x10": 30,
+        "rcd": null,
+        "conductors": null,
+        "protective": true,
+        "fire_class": "Cca",
+        "conduit": "icta",
+        "length_m": null,
+        "branches": [
+          {
+            "id": 193,
+            "items": [
+              {
+                "id": 192,
+                "kind": "socket",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 2,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false,
+                "note": "Dressing - prises"
+              },
+              {
+                "id": 194,
+                "kind": "socket",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 2,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false,
+                "note": "Dressing - prises"
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          },
+          {
+            "id": 196,
+            "items": [
+              {
+                "id": 195,
+                "kind": "control_switch",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
+              {
+                "id": 197,
+                "kind": "transformer",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false,
+                "volts_in": 230,
+                "volts_out": 12,
+                "power_w": 60
+              },
+              {
+                "id": 198,
+                "kind": "led_strip",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": true,
+                "switched": false,
+                "note": "Dressing - led"
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          },
+          {
+            "id": 200,
+            "items": [
+              {
+                "id": 199,
+                "kind": "socket",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 4,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false,
+                "note": "Bureau - prises"
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          },
+          {
+            "id": 202,
+            "items": [
+              {
+                "id": 201,
+                "kind": "control_switch",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
+              {
+                "id": 203,
+                "kind": "light",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
+              {
+                "id": 204,
+                "kind": "light",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          }
+        ]
+      },
+      {
+        "id": 205,
+        "name": "",
+        "differential": 142,
+        "breaker_a": 20,
+        "section_x10": 25,
+        "three_phase": false,
+        "cable": "VOB",
+        "laying": "embedded",
+        "in_conduit": true,
+        "curve": "C",
+        "breaking_ka_x10": 30,
+        "rcd": null,
+        "conductors": null,
+        "protective": true,
+        "fire_class": "Cca",
+        "conduit": "icta",
+        "length_m": null,
+        "branches": [
+          {
+            "id": 207,
+            "items": [
+              {
+                "id": 206,
+                "kind": "control_dimmer_bipolar",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
+              {
+                "id": 208,
+                "kind": "light",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          },
+          {
+            "id": 210,
+            "items": [
+              {
+                "id": 209,
+                "kind": "socket",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 2,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false,
+                "note": "SDJ - prises"
+              },
+              {
+                "id": 211,
+                "kind": "socket",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 2,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false,
+                "note": "SDJ - prises"
+              },
+              {
+                "id": 212,
+                "kind": "socket",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 4,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false,
+                "note": "SDJ - prises"
+              },
+              {
+                "id": 213,
+                "kind": "socket",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 4,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false,
+                "note": "SDJ - prises"
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          },
+          {
+            "id": 215,
+            "items": [
+              {
+                "id": 214,
+                "kind": "control_dimmer_bipolar",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
+              {
+                "id": 216,
+                "kind": "transformer",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false,
+                "volts_in": 230,
+                "volts_out": 12,
+                "power_w": 60
+              },
+              {
+                "id": 217,
+                "kind": "led_strip",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": true,
+                "switched": false,
+                "note": "SDJ - led"
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          }
+        ]
+      },
+      {
+        "id": 219,
+        "name": "",
+        "differential": 218,
+        "breaker_a": 20,
+        "section_x10": 25,
+        "three_phase": false,
+        "cable": "VOB",
+        "laying": "embedded",
+        "in_conduit": true,
+        "curve": "C",
+        "breaking_ka_x10": 30,
+        "rcd": null,
+        "conductors": null,
+        "protective": true,
+        "fire_class": "Cca",
+        "conduit": "icta",
+        "length_m": null,
+        "branches": [
+          {
+            "id": 221,
+            "items": [
+              {
+                "id": 220,
+                "kind": "control_bipolar",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
+              {
+                "id": 222,
+                "kind": "light",
+                "quantity": 2,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": true,
+                "switched": false,
+                "note": "Eclairage"
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          },
+          {
+            "id": 224,
+            "items": [
+              {
+                "id": 223,
+                "kind": "control_bipolar",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
+              {
+                "id": 225,
+                "kind": "transformer",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false,
+                "volts_in": 230,
+                "volts_out": 12,
+                "power_w": 60
+              },
+              {
+                "id": 226,
+                "kind": "led_strip",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": true,
+                "switched": false,
+                "note": "Eclairage led"
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          },
+          {
+            "id": 228,
+            "items": [
+              {
+                "id": 227,
+                "kind": "socket",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 2,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": true,
+                "switched": false,
+                "note": "SDB - prises"
+              },
+              {
+                "id": 229,
+                "kind": "socket",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 2,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": true,
+                "switched": false,
+                "note": "SBD - prises"
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          }
+        ]
+      },
+      {
+        "id": 230,
+        "name": "",
+        "differential": 218,
+        "breaker_a": 16,
+        "section_x10": 25,
+        "three_phase": false,
+        "cable": "VOB",
+        "laying": "embedded",
+        "in_conduit": true,
+        "curve": "C",
+        "breaking_ka_x10": 30,
+        "rcd": null,
+        "conductors": null,
+        "protective": true,
+        "fire_class": "Cca",
+        "conduit": "icta",
+        "length_m": null,
+        "branches": [
+          {
+            "id": 232,
+            "items": [
+              {
+                "id": 231,
+                "kind": "socket",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": true,
+                "switched": false
+              },
+              {
+                "id": 233,
+                "kind": "motor",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false,
+                "note": "bain à remous"
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          }
+        ]
+      },
+      {
+        "id": 235,
+        "name": "Mixte Garage",
+        "differential": 234,
+        "breaker_a": 20,
+        "section_x10": 25,
+        "three_phase": false,
+        "cable": "XVB",
+        "laying": "surface",
+        "in_conduit": true,
+        "curve": "C",
+        "breaking_ka_x10": 30,
+        "rcd": null,
+        "conductors": null,
+        "protective": true,
+        "fire_class": "Cca",
+        "conduit": "icta",
+        "length_m": null,
+        "branches": [
+          {
+            "id": 237,
+            "items": [
+              {
+                "id": 236,
+                "kind": "control_bipolar",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
+              {
+                "id": 238,
+                "kind": "fluorescent",
+                "quantity": 2,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false,
+                "note": "Garage"
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          },
+          {
+            "id": 240,
+            "items": [
+              {
+                "id": 239,
+                "kind": "socket",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 4,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false,
+                "note": "Garage"
+              },
+              {
+                "id": 241,
+                "kind": "socket",
+                "quantity": 2,
+                "side_by_side": false,
+                "per_box": 4,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          },
+          {
+            "id": 243,
+            "items": [
+              {
+                "id": 242,
+                "kind": "control_bipolar",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
+              {
+                "id": 244,
+                "kind": "socket",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": true,
+                "switched": false,
+                "controlled": true,
+                "note": "Garage - Exterieur"
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          }
+        ]
+      },
+      {
+        "id": 245,
+        "name": "Eclairage exterieur",
+        "differential": 234,
+        "breaker_a": 20,
+        "section_x10": 25,
+        "three_phase": false,
+        "cable": "VOB",
+        "laying": "embedded",
+        "in_conduit": true,
+        "curve": "C",
+        "breaking_ka_x10": 30,
+        "rcd": null,
+        "conductors": null,
+        "protective": true,
+        "fire_class": "Cca",
+        "conduit": "icta",
+        "length_m": null,
+        "branches": [
+          {
+            "id": 247,
+            "items": [
+              {
+                "id": 246,
+                "kind": "control_detector",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
+              {
+                "id": 248,
+                "kind": "spot",
+                "quantity": 2,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": true,
+                "switched": false
+              }
+            ],
+            "segment": null,
+            "device": "time_switch",
+            "buttons": 0
+          },
+          {
+            "id": 250,
+            "items": [
+              {
+                "id": 249,
+                "kind": "control_detector",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
+              {
+                "id": 251,
+                "kind": "spot",
+                "quantity": 2,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": true,
+                "switched": false
+              }
+            ],
+            "segment": null,
+            "device": "time_switch",
+            "buttons": 0
+          },
+          {
+            "id": 253,
+            "items": [
+              {
+                "id": 252,
+                "kind": "control_detector",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
+              {
+                "id": 254,
+                "kind": "spot",
+                "quantity": 4,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": true,
+                "switched": false
+              }
+            ],
+            "segment": null,
+            "device": "time_switch",
+            "buttons": 0
+          },
+          {
+            "id": 256,
+            "items": [
+              {
+                "id": 255,
+                "kind": "control_detector",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
+              {
+                "id": 257,
+                "kind": "spot",
+                "quantity": 4,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": true,
+                "switched": false
+              }
+            ],
+            "segment": null,
+            "device": "time_switch",
+            "buttons": 0
+          },
+          {
+            "id": 259,
+            "items": [
+              {
+                "id": 258,
+                "kind": "beacon",
+                "quantity": 8,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": true,
+                "switched": false
+              }
+            ],
+            "segment": null,
+            "device": "time_switch",
+            "buttons": 0
+          },
+          {
+            "id": 261,
+            "items": [
+              {
+                "id": 260,
+                "kind": "socket",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 4,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": true,
+                "switched": false,
+                "note": "Exterieur - prises"
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          }
+        ]
+      }
+    ],
+    "floors": [
+      {
+        "id": 4,
+        "name": "",
+        "walls": [
+          {
+            "id": 262,
+            "x1": 289,
+            "y1": 758,
+            "x2": 289,
+            "y2": 70,
+            "kind": "exterior"
+          },
+          {
+            "id": 263,
+            "x1": 289,
+            "y1": 70,
+            "x2": 536,
+            "y2": 70,
+            "kind": "exterior"
+          },
+          {
+            "id": 264,
+            "x1": 536,
+            "y1": 70,
+            "x2": 536,
+            "y2": 148,
+            "kind": "exterior"
+          },
+          {
+            "id": 265,
+            "x1": 756,
+            "y1": 148,
+            "x2": 536,
+            "y2": 148,
+            "kind": "exterior"
+          },
+          {
+            "id": 266,
+            "x1": 756,
+            "y1": 148,
+            "x2": 756,
+            "y2": 70,
+            "kind": "exterior"
+          },
+          {
+            "id": 267,
+            "x1": 756,
+            "y1": 70,
+            "x2": 990,
+            "y2": 70,
+            "kind": "exterior"
+          },
+          {
+            "id": 268,
+            "x1": 990,
+            "y1": 70,
+            "x2": 990,
+            "y2": 654,
+            "kind": "exterior"
+          },
+          {
+            "id": 269,
+            "x1": 990,
+            "y1": 654,
+            "x2": 679,
+            "y2": 654,
+            "kind": "exterior"
+          },
+          {
+            "id": 270,
+            "x1": 679,
+            "y1": 654,
+            "x2": 679,
+            "y2": 420,
+            "kind": "partition"
+          },
+          {
+            "id": 271,
+            "x1": 536,
+            "y1": 420,
+            "x2": 679,
+            "y2": 420,
+            "kind": "partition"
+          },
+          {
+            "id": 272,
+            "x1": 523,
+            "y1": 420,
+            "x2": 523,
+            "y2": 758,
+            "kind": "partition"
+          },
+          {
+            "id": 273,
+            "x1": 536,
+            "y1": 758,
+            "x2": 289,
+            "y2": 758,
+            "kind": "exterior"
+          },
+          {
+            "id": 274,
+            "x1": 289,
+            "y1": 459,
+            "x2": 445,
+            "y2": 459,
+            "kind": "partition"
+          },
+          {
+            "id": 275,
+            "x1": 289,
+            "y1": 316,
+            "x2": 523,
+            "y2": 316,
+            "kind": "partition"
+          },
+          {
+            "id": 276,
+            "x1": 523,
+            "y1": 420,
+            "x2": 523,
+            "y2": 316,
+            "kind": "partition"
+          },
+          {
+            "id": 277,
+            "x1": 536,
+            "y1": 524,
+            "x2": 588,
+            "y2": 524,
+            "kind": "partition"
+          },
+          {
+            "id": 278,
+            "x1": 588,
+            "y1": 420,
+            "x2": 588,
+            "y2": 524,
+            "kind": "partition"
+          },
+          {
+            "id": 279,
+            "x1": 536,
+            "y1": 654,
+            "x2": 679,
+            "y2": 654,
+            "kind": "exterior"
+          },
+          {
+            "id": 280,
+            "x1": 588,
+            "y1": 524,
+            "x2": 588,
+            "y2": 596,
+            "kind": "partition"
+          }
+        ],
+        "rooms": [
+          {
+            "id": 301,
+            "name": "Salon",
+            "x": 840,
+            "y": 520
+          },
+          {
+            "id": 302,
+            "name": "Garage",
+            "x": 406,
+            "y": 602
+          },
+          {
+            "id": 303,
+            "name": "Salle à manger 1",
+            "x": 410,
+            "y": 213
+          },
+          {
+            "id": 304,
+            "name": "Salle à manger 2",
+            "x": 873,
+            "y": 152
+          },
+          {
+            "id": 305,
+            "name": "Cuisine",
+            "x": 609,
+            "y": 221
+          }
+        ],
+        "placements": [
+          {
+            "id": 306,
+            "what": {
+              "t": "point",
+              "point": 13
+            },
+            "x": 653,
+            "y": 309,
+            "angle": 0
+          },
+          {
+            "id": 307,
+            "what": {
+              "t": "board",
+              "board": 1
+            },
+            "x": 313,
+            "y": 510,
+            "angle": 90
+          },
+          {
+            "id": 308,
+            "what": {
+              "t": "point",
+              "point": 9
+            },
+            "x": 592,
+            "y": 344,
+            "angle": 0
+          },
+          {
+            "id": 309,
+            "what": {
+              "t": "point",
+              "point": 11
+            },
+            "x": 678,
+            "y": 309,
+            "angle": 359
+          },
+          {
+            "id": 310,
+            "what": {
+              "t": "point",
+              "point": 80
+            },
+            "x": 653,
+            "y": 353,
+            "angle": 0
+          },
+          {
+            "id": 311,
+            "what": {
+              "t": "point",
+              "point": 84
+            },
+            "x": 349,
+            "y": 371,
+            "angle": 0
+          },
+          {
+            "id": 312,
+            "what": {
+              "t": "point",
+              "point": 86
+            },
+            "x": 380,
+            "y": 336,
+            "angle": 90
+          },
+          {
+            "id": 313,
+            "what": {
+              "t": "point",
+              "point": 88
+            },
+            "x": 383,
+            "y": 361,
+            "angle": 0
+          },
+          {
+            "id": 314,
+            "what": {
+              "t": "point",
+              "point": 82
+            },
+            "x": 345,
+            "y": 337,
+            "angle": 90
+          },
+          {
+            "id": 315,
+            "what": {
+              "t": "point",
+              "point": 238
+            },
+            "x": 400,
+            "y": 683,
+            "angle": 0
+          },
+          {
+            "id": 316,
+            "what": {
+              "t": "point",
+              "point": 238
+            },
+            "x": 400,
+            "y": 535,
+            "angle": 0
+          },
+          {
+            "id": 317,
+            "what": {
+              "t": "point",
+              "point": 236
+            },
+            "x": 504,
+            "y": 509,
+            "angle": 0
+          },
+          {
+            "id": 318,
+            "what": {
+              "t": "point",
+              "point": 239
+            },
+            "x": 487,
+            "y": 710,
+            "angle": 180
+          },
+          {
+            "id": 319,
+            "what": {
+              "t": "point",
+              "point": 241
+            },
+            "x": 431,
+            "y": 494,
+            "angle": 90
+          },
+          {
+            "id": 320,
+            "what": {
+              "t": "point",
+              "point": 241
+            },
+            "x": 320,
+            "y": 650,
+            "angle": 0
+          },
+          {
+            "id": 321,
+            "what": {
+              "t": "point",
+              "point": 242
+            },
+            "x": 313,
+            "y": 718,
+            "angle": 0
+          },
+          {
+            "id": 322,
+            "what": {
+              "t": "point",
+              "point": 244
+            },
+            "x": 269,
+            "y": 720,
+            "angle": 180
+          },
+          {
+            "id": 323,
+            "what": {
+              "t": "point",
+              "point": 78
+            },
+            "x": 678,
+            "y": 353,
+            "angle": 0
+          },
+          {
+            "id": 324,
+            "what": {
+              "t": "point",
+              "point": 7
+            },
+            "x": 538,
+            "y": 344,
+            "angle": 0
+          },
+          {
+            "id": 325,
+            "what": {
+              "t": "point",
+              "point": 90
+            },
+            "x": 609,
+            "y": 580,
+            "angle": 0
+          },
+          {
+            "id": 326,
+            "what": {
+              "t": "point",
+              "point": 92
+            },
+            "x": 650,
+            "y": 634,
+            "angle": 270
+          },
+          {
+            "id": 327,
+            "what": {
+              "t": "point",
+              "point": 92
+            },
+            "x": 660,
+            "y": 445,
+            "angle": 180
+          },
+          {
+            "id": 328,
+            "what": {
+              "t": "point",
+              "point": 93
+            },
+            "x": 547,
+            "y": 448,
+            "angle": 0
+          },
+          {
+            "id": 329,
+            "what": {
+              "t": "button",
+              "branch": 94
+            },
+            "x": 574,
+            "y": 440,
+            "angle": 0
+          },
+          {
+            "id": 330,
+            "what": {
+              "t": "point",
+              "point": 95
+            },
+            "x": 609,
+            "y": 596,
+            "angle": 0
+          },
+          {
+            "id": 331,
+            "what": {
+              "t": "point",
+              "point": 97
+            },
+            "x": 539,
+            "y": 622,
+            "angle": 0
+          },
+          {
+            "id": 332,
+            "what": {
+              "t": "point",
+              "point": 97
+            },
+            "x": 543,
+            "y": 588,
+            "angle": 0
+          },
+          {
+            "id": 333,
+            "what": {
+              "t": "point",
+              "point": 97
+            },
+            "x": 543,
+            "y": 554,
+            "angle": 0
+          },
+          {
+            "id": 334,
+            "what": {
+              "t": "point",
+              "point": 97
+            },
+            "x": 565,
+            "y": 640,
+            "angle": 0
+          },
+          {
+            "id": 335,
+            "what": {
+              "t": "point",
+              "point": 101
+            },
+            "x": 570,
+            "y": 578,
+            "angle": 270
+          },
+          {
+            "id": 336,
+            "what": {
+              "t": "point",
+              "point": 98
+            },
+            "x": 559,
+            "y": 541,
+            "angle": 90
+          },
+          {
+            "id": 337,
+            "what": {
+              "t": "point",
+              "point": 102
+            },
+            "x": 435,
+            "y": 335,
+            "angle": 0
+          },
+          {
+            "id": 338,
+            "what": {
+              "t": "point",
+              "point": 104
+            },
+            "x": 320,
+            "y": 395,
+            "angle": 0
+          },
+          {
+            "id": 339,
+            "what": {
+              "t": "point",
+              "point": 104
+            },
+            "x": 433,
+            "y": 395,
+            "angle": 0
+          },
+          {
+            "id": 340,
+            "what": {
+              "t": "point",
+              "point": 105
+            },
+            "x": 312,
+            "y": 342,
+            "angle": 90
+          },
+          {
+            "id": 341,
+            "what": {
+              "t": "point",
+              "point": 110
+            },
+            "x": 696,
+            "y": 527,
+            "angle": 0
+          },
+          {
+            "id": 342,
+            "what": {
+              "t": "point",
+              "point": 112
+            },
+            "x": 834,
+            "y": 492,
+            "angle": 0
+          },
+          {
+            "id": 343,
+            "what": {
+              "t": "point",
+              "point": 113
+            },
+            "x": 739,
+            "y": 170,
+            "angle": 0
+          },
+          {
+            "id": 344,
+            "what": {
+              "t": "point",
+              "point": 115
+            },
+            "x": 973,
+            "y": 156,
+            "angle": 0
+          },
+          {
+            "id": 345,
+            "what": {
+              "t": "point",
+              "point": 115
+            },
+            "x": 973,
+            "y": 227,
+            "angle": 0
+          },
+          {
+            "id": 346,
+            "what": {
+              "t": "point",
+              "point": 116
+            },
+            "x": 722,
+            "y": 170,
+            "angle": 0
+          },
+          {
+            "id": 347,
+            "what": {
+              "t": "point",
+              "point": 118
+            },
+            "x": 869,
+            "y": 196,
+            "angle": 0
+          },
+          {
+            "id": 348,
+            "what": {
+              "t": "point",
+              "point": 119
+            },
+            "x": 548,
+            "y": 170,
+            "angle": 0
+          },
+          {
+            "id": 349,
+            "what": {
+              "t": "point",
+              "point": 121
+            },
+            "x": 399,
+            "y": 153,
+            "angle": 0
+          },
+          {
+            "id": 350,
+            "what": {
+              "t": "point",
+              "point": 128
+            },
+            "x": 599,
+            "y": 264,
+            "angle": 0
+          },
+          {
+            "id": 351,
+            "what": {
+              "t": "point",
+              "point": 126
+            },
+            "x": 574,
+            "y": 170,
+            "angle": 0
+          },
+          {
+            "id": 352,
+            "what": {
+              "t": "point",
+              "point": 137
+            },
+            "x": 530,
+            "y": 283,
+            "angle": 0
+          },
+          {
+            "id": 353,
+            "what": {
+              "t": "point",
+              "point": 139
+            },
+            "x": 557,
+            "y": 283,
+            "angle": 0
+          },
+          {
+            "id": 354,
+            "what": {
+              "t": "point",
+              "point": 132
+            },
+            "x": 542,
+            "y": 368,
+            "angle": 0
+          },
+          {
+            "id": 355,
+            "what": {
+              "t": "point",
+              "point": 133
+            },
+            "x": 566,
+            "y": 344,
+            "angle": 0
+          },
+          {
+            "id": 356,
+            "what": {
+              "t": "point",
+              "point": 135
+            },
+            "x": 653,
+            "y": 274,
+            "angle": 0
+          },
+          {
+            "id": 357,
+            "what": {
+              "t": "point",
+              "point": 134
+            },
+            "x": 678,
+            "y": 274,
+            "angle": 0
+          },
+          {
+            "id": 358,
+            "what": {
+              "t": "point",
+              "point": 108
+            },
+            "x": 708,
+            "y": 596,
+            "angle": 0
+          },
+          {
+            "id": 359,
+            "what": {
+              "t": "point",
+              "point": 122
+            },
+            "x": 782,
+            "y": 111,
+            "angle": 0
+          },
+          {
+            "id": 360,
+            "what": {
+              "t": "point",
+              "point": 124
+            },
+            "x": 510,
+            "y": 108,
+            "angle": 180
+          },
+          {
+            "id": 361,
+            "what": {
+              "t": "point",
+              "point": 131
+            },
+            "x": 559,
+            "y": 405,
+            "angle": 0
+          },
+          {
+            "id": 362,
+            "what": {
+              "t": "point",
+              "point": 129
+            },
+            "x": 664,
+            "y": 395,
+            "angle": 270
+          },
+          {
+            "id": 363,
+            "what": {
+              "t": "point",
+              "point": 140
+            },
+            "x": 404,
+            "y": 439,
+            "angle": 270
+          },
+          {
+            "id": 364,
+            "what": {
+              "t": "point",
+              "point": 141
+            },
+            "x": 428,
+            "y": 436,
+            "angle": 0
+          },
+          {
+            "id": 365,
+            "what": {
+              "t": "point",
+              "point": 246
+            },
+            "x": 308,
+            "y": 786,
+            "angle": 90
+          },
+          {
+            "id": 366,
+            "what": {
+              "t": "point",
+              "point": 248
+            },
+            "x": 288,
+            "y": 776,
+            "angle": 90
+          },
+          {
+            "id": 367,
+            "what": {
+              "t": "point",
+              "point": 248
+            },
+            "x": 528,
+            "y": 776,
+            "angle": 90
+          },
+          {
+            "id": 368,
+            "what": {
+              "t": "point",
+              "point": 249
+            },
+            "x": 708,
+            "y": 676,
+            "angle": 120
+          },
+          {
+            "id": 369,
+            "what": {
+              "t": "point",
+              "point": 251
+            },
+            "x": 578,
+            "y": 676,
+            "angle": 90
+          },
+          {
+            "id": 370,
+            "what": {
+              "t": "point",
+              "point": 251
+            },
+            "x": 668,
+            "y": 676,
+            "angle": 90
+          },
+          {
+            "id": 371,
+            "what": {
+              "t": "point",
+              "point": 252
+            },
+            "x": 270,
+            "y": 400,
+            "angle": 180
+          },
+          {
+            "id": 372,
+            "what": {
+              "t": "point",
+              "point": 255
+            },
+            "x": 530,
+            "y": 50,
+            "angle": 270
+          },
+          {
+            "id": 373,
+            "what": {
+              "t": "point",
+              "point": 254
+            },
+            "x": 270,
+            "y": 510,
+            "angle": 180
+          },
+          {
+            "id": 374,
+            "what": {
+              "t": "point",
+              "point": 254
+            },
+            "x": 270,
+            "y": 680,
+            "angle": 180
+          },
+          {
+            "id": 375,
+            "what": {
+              "t": "point",
+              "point": 254
+            },
+            "x": 270,
+            "y": 290,
+            "angle": 180
+          },
+          {
+            "id": 376,
+            "what": {
+              "t": "point",
+              "point": 254
+            },
+            "x": 270,
+            "y": 120,
+            "angle": 180
+          },
+          {
+            "id": 377,
+            "what": {
+              "t": "point",
+              "point": 257
+            },
+            "x": 310,
+            "y": 50,
+            "angle": 270
+          },
+          {
+            "id": 378,
+            "what": {
+              "t": "point",
+              "point": 257
+            },
+            "x": 510,
+            "y": 50,
+            "angle": 270
+          },
+          {
+            "id": 379,
+            "what": {
+              "t": "point",
+              "point": 257
+            },
+            "x": 770,
+            "y": 50,
+            "angle": 270
+          },
+          {
+            "id": 380,
+            "what": {
+              "t": "point",
+              "point": 257
+            },
+            "x": 970,
+            "y": 50,
+            "angle": 270
+          },
+          {
+            "id": 381,
+            "what": {
+              "t": "point",
+              "point": 258
+            },
+            "x": 230,
+            "y": 700,
+            "angle": 0
+          },
+          {
+            "id": 382,
+            "what": {
+              "t": "point",
+              "point": 258
+            },
+            "x": 230,
+            "y": 570,
+            "angle": 0
+          },
+          {
+            "id": 383,
+            "what": {
+              "t": "point",
+              "point": 258
+            },
+            "x": 230,
+            "y": 440,
+            "angle": 0
+          },
+          {
+            "id": 384,
+            "what": {
+              "t": "point",
+              "point": 258
+            },
+            "x": 230,
+            "y": 310,
+            "angle": 0
+          },
+          {
+            "id": 385,
+            "what": {
+              "t": "point",
+              "point": 258
+            },
+            "x": 230,
+            "y": 170,
+            "angle": 0
+          },
+          {
+            "id": 386,
+            "what": {
+              "t": "point",
+              "point": 258
+            },
+            "x": 230,
+            "y": 20,
+            "angle": 0
+          },
+          {
+            "id": 387,
+            "what": {
+              "t": "point",
+              "point": 258
+            },
+            "x": 390,
+            "y": 20,
+            "angle": 0
+          },
+          {
+            "id": 388,
+            "what": {
+              "t": "point",
+              "point": 258
+            },
+            "x": 560,
+            "y": 20,
+            "angle": 0
+          },
+          {
+            "id": 389,
+            "what": {
+              "t": "point",
+              "point": 260
+            },
+            "x": 572,
+            "y": 89,
+            "angle": 0
+          },
+          {
+            "id": 390,
+            "what": {
+              "t": "point",
+              "point": 15
+            },
+            "x": 322,
+            "y": 439,
+            "angle": 270
+          },
+          {
+            "id": 391,
+            "what": {
+              "t": "point",
+              "point": 17
+            },
+            "x": 350,
+            "y": 440,
+            "angle": 0
+          },
+          {
+            "id": 392,
+            "what": {
+              "t": "point",
+              "point": 19
+            },
+            "x": 970,
+            "y": 452,
+            "angle": 180
+          },
+          {
+            "id": 393,
+            "what": {
+              "t": "point",
+              "point": 21
+            },
+            "x": 950,
+            "y": 420,
+            "angle": 0
+          },
+          {
+            "id": 394,
+            "what": {
+              "t": "point",
+              "point": 23
+            },
+            "x": 950,
+            "y": 580,
+            "angle": 0
+          },
+          {
+            "id": 395,
+            "what": {
+              "t": "point",
+              "point": 22
+            },
+            "x": 970,
+            "y": 625,
+            "angle": 180
+          },
+          {
+            "id": 396,
+            "what": {
+              "t": "point",
+              "point": 25
+            },
+            "x": 401,
+            "y": 296,
+            "angle": 270
+          },
+          {
+            "id": 397,
+            "what": {
+              "t": "point",
+              "point": 27
+            },
+            "x": 430,
+            "y": 280,
+            "angle": 90
+          },
+          {
+            "id": 398,
+            "what": {
+              "t": "point",
+              "point": 29
+            },
+            "x": 330,
+            "y": 100,
+            "angle": 0
+          },
+          {
+            "id": 399,
+            "what": {
+              "t": "point",
+              "point": 28
+            },
+            "x": 310,
+            "y": 149,
+            "angle": 0
+          },
+          {
+            "id": 400,
+            "what": {
+              "t": "point",
+              "point": 31
+            },
+            "x": 970,
+            "y": 126,
+            "angle": 180
+          },
+          {
+            "id": 401,
+            "what": {
+              "t": "point",
+              "point": 33
+            },
+            "x": 940,
+            "y": 100,
+            "angle": 0
+          },
+          {
+            "id": 402,
+            "what": {
+              "t": "point",
+              "point": 35
+            },
+            "x": 950,
+            "y": 300,
+            "angle": 0
+          },
+          {
+            "id": 403,
+            "what": {
+              "t": "point",
+              "point": 34
+            },
+            "x": 970,
+            "y": 268,
+            "angle": 180
+          },
+          {
+            "id": 404,
+            "what": {
+              "t": "point",
+              "point": 37
+            },
+            "x": 633,
+            "y": 441,
+            "angle": 90
+          },
+          {
+            "id": 405,
+            "what": {
+              "t": "point",
+              "point": 39
+            },
+            "x": 620,
+            "y": 470,
+            "angle": 0
+          },
+          {
+            "id": 406,
+            "what": {
+              "t": "point",
+              "point": 40
+            },
+            "x": 658,
+            "y": 530,
+            "angle": 180
+          },
+          {
+            "id": 407,
+            "what": {
+              "t": "point",
+              "point": 41
+            },
+            "x": 650,
+            "y": 570,
+            "angle": 90
+          }
+        ],
+        "openings": [
+          {
+            "id": 281,
+            "wall": 269,
+            "kind": "window",
+            "at": 143,
+            "width_cm": 104,
+            "flip": 0
+          },
+          {
+            "id": 282,
+            "wall": 269,
+            "kind": "window",
+            "at": 26,
+            "width_cm": 104,
+            "flip": 0
+          },
+          {
+            "id": 283,
+            "wall": 275,
+            "kind": "door",
+            "at": 153,
+            "width_cm": 81,
+            "flip": 2
+          },
+          {
+            "id": 284,
+            "wall": 262,
+            "kind": "window",
+            "at": 130,
+            "width_cm": 91,
+            "flip": 0
+          },
+          {
+            "id": 285,
+            "wall": 262,
+            "kind": "window",
+            "at": 312,
+            "width_cm": 91,
+            "flip": 0
+          },
+          {
+            "id": 286,
+            "wall": 263,
+            "kind": "window",
+            "at": 26,
+            "width_cm": 195,
+            "flip": 0
+          },
+          {
+            "id": 287,
+            "wall": 267,
+            "kind": "window",
+            "at": 26,
+            "width_cm": 182,
+            "flip": 0
+          },
+          {
+            "id": 291,
+            "wall": 278,
+            "kind": "door",
+            "at": 28,
+            "width_cm": 76,
+            "flip": 0
+          },
+          {
+            "id": 292,
+            "wall": 270,
+            "kind": "door",
+            "at": 130,
+            "width_cm": 91,
+            "flip": 1
+          },
+          {
+            "id": 293,
+            "wall": 268,
+            "kind": "window",
+            "at": 234,
+            "width_cm": 104,
+            "flip": 0
+          },
+          {
+            "id": 294,
+            "wall": 279,
+            "kind": "door",
+            "at": 45,
+            "width_cm": 85,
+            "flip": 0
+          },
+          {
+            "id": 295,
+            "wall": 273,
+            "kind": "garage",
+            "at": 26,
+            "width_cm": 195,
+            "flip": 0
+          }
+        ],
+        "stairs": [
+          {
+            "id": 288,
+            "x": 554,
+            "y": 575,
+            "width_cm": 50,
+            "length_cm": 77,
+            "angle": 359,
+            "shape": "straight",
+            "length2_cm": 0,
+            "mirror": false
+          },
+          {
+            "id": 289,
+            "x": 565,
+            "y": 621,
+            "width_cm": 50,
+            "length_cm": 50,
+            "angle": 103,
+            "shape": "straight",
+            "length2_cm": 0,
+            "mirror": false
+          }
+        ],
+        "furniture": [
+          {
+            "id": 290,
+            "kind": "wc",
+            "x": 550,
+            "y": 492,
+            "width_cm": 25,
+            "depth_cm": 39,
+            "angle": 180
+          },
+          {
+            "id": 300,
+            "kind": "sink",
+            "x": 611,
+            "y": 396,
+            "width_cm": 78,
+            "depth_cm": 34,
+            "angle": 0
+          }
+        ],
+        "zones": [
+          {
+            "id": 296,
+            "x": 663,
+            "y": 338,
+            "width_cm": 39,
+            "depth_cm": 156,
+            "angle": 180,
+            "color": "red"
+          },
+          {
+            "id": 297,
+            "x": 586,
+            "y": 397,
+            "width_cm": 39,
+            "depth_cm": 117,
+            "angle": 90,
+            "color": "red"
+          },
+          {
+            "id": 298,
+            "x": 547,
+            "y": 319,
+            "width_cm": 39,
+            "depth_cm": 117,
+            "angle": 180,
+            "color": "red"
+          },
+          {
+            "id": 299,
+            "x": 358,
+            "y": 297,
+            "width_cm": 27,
+            "depth_cm": 116,
+            "angle": 90,
+            "color": "red"
+          }
+        ]
+      },
+      {
+        "id": 408,
+        "name": "+1",
+        "walls": [
+          {
+            "id": 409,
+            "x1": 360,
+            "y1": 790,
+            "x2": 360,
+            "y2": 100,
+            "kind": "exterior"
+          },
+          {
+            "id": 410,
+            "x1": 360,
+            "y1": 100,
+            "x2": 1120,
+            "y2": 100,
+            "kind": "exterior"
+          },
+          {
+            "id": 411,
+            "x1": 1120,
+            "y1": 100,
+            "x2": 1120,
+            "y2": 670,
+            "kind": "exterior"
+          },
+          {
+            "id": 412,
+            "x1": 1120,
+            "y1": 670,
+            "x2": 620,
+            "y2": 670,
+            "kind": "exterior"
+          },
+          {
+            "id": 413,
+            "x1": 620,
+            "y1": 670,
+            "x2": 620,
+            "y2": 790,
+            "kind": "exterior"
+          },
+          {
+            "id": 414,
+            "x1": 360,
+            "y1": 790,
+            "x2": 620,
+            "y2": 790,
+            "kind": "exterior"
+          },
+          {
+            "id": 415,
+            "x1": 620,
+            "y1": 670,
+            "x2": 620,
+            "y2": 410,
+            "kind": "partition"
+          },
+          {
+            "id": 416,
+            "x1": 360,
+            "y1": 410,
+            "x2": 620,
+            "y2": 410,
+            "kind": "partition"
+          },
+          {
+            "id": 417,
+            "x1": 540,
+            "y1": 410,
+            "x2": 540,
+            "y2": 330,
+            "kind": "partition"
+          },
+          {
+            "id": 418,
+            "x1": 540,
+            "y1": 330,
+            "x2": 1120,
+            "y2": 330,
+            "kind": "partition"
+          },
+          {
+            "id": 419,
+            "x1": 690,
+            "y1": 670,
+            "x2": 690,
+            "y2": 410,
+            "kind": "partition"
+          },
+          {
+            "id": 420,
+            "x1": 690,
+            "y1": 410,
+            "x2": 910,
+            "y2": 410,
+            "kind": "partition"
+          },
+          {
+            "id": 421,
+            "x1": 910,
+            "y1": 410,
+            "x2": 910,
+            "y2": 330,
+            "kind": "partition"
+          },
+          {
+            "id": 422,
+            "x1": 860,
+            "y1": 670,
+            "x2": 860,
+            "y2": 410,
+            "kind": "partition"
+          },
+          {
+            "id": 423,
+            "x1": 620,
+            "y1": 330,
+            "x2": 620,
+            "y2": 100,
+            "kind": "partition"
+          },
+          {
+            "id": 424,
+            "x1": 830,
+            "y1": 330,
+            "x2": 830,
+            "y2": 100,
+            "kind": "partition"
+          }
+        ],
+        "rooms": [
+          {
+            "id": 457,
+            "name": "Chambre 1",
+            "x": 1050,
+            "y": 230
+          },
+          {
+            "id": 458,
+            "name": "Dressing",
+            "x": 1000,
+            "y": 440
+          },
+          {
+            "id": 459,
+            "name": "Chambre 2",
+            "x": 480,
+            "y": 510
+          },
+          {
+            "id": 460,
+            "name": "Chambre 3",
+            "x": 480,
+            "y": 290
+          },
+          {
+            "id": 461,
+            "name": "Salle de jeu",
+            "x": 700,
+            "y": 130
+          },
+          {
+            "id": 508,
+            "name": "Bureau",
+            "x": 1010,
+            "y": 590
+          }
+        ],
+        "placements": [
+          {
+            "id": 462,
+            "what": {
+              "t": "point",
+              "point": 95
+            },
+            "x": 640,
+            "y": 420,
+            "angle": 0
+          },
+          {
+            "id": 463,
+            "what": {
+              "t": "button",
+              "branch": 145
+            },
+            "x": 610,
+            "y": 390,
+            "angle": 0
+          },
+          {
+            "id": 464,
+            "what": {
+              "t": "button",
+              "branch": 145
+            },
+            "x": 890,
+            "y": 390,
+            "angle": 0
+          },
+          {
+            "id": 465,
+            "what": {
+              "t": "button",
+              "branch": 145
+            },
+            "x": 720,
+            "y": 350,
+            "angle": 0
+          },
+          {
+            "id": 466,
+            "what": {
+              "t": "point",
+              "point": 144
+            },
+            "x": 580,
+            "y": 370,
+            "angle": 0
+          },
+          {
+            "id": 467,
+            "what": {
+              "t": "point",
+              "point": 144
+            },
+            "x": 680,
+            "y": 370,
+            "angle": 0
+          },
+          {
+            "id": 468,
+            "what": {
+              "t": "point",
+              "point": 144
+            },
+            "x": 760,
+            "y": 370,
+            "angle": 0
+          },
+          {
+            "id": 469,
+            "what": {
+              "t": "point",
+              "point": 144
+            },
+            "x": 860,
+            "y": 370,
+            "angle": 0
+          },
+          {
+            "id": 470,
+            "what": {
+              "t": "point",
+              "point": 146
+            },
+            "x": 819,
+            "y": 356,
+            "angle": 90
+          },
+          {
+            "id": 471,
+            "what": {
+              "t": "point",
+              "point": 148
+            },
+            "x": 624,
+            "y": 356,
+            "angle": 90
+          },
+          {
+            "id": 472,
+            "what": {
+              "t": "point",
+              "point": 150
+            },
+            "x": 1094,
+            "y": 128,
+            "angle": 180
+          },
+          {
+            "id": 473,
+            "what": {
+              "t": "point",
+              "point": 152
+            },
+            "x": 1094,
+            "y": 310,
+            "angle": 180
+          },
+          {
+            "id": 474,
+            "what": {
+              "t": "point",
+              "point": 165
+            },
+            "x": 590,
+            "y": 490,
+            "angle": 180
+          },
+          {
+            "id": 475,
+            "what": {
+              "t": "point",
+              "point": 167
+            },
+            "x": 594,
+            "y": 725,
+            "angle": 180
+          },
+          {
+            "id": 476,
+            "what": {
+              "t": "point",
+              "point": 183
+            },
+            "x": 594,
+            "y": 142,
+            "angle": 180
+          },
+          {
+            "id": 477,
+            "what": {
+              "t": "point",
+              "point": 180
+            },
+            "x": 560,
+            "y": 200,
+            "angle": 0
+          },
+          {
+            "id": 478,
+            "what": {
+              "t": "point",
+              "point": 182
+            },
+            "x": 590,
+            "y": 190,
+            "angle": 270
+          },
+          {
+            "id": 479,
+            "what": {
+              "t": "point",
+              "point": 168
+            },
+            "x": 560,
+            "y": 540,
+            "angle": 0
+          },
+          {
+            "id": 480,
+            "what": {
+              "t": "point",
+              "point": 170
+            },
+            "x": 590,
+            "y": 540,
+            "angle": 270
+          },
+          {
+            "id": 481,
+            "what": {
+              "t": "point",
+              "point": 171
+            },
+            "x": 560,
+            "y": 680,
+            "angle": 0
+          },
+          {
+            "id": 482,
+            "what": {
+              "t": "point",
+              "point": 173
+            },
+            "x": 590,
+            "y": 680,
+            "angle": 0
+          },
+          {
+            "id": 483,
+            "what": {
+              "t": "point",
+              "point": 153
+            },
+            "x": 1060,
+            "y": 170,
+            "angle": 0
+          },
+          {
+            "id": 484,
+            "what": {
+              "t": "point",
+              "point": 155
+            },
+            "x": 1090,
+            "y": 160,
+            "angle": 270
+          },
+          {
+            "id": 485,
+            "what": {
+              "t": "point",
+              "point": 156
+            },
+            "x": 1050,
+            "y": 280,
+            "angle": 0
+          },
+          {
+            "id": 486,
+            "what": {
+              "t": "point",
+              "point": 158
+            },
+            "x": 1090,
+            "y": 280,
+            "angle": 270
+          },
+          {
+            "id": 487,
+            "what": {
+              "t": "point",
+              "point": 185
+            },
+            "x": 520,
+            "y": 330,
+            "angle": 0
+          },
+          {
+            "id": 488,
+            "what": {
+              "t": "intermediate",
+              "point": 185
+            },
+            "x": 380,
+            "y": 330,
+            "angle": 0
+          },
+          {
+            "id": 489,
+            "what": {
+              "t": "point",
+              "point": 185
+            },
+            "x": 560,
+            "y": 140,
+            "angle": 0
+          },
+          {
+            "id": 490,
+            "what": {
+              "t": "point",
+              "point": 187
+            },
+            "x": 460,
+            "y": 220,
+            "angle": 0
+          },
+          {
+            "id": 491,
+            "what": {
+              "t": "point",
+              "point": 174
+            },
+            "x": 540,
+            "y": 440,
+            "angle": 0
+          },
+          {
+            "id": 492,
+            "what": {
+              "t": "intermediate",
+              "point": 174
+            },
+            "x": 560,
+            "y": 490,
+            "angle": 0
+          },
+          {
+            "id": 493,
+            "what": {
+              "t": "point",
+              "point": 174
+            },
+            "x": 570,
+            "y": 730,
+            "angle": 0
+          },
+          {
+            "id": 494,
+            "what": {
+              "t": "point",
+              "point": 176
+            },
+            "x": 460,
+            "y": 600,
+            "angle": 0
+          },
+          {
+            "id": 495,
+            "what": {
+              "t": "point",
+              "point": 159
+            },
+            "x": 920,
+            "y": 310,
+            "angle": 0
+          },
+          {
+            "id": 496,
+            "what": {
+              "t": "intermediate",
+              "point": 159
+            },
+            "x": 1040,
+            "y": 310,
+            "angle": 0
+          },
+          {
+            "id": 497,
+            "what": {
+              "t": "point",
+              "point": 159
+            },
+            "x": 1060,
+            "y": 130,
+            "angle": 0
+          },
+          {
+            "id": 498,
+            "what": {
+              "t": "point",
+              "point": 161
+            },
+            "x": 940,
+            "y": 220,
+            "angle": 0
+          },
+          {
+            "id": 499,
+            "what": {
+              "t": "point",
+              "point": 162
+            },
+            "x": 396,
+            "y": 191,
+            "angle": 0
+          },
+          {
+            "id": 500,
+            "what": {
+              "t": "point",
+              "point": 177
+            },
+            "x": 396,
+            "y": 729,
+            "angle": 0
+          },
+          {
+            "id": 501,
+            "what": {
+              "t": "point",
+              "point": 188
+            },
+            "x": 966,
+            "y": 126,
+            "angle": 90
+          },
+          {
+            "id": 502,
+            "what": {
+              "t": "point",
+              "point": 190
+            },
+            "x": 860,
+            "y": 220,
+            "angle": 0
+          },
+          {
+            "id": 503,
+            "what": {
+              "t": "point",
+              "point": 192
+            },
+            "x": 886,
+            "y": 478,
+            "angle": 0
+          },
+          {
+            "id": 504,
+            "what": {
+              "t": "point",
+              "point": 194
+            },
+            "x": 1088,
+            "y": 356,
+            "angle": 90
+          },
+          {
+            "id": 505,
+            "what": {
+              "t": "point",
+              "point": 195
+            },
+            "x": 1100,
+            "y": 420,
+            "angle": 0
+          },
+          {
+            "id": 506,
+            "what": {
+              "t": "point",
+              "point": 198
+            },
+            "x": 1060,
+            "y": 510,
+            "angle": 0
+          },
+          {
+            "id": 507,
+            "what": {
+              "t": "point",
+              "point": 199
+            },
+            "x": 981,
+            "y": 634,
+            "angle": 270
+          },
+          {
+            "id": 509,
+            "what": {
+              "t": "point",
+              "point": 201
+            },
+            "x": 890,
+            "y": 440,
+            "angle": 0
+          },
+          {
+            "id": 510,
+            "what": {
+              "t": "point",
+              "point": 203
+            },
+            "x": 1000,
+            "y": 460,
+            "angle": 0
+          },
+          {
+            "id": 511,
+            "what": {
+              "t": "point",
+              "point": 204
+            },
+            "x": 950,
+            "y": 590,
+            "angle": 0
+          },
+          {
+            "id": 512,
+            "what": {
+              "t": "point",
+              "point": 209
+            },
+            "x": 646,
+            "y": 282,
+            "angle": 0
+          },
+          {
+            "id": 513,
+            "what": {
+              "t": "point",
+              "point": 211
+            },
+            "x": 646,
+            "y": 154,
+            "angle": 0
+          },
+          {
+            "id": 514,
+            "what": {
+              "t": "point",
+              "point": 212
+            },
+            "x": 794,
+            "y": 238,
+            "angle": 180
+          },
+          {
+            "id": 515,
+            "what": {
+              "t": "point",
+              "point": 213
+            },
+            "x": 794,
+            "y": 205,
+            "angle": 180
+          },
+          {
+            "id": 516,
+            "what": {
+              "t": "point",
+              "point": 214
+            },
+            "x": 640,
+            "y": 260,
+            "angle": 0
+          },
+          {
+            "id": 517,
+            "what": {
+              "t": "point",
+              "point": 217
+            },
+            "x": 650,
+            "y": 210,
+            "angle": 0
+          },
+          {
+            "id": 518,
+            "what": {
+              "t": "point",
+              "point": 206
+            },
+            "x": 690,
+            "y": 300,
+            "angle": 0
+          },
+          {
+            "id": 519,
+            "what": {
+              "t": "point",
+              "point": 208
+            },
+            "x": 720,
+            "y": 230,
+            "angle": 0
+          },
+          {
+            "id": 520,
+            "what": {
+              "t": "point",
+              "point": 43
+            },
+            "x": 840,
+            "y": 492,
+            "angle": 180
+          },
+          {
+            "id": 521,
+            "what": {
+              "t": "point",
+              "point": 45
+            },
+            "x": 820,
+            "y": 450,
+            "angle": 0
+          },
+          {
+            "id": 522,
+            "what": {
+              "t": "point",
+              "point": 51
+            },
+            "x": 1000,
+            "y": 300,
+            "angle": 0
+          },
+          {
+            "id": 523,
+            "what": {
+              "t": "point",
+              "point": 50
+            },
+            "x": 958,
+            "y": 310,
+            "angle": 270
+          },
+          {
+            "id": 524,
+            "what": {
+              "t": "point",
+              "point": 47
+            },
+            "x": 851,
+            "y": 184,
+            "angle": 0
+          },
+          {
+            "id": 525,
+            "what": {
+              "t": "point",
+              "point": 49
+            },
+            "x": 870,
+            "y": 140,
+            "angle": 0
+          },
+          {
+            "id": 526,
+            "what": {
+              "t": "point",
+              "point": 53
+            },
+            "x": 471,
+            "y": 770,
+            "angle": 270
+          },
+          {
+            "id": 527,
+            "what": {
+              "t": "point",
+              "point": 55
+            },
+            "x": 500,
+            "y": 750,
+            "angle": 90
+          },
+          {
+            "id": 528,
+            "what": {
+              "t": "point",
+              "point": 57
+            },
+            "x": 390,
+            "y": 570,
+            "angle": 90
+          },
+          {
+            "id": 529,
+            "what": {
+              "t": "point",
+              "point": 56
+            },
+            "x": 381,
+            "y": 619,
+            "angle": 0
+          },
+          {
+            "id": 530,
+            "what": {
+              "t": "point",
+              "point": 59
+            },
+            "x": 381,
+            "y": 116,
+            "angle": 0
+          },
+          {
+            "id": 531,
+            "what": {
+              "t": "point",
+              "point": 61
+            },
+            "x": 400,
+            "y": 160,
+            "angle": 0
+          },
+          {
+            "id": 532,
+            "what": {
+              "t": "point",
+              "point": 62
+            },
+            "x": 381,
+            "y": 297,
+            "angle": 0
+          },
+          {
+            "id": 533,
+            "what": {
+              "t": "point",
+              "point": 63
+            },
+            "x": 400,
+            "y": 270,
+            "angle": 0
+          },
+          {
+            "id": 534,
+            "what": {
+              "t": "point",
+              "point": 65
+            },
+            "x": 881,
+            "y": 587,
+            "angle": 0
+          },
+          {
+            "id": 535,
+            "what": {
+              "t": "point",
+              "point": 67
+            },
+            "x": 900,
+            "y": 630,
+            "angle": 0
+          },
+          {
+            "id": 536,
+            "what": {
+              "t": "point",
+              "point": 68
+            },
+            "x": 1100,
+            "y": 562,
+            "angle": 180
+          },
+          {
+            "id": 537,
+            "what": {
+              "t": "point",
+              "point": 69
+            },
+            "x": 1080,
+            "y": 600,
+            "angle": 0
+          },
+          {
+            "id": 538,
+            "what": {
+              "t": "point",
+              "point": 71
+            },
+            "x": 810,
+            "y": 306,
+            "angle": 180
+          },
+          {
+            "id": 539,
+            "what": {
+              "t": "point",
+              "point": 73
+            },
+            "x": 790,
+            "y": 270,
+            "angle": 0
+          },
+          {
+            "id": 540,
+            "what": {
+              "t": "point",
+              "point": 75
+            },
+            "x": 790,
+            "y": 170,
+            "angle": 0
+          },
+          {
+            "id": 541,
+            "what": {
+              "t": "point",
+              "point": 74
+            },
+            "x": 810,
+            "y": 128,
+            "angle": 180
+          }
+        ],
+        "openings": [
+          {
+            "id": 425,
+            "wall": 418,
+            "kind": "door",
+            "at": 0,
+            "width_cm": 70,
+            "flip": 0
+          },
+          {
+            "id": 426,
+            "wall": 416,
+            "kind": "door",
+            "at": 180,
+            "width_cm": 70,
+            "flip": 1
+          },
+          {
+            "id": 427,
+            "wall": 418,
+            "kind": "door",
+            "at": 180,
+            "width_cm": 80,
+            "flip": 0
+          },
+          {
+            "id": 428,
+            "wall": 418,
+            "kind": "door",
+            "at": 300,
+            "width_cm": 70,
+            "flip": 0
+          },
+          {
+            "id": 429,
+            "wall": 421,
+            "kind": "door",
+            "at": 0,
+            "width_cm": 70,
+            "flip": 1
+          },
+          {
+            "id": 430,
+            "wall": 410,
+            "kind": "window",
+            "at": 20,
+            "width_cm": 210,
+            "flip": 0
+          },
+          {
+            "id": 431,
+            "wall": 410,
+            "kind": "window",
+            "at": 270,
+            "width_cm": 120,
+            "flip": 0
+          },
+          {
+            "id": 432,
+            "wall": 410,
+            "kind": "window",
+            "at": 480,
+            "width_cm": 110,
+            "flip": 0
+          },
+          {
+            "id": 433,
+            "wall": 410,
+            "kind": "window",
+            "at": 620,
+            "width_cm": 110,
+            "flip": 0
+          },
+          {
+            "id": 434,
+            "wall": 411,
+            "kind": "window",
+            "at": 230,
+            "width_cm": 80,
+            "flip": 0
+          },
+          {
+            "id": 435,
+            "wall": 412,
+            "kind": "window",
+            "at": 50,
+            "width_cm": 90,
+            "flip": 0
+          },
+          {
+            "id": 436,
+            "wall": 412,
+            "kind": "window",
+            "at": 160,
+            "width_cm": 90,
+            "flip": 0
+          },
+          {
+            "id": 437,
+            "wall": 412,
+            "kind": "window",
+            "at": 330,
+            "width_cm": 90,
+            "flip": 0
+          },
+          {
+            "id": 438,
+            "wall": 414,
+            "kind": "window",
+            "at": 150,
+            "width_cm": 90,
+            "flip": 0
+          },
+          {
+            "id": 439,
+            "wall": 414,
+            "kind": "window",
+            "at": 30,
+            "width_cm": 90,
+            "flip": 0
+          },
+          {
+            "id": 451,
+            "wall": 420,
+            "kind": "door",
+            "at": 70,
+            "width_cm": 80,
+            "flip": 0
+          }
+        ],
+        "stairs": [
+          {
+            "id": 440,
+            "x": 660,
+            "y": 535,
+            "width_cm": 60,
+            "length_cm": 250,
+            "angle": 0,
+            "shape": "straight",
+            "length2_cm": 0,
+            "mirror": false
+          },
+          {
+            "id": 450,
+            "x": 680,
+            "y": 645,
+            "width_cm": 60,
+            "length_cm": 50,
+            "angle": 256,
+            "shape": "straight",
+            "length2_cm": 0,
+            "mirror": false
+          }
+        ],
+        "furniture": [
+          {
+            "id": 443,
+            "kind": "bathtub",
+            "x": 775,
+            "y": 624,
+            "width_cm": 150,
+            "depth_cm": 68,
+            "angle": 0
+          },
+          {
+            "id": 444,
+            "kind": "washbasin",
+            "x": 714,
+            "y": 460,
+            "width_cm": 48,
+            "depth_cm": 40,
+            "angle": 90
+          },
+          {
+            "id": 445,
+            "kind": "washbasin",
+            "x": 714,
+            "y": 510,
+            "width_cm": 48,
+            "depth_cm": 40,
+            "angle": 90
+          },
+          {
+            "id": 446,
+            "kind": "wc",
+            "x": 725,
+            "y": 564,
+            "width_cm": 30,
+            "depth_cm": 48,
+            "angle": 270
+          },
+          {
+            "id": 447,
+            "kind": "bed_single",
+            "x": 1060,
+            "y": 224,
+            "width_cm": 100,
+            "depth_cm": 80,
+            "angle": 180
+          },
+          {
+            "id": 448,
+            "kind": "bed_single",
+            "x": 545,
+            "y": 608,
+            "width_cm": 130,
+            "depth_cm": 104,
+            "angle": 180
+          },
+          {
+            "id": 449,
+            "kind": "bed_single",
+            "x": 563,
+            "y": 232,
+            "width_cm": 106,
+            "depth_cm": 48,
+            "angle": 180
+          }
+        ],
+        "zones": [
+          {
+            "id": 441,
+            "x": 455,
+            "y": 380,
+            "width_cm": 150,
+            "depth_cm": 40,
+            "angle": 0,
+            "color": "red"
+          },
+          {
+            "id": 442,
+            "x": 455,
+            "y": 435,
+            "width_cm": 150,
+            "depth_cm": 30,
+            "angle": 0,
+            "color": "red"
+          },
+          {
+            "id": 452,
+            "x": 1093,
+            "y": 478,
+            "width_cm": 145,
+            "depth_cm": 45,
+            "angle": 90,
+            "color": "red"
+          },
+          {
+            "id": 453,
+            "x": 1010,
+            "y": 354,
+            "width_cm": 120,
+            "depth_cm": 29,
+            "angle": 0,
+            "color": "red"
+          },
+          {
+            "id": 454,
+            "x": 1035,
+            "y": 550,
+            "width_cm": 150,
+            "depth_cm": 40,
+            "angle": 180,
+            "color": "red"
+          },
+          {
+            "id": 455,
+            "x": 1035,
+            "y": 640,
+            "width_cm": 150,
+            "depth_cm": 40,
+            "angle": 180,
+            "color": "red"
+          },
+          {
+            "id": 456,
+            "x": 888,
+            "y": 528,
+            "width_cm": 95,
+            "depth_cm": 45,
+            "angle": 270,
+            "color": "red"
+          }
+        ]
+      }
+    ]
+  }
+}

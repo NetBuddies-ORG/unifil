@@ -76,6 +76,7 @@
   svg.screen text.bold { font-size: 14px; font-weight: 650; }
   .wire { stroke: #1b2330; stroke-width: 1.6; fill: none; }
   .bus { stroke: #1b2330; stroke-width: 3; }
+  .frame { stroke: #1b2330; stroke-width: 0.8; }
   .ghost { stroke: #9aa3af; stroke-width: 1.4; stroke-dasharray: 3 4; }
   svg.screen .ghost { stroke: #c3c9d2; }
   .sy { fill: none; stroke: #1b2330; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }

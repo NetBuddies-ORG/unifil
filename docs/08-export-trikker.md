@@ -46,7 +46,7 @@ L'arbre : chaque nœud a ses enfants dans `Children` ; un enfant est câblé ou 
 | Câble : type, classe, section, conducteurs | `GeleiderType`, `Brandklasse`, `GeleiderDoorsnede` (« 2,5 »), `AantalGeleiders` | vu |
 | Câble sans conducteur de protection | `Beschermingsgeleider="Nee"` | vu |
 | Pose encastrée / en saillie / enterrée | `Plaatsing` `InWand` / `OpWand` / `Ondergronds` | vu |
-| Sous conduit | `InBuis="Ja"` | vu |
+| Dans un tube (`in_conduit`, format 21), quelle que soit la pose ; à la lecture, `InBuis` est repris sur toute pose, enterrée comprise | `InBuis="Ja"`, à côté de `Plaatsing` | vu |
 | Tube ICTA (format 20) | `MateriaalKarakteristiek="ICTA"` après `InBuis` | vu (fichier du 13 décembre 2026) |
 | Tube rigide (format 20) | rien (signalé) | — |
 | Pose aérienne | rien (signalé) | — |
@@ -73,7 +73,7 @@ L'arbre : chaque nœud a ses enfants dans `Children` ; un enfant est câblé ou 
 | Prise étanche | `HalfWaterdicht="Ja"` | vu |
 | Terre, sécurité enfant, interrupteur intégré | non écrits (signalé) | — |
 | Appareil branché sur une prise | `Toestel` enfant de `Contactdoos` | vu |
-| Point lumineux, nombre | `Lichtpunt`, `Aantal` (chiffres) | vu |
+| Point lumineux, nombre | `Lichtpunt`, `Aantal` (chiffres) ; sur le plan, un `GrondplanNode` par lampe, qui nomment tous le même nœud | vu (plan : fichier du 13 décembre 2026) |
 | Applique | `Wandverlichting="Ja"` | vu |
 | Spot, ruban LED, tube | `Type` `Spot` / `LEDStrip` / `TL` | vu |
 | Lampe de balisage (format 20) | `Lichtpunt Type="Signalisatielamp"` | vu (fichier du 13 décembre 2026) |
@@ -106,3 +106,12 @@ L'arbre : chaque nœud a ses enfants dans `Children` ; un enfant est câblé ou 
 | Nom de pièce | `Nota TekstGrootte="4"` dans un second `StartNode`, posé par `GrondplanNode` | vu |
 | Tableau | `VerdeelbordGrondplan` dans le second `StartNode`, posé par `GrondplanNode` | vu |
 | Symbole posé | `GrondplanNode` : `NodeId`, `Position` (mm), `Rotation` (radians) | vu ; sens de la rotation déduit (signalé) |
+
+À la lecture (`crates/core-model/src/trikker_plan.rs`, 13 décembre 2026), chaque page devient un niveau ; à partir de la deuxième, il s'appelle « +1 », « +2 »… (signalé). Ce qui diffère de l'écriture :
+
+- Mur : extérieur s'il a, près de son milieu et à 40 cm de son axe, un côté d'où l'un des quatre rayons horizontaux ou verticaux ne rencontre aucun mur ; cloison sinon (signalé).
+- Porte, fenêtre, porte de garage : sur le mur qui porte ses deux bouts (à 8 cm près), mesurée depuis le début du mur ; « RechtsDraaiend » met les gonds au bout éloigné quand `P1` est du côté du début du mur (signalé). Une ouverture sur aucun mur n'est pas reprise.
+- `Trap` : un escalier droit, de `P1` (pied) à `P2` (tête), largeur et longueur ramenées entre les limites d'Unifil (signalé) ; deux `Trap` ne redeviennent pas un quart tournant.
+- `Figuur` : un meuble d'Unifil d'après le nom du fichier image (`bad` → baignoire, `wc`, `lavabo` → lavabo, `spoelbak` → évier, `bed` → lit, simple sous 1,40 m de large…) ; l'image elle-même n'est pas reprise ; un autre nom est signalé et laissé de côté. Un fond de plan ou une image écrits par Unifil reviennent donc signalés.
+- `Vlak` : une zone de couleur, de la couleur d'Unifil la plus proche. Un meuble écrit par Unifil (un `Vlak` gris) revient en zone grise.
+- `GrondplanNode` : le symbole du point que son nœud est devenu dans le schéma (deux prises fusionnées gardent chacune leur symbole ; les deux bouts d'un va-et-vient, ses permutateurs, les boutons-poussoirs d'un télérupteur ont les leurs). Un nœud absent de l'arbre est ignoré : Trikker garde le symbole d'un élément supprimé. Un symbole au-delà de ce que compte le schéma n'est pas posé (signalé).
