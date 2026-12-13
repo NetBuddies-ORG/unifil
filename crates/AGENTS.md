@@ -5,7 +5,7 @@ Lire [../AGENTS.md](../AGENTS.md) et [../docs/03-architecture.md](../docs/03-arc
 ## Stack
 
 - Rust édition 2021, vérifié avec Rust 1.90 ; cible supplémentaire `wasm32-unknown-unknown`.
-- `serde` 1 et `serde_json` 1 : seules dépendances de `core-model`.
+- `serde` 1 et `serde_json` 1 : dépendances d'exécution de `core-model` ; `ts-rs` est réservé aux tests et à l'export du contrat TypeScript.
 - `wasm-bindgen` 0.2 dans `core-wasm` ; module produit par `wasm-pack` 0.15.
 
 ## Frontières
@@ -37,7 +37,8 @@ Lire [../AGENTS.md](../AGENTS.md) et [../docs/03-architecture.md](../docs/03-arc
 - Une entrée « rgie » de `rules::CHANGES` cite sa source (adresse) et reste `verified: false` tant que le texte officiel n'a pas été lu ; son contenu se relit avec l'agent `expert-rgie`.
 - Le PDF reste en ASCII (flux non compressés, chaînes échappées) : il voyage tel quel dans la réponse JSON.
 - Chaque `Finding` de `rules.rs` cite son article (`reference`) et son statut (`verified`), aligné sur `docs/01-domaine-rgie.md`. Une règle de simple cohérence, sans article, le dit explicitement.
-- Une seule offre, gratuite (`docs/adr/0027-gratuit-sans-licence.md`) : ni droits, ni licence, ni mention dans le cœur ; ne pas les réintroduire sans nouvel ADR.
+- Une seule offre, gratuite, sans licence commerciale (`docs/adr/0027-gratuit-sans-licence.md`). Le code original est doublement licencié MIT ou Apache-2.0 (`docs/adr/0037-licence-code-source.md`) ; ne pas ajouter de vérification de droits ou de licence dans le cœur. Les figures et symboles officiels de `docs/reference/` ne sont pas couverts par la licence du code.
+- Contrat TypeScript : les types sérialisés utilisés par `Request` et `Reply` dérivent `ts-rs` sous `cfg(test)`. `pnpm test` régénère `ui/src/lib/core.gen.ts` ; ne jamais modifier ce fichier à la main. Les alias et adaptations propres à l'interface restent dans `ui/src/lib/types.ts`.
 - Changer le format du document : incrémenter `FORMAT_VERSION` dans `model.rs`, ajouter la migration dans `file::read` et son test, et dire ce que deviennent les anciens documents.
 - Un nouvel invariant garanti par une commande est aussi vérifié par `file::validate` : un fichier ne doit pas pouvoir faire entrer un document qu'aucune commande ne produirait.
 - La mise en page (`layout.rs`, `dossier.rs`) est calculée ici pour que l'écran et le PDF soient identiques ; l'interface ne recalcule aucune position.
@@ -46,6 +47,9 @@ Lire [../AGENTS.md](../AGENTS.md) et [../docs/03-architecture.md](../docs/03-arc
 
 ```bash
 pnpm test            # cargo test -p core-model
+pnpm perf:budget     # budgets de l'ouverture, d'une commande et du PDF sur le projet de référence
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
 pnpm wasm            # reconstruit le module WebAssembly dans ui/src/lib/core-wasm
 ```
 

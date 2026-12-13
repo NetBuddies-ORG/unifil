@@ -28,7 +28,7 @@ Lire [README.md](README.md), [docs/03-architecture.md](docs/03-architecture.md) 
 
 ## Produit
 
-Application pour dessiner le **schéma unifilaire** et le **plan de position** d'une installation électrique belge (RGIE / AREI, Livre 1) et exporter un **dossier PDF** prêt pour le contrôle. Deux cibles sur une seule base de code (`docs/adr/0002-cible-web.md`) : application desktop Tauri (Windows, macOS, Linux) et version web en WebAssembly. Gratuit pour tous, sans licence ni offre pro (`docs/adr/0027-gratuit-sans-licence.md`). Utilisateurs peu à l'aise avec l'informatique : la simplicité prime.
+Application pour dessiner le **schéma unifilaire** et le **plan de position** d'une installation électrique belge (RGIE / AREI, Livre 1) et exporter un **dossier PDF** prêt pour le contrôle. Deux cibles sur une seule base de code (`docs/adr/0002-cible-web.md`) : application desktop Tauri (Windows, macOS, Linux) et version web en WebAssembly. Gratuit pour tous, sans offre payante ni licence commerciale (`docs/adr/0027-gratuit-sans-licence.md`). Le code source original est sous double licence MIT ou Apache-2.0 (`docs/adr/0037-licence-code-source.md`). Utilisateurs peu à l'aise avec l'informatique : la simplicité prime.
 
 ## Direction
 
@@ -57,7 +57,7 @@ Ne pas copier l'interface ni les dessins de Trikker : on s'inspire des fonctions
 - Limiter le changement à la demande ; pas de reformatage global dans un changement fonctionnel.
 - Suivre les motifs existants plutôt que d'introduire une abstraction.
 - Ne jamais modifier à la main : `target/`, `node_modules/`, `ui/dist/`, `src-tauri/gen/`, `ui/src/lib/core-wasm/` (module généré par `pnpm wasm`, ignoré par git).
-- Contrat du cœur modifié (`Command`, `View`, `Scene` dans `crates/core-model`) : mettre à jour `ui/src/lib/types.ts` dans le même changement.
+- Contrat du cœur modifié (`Command`, `View`, `Scene` dans `crates/core-model`) : mettre à jour les dérivations `ts-rs`, régénérer `ui/src/lib/core.gen.ts` avec `pnpm test` et adapter seulement les types d'interface propres à `ui/src/lib/types.ts`.
 - Un comportement qui change reçoit un test, ou la raison de son absence est écrite.
 
 ## Langue
@@ -75,12 +75,13 @@ Documentation, instructions et interface en français. Code, identifiants et mes
 
 ## Validation
 
-Depuis la racine. `.github/workflows/ci.yml` (écrit le 12 novembre 2026) lance les lignes Cœur, Cible web et Cible desktop (Windows, macOS, Linux) à chaque push sur `main` et à chaque pull request. Après un push sur `main` entièrement vert, son job `deploy-web` met en ligne la version web sur Cloudflare Pages (`docs/adr/0032-mise-en-ligne-depuis-la-ci.md`) ; rien d'autre n'est publié. Le site vitrine n'y est pas vérifié.
+Depuis la racine. `.github/workflows/ci.yml` lance le cœur, les contrôles de format et de lint Rust, le contrôle TypeScript/Svelte, le build et le parcours web, les budgets de performance du cœur et la cible desktop (Windows, macOS, Linux) à chaque push sur `main` et à chaque pull request. Les budgets du cœur tournent sur un runner Linux partagé ; les budgets de démarrage, mémoire et fluidité ne sont pas encore mesurés automatiquement. Après un push sur `main` entièrement vert, son job `deploy-web` met en ligne la version web sur Cloudflare Pages (`docs/adr/0032-mise-en-ligne-depuis-la-ci.md`) ; rien d'autre n'est publié. Le site vitrine n'y est pas vérifié.
 
 | Zone | Commandes |
 | --- | --- |
-| Cœur | `pnpm test` (= `cargo test -p core-model`) |
-| Cible web (cœur en WebAssembly + interface) | `pnpm build:web` |
+| Cœur | `pnpm test` (= `cargo test -p core-model`), `pnpm perf:budget` |
+| Interface | `pnpm check:ui` (TypeScript et Svelte) |
+| Cible web (cœur en WebAssembly + interface) | `pnpm build:web`, puis `pnpm e2e` (Chrome requis) |
 | Cible desktop | `cargo build -p unifil-desktop`, `cargo test -p unifil-desktop` (dont l'absence d'accès réseau, `docs/adr/0006-sans-reseau.md`) |
 | Site vitrine | `pnpm site:build`, puis `pnpm site:check` avec `site/dist` servi sur `127.0.0.1:4175` (`site/AGENTS.md`) |
 

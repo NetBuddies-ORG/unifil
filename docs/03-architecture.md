@@ -112,13 +112,13 @@ Machine de référence : portable de 2015, processeur double cœur, 4 Go de RAM,
 | Taille de l'installeur | ≤ 15 Mo |
 | Démarrage à froid jusqu'à interface utilisable | ≤ 2 s |
 | Mémoire au repos, projet de référence ouvert | ≤ 200 Mo, webview comprise |
-| Réponse à une action (clic → affichage) | ≤ 50 ms |
+| Réponse à une commande du cœur (entrée JSON → vue sérialisée) | ≤ 50 ms |
 | Glisser, zoom, déplacement | 60 images/s, jamais sous 30 |
 | Ouverture du projet de référence | ≤ 1 s |
 | Export PDF du projet de référence | ≤ 3 s |
 | Processeur au repos | ≈ 0 % (aucune animation ni minuterie permanente) |
 
-Mesurés automatiquement en intégration continue sur les trois systèmes. Ces chiffres sont des objectifs initiaux à recaler après le prototype.
+Le test `perf/tests/budgets.rs` mesure en mode `release` la médiane de 11 essais après 3 essais de chauffe, sur le runner Linux partagé de la CI : ouverture du projet de référence (≤ 1 s), commande avec recalcul de la vue (≤ 50 ms) et export PDF (≤ 3 s). Ce contrôle ne mesure pas le démarrage desktop, la mémoire au repos ni la fluidité de l'interface ; ces lignes restent des objectifs à instrumenter et à vérifier sur les trois systèmes.
 
 ## Sécurité et confidentialité
 

@@ -4,7 +4,7 @@ Lire [../AGENTS.md](../AGENTS.md) et [../docs/04-ux.md](../docs/04-ux.md). Ce gu
 
 ## Stack
 
-- Svelte 5.57 (runes : `$state`, `$derived`, `$props`, `$effect`), TypeScript 7, Vite 8, `@sveltejs/vite-plugin-svelte` 7.
+- Svelte 5.57 (runes : `$state`, `$derived`, `$props`, `$effect`), TypeScript 6 (pairé avec `svelte-check`) et `@typescript/native` 7 pour `--tsgo`, Vite 8, `@sveltejs/vite-plugin-svelte` 7.
 - `@tauri-apps/api` 2.12, utilisé uniquement dans `src/lib/bridge.ts`.
 - Police Inter (`@fontsource-variable/inter`, sous-ensemble latin déclaré dans `src/app.css`), livrée avec l'application.
 - Node 24, pnpm 11.
@@ -15,12 +15,12 @@ Lire [../AGENTS.md](../AGENTS.md) et [../docs/04-ux.md](../docs/04-ux.md). Ce gu
 - Enregistrement automatique (desktop) : `App.svelte` demande l'écriture 400 ms après chaque réponse `dirty` ; aucune question « enregistrer ? » (`docs/04-ux.md`). Le bouton « Enregistrer » de la barre du projet et Ctrl/Cmd + S passent par `saveNow` : écriture immédiate sur desktop, téléchargement sur le web, jamais nécessaires (`docs/adr/0022-barre-du-projet.md`). Une écriture qui échoue laisse une copie de secours, proposée par un bandeau de l'accueil (`resumeRecovery`, `discardRecovery`, `docs/adr/0021-copie-de-secours.md`).
 - Document du web (`docs/adr/0021-copie-de-secours.md`) : dans IndexedDB (`unifil-web`, magasin `document`), écrit après chaque modification sans être attendu, les écritures à la file ; `localStorage` seulement si IndexedDB refuse, et un document trouvé là est le plus récent. Si le navigateur ne garde plus rien, `onKept` le dit et la barre du projet l'affiche. La corbeille du web (`docs/adr/0034-corbeille-des-projets.md`) est le magasin `trash` de la même base (version 3) : le fichier `.unifil` complet de chaque projet supprimé, 30 jours ; il revient par `import`, donc relu par le cœur.
 - Projet de démonstration du web (`docs/adr/0036-projet-de-demonstration.md`) : `src/lib/demo/demo.unifil`, chargé à la demande par `openDemo` et relu par le cœur. Tant qu'il est ouvert, `bridge.ts` n'écrit rien dans le navigateur ; `home()` relit ensuite le projet gardé. Il est en tête de la liste du web, sauf si l'appareil l'a retiré (`demoHidden`, `prefs.ts`). Dans `App.svelte`, `demo` retire le téléchargement, les raccourcis de fichier, le rappel, l'enregistrement comme modèle et l'export Trikker. Le fichier n'est jamais modifié à la main : on refait l'import du fichier Trikker, puis on remet le cadre fictif.
-- `src/lib/types.ts` : miroir des types du cœur (`Command`, `View`, `Scene`).
+- `src/lib/core.gen.ts` : contrat généré depuis les types Rust (`Command`, `Request`, `Reply`, `View`, `Scene`) pendant `pnpm test`. Ne jamais le modifier à la main. `src/lib/types.ts` réexporte ces types et ne garde que les alias, adaptations et constantes propres à l'interface.
 - `src/lib/i18n.ts` : tous les textes en français, qui fait foi ; `src/lib/i18n-nl.ts` : le néerlandais, mêmes clés et mêmes paramètres (`ui/scripts/check-i18n.mjs`, lancé par `pnpm build:web`). La langue choisie vient de `src/lib/locale.svelte.ts` (préférence de l'appareil, devinée au premier lancement) ; `t()` la lit, donc l'écran suit un changement de langue sans redémarrer. `dictionary()` (textes de la langue choisie) est envoyé au cœur au démarrage et à chaque changement de langue, pour le dossier imprimé.
 - Tout texte ajouté en français s'ajoute aussi en néerlandais, avec le vocabulaire du glossaire (`docs/01-domaine-rgie.md`, §10) ; sinon la construction échoue.
 - `src/lib/symbols.svelte.ts` : retrouve par nom les dessins des symboles reçus du cœur (`View.symbols`). Aucun dessin ici : un symbole se dessine dans `crates/core-model/src/symbols.rs`.
 - `src/lib/Dossier.svelte` : dessine les feuilles composées par le cœur (`View.sheets`, envoyées seulement sur l'écran Dossier, `docs/adr/0015-vue-par-ecran.md`), sans rien calculer ; « Enregistrer le PDF » demande le PDF au cœur par la passerelle.
-- `src/App.svelte` : écran d'accueil puis étapes Projet, Installation, Plan, Dossier ; glisser-déposer, visite guidée (`src/lib/Tour.svelte`), rappel de téléchargement (web). Composants dans `src/lib/*.svelte`.
+- `src/App.svelte` : écran d'accueil puis étapes Projet, Installation, Plan, Dossier ; glisser-déposer, visite guidée (`src/lib/Tour.svelte`). La barre du projet et son repère sont dans `src/lib/ProjectHeader.svelte`, les étapes partagées dans `src/lib/steps.ts`, les calculs de caméra dans `src/lib/camera.ts`, le menu contextuel dans `src/lib/ContextMenu.svelte`, le rappel web dans `src/lib/WebReminder.svelte`.
 - Étape Installation : la bibliothèque est une colonne fixe à gauche du schéma, de la largeur de la colonne « Éléments du plan » (288 px), repliable en rail ; le schéma commence après elle et n'est jamais caché dessous (demande de l'utilisateur du 22 novembre 2026, `docs/adr/0023-le-fil.md`). La fiche de réglages, elle, flotte sur la droite du schéma : tout calcul de la vue (cadrage, mise à la vue, défilement près des bords, centrage des messages, `room` des boutons d'ajout) compte la partie visible, de la gauche de la zone du schéma jusqu'à la fiche (`PANEL_W`) ; `roomW()` en donne la largeur. Replier ou déplier la bibliothèque change la taille de la zone du schéma : l'observateur de taille recadre (« Tout voir » automatique) ou garde le centre.
 - `src/lib/Home.svelte` : l'accueil, une colonne de verre à gauche (logo, sections avec icône et nom, réglages et version en bas) et la section choisie, dans `src/lib/home/` (`Projects`, `Templates`, `Trash`, `Learn`, `Rgie`, `Settings`) ; tout ce qui ouvre ou crée un projet passe par `HomeActions`, fourni par `App.svelte` (`docs/adr/0005-accueil.md`, `docs/adr/0023-le-fil.md`).
 - `src/lib/Unifilaire.svelte` : dessine la `Scene` (écran et feuilles du dossier). `src/lib/AddSlots.svelte` : à l'écran seulement, les boutons d'ajout posés par-dessus aux points `Scene.plus`, à taille fixe ; leur position suit la vue (`cam`), jamais recalculée.
@@ -53,6 +53,8 @@ Depuis la racine :
 ```bash
 pnpm dev:web         # reconstruit le cœur en WebAssembly puis lance Vite sur http://localhost:5173
 pnpm build:web       # site statique dans ui/dist
+pnpm check:ui        # vérification TypeScript et Svelte
+pnpm e2e             # parcours navigateur avec Chrome (après pnpm build:web)
 ```
 
 ## Écran annoncé au cœur

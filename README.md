@@ -1,6 +1,6 @@
 # Unifil
 
-Schéma unifilaire et plan de position d'une installation électrique belge (RGIE, Livre 1), avec export d'un dossier pour le contrôle. Une seule base de code, deux cibles : **application desktop** (Windows, macOS, Linux) et **version web**. Gratuit pour tous, sans licence (`docs/adr/0027-gratuit-sans-licence.md`).
+Schéma unifilaire et plan de position d'une installation électrique belge (RGIE, Livre 1), avec export d'un dossier pour le contrôle. Une seule base de code, deux cibles : **application desktop** (Windows, macOS, Linux) et **version web**. Gratuit pour tous, sans offre payante ni licence commerciale (`docs/adr/0027-gratuit-sans-licence.md`). Le code source original est ouvert sous double licence MIT ou Apache-2.0 (`docs/adr/0037-licence-code-source.md`).
 
 Contexte, règles métier et décisions : `CLAUDE.md` et le dossier `docs/`. Maquette interactive qui a servi à valider le parcours : `maquette/`.
 
@@ -40,9 +40,12 @@ pnpm dev:desktop
 | Commande | Effet |
 |---|---|
 | `pnpm test` | Tests du cœur |
+| `pnpm check:ui` | Vérification TypeScript et Svelte (`svelte-check`) |
 | `pnpm wasm` | Compile le cœur en WebAssembly dans `ui/src/lib/core-wasm` (généré, non versionné) |
 | `pnpm dev:web` | Version web sur http://localhost:5173 |
 | `pnpm build:web` | Site statique dans `ui/dist` |
+| `pnpm e2e` | Parcours navigateur (après `pnpm build:web`, Chrome requis) |
+| `pnpm perf:budget` | Vérifie en mode release les budgets du cœur sur le projet de référence |
 | `pnpm dev:desktop` | Application desktop en développement |
 | `pnpm build:desktop` | Installeur de l'application |
 | `pnpm site:shots` | Refait les captures du site vitrine depuis la version web locale (`pnpm dev:web` doit tourner) |

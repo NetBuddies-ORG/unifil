@@ -3,6 +3,7 @@ node_modules/
 dist/
 # Module WebAssembly du cœur, régénéré par `pnpm wasm`
 ui/src/lib/core-wasm/
+ui/.svelte-check/
 src-tauri/gen/
 *.log
 .DS_Store

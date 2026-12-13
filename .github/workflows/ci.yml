@@ -39,7 +39,7 @@ jobs:
 
       # rustup est déjà sur les machines de GitHub : pas d'action tierce pour Rust.
       - name: Install Rust (stable, with the WebAssembly target)
-        run: rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown && rustup default stable
+        run: rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown --component rustfmt && rustup default stable
 
       - uses: actions/cache@v4
         with:
@@ -53,6 +53,12 @@ jobs:
       - name: Test the core
         run: cargo test --locked -p core-model
 
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Check generated TypeScript contract
+        run: git diff --exit-code -- ui/src/lib/core.gen.ts
+
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
@@ -63,9 +69,18 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Check the UI types
+        run: pnpm check:ui
+
       # Règle 8 de AGENTS.md : le cœur doit compiler en WebAssembly.
       - name: Build the web target
         run: pnpm build:web
+
+      - name: Test the reference-project performance budgets
+        run: cargo test --release --locked -p unifil-perf --test budgets
+
+      - name: Test the web user journey
+        run: pnpm e2e
 
       # La version construite et vérifiée ici est celle qui part en ligne : jamais reconstruite ailleurs.
       - name: Keep the web build for the deployment
@@ -94,7 +109,7 @@ jobs:
           persist-credentials: false
 
       - name: Install Rust (stable)
-        run: rustup toolchain install stable --profile minimal && rustup default stable
+        run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
 
       - name: Install the Linux libraries Tauri needs
         if: runner.os == 'Linux'
@@ -117,6 +132,10 @@ jobs:
       - name: Create an empty frontend folder
         shell: bash
         run: mkdir -p ui/dist
+
+      - name: Check Rust lints
+        if: runner.os == 'Linux'
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
       - name: Build the desktop shell
         run: cargo build --locked -p unifil-desktop
