@@ -144,7 +144,10 @@ struct ExternalOpen {
 type Answer = Result<Opened, String>;
 
 fn lock<'a>(state: &'a State<'_, AppState>) -> Result<std::sync::MutexGuard<'a, Project>, String> {
-    state.project.lock().map_err(|_| String::from("engine_poisoned"))
+    state
+        .project
+        .lock()
+        .map_err(|_| String::from("engine_poisoned"))
 }
 
 #[tauri::command]
@@ -158,17 +161,25 @@ async fn startup(app: AppHandle, state: State<'_, AppState>) -> Result<Startup, 
     if let Ok(mut ready) = state.ready.lock() {
         *ready = true;
     }
-    let unclean = session_file(&app).and_then(|f| fs::read_to_string(f).ok()).map(PathBuf::from).filter(|p| p.is_file());
+    let unclean = session_file(&app)
+        .and_then(|f| fs::read_to_string(f).ok())
+        .map(PathBuf::from)
+        .filter(|p| p.is_file());
     mark_closed(&app);
     let pending = state.pending.lock().ok().and_then(|mut p| p.take());
     let opened = match pending {
         Some(path) => open_path(&app, &state, path).ok(),
         None => None,
     };
-    let recovery = config_dir(&app).and_then(|d| recovery_of(&d)).and_then(|p| p.file_stem().map(|s| s.to_string_lossy().into_owned()));
+    let recovery = config_dir(&app)
+        .and_then(|d| recovery_of(&d))
+        .and_then(|p| p.file_stem().map(|s| s.to_string_lossy().into_owned()));
     Ok(Startup {
         opened,
-        unclean_name: unclean.as_deref().and_then(Path::file_stem).map(|s| s.to_string_lossy().into_owned()),
+        unclean_name: unclean
+            .as_deref()
+            .and_then(Path::file_stem)
+            .map(|s| s.to_string_lossy().into_owned()),
         unclean: unclean.map(|p| p.display().to_string()),
         recovery,
     })
@@ -185,9 +196,18 @@ async fn resume_recovery(app: AppHandle, state: State<'_, AppState>) -> Answer {
     let text = read_file(&dir.join(RECOVERY))?;
     let mut project = lock(&state)?;
     save_if_dirty(&app, &mut project);
-    let from_file = read_file(&original).ok().map(|file| project.engine.dispatch(&json!({ "op": "open", "file": file }).to_string())).is_some_and(|r| ok(&r));
+    let from_file = read_file(&original)
+        .ok()
+        .map(|file| {
+            project
+                .engine
+                .dispatch(&json!({ "op": "open", "file": file }).to_string())
+        })
+        .is_some_and(|r| ok(&r));
     let op = if from_file { "import" } else { "open" };
-    let reply = project.engine.dispatch(&json!({ "op": op, "file": text }).to_string());
+    let reply = project
+        .engine
+        .dispatch(&json!({ "op": op, "file": text }).to_string());
     if !ok(&reply) {
         // A copy the core refuses would be proposed at every launch: it goes. The project's file is untouched.
         clear_recovery(&dir);
@@ -233,43 +253,59 @@ fn recent_projects(app: AppHandle) -> Vec<RecentView> {
     let home = app.path().home_dir().ok();
     let mut list = recent_list(&app);
     list.sort_by_key(|r| !r.pinned); // stable: keeps the recent order inside each group
-    list.into_iter().map(|r| {
-        let meta = fs::metadata(&r.path).ok();
-        let folder = shown_folder(home.as_deref(), &r.path);
-        let thumbnail = thumb_file(&app, &r.path)
-            .filter(|f| fs::metadata(f).is_ok_and(|m| m.len() <= MAX_THUMB_BYTES))
-            .and_then(|f| fs::read_to_string(f).ok());
-        RecentView {
-            name: r.path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(),
-            folder,
-            path: r.path.display().to_string(),
-            address: r.address,
-            client: r.client,
-            number: r.number,
-            version: r.version,
-            circuits: r.circuits,
-            errors: r.errors,
-            pinned: r.pinned,
-            modified: meta.as_ref().and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_secs()),
-            exists: meta.is_some_and(|m| m.is_file()),
-            thumbnail,
-        }
-    }).collect()
+    list.into_iter()
+        .map(|r| {
+            let meta = fs::metadata(&r.path).ok();
+            let folder = shown_folder(home.as_deref(), &r.path);
+            let thumbnail = thumb_file(&app, &r.path)
+                .filter(|f| fs::metadata(f).is_ok_and(|m| m.len() <= MAX_THUMB_BYTES))
+                .and_then(|f| fs::read_to_string(f).ok());
+            RecentView {
+                name: r
+                    .path
+                    .file_stem()
+                    .map(|s| s.to_string_lossy().into_owned())
+                    .unwrap_or_default(),
+                folder,
+                path: r.path.display().to_string(),
+                address: r.address,
+                client: r.client,
+                number: r.number,
+                version: r.version,
+                circuits: r.circuits,
+                errors: r.errors,
+                pinned: r.pinned,
+                modified: meta
+                    .as_ref()
+                    .and_then(|m| m.modified().ok())
+                    .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                    .map(|d| d.as_secs()),
+                exists: meta.is_some_and(|m| m.is_file()),
+                thumbnail,
+            }
+        })
+        .collect()
 }
 
 /// The folder of `path` as the home screen writes it, with the home folder written `~`.
 fn shown_folder(home: Option<&Path>, path: &Path) -> String {
-    path.parent().map(|d| match home.and_then(|h| d.strip_prefix(h).ok()) {
-        Some(rest) if rest.as_os_str().is_empty() => String::from("~"),
-        Some(rest) => format!("~/{}", rest.display()),
-        None => d.display().to_string(),
-    }).unwrap_or_default()
+    path.parent()
+        .map(|d| match home.and_then(|h| d.strip_prefix(h).ok()) {
+            Some(rest) if rest.as_os_str().is_empty() => String::from("~"),
+            Some(rest) => format!("~/{}", rest.display()),
+            None => d.display().to_string(),
+        })
+        .unwrap_or_default()
 }
 
 /// A path of the recent list, or an error: the interface cannot make the shell touch any other file.
 fn known(app: &AppHandle, path: &str) -> Result<PathBuf, String> {
     let path = PathBuf::from(path);
-    if recent_list(app).iter().any(|r| r.path == path) { Ok(path) } else { Err(String::from("file_read_failed")) }
+    if recent_list(app).iter().any(|r| r.path == path) {
+        Ok(path)
+    } else {
+        Err(String::from("file_read_failed"))
+    }
 }
 
 #[tauri::command]
@@ -285,7 +321,10 @@ fn forget_recent(app: AppHandle, path: String) -> Result<(), String> {
     if let Some(f) = thumb_file(&app, &path) {
         let _ = fs::remove_file(f);
     }
-    let list: Vec<Recent> = recent_list(&app).into_iter().filter(|r| r.path != path).collect();
+    let list: Vec<Recent> = recent_list(&app)
+        .into_iter()
+        .filter(|r| r.path != path)
+        .collect();
     save_recent(&app, &list);
     Ok(())
 }
@@ -294,16 +333,32 @@ fn forget_recent(app: AppHandle, path: String) -> Result<(), String> {
 #[tauri::command]
 fn pin_recent(app: AppHandle, path: String, pinned: bool) -> Result<(), String> {
     let path = known(&app, &path)?;
-    let list: Vec<Recent> = recent_list(&app).into_iter().map(|r| if r.path == path { Recent { pinned, ..r } } else { r }).collect();
+    let list: Vec<Recent> = recent_list(&app)
+        .into_iter()
+        .map(|r| {
+            if r.path == path {
+                Recent { pinned, ..r }
+            } else {
+                r
+            }
+        })
+        .collect();
     save_recent(&app, &list);
     Ok(())
 }
 
 /// Renames the project's file in its folder. Refuses to overwrite another file.
 #[tauri::command]
-async fn rename_recent(app: AppHandle, state: State<'_, AppState>, path: String, stem: String) -> Result<(), String> {
+async fn rename_recent(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    path: String,
+    stem: String,
+) -> Result<(), String> {
     let old = known(&app, &path)?;
-    let dir = old.parent().ok_or_else(|| String::from("file_write_failed"))?;
+    let dir = old
+        .parent()
+        .ok_or_else(|| String::from("file_write_failed"))?;
     let new = dir.join(format!("{}.{EXTENSION}", clean_stem(&stem)));
     if new == old {
         return Ok(());
@@ -316,7 +371,19 @@ async fn rename_recent(app: AppHandle, state: State<'_, AppState>, path: String,
     if let (Some(from), Some(to)) = (thumb_file(&app, &old), thumb_file(&app, &new)) {
         let _ = fs::rename(from, to);
     }
-    let list: Vec<Recent> = recent_list(&app).into_iter().map(|r| if r.path == old { Recent { path: new.clone(), ..r } } else { r }).collect();
+    let list: Vec<Recent> = recent_list(&app)
+        .into_iter()
+        .map(|r| {
+            if r.path == old {
+                Recent {
+                    path: new.clone(),
+                    ..r
+                }
+            } else {
+                r
+            }
+        })
+        .collect();
     save_recent(&app, &list);
     if project.path.as_deref() == Some(old.as_path()) {
         project.path = Some(new.clone());
@@ -328,13 +395,25 @@ async fn rename_recent(app: AppHandle, state: State<'_, AppState>, path: String,
 /// Opens a copy of a recent project, next to it: the next version of the same dossier ("version"),
 /// or the same drawing for another client ("client").
 #[tauri::command]
-async fn duplicate_recent(app: AppHandle, state: State<'_, AppState>, path: String, mode: String, date: String, stem: String) -> Answer {
+async fn duplicate_recent(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    path: String,
+    mode: String,
+    date: String,
+    stem: String,
+) -> Answer {
     let source = known(&app, &path)?;
     let text = read_file(&source)?;
-    let dir = source.parent().ok_or_else(|| String::from("file_write_failed"))?.to_path_buf();
+    let dir = source
+        .parent()
+        .ok_or_else(|| String::from("file_write_failed"))?
+        .to_path_buf();
     let mut project = lock(&state)?;
     save_if_dirty(&app, &mut project);
-    let reply = project.engine.dispatch(&json!({ "op": "duplicate", "file": text, "mode": mode, "date": date }).to_string());
+    let reply = project.engine.dispatch(
+        &json!({ "op": "duplicate", "file": text, "mode": mode, "date": date }).to_string(),
+    );
     if !ok(&reply) {
         return Ok(answer(&app, &project, reply));
     }
@@ -357,9 +436,13 @@ fn reveal_recent(app: AppHandle, path: String) -> Result<(), String> {
         arg.push(&path);
         Process::new("explorer").arg(arg).spawn()
     } else {
-        Process::new("xdg-open").arg(path.parent().unwrap_or(&path)).spawn()
+        Process::new("xdg-open")
+            .arg(path.parent().unwrap_or(&path))
+            .spawn()
     };
-    spawned.map(|_| ()).map_err(|_| String::from("file_read_failed"))
+    spawned
+        .map(|_| ())
+        .map_err(|_| String::from("file_read_failed"))
 }
 
 // ---------------------------------------------------------------- trash (docs/adr/0034-corbeille-des-projets.md)
@@ -389,10 +472,18 @@ struct TrashView {
 
 /// Puts a project of the recent list in the trash of Unifil; returns its identifier there, for "Annuler".
 #[tauri::command]
-fn trash_recent(app: AppHandle, state: State<'_, AppState>, path: String) -> Result<String, String> {
+fn trash_recent(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<String, String> {
     let path = known(&app, &path)?;
     let failed = || String::from("trash_failed");
-    if !path.extension().is_some_and(|e| e.eq_ignore_ascii_case(EXTENSION)) || !path.is_file() {
+    if !path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case(EXTENSION))
+        || !path.is_file()
+    {
         return Err(failed());
     }
     // From the home screen nothing is open; the open project is never taken from under the engine.
@@ -400,10 +491,24 @@ fn trash_recent(app: AppHandle, state: State<'_, AppState>, path: String) -> Res
         return Err(failed());
     }
     let config = config_dir(&app).ok_or_else(failed)?;
-    let recent = recent_list(&app).into_iter().find(|r| r.path == path).ok_or_else(failed)?;
+    let recent = recent_list(&app)
+        .into_iter()
+        .find(|r| r.path == path)
+        .ok_or_else(failed)?;
     let thumb = thumb_file(&app, &path);
-    let id = trash_project(&config.join(TRASH), &config, &path, recent, thumb.as_deref(), now_secs()).map_err(|_| failed())?;
-    let list: Vec<Recent> = recent_list(&app).into_iter().filter(|r| r.path != path).collect();
+    let id = trash_project(
+        &config.join(TRASH),
+        &config,
+        &path,
+        recent,
+        thumb.as_deref(),
+        now_secs(),
+    )
+    .map_err(|_| failed())?;
+    let list: Vec<Recent> = recent_list(&app)
+        .into_iter()
+        .filter(|r| r.path != path)
+        .collect();
     save_recent(&app, &list);
     Ok(id)
 }
@@ -411,16 +516,25 @@ fn trash_recent(app: AppHandle, state: State<'_, AppState>, path: String) -> Res
 /// The projects in the trash, the most recently deleted first. Those kept longer than `TRASH_DAYS` go for good.
 #[tauri::command]
 fn list_trash(app: AppHandle) -> Vec<TrashView> {
-    let Some(config) = config_dir(&app) else { return vec![] };
+    let Some(config) = config_dir(&app) else {
+        return vec![];
+    };
     let trash = config.join(TRASH);
     let home = app.path().home_dir().ok();
     trash_entries(&trash, now_secs())
         .into_iter()
         .map(|(id, t)| {
             let svg = trash.join(format!("{id}.svg"));
-            let thumbnail = fs::metadata(&svg).is_ok_and(|m| m.len() <= MAX_THUMB_BYTES).then(|| fs::read_to_string(&svg).ok()).flatten();
+            let thumbnail = fs::metadata(&svg)
+                .is_ok_and(|m| m.len() <= MAX_THUMB_BYTES)
+                .then(|| fs::read_to_string(&svg).ok())
+                .flatten();
             TrashView {
-                name: t.path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(),
+                name: t
+                    .path
+                    .file_stem()
+                    .map(|s| s.to_string_lossy().into_owned())
+                    .unwrap_or_default(),
                 folder: shown_folder(home.as_deref(), &t.path),
                 address: t.recent.address,
                 client: t.recent.client,
@@ -441,11 +555,22 @@ fn restore_trash(app: AppHandle, id: String) -> Result<(), String> {
     }
     let config = config_dir(&app).ok_or_else(failed)?;
     let trash = config.join(TRASH);
-    let (target, t) = restore_project(&trash, &config, &id, &default_folder(&app)?).map_err(|_| failed())?;
+    let (target, t) =
+        restore_project(&trash, &config, &id, &default_folder(&app)?).map_err(|_| failed())?;
     if let Some(thumb) = thumb_file(&app, &target) {
         let _ = move_file(&trash.join(format!("{id}.svg")), &thumb);
     }
-    save_recent(&app, &push_recent(recent_list(&app), Recent { path: target, pinned: false, ..t.recent }));
+    save_recent(
+        &app,
+        &push_recent(
+            recent_list(&app),
+            Recent {
+                path: target,
+                pinned: false,
+                ..t.recent
+            },
+        ),
+    );
     remove_trashed(&trash, &id);
     Ok(())
 }
@@ -471,7 +596,10 @@ fn purge_trash(app: AppHandle, id: Option<String>) -> Result<(), String> {
 }
 
 fn now_secs() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
 }
 
 /// An identifier of the trash: digits only, so that it can never name another file.
@@ -494,19 +622,35 @@ fn move_file(from: &Path, to: &Path) -> std::io::Result<()> {
 
 /// Puts the project file `path` in `trash`, with what the list knew of it, its picture and, when it is this
 /// project's, the recovery copy of `config`. Returns its identifier.
-fn trash_project(trash: &Path, config: &Path, path: &Path, recent: Recent, thumb: Option<&Path>, now: u64) -> std::io::Result<String> {
+fn trash_project(
+    trash: &Path,
+    config: &Path,
+    path: &Path,
+    recent: Recent,
+    thumb: Option<&Path>,
+    now: u64,
+) -> std::io::Result<String> {
     fs::create_dir_all(trash)?;
     let mut n = now.saturating_mul(1000);
     let id = loop {
         let id = format!("{n:016}");
-        if !trash.join(format!("{id}.json")).exists() && !trash.join(format!("{id}.unifil")).exists() {
+        if !trash.join(format!("{id}.json")).exists()
+            && !trash.join(format!("{id}.unifil")).exists()
+        {
             break id;
         }
         n += 1;
     };
     // The description first: a file in the trash without it could not be shown nor restored.
-    let entry = Trashed { path: path.to_path_buf(), deleted: now, recent };
-    write_atomic(&trash.join(format!("{id}.json")), &serde_json::to_string_pretty(&entry).map_err(std::io::Error::other)?)?;
+    let entry = Trashed {
+        path: path.to_path_buf(),
+        deleted: now,
+        recent,
+    };
+    write_atomic(
+        &trash.join(format!("{id}.json")),
+        &serde_json::to_string_pretty(&entry).map_err(std::io::Error::other)?,
+    )?;
     if let Err(e) = move_file(path, &trash.join(format!("{id}.unifil"))) {
         let _ = fs::remove_file(trash.join(format!("{id}.json")));
         return Err(e);
@@ -514,7 +658,13 @@ fn trash_project(trash: &Path, config: &Path, path: &Path, recent: Recent, thumb
     if let Some(t) = thumb.filter(|t| t.is_file()) {
         let _ = move_file(t, &trash.join(format!("{id}.svg")));
     }
-    if recovery_of(config).as_deref() == Some(path) && move_file(&config.join(RECOVERY), &trash.join(format!("{id}.recovery.unifil"))).is_ok() {
+    if recovery_of(config).as_deref() == Some(path)
+        && move_file(
+            &config.join(RECOVERY),
+            &trash.join(format!("{id}.recovery.unifil")),
+        )
+        .is_ok()
+    {
         clear_recovery(config);
     }
     Ok(id)
@@ -523,7 +673,11 @@ fn trash_project(trash: &Path, config: &Path, path: &Path, recent: Recent, thumb
 /// The description of the project `id` of the trash.
 fn trashed(trash: &Path, id: &str) -> Option<Trashed> {
     let mut text = String::new();
-    fs::File::open(trash.join(format!("{id}.json"))).ok()?.take(64 * 1024).read_to_string(&mut text).ok()?;
+    fs::File::open(trash.join(format!("{id}.json")))
+        .ok()?
+        .take(64 * 1024)
+        .read_to_string(&mut text)
+        .ok()?;
     serde_json::from_str(&text).ok()
 }
 
@@ -540,9 +694,16 @@ fn trash_entries(trash: &Path, now: u64) -> Vec<(String, Trashed)> {
     let mut out = Vec::new();
     for e in fs::read_dir(trash).into_iter().flatten().flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
-        let Some(id) = name.strip_suffix(".json").filter(|id| is_trash_id(id)) else { continue };
+        let Some(id) = name.strip_suffix(".json").filter(|id| is_trash_id(id)) else {
+            continue;
+        };
         match trashed(trash, id) {
-            Some(t) if now.saturating_sub(t.deleted) < TRASH_DAYS * 86_400 && trash.join(format!("{id}.unifil")).is_file() => out.push((id.to_string(), t)),
+            Some(t)
+                if now.saturating_sub(t.deleted) < TRASH_DAYS * 86_400
+                    && trash.join(format!("{id}.unifil")).is_file() =>
+            {
+                out.push((id.to_string(), t))
+            }
             _ => remove_trashed(trash, id),
         }
     }
@@ -553,12 +714,30 @@ fn trash_entries(trash: &Path, now: u64) -> Vec<(String, Trashed)> {
 /// Puts the project `id` of the trash back in its folder, under its name or `name (2)` when the place is taken;
 /// in `fallback` when its folder is gone. Its recovery copy comes back too, unless another one waits. Returns
 /// where it went and what the trash kept of it; the entry stays until the caller removes it.
-fn restore_project(trash: &Path, config: &Path, id: &str, fallback: &Path) -> std::io::Result<(PathBuf, Trashed)> {
+fn restore_project(
+    trash: &Path,
+    config: &Path,
+    id: &str,
+    fallback: &Path,
+) -> std::io::Result<(PathBuf, Trashed)> {
     let t = trashed(trash, id).ok_or(std::io::ErrorKind::NotFound)?;
-    let stem = t.path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-    let dir = t.path.parent().filter(|d| d.is_dir()).map(Path::to_path_buf).unwrap_or_else(|| fallback.to_path_buf());
+    let stem = t
+        .path
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let dir = t
+        .path
+        .parent()
+        .filter(|d| d.is_dir())
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| fallback.to_path_buf());
     fs::create_dir_all(&dir)?;
-    let target = if t.path.parent() == Some(dir.as_path()) && !t.path.exists() { t.path.clone() } else { free_path(&dir, &clean_stem(&stem)) };
+    let target = if t.path.parent() == Some(dir.as_path()) && !t.path.exists() {
+        t.path.clone()
+    } else {
+        free_path(&dir, &clean_stem(&stem))
+    };
     move_file(&trash.join(format!("{id}.unifil")), &target)?;
     let copy = trash.join(format!("{id}.recovery.unifil"));
     if copy.is_file() && recovery_of(config).is_none() {
@@ -597,7 +776,10 @@ fn browse(url: &str) -> Result<(), String> {
     let spawned = if cfg!(target_os = "macos") {
         Process::new("open").arg(url).spawn()
     } else if cfg!(target_os = "windows") {
-        Process::new("rundll32").arg("url.dll,FileProtocolHandler").arg(url).spawn()
+        Process::new("rundll32")
+            .arg("url.dll,FileProtocolHandler")
+            .arg(url)
+            .spawn()
     } else {
         Process::new("xdg-open").arg(url).spawn()
     };
@@ -606,10 +788,15 @@ fn browse(url: &str) -> Result<(), String> {
 
 /// An address given by the core, compared exactly; the only suffix allowed is a page of the Livre 1.
 fn is_source(url: &str) -> bool {
-    let (base, fragment) = url.split_once('#').map_or((url, None), |(b, f)| (b, Some(f)));
+    let (base, fragment) = url
+        .split_once('#')
+        .map_or((url, None), |(b, f)| (b, Some(f)));
     let livre = base == REFERENCE.url;
     let known = livre || CHANGES.iter().any(|c| !c.url.is_empty() && c.url == base);
-    let page = |f: &str| f.strip_prefix("page=").is_some_and(|n| (1..=4).contains(&n.len()) && n.bytes().all(|b| b.is_ascii_digit()));
+    let page = |f: &str| {
+        f.strip_prefix("page=")
+            .is_some_and(|n| (1..=4).contains(&n.len()) && n.bytes().all(|b| b.is_ascii_digit()))
+    };
     known && fragment.is_none_or(|f| livre && page(f))
 }
 
@@ -626,7 +813,9 @@ async fn locate_recent(app: AppHandle, path: String) -> Result<bool, String> {
             }
         }
     }
-    let Some(new) = dialog.blocking_pick_file().and_then(|p| p.into_path().ok()) else { return Ok(false) };
+    let Some(new) = dialog.blocking_pick_file().and_then(|p| p.into_path().ok()) else {
+        return Ok(false);
+    };
     let mut list = recent_list(&app);
     let found = list.iter().find(|r| r.path == old).cloned();
     list.retain(|r| r.path != old && r.path != new);
@@ -640,8 +829,12 @@ async fn locate_recent(app: AppHandle, path: String) -> Result<bool, String> {
 /// Text size of the whole interface (1.0 to 1.5): the webview's own zoom, so that every measure stays right.
 #[tauri::command]
 fn set_zoom(app: AppHandle, scale: f64) -> Result<(), String> {
-    let window = app.get_webview_window("main").ok_or_else(|| String::from("generic"))?;
-    window.set_zoom(scale.clamp(1.0, 1.5)).map_err(|_| String::from("generic"))
+    let window = app
+        .get_webview_window("main")
+        .ok_or_else(|| String::from("generic"))?;
+    window
+        .set_zoom(scale.clamp(1.0, 1.5))
+        .map_err(|_| String::from("generic"))
 }
 
 #[tauri::command]
@@ -652,22 +845,36 @@ fn get_profile(app: AppHandle) -> Profile {
 #[tauri::command]
 fn set_profile(app: AppHandle, profile: Profile) -> Result<(), String> {
     let file = config_file(&app, PROFILE).ok_or_else(|| String::from("file_write_failed"))?;
-    let text = serde_json::to_string_pretty(&profile).map_err(|_| String::from("file_write_failed"))?;
+    let text =
+        serde_json::to_string_pretty(&profile).map_err(|_| String::from("file_write_failed"))?;
     write_atomic(&file, &text).map_err(|_| String::from("file_write_failed"))
 }
 
 fn profile(app: &AppHandle) -> Profile {
-    config_file(app, PROFILE).and_then(|f| fs::read_to_string(f).ok()).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+    config_file(app, PROFILE)
+        .and_then(|f| fs::read_to_string(f).ok())
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default()
 }
 
 /// A new project, in a new file of the documents folder (`Projet 2026-11-11 (2).unifil`), from a template
 /// (built-in: its key; personal: its id) or empty, with the person's profile in its title block.
 #[tauri::command]
-async fn new_project(app: AppHandle, state: State<'_, AppState>, date: String, stem: String, template: Option<String>, personal: Option<String>) -> Answer {
+async fn new_project(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    date: String,
+    stem: String,
+    template: Option<String>,
+    personal: Option<String>,
+) -> Answer {
     let dir = default_folder(&app)?;
     let profile = profile(&app);
     let template_file = match personal {
-        Some(id) => Some(read_file(&template_path(&app, &id)?).map_err(|_| String::from("template_read_failed"))?),
+        Some(id) => Some(
+            read_file(&template_path(&app, &id)?)
+                .map_err(|_| String::from("template_read_failed"))?,
+        ),
         None => None,
     };
     let mut project = lock(&state)?;
@@ -689,38 +896,62 @@ async fn new_project(app: AppHandle, state: State<'_, AppState>, date: String, s
 #[tauri::command]
 async fn list_templates(app: AppHandle, state: State<'_, AppState>) -> Result<String, String> {
     let mut budget = TEMPLATES_BUDGET;
-    let personal: Vec<Value> = template_ids(&app).into_iter().take(MAX_PERSONAL).filter_map(|id| {
-        let path = template_path(&app, &id).ok()?;
-        let size = fs::metadata(&path).ok()?.len();
-        let file = if size <= MAX_TEMPLATE_BYTES as u64 && size <= budget {
-            budget -= size;
-            read_file(&path).unwrap_or_default()
-        } else {
-            String::new()
-        };
-        Some(json!({ "id": id, "file": file }))
-    }).collect();
-    Ok(lock(&state)?.engine.dispatch(&json!({ "op": "templates", "personal": personal }).to_string()))
+    let personal: Vec<Value> = template_ids(&app)
+        .into_iter()
+        .take(MAX_PERSONAL)
+        .filter_map(|id| {
+            let path = template_path(&app, &id).ok()?;
+            let size = fs::metadata(&path).ok()?.len();
+            let file = if size <= MAX_TEMPLATE_BYTES as u64 && size <= budget {
+                budget -= size;
+                read_file(&path).unwrap_or_default()
+            } else {
+                String::new()
+            };
+            Some(json!({ "id": id, "file": file }))
+        })
+        .collect();
+    Ok(lock(&state)?
+        .engine
+        .dispatch(&json!({ "op": "templates", "personal": personal }).to_string()))
 }
 
 /// Saves the open project's installation as a personal template, in a new file. Answers the core's reply:
 /// a refusal (no circuit, no name) comes back with `ok: false` and nothing is written.
 #[tauri::command]
-async fn save_template(app: AppHandle, state: State<'_, AppState>, name: String) -> Result<String, String> {
-    let reply = lock(&state)?.engine.dispatch(&json!({ "op": "save_template", "name": name }).to_string());
+async fn save_template(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    name: String,
+) -> Result<String, String> {
+    let reply = lock(&state)?
+        .engine
+        .dispatch(&json!({ "op": "save_template", "name": name }).to_string());
     if let Some(text) = reply_file(&reply) {
-        let dir = config_file(&app, TEMPLATES).ok_or_else(|| String::from("template_write_failed"))?;
-        write_atomic(&dir.join(format!("{}.{TEMPLATE_EXTENSION}", new_template_id(&dir))), &text).map_err(|_| String::from("template_write_failed"))?;
+        let dir =
+            config_file(&app, TEMPLATES).ok_or_else(|| String::from("template_write_failed"))?;
+        write_atomic(
+            &dir.join(format!("{}.{TEMPLATE_EXTENSION}", new_template_id(&dir))),
+            &text,
+        )
+        .map_err(|_| String::from("template_write_failed"))?;
     }
     Ok(reply)
 }
 
 /// Gives a personal template another name: the core rewrites its content, the file keeps its id.
 #[tauri::command]
-async fn rename_template(app: AppHandle, state: State<'_, AppState>, id: String, name: String) -> Result<String, String> {
+async fn rename_template(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+    name: String,
+) -> Result<String, String> {
     let path = template_path(&app, &id)?;
     let file = read_file(&path).map_err(|_| String::from("template_read_failed"))?;
-    let reply = lock(&state)?.engine.dispatch(&json!({ "op": "rename_template", "file": file, "name": name }).to_string());
+    let reply = lock(&state)?
+        .engine
+        .dispatch(&json!({ "op": "rename_template", "file": file, "name": name }).to_string());
     if let Some(text) = reply_file(&reply) {
         write_atomic(&path, &text).map_err(|_| String::from("template_write_failed"))?;
     }
@@ -735,9 +966,19 @@ async fn delete_template(app: AppHandle, id: String) -> Result<(), String> {
 
 /// The ids of the personal templates (their file names), most recent first.
 fn template_ids(app: &AppHandle) -> Vec<String> {
-    let Some(dir) = config_file(app, TEMPLATES) else { return Vec::new() };
-    let mut ids: Vec<String> = fs::read_dir(dir).into_iter().flatten().flatten()
-        .filter_map(|e| e.file_name().to_str().and_then(|n| n.strip_suffix(&format!(".{TEMPLATE_EXTENSION}"))).map(str::to_string))
+    let Some(dir) = config_file(app, TEMPLATES) else {
+        return Vec::new();
+    };
+    let mut ids: Vec<String> = fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            e.file_name()
+                .to_str()
+                .and_then(|n| n.strip_suffix(&format!(".{TEMPLATE_EXTENSION}")))
+                .map(str::to_string)
+        })
         .filter(|id| is_template_id(id))
         .collect();
     ids.sort_unstable_by(|a, b| b.cmp(a));
@@ -752,29 +993,47 @@ fn is_template_id(id: &str) -> bool {
 
 /// The file of an existing personal template, or an error.
 fn template_path(app: &AppHandle, id: &str) -> Result<PathBuf, String> {
-    let path = config_file(app, TEMPLATES).filter(|_| is_template_id(id)).map(|d| d.join(format!("{id}.{TEMPLATE_EXTENSION}")));
-    path.filter(|p| p.is_file()).ok_or_else(|| String::from("template_read_failed"))
+    let path = config_file(app, TEMPLATES)
+        .filter(|_| is_template_id(id))
+        .map(|d| d.join(format!("{id}.{TEMPLATE_EXTENSION}")));
+    path.filter(|p| p.is_file())
+        .ok_or_else(|| String::from("template_read_failed"))
 }
 
 /// A new id: the time in milliseconds, so that the most recent sorts first, with a suffix if it is taken.
 /// Zero-padded so that the order of the names is the order of the times.
 fn new_template_id(dir: &Path) -> String {
-    let ms = std::time::SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis());
+    let ms = std::time::SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis());
     let base = format!("{ms:016}");
-    (1..1000).map(|n| if n == 1 { base.clone() } else { format!("{base}-{n:03}") })
+    (1..1000)
+        .map(|n| {
+            if n == 1 {
+                base.clone()
+            } else {
+                format!("{base}-{n:03}")
+            }
+        })
         .find(|id| !dir.join(format!("{id}.{TEMPLATE_EXTENSION}")).exists())
         .unwrap_or(base)
 }
 
 /// The `file` of a reply that succeeded.
 fn reply_file(reply: &str) -> Option<String> {
-    serde_json::from_str::<Value>(reply).ok().filter(|r| r["ok"] == true).and_then(|r| r["file"].as_str().map(str::to_string))
+    serde_json::from_str::<Value>(reply)
+        .ok()
+        .filter(|r| r["ok"] == true)
+        .and_then(|r| r["file"].as_str().map(str::to_string))
 }
 
 /// Opens a file chosen by the user. `None`: the user cancelled. A file the core refuses comes back
 /// as a reply with `ok: false`, and the current project stays open.
 #[tauri::command]
-async fn open_project(app: AppHandle, state: State<'_, AppState>) -> Result<Option<Opened>, String> {
+async fn open_project(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Option<Opened>, String> {
     let start_dir = match lock(&state)?.path.as_deref().and_then(Path::parent) {
         Some(dir) => Some(dir.to_path_buf()),
         None => default_folder(&app).ok().filter(|d| d.is_dir()),
@@ -783,7 +1042,9 @@ async fn open_project(app: AppHandle, state: State<'_, AppState>) -> Result<Opti
     if let Some(dir) = start_dir {
         dialog = dialog.set_directory(dir);
     }
-    let Some(path) = dialog.blocking_pick_file().and_then(|p| p.into_path().ok()) else { return Ok(None) };
+    let Some(path) = dialog.blocking_pick_file().and_then(|p| p.into_path().ok()) else {
+        return Ok(None);
+    };
     open_path(&app, &state, path).map(Some)
 }
 
@@ -791,18 +1052,29 @@ async fn open_project(app: AppHandle, state: State<'_, AppState>) -> Result<Opti
 /// progress is written first and never replaced. The new project goes to a new `.unifil` file of the default
 /// folder, named after the Trikker file; what was approached is in the reply's `report`. `None`: the user cancelled.
 #[tauri::command]
-async fn open_trikker(app: AppHandle, state: State<'_, AppState>, date: String) -> Result<Option<Opened>, String> {
+async fn open_trikker(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    date: String,
+) -> Result<Option<Opened>, String> {
     let dir = default_folder(&app)?;
     let mut dialog = app.dialog().file().add_filter("Trikker", &["trik"]);
     if dir.is_dir() {
         dialog = dialog.set_directory(&dir);
     }
-    let Some(source) = dialog.blocking_pick_file().and_then(|p| p.into_path().ok()) else { return Ok(None) };
+    let Some(source) = dialog.blocking_pick_file().and_then(|p| p.into_path().ok()) else {
+        return Ok(None);
+    };
     let text = read_file(&source)?;
-    let stem = source.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let stem = source
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
     let mut project = lock(&state)?;
     save_if_dirty(&app, &mut project);
-    let reply = project.engine.dispatch(&json!({ "op": "open_trikker", "file": text, "date": date }).to_string());
+    let reply = project
+        .engine
+        .dispatch(&json!({ "op": "open_trikker", "file": text, "date": date }).to_string());
     if ok(&reply) {
         let path = free_path(&dir, &clean_stem(&stem));
         mark_open(&app, &path);
@@ -816,7 +1088,9 @@ fn open_path(app: &AppHandle, state: &State<'_, AppState>, path: PathBuf) -> Ans
     let text = read_file(&path)?;
     let mut project = lock(state)?;
     save_if_dirty(app, &mut project);
-    let reply = project.engine.dispatch(&json!({ "op": "open", "file": text }).to_string());
+    let reply = project
+        .engine
+        .dispatch(&json!({ "op": "open", "file": text }).to_string());
     if ok(&reply) {
         project.path = Some(path.clone());
         remember(app, &mut project, &path, &reply);
@@ -835,8 +1109,14 @@ fn open_from_system(app: &AppHandle, path: PathBuf) {
         return;
     }
     let event = match open_path(app, &state, path) {
-        Ok(opened) => ExternalOpen { opened: Some(opened), error: None },
-        Err(error) => ExternalOpen { opened: None, error: Some(error) },
+        Ok(opened) => ExternalOpen {
+            opened: Some(opened),
+            error: None,
+        },
+        Err(error) => ExternalOpen {
+            opened: None,
+            error: Some(error),
+        },
     };
     let _ = app.emit("external-open", event);
 }
@@ -845,7 +1125,10 @@ fn open_from_system(app: &AppHandle, path: PathBuf) {
 #[tauri::command]
 async fn save_project(app: AppHandle, state: State<'_, AppState>) -> Answer {
     let mut project = lock(&state)?;
-    let path = project.path.clone().ok_or_else(|| String::from("file_write_failed"))?;
+    let path = project
+        .path
+        .clone()
+        .ok_or_else(|| String::from("file_write_failed"))?;
     let reply = save_to(&app, &mut project, &path)?;
     remember(&app, &mut project, &path, &reply);
     Ok(answer(&app, &project, reply))
@@ -853,16 +1136,31 @@ async fn save_project(app: AppHandle, state: State<'_, AppState>) -> Answer {
 
 /// Saves a copy where the user chooses; that copy becomes the open project. `None`: cancelled.
 #[tauri::command]
-async fn save_project_as(app: AppHandle, state: State<'_, AppState>, stem: String) -> Result<Option<Opened>, String> {
+async fn save_project_as(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    stem: String,
+) -> Result<Option<Opened>, String> {
     let current = lock(&state)?.path.clone();
     let dir = match current.as_deref().and_then(Path::parent) {
         Some(dir) => dir.to_path_buf(),
         None => default_folder(&app)?,
     };
-    let name = current.as_deref().and_then(Path::file_name).map(|n| n.to_string_lossy().into_owned())
+    let name = current
+        .as_deref()
+        .and_then(Path::file_name)
+        .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| format!("{}.{EXTENSION}", clean_stem(&stem)));
-    let chosen = app.dialog().file().add_filter("Unifil", &[EXTENSION]).set_directory(dir).set_file_name(name).blocking_save_file();
-    let Some(path) = chosen.and_then(|p| p.into_path().ok()) else { return Ok(None) };
+    let chosen = app
+        .dialog()
+        .file()
+        .add_filter("Unifil", &[EXTENSION])
+        .set_directory(dir)
+        .set_file_name(name)
+        .blocking_save_file();
+    let Some(path) = chosen.and_then(|p| p.into_path().ok()) else {
+        return Ok(None);
+    };
     let path = with_extension(path, EXTENSION);
     let mut project = lock(&state)?;
     let reply = save_to(&app, &mut project, &path)?;
@@ -875,19 +1173,42 @@ async fn save_project_as(app: AppHandle, state: State<'_, AppState>, stem: Strin
 /// Writes the dossier as a PDF where the user chooses (by default next to the project). Answers the
 /// name of the file written, or `None` if the user cancelled.
 #[tauri::command]
-async fn export_pdf(app: AppHandle, state: State<'_, AppState>, stem: String) -> Result<Option<String>, String> {
+async fn export_pdf(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    stem: String,
+) -> Result<Option<String>, String> {
     let (pdf, dir) = {
         let mut project = lock(&state)?;
-        let reply: Value = serde_json::from_str(&project.engine.dispatch(r#"{"op":"pdf"}"#)).map_err(|_| String::from("pdf_write_failed"))?;
-        let pdf = reply["file"].as_str().ok_or_else(|| String::from("pdf_write_failed"))?.to_string();
-        (pdf, project.path.as_deref().and_then(Path::parent).map(Path::to_path_buf))
+        let reply: Value = serde_json::from_str(&project.engine.dispatch(r#"{"op":"pdf"}"#))
+            .map_err(|_| String::from("pdf_write_failed"))?;
+        let pdf = reply["file"]
+            .as_str()
+            .ok_or_else(|| String::from("pdf_write_failed"))?
+            .to_string();
+        (
+            pdf,
+            project
+                .path
+                .as_deref()
+                .and_then(Path::parent)
+                .map(Path::to_path_buf),
+        )
     };
     let dir = match dir {
         Some(dir) => dir,
         None => default_folder(&app)?,
     };
-    let chosen = app.dialog().file().add_filter("PDF", &["pdf"]).set_directory(dir).set_file_name(format!("{}.pdf", clean_stem(&stem))).blocking_save_file();
-    let Some(path) = chosen.and_then(|p| p.into_path().ok()) else { return Ok(None) };
+    let chosen = app
+        .dialog()
+        .file()
+        .add_filter("PDF", &["pdf"])
+        .set_directory(dir)
+        .set_file_name(format!("{}.pdf", clean_stem(&stem)))
+        .blocking_save_file();
+    let Some(path) = chosen.and_then(|p| p.into_path().ok()) else {
+        return Ok(None);
+    };
     let path = with_extension(path, "pdf");
     write_atomic(&path, &pdf).map_err(|_| String::from("pdf_write_failed"))?;
     Ok(path.file_name().map(|n| n.to_string_lossy().into_owned()))
@@ -897,20 +1218,47 @@ async fn export_pdf(app: AppHandle, state: State<'_, AppState>, stem: String) ->
 /// (docs/adr/0029-export-trikker.md). `date` and `lang` come from the interface. Answers the name of the file written
 /// and what the file says differently, or `None` if the user cancelled.
 #[tauri::command]
-async fn export_trikker(app: AppHandle, state: State<'_, AppState>, stem: String, date: String, lang: String) -> Result<Option<Value>, String> {
+async fn export_trikker(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    stem: String,
+    date: String,
+    lang: String,
+) -> Result<Option<Value>, String> {
     let (text, report, dir) = {
         let mut project = lock(&state)?;
-        let request = serde_json::json!({ "op": "trikker", "date": date, "lang": lang }).to_string();
-        let reply: Value = serde_json::from_str(&project.engine.dispatch(&request)).map_err(|_| String::from("file_write_failed"))?;
-        let text = reply["file"].as_str().ok_or_else(|| String::from("file_write_failed"))?.to_string();
-        (text, reply["report"].clone(), project.path.as_deref().and_then(Path::parent).map(Path::to_path_buf))
+        let request =
+            serde_json::json!({ "op": "trikker", "date": date, "lang": lang }).to_string();
+        let reply: Value = serde_json::from_str(&project.engine.dispatch(&request))
+            .map_err(|_| String::from("file_write_failed"))?;
+        let text = reply["file"]
+            .as_str()
+            .ok_or_else(|| String::from("file_write_failed"))?
+            .to_string();
+        (
+            text,
+            reply["report"].clone(),
+            project
+                .path
+                .as_deref()
+                .and_then(Path::parent)
+                .map(Path::to_path_buf),
+        )
     };
     let dir = match dir {
         Some(dir) => dir,
         None => default_folder(&app)?,
     };
-    let chosen = app.dialog().file().add_filter("Trikker", &["trik"]).set_directory(dir).set_file_name(format!("{}.trik", clean_stem(&stem))).blocking_save_file();
-    let Some(path) = chosen.and_then(|p| p.into_path().ok()) else { return Ok(None) };
+    let chosen = app
+        .dialog()
+        .file()
+        .add_filter("Trikker", &["trik"])
+        .set_directory(dir)
+        .set_file_name(format!("{}.trik", clean_stem(&stem)))
+        .blocking_save_file();
+    let Some(path) = chosen.and_then(|p| p.into_path().ok()) else {
+        return Ok(None);
+    };
     let path = with_extension(path, "trik");
     write_atomic(&path, &text).map_err(|_| String::from("file_write_failed"))?;
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
@@ -921,13 +1269,17 @@ async fn export_trikker(app: AppHandle, state: State<'_, AppState>, stem: String
 /// If the file cannot be written, unsaved work goes to the recovery copy; once written, a copy this run made
 /// for the same project is no longer needed (docs/adr/0021-copie-de-secours.md).
 fn save_to(app: &AppHandle, project: &mut Project, path: &Path) -> Result<String, String> {
-    let reply: Value = serde_json::from_str(&project.engine.dispatch(r#"{"op":"save"}"#)).map_err(|_| String::from("file_write_failed"))?;
-    let text = reply["file"].as_str().ok_or_else(|| String::from("file_write_failed"))?;
+    let reply: Value = serde_json::from_str(&project.engine.dispatch(r#"{"op":"save"}"#))
+        .map_err(|_| String::from("file_write_failed"))?;
+    let text = reply["file"]
+        .as_str()
+        .ok_or_else(|| String::from("file_write_failed"))?;
     let state = app.state::<AppState>();
     let dir = config_dir(app);
     if write_atomic(path, text).is_err() {
         // Only work that is in no file yet: a copy of a document already saved would announce a loss that is not one.
-        let dirty = serde_json::from_str::<Value>(&project.engine.dispatch(r#"{"op":"get"}"#)).is_ok_and(|r| r["view"]["dirty"] == true);
+        let dirty = serde_json::from_str::<Value>(&project.engine.dispatch(r#"{"op":"get"}"#))
+            .is_ok_and(|r| r["view"]["dirty"] == true);
         if let (true, Some(dir)) = (dirty, dir) {
             if write_recovery(&dir, project.path.as_deref().unwrap_or(path), text).is_ok() {
                 if let Ok(mut mine) = state.recovery_mine.lock() {
@@ -938,7 +1290,10 @@ fn save_to(app: &AppHandle, project: &mut Project, path: &Path) -> Result<String
         return Err(String::from("file_write_failed"));
     }
     if let (Some(dir), Ok(mut mine)) = (dir, state.recovery_mine.lock()) {
-        if *mine && recovery_of(&dir).is_none_or(|p| p == path || project.path.as_deref() == Some(p.as_path())) {
+        if *mine
+            && recovery_of(&dir)
+                .is_none_or(|p| p == path || project.path.as_deref() == Some(p.as_path()))
+        {
             clear_recovery(&dir);
             *mine = false;
         }
@@ -948,8 +1303,11 @@ fn save_to(app: &AppHandle, project: &mut Project, path: &Path) -> Result<String
 
 /// Writes what the interface had not saved yet (it saves after a short delay), before switching or closing.
 fn save_if_dirty(app: &AppHandle, project: &mut Project) {
-    let Some(path) = project.path.clone() else { return };
-    let dirty = serde_json::from_str::<Value>(&project.engine.dispatch(r#"{"op":"get"}"#)).is_ok_and(|r| r["view"]["dirty"] == true);
+    let Some(path) = project.path.clone() else {
+        return;
+    };
+    let dirty = serde_json::from_str::<Value>(&project.engine.dispatch(r#"{"op":"get"}"#))
+        .is_ok_and(|r| r["view"]["dirty"] == true);
     if dirty {
         if let Ok(reply) = save_to(app, project, &path) {
             remember(app, project, &path, &reply);
@@ -968,7 +1326,14 @@ fn set_title(app: &AppHandle, path: Option<&Path>) {
 
 fn answer(app: &AppHandle, project: &Project, reply: String) -> Opened {
     set_title(app, project.path.as_deref());
-    Opened { reply, name: project.path.as_deref().and_then(Path::file_stem).map(|s| s.to_string_lossy().into_owned()) }
+    Opened {
+        reply,
+        name: project
+            .path
+            .as_deref()
+            .and_then(Path::file_stem)
+            .map(|s| s.to_string_lossy().into_owned()),
+    }
 }
 
 fn ok(reply: &str) -> bool {
@@ -977,7 +1342,9 @@ fn ok(reply: &str) -> bool {
 
 /// Reads a file the user pointed at: size checked before reading, text only.
 fn read_file(path: &Path) -> Result<String, String> {
-    let size = fs::metadata(path).map_err(|_| String::from("file_read_failed"))?.len();
+    let size = fs::metadata(path)
+        .map_err(|_| String::from("file_read_failed"))?
+        .len();
     if size > MAX_FILE_BYTES as u64 {
         return Err(String::from("file_too_large"));
     }
@@ -1015,20 +1382,37 @@ fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
 }
 
 fn default_folder(app: &AppHandle) -> Result<PathBuf, String> {
-    app.path().document_dir().map(|d| d.join(FOLDER)).map_err(|_| String::from("file_write_failed"))
+    app.path()
+        .document_dir()
+        .map(|d| d.join(FOLDER))
+        .map_err(|_| String::from("file_write_failed"))
 }
 
 /// A file name built from user text: no path separators nor characters Windows refuses.
 fn clean_stem(stem: &str) -> String {
-    let cleaned: String = stem.chars().filter(|c| !c.is_control() && !r#"/\:*?"<>|"#.contains(*c)).take(80).collect();
+    let cleaned: String = stem
+        .chars()
+        .filter(|c| !c.is_control() && !r#"/\:*?"<>|"#.contains(*c))
+        .take(80)
+        .collect();
     let cleaned = cleaned.trim().trim_end_matches('.').trim();
-    if cleaned.is_empty() { String::from("Unifil") } else { cleaned.to_string() }
+    if cleaned.is_empty() {
+        String::from("Unifil")
+    } else {
+        cleaned.to_string()
+    }
 }
 
 /// `stem.unifil`, or `stem (2).unifil`… if the name is taken: a new project never overwrites a file.
 fn free_path(dir: &Path, stem: &str) -> PathBuf {
     (1..1000)
-        .map(|n| if n == 1 { format!("{stem}.{EXTENSION}") } else { format!("{stem} ({n}).{EXTENSION}") })
+        .map(|n| {
+            if n == 1 {
+                format!("{stem}.{EXTENSION}")
+            } else {
+                format!("{stem} ({n}).{EXTENSION}")
+            }
+        })
         .map(|name| dir.join(name))
         .find(|p| !p.exists())
         .unwrap_or_else(|| dir.join(format!("{stem} (1000).{EXTENSION}")))
@@ -1036,7 +1420,10 @@ fn free_path(dir: &Path, stem: &str) -> PathBuf {
 
 /// Adds the extension when the user typed another one or none (`maison.v2` → `maison.v2.unifil`).
 fn with_extension(path: PathBuf, extension: &str) -> PathBuf {
-    if path.extension().is_some_and(|e| e.eq_ignore_ascii_case(extension)) {
+    if path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case(extension))
+    {
         return path;
     }
     let mut name = path.into_os_string();
@@ -1070,9 +1457,17 @@ fn recovery_of(dir: &Path) -> Option<PathBuf> {
         return None;
     }
     let mut text = String::new();
-    fs::File::open(dir.join(RECOVERY_PATH)).ok()?.take(4096).read_to_string(&mut text).ok()?;
+    fs::File::open(dir.join(RECOVERY_PATH))
+        .ok()?
+        .take(4096)
+        .read_to_string(&mut text)
+        .ok()?;
     let path = PathBuf::from(text);
-    (path.is_absolute() && path.extension().is_some_and(|e| e.eq_ignore_ascii_case(EXTENSION))).then_some(path)
+    (path.is_absolute()
+        && path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case(EXTENSION)))
+    .then_some(path)
 }
 
 fn clear_recovery(dir: &Path) {
@@ -1104,7 +1499,10 @@ fn thumb_file(app: &AppHandle, project: &Path) -> Option<PathBuf> {
 
 /// The recent list as stored; empty if it is missing or unreadable.
 fn recent_list(app: &AppHandle) -> Vec<Recent> {
-    config_file(app, RECENT).and_then(|f| fs::read_to_string(f).ok()).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+    config_file(app, RECENT)
+        .and_then(|f| fs::read_to_string(f).ok())
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default()
 }
 
 /// Best effort: if the list cannot be written, the home screen simply shows fewer projects.
@@ -1129,14 +1527,32 @@ fn push_recent(mut list: Vec<Recent>, mut entry: Recent) -> Vec<Recent> {
 /// Puts the project at the top of the recent list, with what the core answered about it (title block,
 /// number of circuits, errors left) and a picture of its diagram.
 fn remember(app: &AppHandle, project: &mut Project, path: &Path, reply: &str) {
-    let view = serde_json::from_str::<Value>(reply).map(|r| r["view"].clone()).unwrap_or(Value::Null);
+    let view = serde_json::from_str::<Value>(reply)
+        .map(|r| r["view"].clone())
+        .unwrap_or(Value::Null);
     let meta = &view["document"]["meta"];
     let text = |key: &str| meta[key].as_str().unwrap_or("").to_string();
-    let errors = view["findings"].as_array().map_or(0, |f| f.iter().filter(|x| x["severity"] == "error").count()) as u32;
-    let circuits = view["document"]["circuits"].as_array().map_or(0, |c| c.len()) as u32;
-    let entry = Recent { path: path.to_path_buf(), address: view["address"].as_str().unwrap_or("").to_string(), client: text("client"), number: text("number"), version: text("version"), circuits, errors, pinned: false };
+    let errors = view["findings"]
+        .as_array()
+        .map_or(0, |f| f.iter().filter(|x| x["severity"] == "error").count())
+        as u32;
+    let circuits = view["document"]["circuits"]
+        .as_array()
+        .map_or(0, |c| c.len()) as u32;
+    let entry = Recent {
+        path: path.to_path_buf(),
+        address: view["address"].as_str().unwrap_or("").to_string(),
+        client: text("client"),
+        number: text("number"),
+        version: text("version"),
+        circuits,
+        errors,
+        pinned: false,
+    };
     save_recent(app, &push_recent(recent_list(app), entry));
-    let picture = serde_json::from_str::<Value>(&project.engine.dispatch(r#"{"op":"thumbnail"}"#)).ok().and_then(|r| r["file"].as_str().map(str::to_string));
+    let picture = serde_json::from_str::<Value>(&project.engine.dispatch(r#"{"op":"thumbnail"}"#))
+        .ok()
+        .and_then(|r| r["file"].as_str().map(str::to_string));
     if let (Some(svg), Some(file)) = (picture, thumb_file(app, path)) {
         if fs::read_to_string(&file).ok().as_deref() != Some(svg.as_str()) {
             let _ = write_atomic(&file, &svg);
@@ -1146,7 +1562,10 @@ fn remember(app: &AppHandle, project: &mut Project, path: &Path, reply: &str) {
 
 /// A `.unifil` path among command-line arguments (double-click on Windows and Linux).
 fn project_argument() -> Option<PathBuf> {
-    std::env::args_os().skip(1).map(PathBuf::from).find(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case(EXTENSION)))
+    std::env::args_os().skip(1).map(PathBuf::from).find(|p| {
+        p.extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case(EXTENSION))
+    })
 }
 
 /// The window only ever shows the application itself: its packaged pages (`tauri://localhost`, or
@@ -1166,13 +1585,51 @@ fn main() {
     let engine = Engine::new();
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri::plugin::Builder::<tauri::Wry>::new("stay-in-app").on_navigation(|_webview, url| stays_in_app(url)).build())
-        .manage(AppState { project: Mutex::new(Project { engine, path: None }), pending: Mutex::new(project_argument()), ready: Mutex::new(false), recovery_mine: Mutex::new(false) })
+        .plugin(
+            tauri::plugin::Builder::<tauri::Wry>::new("stay-in-app")
+                .on_navigation(|_webview, url| stays_in_app(url))
+                .build(),
+        )
+        .manage(AppState {
+            project: Mutex::new(Project { engine, path: None }),
+            pending: Mutex::new(project_argument()),
+            ready: Mutex::new(false),
+            recovery_mine: Mutex::new(false),
+        })
         .invoke_handler(tauri::generate_handler![
-            dispatch, startup, home, recent_projects, open_recent, forget_recent, pin_recent, rename_recent, duplicate_recent,
-            reveal_recent, locate_recent, trash_recent, list_trash, restore_trash, purge_trash, open_source, set_zoom, get_profile, set_profile, new_project, open_project, open_trikker, save_project, save_project_as, export_pdf, export_trikker,
-            list_templates, save_template, rename_template, delete_template, open_author_site,
-            resume_recovery, discard_recovery
+            dispatch,
+            startup,
+            home,
+            recent_projects,
+            open_recent,
+            forget_recent,
+            pin_recent,
+            rename_recent,
+            duplicate_recent,
+            reveal_recent,
+            locate_recent,
+            trash_recent,
+            list_trash,
+            restore_trash,
+            purge_trash,
+            open_source,
+            set_zoom,
+            get_profile,
+            set_profile,
+            new_project,
+            open_project,
+            open_trikker,
+            save_project,
+            save_project_as,
+            export_pdf,
+            export_trikker,
+            list_templates,
+            save_template,
+            rename_template,
+            delete_template,
+            open_author_site,
+            resume_recovery,
+            discard_recovery
         ])
         .on_window_event(|window, event| match event {
             WindowEvent::CloseRequested { .. } => {
@@ -1183,7 +1640,10 @@ fn main() {
             }
             // A project dropped on the window: the first `.unifil` file is opened.
             WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) => {
-                if let Some(path) = paths.iter().find(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case(EXTENSION))) {
+                if let Some(path) = paths.iter().find(|p| {
+                    p.extension()
+                        .is_some_and(|e| e.eq_ignore_ascii_case(EXTENSION))
+                }) {
                     open_from_system(window.app_handle(), path.clone());
                 }
             }
@@ -1197,7 +1657,10 @@ fn main() {
         // Double-click on a `.unifil` file in the Finder.
         #[cfg(target_os = "macos")]
         RunEvent::Opened { urls } => {
-            if let Some(path) = urls.iter().filter_map(|u| u.to_file_path().ok()).find(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case(EXTENSION))) {
+            if let Some(path) = urls.iter().filter_map(|u| u.to_file_path().ok()).find(|p| {
+                p.extension()
+                    .is_some_and(|e| e.eq_ignore_ascii_case(EXTENSION))
+            }) {
                 open_from_system(app, path);
             }
         }
@@ -1212,12 +1675,30 @@ mod tests {
     #[test]
     fn the_window_never_leaves_the_application() {
         let url = |s: &str| tauri::Url::parse(s).unwrap();
-        assert!(stays_in_app(&url("tauri://localhost/")) && stays_in_app(&url("tauri://localhost/index.html")));
-        assert!(stays_in_app(&url("http://tauri.localhost/")) && stays_in_app(&url("https://tauri.localhost/")));
+        assert!(
+            stays_in_app(&url("tauri://localhost/"))
+                && stays_in_app(&url("tauri://localhost/index.html"))
+        );
+        assert!(
+            stays_in_app(&url("http://tauri.localhost/"))
+                && stays_in_app(&url("https://tauri.localhost/"))
+        );
         assert!(stays_in_app(&url("about:blank")));
         // The Vite server, in a development build only (tests are one).
-        assert_eq!(stays_in_app(&url("http://localhost:5173/")), cfg!(debug_assertions));
-        for outside in ["https://example.com/", "http://localhost:8080/", "http://localhost/", "https://tauri.localhost.example.com/", "tauri://example.com/", "file:///etc/passwd", "data:text/html,x", "javascript:alert(1)"] {
+        assert_eq!(
+            stays_in_app(&url("http://localhost:5173/")),
+            cfg!(debug_assertions)
+        );
+        for outside in [
+            "https://example.com/",
+            "http://localhost:8080/",
+            "http://localhost/",
+            "https://tauri.localhost.example.com/",
+            "tauri://example.com/",
+            "file:///etc/passwd",
+            "data:text/html,x",
+            "javascript:alert(1)",
+        ] {
             assert!(!stays_in_app(&url(outside)), "{outside}");
         }
     }
@@ -1225,7 +1706,11 @@ mod tests {
     #[test]
     fn only_a_source_given_by_the_core_opens() {
         let livre = REFERENCE.url;
-        let decree = CHANGES.iter().find(|c| !c.url.is_empty() && c.url != livre).map(|c| c.url).unwrap();
+        let decree = CHANGES
+            .iter()
+            .find(|c| !c.url.is_empty() && c.url != livre)
+            .map(|c| c.url)
+            .unwrap();
         assert!(is_source(livre) && is_source(&format!("{livre}#page=179")) && is_source(decree));
         for url in [
             String::from("https://economie.fgov.be/"),
@@ -1265,7 +1750,16 @@ mod tests {
     }
 
     fn r(p: &str) -> Recent {
-        Recent { path: PathBuf::from(p), address: String::new(), client: String::new(), number: String::new(), version: String::new(), circuits: 0, errors: 0, pinned: false }
+        Recent {
+            path: PathBuf::from(p),
+            address: String::new(),
+            client: String::new(),
+            number: String::new(),
+            version: String::new(),
+            circuits: 0,
+            errors: 0,
+            pinned: false,
+        }
     }
 
     #[test]
@@ -1279,16 +1773,40 @@ mod tests {
 
     #[test]
     fn saving_a_pinned_project_keeps_it_pinned() {
-        let list = push_recent(vec![Recent { pinned: true, ..r("/a") }, r("/b")], Recent { errors: 2, ..r("/a") });
+        let list = push_recent(
+            vec![
+                Recent {
+                    pinned: true,
+                    ..r("/a")
+                },
+                r("/b"),
+            ],
+            Recent {
+                errors: 2,
+                ..r("/a")
+            },
+        );
         assert!(list[0].pinned && list[0].errors == 2);
     }
 
     #[test]
     fn the_extension_is_added_when_missing() {
-        assert_eq!(with_extension(PathBuf::from("/a/maison"), EXTENSION), PathBuf::from("/a/maison.unifil"));
-        assert_eq!(with_extension(PathBuf::from("/a/maison.v2"), EXTENSION), PathBuf::from("/a/maison.v2.unifil"));
-        assert_eq!(with_extension(PathBuf::from("/a/maison.UNIFIL"), EXTENSION), PathBuf::from("/a/maison.UNIFIL"));
-        assert_eq!(with_extension(PathBuf::from("/a/dossier"), "pdf"), PathBuf::from("/a/dossier.pdf"));
+        assert_eq!(
+            with_extension(PathBuf::from("/a/maison"), EXTENSION),
+            PathBuf::from("/a/maison.unifil")
+        );
+        assert_eq!(
+            with_extension(PathBuf::from("/a/maison.v2"), EXTENSION),
+            PathBuf::from("/a/maison.v2.unifil")
+        );
+        assert_eq!(
+            with_extension(PathBuf::from("/a/maison.UNIFIL"), EXTENSION),
+            PathBuf::from("/a/maison.UNIFIL")
+        );
+        assert_eq!(
+            with_extension(PathBuf::from("/a/dossier"), "pdf"),
+            PathBuf::from("/a/dossier.pdf")
+        );
     }
 
     #[test]
@@ -1319,14 +1837,22 @@ mod tests {
         write_atomic(&dir.join(RECOVERY), "{}").unwrap();
         assert_eq!(recovery_of(&dir), None);
         // A name that is not a project file, or not a full path: never read nor written back.
-        let elsewhere = if cfg!(windows) { "C:\\Windows\\win.ini" } else { "/etc/passwd" };
+        let elsewhere = if cfg!(windows) {
+            "C:\\Windows\\win.ini"
+        } else {
+            "/etc/passwd"
+        };
         for name in ["Maison.unifil", elsewhere, ""] {
             write_atomic(&dir.join(RECOVERY_PATH), name).unwrap();
             assert_eq!(recovery_of(&dir), None, "{name}");
         }
         // A name without its copy.
         fs::remove_file(dir.join(RECOVERY)).unwrap();
-        write_atomic(&dir.join(RECOVERY_PATH), &dir.join("Maison.unifil").display().to_string()).unwrap();
+        write_atomic(
+            &dir.join(RECOVERY_PATH),
+            &dir.join("Maison.unifil").display().to_string(),
+        )
+        .unwrap();
         assert_eq!(recovery_of(&dir), None);
         fs::remove_dir_all(&dir).unwrap();
     }
@@ -1344,7 +1870,16 @@ mod tests {
     }
 
     fn recent(path: &Path) -> Recent {
-        Recent { path: path.to_path_buf(), address: String::from("Rue Haute 1, Namur"), client: String::from("Dupont"), number: String::new(), version: String::new(), circuits: 3, errors: 0, pinned: true }
+        Recent {
+            path: path.to_path_buf(),
+            address: String::from("Rue Haute 1, Namur"),
+            client: String::from("Dupont"),
+            number: String::new(),
+            version: String::new(),
+            circuits: 3,
+            errors: 0,
+            pinned: true,
+        }
     }
 
     #[test]
@@ -1364,7 +1899,13 @@ mod tests {
         assert_eq!(recovery_of(&config), None);
         let entries = trash_entries(&trash, 1_000 + 86_400);
         assert_eq!(entries.len(), 1);
-        assert_eq!((entries[0].1.path.clone(), entries[0].1.recent.client.as_str()), (file.clone(), "Dupont"));
+        assert_eq!(
+            (
+                entries[0].1.path.clone(),
+                entries[0].1.recent.client.as_str()
+            ),
+            (file.clone(), "Dupont")
+        );
         let (back, t) = restore_project(&trash, &config, &id, &root.join("Défaut")).unwrap();
         assert_eq!(back, file);
         assert_eq!(fs::read_to_string(&file).unwrap(), "{\"maison\":1}");
@@ -1402,8 +1943,17 @@ mod tests {
         assert_ne!(id, other);
         assert_eq!(trash_entries(&trash, TRASH_DAYS * 86_400 - 1).len(), 2);
         assert!(trash_entries(&trash, TRASH_DAYS * 86_400).is_empty());
-        assert!(!trash.join(format!("{id}.unifil")).exists() && !trash.join(format!("{other}.json")).exists());
-        for bad in ["", "../recent", "12a", "1.json", "123456789012345678901234567890123"] {
+        assert!(
+            !trash.join(format!("{id}.unifil")).exists()
+                && !trash.join(format!("{other}.json")).exists()
+        );
+        for bad in [
+            "",
+            "../recent",
+            "12a",
+            "1.json",
+            "123456789012345678901234567890123",
+        ] {
             assert!(!is_trash_id(bad), "{bad}");
         }
         fs::remove_dir_all(&root).unwrap();

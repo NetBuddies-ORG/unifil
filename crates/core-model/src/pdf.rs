@@ -49,7 +49,11 @@ fn advance(ch: char, style: Style) -> u16 {
     if ch == 'Ω' {
         return SYMBOL_OMEGA;
     }
-    let table = if style == Style::Bold { &metrics::HELVETICA_BOLD } else { &metrics::HELVETICA };
+    let table = if style == Style::Bold {
+        &metrics::HELVETICA_BOLD
+    } else {
+        &metrics::HELVETICA
+    };
     let code = metrics::winansi(ch).unwrap_or(b'?');
     match table[(code - 32) as usize] {
         0 => table[(b'?' - 32) as usize],
@@ -66,7 +70,11 @@ pub fn text_width(text: &str, size: f32, style: Style) -> f32 {
 fn num(v: f32) -> String {
     let s = format!("{v:.3}");
     let s = s.trim_end_matches('0').trim_end_matches('.');
-    if s == "-0" { String::from("0") } else { s.to_string() }
+    if s == "-0" {
+        String::from("0")
+    } else {
+        s.to_string()
+    }
 }
 
 /// A PDF literal string: printable ASCII as is, everything else escaped, so the file stays ASCII.
@@ -91,7 +99,11 @@ fn literal(bytes: &[u8]) -> String {
 
 fn rgb(hex: &str) -> (f32, f32, f32) {
     let v = u32::from_str_radix(hex.trim_start_matches('#'), 16).unwrap_or(0);
-    (((v >> 16) & 255) as f32 / 255.0, ((v >> 8) & 255) as f32 / 255.0, (v & 255) as f32 / 255.0)
+    (
+        ((v >> 16) & 255) as f32 / 255.0,
+        ((v >> 8) & 255) as f32 / 255.0,
+        (v & 255) as f32 / 255.0,
+    )
 }
 
 /// A content stream being written. Coordinates are those of the drawing: y grows downwards.
@@ -115,7 +127,15 @@ impl Canvas {
         self.op("Q");
     }
     fn cm(&mut self, m: [f32; 6]) {
-        let s = format!("{} {} {} {} {} {} cm", num(m[0]), num(m[1]), num(m[2]), num(m[3]), num(m[4]), num(m[5]));
+        let s = format!(
+            "{} {} {} {} {} {} cm",
+            num(m[0]),
+            num(m[1]),
+            num(m[2]),
+            num(m[3]),
+            num(m[4]),
+            num(m[5])
+        );
         self.op(&s);
     }
     fn translate(&mut self, x: f32, y: f32) {
@@ -157,7 +177,15 @@ impl Canvas {
         self.cur = (x, y);
     }
     fn curve_to(&mut self, c1: (f32, f32), c2: (f32, f32), p: (f32, f32)) {
-        self.op(&format!("{} {} {} {} {} {} c", num(c1.0), num(c1.1), num(c2.0), num(c2.1), num(p.0), num(p.1)));
+        self.op(&format!(
+            "{} {} {} {} {} {} c",
+            num(c1.0),
+            num(c1.1),
+            num(c2.0),
+            num(c2.1),
+            num(p.0),
+            num(p.1)
+        ));
         self.cur = p;
     }
     fn close(&mut self) {
@@ -178,7 +206,16 @@ impl Canvas {
     }
 
     /// Writes `text` with its baseline at (x, y), turned by `rotate` degrees (clockwise, as in SVG).
-    fn text(&mut self, x: f32, y: f32, text: &str, size: f32, style: Style, anchor: &str, rotate: f32) {
+    fn text(
+        &mut self,
+        x: f32,
+        y: f32,
+        text: &str,
+        size: f32,
+        style: Style,
+        anchor: &str,
+        rotate: f32,
+    ) {
         if text.is_empty() {
             return;
         }
@@ -190,7 +227,15 @@ impl Canvas {
         };
         let (x, y) = (x + shift * c, y + shift * s);
         // The drawing is flipped (y down): the text matrix flips it back.
-        self.op(&format!("BT {} {} {} {} {} {} Tm", num(c), num(s), num(s), num(-c), num(x), num(y)));
+        self.op(&format!(
+            "BT {} {} {} {} {} {} Tm",
+            num(c),
+            num(s),
+            num(s),
+            num(-c),
+            num(x),
+            num(y)
+        ));
         // Runs of one font: "Δ" and "Ω" come from the Symbol font, everything else from Helvetica.
         let mut run: Vec<u8> = Vec::new();
         let mut font = "";
@@ -224,7 +269,11 @@ impl Canvas {
         let mut cmd = 'M';
         let mut ctrl: Option<(f32, f32)> = None;
         let nums = |i: &mut usize, n: usize| -> Option<Vec<f32>> {
-            let out: Vec<f32> = tokens[*i..].iter().take(n).map_while(|t| if let Tok::Num(v) = t { Some(*v) } else { None }).collect();
+            let out: Vec<f32> = tokens[*i..]
+                .iter()
+                .take(n)
+                .map_while(|t| if let Tok::Num(v) = t { Some(*v) } else { None })
+                .collect();
             if out.len() == n {
                 *i += n;
                 Some(out)
@@ -272,18 +321,30 @@ impl Canvas {
                     } else {
                         let Some(v) = nums(&mut i, 2) else { break };
                         // The control point mirrors the previous one.
-                        let (qx, qy) = quad_ctrl.map_or(self.cur, |(px, py)| (2.0 * self.cur.0 - px, 2.0 * self.cur.1 - py));
+                        let (qx, qy) = quad_ctrl.map_or(self.cur, |(px, py)| {
+                            (2.0 * self.cur.0 - px, 2.0 * self.cur.1 - py)
+                        });
                         (qx, qy, ox + v[0], oy + v[1])
                     };
                     let p0 = self.cur;
-                    let c1 = (p0.0 + 2.0 / 3.0 * (q.0 - p0.0), p0.1 + 2.0 / 3.0 * (q.1 - p0.1));
+                    let c1 = (
+                        p0.0 + 2.0 / 3.0 * (q.0 - p0.0),
+                        p0.1 + 2.0 / 3.0 * (q.1 - p0.1),
+                    );
                     let c2 = (q.2 + 2.0 / 3.0 * (q.0 - q.2), q.3 + 2.0 / 3.0 * (q.1 - q.3));
                     self.curve_to(c1, c2, (q.2, q.3));
                     ctrl = Some((q.0, q.1));
                 }
                 'A' => {
                     let Some(v) = nums(&mut i, 7) else { break };
-                    self.arc(v[0], v[1], v[2], v[3] != 0.0, v[4] != 0.0, (ox + v[5], oy + v[6]));
+                    self.arc(
+                        v[0],
+                        v[1],
+                        v[2],
+                        v[3] != 0.0,
+                        v[4] != 0.0,
+                        (ox + v[5], oy + v[6]),
+                    );
                 }
                 _ => break, // not used by the symbols
             }
@@ -311,10 +372,17 @@ impl Canvas {
         let den = rx * rx * y1p * y1p + ry * ry * x1p * x1p;
         let coef = (num_ / den).max(0.0).sqrt() * if large == sweep { -1.0 } else { 1.0 };
         let (cxp, cyp) = (coef * rx * y1p / ry, -coef * ry * x1p / rx);
-        let (cx, cy) = (cp * cxp - sp * cyp + (x1 + x2) / 2.0, sp * cxp + cp * cyp + (y1 + y2) / 2.0);
-        let angle = |u: (f32, f32), v: (f32, f32)| (u.0 * v.1 - u.1 * v.0).atan2(u.0 * v.0 + u.1 * v.1);
+        let (cx, cy) = (
+            cp * cxp - sp * cyp + (x1 + x2) / 2.0,
+            sp * cxp + cp * cyp + (y1 + y2) / 2.0,
+        );
+        let angle =
+            |u: (f32, f32), v: (f32, f32)| (u.0 * v.1 - u.1 * v.0).atan2(u.0 * v.0 + u.1 * v.1);
         let theta = angle((1.0, 0.0), ((x1p - cxp) / rx, (y1p - cyp) / ry));
-        let mut delta = angle(((x1p - cxp) / rx, (y1p - cyp) / ry), ((-x1p - cxp) / rx, (-y1p - cyp) / ry));
+        let mut delta = angle(
+            ((x1p - cxp) / rx, (y1p - cyp) / ry),
+            ((-x1p - cxp) / rx, (-y1p - cyp) / ry),
+        );
         if !sweep && delta > 0.0 {
             delta -= 2.0 * PI;
         } else if sweep && delta < 0.0 {
@@ -323,13 +391,27 @@ impl Canvas {
         let parts = (delta.abs() / (PI / 2.0)).ceil().max(1.0) as usize;
         let step = delta / parts as f32;
         let alpha = 4.0 / 3.0 * (step / 4.0).tan();
-        let point = |t: f32| (cx + rx * t.cos() * cp - ry * t.sin() * sp, cy + rx * t.cos() * sp + ry * t.sin() * cp);
-        let tangent = |t: f32| (-rx * t.sin() * cp - ry * t.cos() * sp, -rx * t.sin() * sp + ry * t.cos() * cp);
+        let point = |t: f32| {
+            (
+                cx + rx * t.cos() * cp - ry * t.sin() * sp,
+                cy + rx * t.cos() * sp + ry * t.sin() * cp,
+            )
+        };
+        let tangent = |t: f32| {
+            (
+                -rx * t.sin() * cp - ry * t.cos() * sp,
+                -rx * t.sin() * sp + ry * t.cos() * cp,
+            )
+        };
         for k in 0..parts {
             let (t1, t2) = (theta + step * k as f32, theta + step * (k + 1) as f32);
             let (p1, d1, p2, d2) = (point(t1), tangent(t1), point(t2), tangent(t2));
             let end = if k + 1 == parts { (x2, y2) } else { p2 };
-            self.curve_to((p1.0 + alpha * d1.0, p1.1 + alpha * d1.1), (p2.0 - alpha * d2.0, p2.1 - alpha * d2.1), end);
+            self.curve_to(
+                (p1.0 + alpha * d1.0, p1.1 + alpha * d1.1),
+                (p2.0 - alpha * d2.0, p2.1 - alpha * d2.1),
+                end,
+            );
         }
     }
 
@@ -352,7 +434,11 @@ impl Canvas {
                 }
                 continue;
             }
-            let name = tag.split_whitespace().next().unwrap_or("").trim_end_matches('/');
+            let name = tag
+                .split_whitespace()
+                .next()
+                .unwrap_or("")
+                .trim_end_matches('/');
             let attr = |key: &str| attribute(tag, key);
             let f = |key: &str| attr(key).and_then(|v| v.parse::<f32>().ok()).unwrap_or(0.0);
             match name {
@@ -393,9 +479,23 @@ impl Canvas {
                     let end = rest.find("</text>").unwrap_or(rest.len());
                     let content = rest[..end].to_string();
                     rest = &rest[(end + "</text>".len()).min(rest.len())..];
-                    let style = if attr("font-weight") == Some("700") { Style::Bold } else { Style::Regular };
-                    let size = attr("font-size").and_then(|v| v.parse().ok()).unwrap_or(11.0);
-                    self.text(f("x"), f("y"), &content, size, style, attr("text-anchor").unwrap_or("start"), 0.0);
+                    let style = if attr("font-weight") == Some("700") {
+                        Style::Bold
+                    } else {
+                        Style::Regular
+                    };
+                    let size = attr("font-size")
+                        .and_then(|v| v.parse().ok())
+                        .unwrap_or(11.0);
+                    self.text(
+                        f("x"),
+                        f("y"),
+                        &content,
+                        size,
+                        style,
+                        attr("text-anchor").unwrap_or("start"),
+                        0.0,
+                    );
                 }
                 _ => {}
             }
@@ -406,8 +506,13 @@ impl Canvas {
     /// `translate(x y)`, `scale(s)`, `rotate(a cx cy)`, applied left to right as in SVG.
     fn transform(&mut self, list: &str) {
         for part in list.split(')') {
-            let Some((name, args)) = part.split_once('(') else { continue };
-            let v: Vec<f32> = args.split([' ', ',']).filter_map(|a| a.trim().parse().ok()).collect();
+            let Some((name, args)) = part.split_once('(') else {
+                continue;
+            };
+            let v: Vec<f32> = args
+                .split([' ', ','])
+                .filter_map(|a| a.trim().parse().ok())
+                .collect();
             match (name.trim(), v.as_slice()) {
                 ("translate", [x, y]) => self.translate(*x, *y),
                 ("translate", [x]) => self.translate(*x, 0.0),
@@ -488,7 +593,16 @@ fn scene(c: &mut Canvas, scene: &Scene, texts: &Texts) {
     }
     c.line_width(STROKE);
     for k in &scene.contacts {
-        c.path(&format!("M{} {} V{} M{} {} L{} {}", k.x, k.y, k.y + 6.0, k.x, k.y + 30.0, k.x - 9.0, k.y + 8.0));
+        c.path(&format!(
+            "M{} {} V{} M{} {} L{} {}",
+            k.x,
+            k.y,
+            k.y + 6.0,
+            k.x,
+            k.y + 30.0,
+            k.x - 9.0,
+            k.y + 8.0
+        ));
         c.op("S");
         c.circle(k.x - 9.0, k.y + 8.0, 2.6);
         c.op("f");
@@ -518,16 +632,40 @@ fn scene(c: &mut Canvas, scene: &Scene, texts: &Texts) {
     for t in &scene.texts {
         let (text, style) = match &t.page_ref {
             Some(r) => {
-                let key = r.key.unwrap_or(if r.to { "ref.to" } else if r.detail.is_empty() { "ref.from" } else { "ref.fromDetail" });
-                (dossier::tr(texts, key, &[("page", r.page.to_string()), ("detail", r.detail.clone())]), Style::Oblique)
+                let key = r.key.unwrap_or(if r.to {
+                    "ref.to"
+                } else if r.detail.is_empty() {
+                    "ref.from"
+                } else {
+                    "ref.fromDetail"
+                });
+                (
+                    dossier::tr(
+                        texts,
+                        key,
+                        &[("page", r.page.to_string()), ("detail", r.detail.clone())],
+                    ),
+                    Style::Oblique,
+                )
             }
             None => match t.key {
                 Some(key) => (dossier::tr(texts, key, &[]), Style::Regular),
-                None => (t.text.clone(), if t.bold { Style::Bold } else { Style::Regular }),
+                None => (
+                    t.text.clone(),
+                    if t.bold { Style::Bold } else { Style::Regular },
+                ),
             },
         };
         let size = if t.bold { 13.0 } else { 11.0 };
-        c.text(t.x, t.y, &text, size, style, t.anchor, if t.vertical { -90.0 } else { 0.0 });
+        c.text(
+            t.x,
+            t.y,
+            &text,
+            size,
+            style,
+            t.anchor,
+            if t.vertical { -90.0 } else { 0.0 },
+        );
     }
     c.restore();
 }
@@ -544,7 +682,9 @@ impl Images<'_> {
     fn name(&mut self, key: &str) -> Option<String> {
         let p = self.pictures.get(key)?;
         let bytes = crate::picture::decode(&p.data)?;
-        if p.mime != "image/jpeg" || !matches!(crate::picture::jpeg_frame(&bytes), Some((_, _, 1 | 3 | 4))) {
+        if p.mime != "image/jpeg"
+            || !matches!(crate::picture::jpeg_frame(&bytes), Some((_, _, 1 | 3 | 4)))
+        {
             return None;
         }
         let i = match self.used.iter().position(|k| k == key) {
@@ -576,7 +716,11 @@ fn image_object(data: &str) -> String {
     }
     hex.push('>');
     // An Adobe CMYK JPEG stores its inks inverted.
-    let decode = if n == 4 { " /Decode [1 0 1 0 1 0 1 0]" } else { "" };
+    let decode = if n == 4 {
+        " /Decode [1 0 1 0 1 0 1 0]"
+    } else {
+        ""
+    };
     format!("<< /Type /XObject /Subtype /Image /Width {w} /Height {h} /ColorSpace {space} /BitsPerComponent 8{decode} /Filter [/ASCIIHexDecode /DCTDecode] /Length {} >>\nstream\n{hex}\nendstream", hex.len())
 }
 
@@ -592,7 +736,15 @@ fn sheet(c: &mut Canvas, sheet: &Sheet, scenes: &[Scene], texts: &Texts, images:
     }
     for item in &sheet.items {
         match item {
-            Item::Rect { x, y, w, h, stroke, fill, width } => {
+            Item::Rect {
+                x,
+                y,
+                w,
+                h,
+                stroke,
+                fill,
+                width,
+            } => {
                 c.save();
                 if let Some(f) = fill {
                     c.fill_color(f);
@@ -610,7 +762,14 @@ fn sheet(c: &mut Canvas, sheet: &Sheet, scenes: &[Scene], texts: &Texts, images:
                 });
                 c.restore();
             }
-            Item::Line { x1, y1, x2, y2, color, width } => {
+            Item::Line {
+                x1,
+                y1,
+                x2,
+                y2,
+                color,
+                width,
+            } => {
                 c.save();
                 c.stroke_color(color);
                 c.line_width(*width);
@@ -619,13 +778,36 @@ fn sheet(c: &mut Canvas, sheet: &Sheet, scenes: &[Scene], texts: &Texts, images:
                 c.op("S");
                 c.restore();
             }
-            Item::Text { x, y, text, size, bold, anchor, color, rotate } => {
+            Item::Text {
+                x,
+                y,
+                text,
+                size,
+                bold,
+                anchor,
+                color,
+                rotate,
+            } => {
                 c.save();
                 c.fill_color(color);
-                c.text(*x, *y, text, *size, if *bold { Style::Bold } else { Style::Regular }, anchor, *rotate);
+                c.text(
+                    *x,
+                    *y,
+                    text,
+                    *size,
+                    if *bold { Style::Bold } else { Style::Regular },
+                    anchor,
+                    *rotate,
+                );
                 c.restore();
             }
-            Item::Symbol { x, y, scale, key, rotate } => {
+            Item::Symbol {
+                x,
+                y,
+                scale,
+                key,
+                rotate,
+            } => {
                 c.save();
                 c.translate(*x, *y);
                 c.scale(*scale, *scale);
@@ -650,7 +832,15 @@ fn sheet(c: &mut Canvas, sheet: &Sheet, scenes: &[Scene], texts: &Texts, images:
                 c.op("f");
                 c.restore();
             }
-            Item::Image { x, y, w, h, rotate, mirror, picture } => {
+            Item::Image {
+                x,
+                y,
+                w,
+                h,
+                rotate,
+                mirror,
+                picture,
+            } => {
                 // Only a picture written into the file (a JPEG, `Images`) is drawn; another one is left out.
                 if let Some(name) = images.name(picture) {
                     c.save();
@@ -667,7 +857,11 @@ fn sheet(c: &mut Canvas, sheet: &Sheet, scenes: &[Scene], texts: &Texts, images:
                     c.restore();
                 }
             }
-            Item::Strokes { lines, color, width } => {
+            Item::Strokes {
+                lines,
+                color,
+                width,
+            } => {
                 c.save();
                 c.stroke_color(color);
                 c.line_width(*width);
@@ -687,23 +881,47 @@ fn sheet(c: &mut Canvas, sheet: &Sheet, scenes: &[Scene], texts: &Texts, images:
 }
 
 /// The whole dossier as a PDF file: one page per sheet, A4 or A3 landscape.
-pub fn document(sheets: &[Sheet], scenes: &[Scene], texts: &Texts, a3: bool, title: &str, pictures: &Pictures) -> String {
+pub fn document(
+    sheets: &[Sheet],
+    scenes: &[Scene],
+    texts: &Texts,
+    a3: bool,
+    title: &str,
+    pictures: &Pictures,
+) -> String {
     // A4 is 297 x 210 mm, A3 420 x 297 mm, in points (1/72 inch).
-    let (pw, ph) = if a3 { (1190.55, 841.89) } else { (841.89, 595.28) };
+    let (pw, ph) = if a3 {
+        (1190.55, 841.89)
+    } else {
+        (841.89, 595.28)
+    };
     let k = pw / dossier::W;
 
     let mut objects: Vec<String> = vec![
         String::new(), // 1: catalog, written once the pages are numbered
         String::new(), // 2: page tree
         "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>".into(),
-        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>".into(),
-        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Oblique /Encoding /WinAnsiEncoding >>".into(),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>"
+            .into(),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Oblique /Encoding /WinAnsiEncoding >>"
+            .into(),
         "<< /Type /Font /Subtype /Type1 /BaseFont /Symbol >>".into(),
-        format!("<< /Title {} /Producer (Unifil) >>", literal(&title.chars().map(|ch| metrics::winansi(ch).unwrap_or(b'?')).collect::<Vec<u8>>())),
+        format!(
+            "<< /Title {} /Producer (Unifil) >>",
+            literal(
+                &title
+                    .chars()
+                    .map(|ch| metrics::winansi(ch).unwrap_or(b'?'))
+                    .collect::<Vec<u8>>()
+            )
+        ),
     ];
     // Pages first; the images and the transparency they use are written after them, and the pages name them by
     // the numbers they will have.
-    let mut images = Images { pictures, used: Vec::new() };
+    let mut images = Images {
+        pictures,
+        used: Vec::new(),
+    };
     let mut contents = Vec::new();
     for s in sheets {
         let mut c = Canvas::default();
@@ -712,7 +930,9 @@ pub fn document(sheets: &[Sheet], scenes: &[Scene], texts: &Texts, a3: bool, tit
         sheet(&mut c, s, scenes, texts, &mut images);
         contents.push(c.out);
     }
-    let zones = sheets.iter().any(|s| s.items.iter().any(|i| matches!(i, Item::Zone { .. })));
+    let zones = sheets
+        .iter()
+        .any(|s| s.items.iter().any(|i| matches!(i, Item::Zone { .. })));
     let after_pages = objects.len() + 2 * sheets.len() + 1;
     let mut resources = String::from("<< /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R /F4 6 0 R >>");
     if zones {
@@ -720,7 +940,9 @@ pub fn document(sheets: &[Sheet], scenes: &[Scene], texts: &Texts, a3: bool, tit
     }
     if !images.used.is_empty() {
         let first = after_pages + usize::from(zones);
-        let names: Vec<String> = (0..images.used.len()).map(|i| format!("/Im{} {} 0 R", i + 1, first + i)).collect();
+        let names: Vec<String> = (0..images.used.len())
+            .map(|i| format!("/Im{} {} 0 R", i + 1, first + i))
+            .collect();
         let _ = write!(resources, " /XObject << {} >>", names.join(" "));
     }
     resources.push_str(" >>");
@@ -728,7 +950,11 @@ pub fn document(sheets: &[Sheet], scenes: &[Scene], texts: &Texts, a3: bool, tit
     for out in contents {
         let page_id = objects.len() + 1;
         objects.push(format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {} {}] /Resources {resources} /Contents {} 0 R >>", num(pw), num(ph), page_id + 1));
-        objects.push(format!("<< /Length {} >>\nstream\n{}\nendstream", out.len(), out));
+        objects.push(format!(
+            "<< /Length {} >>\nstream\n{}\nendstream",
+            out.len(),
+            out
+        ));
         kids.push(format!("{page_id} 0 R"));
     }
     // Zones are half-transparent (format 20).
@@ -739,7 +965,11 @@ pub fn document(sheets: &[Sheet], scenes: &[Scene], texts: &Texts, a3: bool, tit
         objects.push(image_object(&pictures[key].data));
     }
     objects[0] = String::from("<< /Type /Catalog /Pages 2 0 R >>");
-    objects[1] = format!("<< /Type /Pages /Kids [{}] /Count {} >>", kids.join(" "), kids.len());
+    objects[1] = format!(
+        "<< /Type /Pages /Kids [{}] /Count {} >>",
+        kids.join(" "),
+        kids.len()
+    );
 
     let mut out = String::from("%PDF-1.4\n");
     let mut offsets = Vec::with_capacity(objects.len());
@@ -752,7 +982,11 @@ pub fn document(sheets: &[Sheet], scenes: &[Scene], texts: &Texts, a3: bool, tit
     for o in offsets {
         let _ = writeln!(out, "{o:010} 00000 n ");
     }
-    let _ = write!(out, "trailer\n<< /Size {} /Root 1 0 R /Info 7 0 R >>\nstartxref\n{xref}\n%%EOF\n", objects.len() + 1);
+    let _ = write!(
+        out,
+        "trailer\n<< /Size {} /Root 1 0 R /Info 7 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+        objects.len() + 1
+    );
     out
 }
 
@@ -766,7 +1000,10 @@ mod tests {
         assert_eq!(text_width("He", 1000.0, Style::Regular), 1278.0);
         assert_eq!(text_width("W", 10.0, Style::Bold), 9.44);
         assert_eq!(text_width("ΔI", 1000.0, Style::Bold), 612.0 + 278.0);
-        assert_eq!(text_width("é", 1000.0, Style::Regular), text_width("e", 1000.0, Style::Regular));
+        assert_eq!(
+            text_width("é", 1000.0, Style::Regular),
+            text_width("e", 1000.0, Style::Regular)
+        );
     }
 
     #[test]
@@ -784,7 +1021,10 @@ mod tests {
         assert_eq!(c.cur, (15.5, 15.5));
         c.path("M12.5 28 A7.5 7 0 0 1 27.5 28");
         assert_eq!(c.cur, (27.5, 28.0));
-        assert!(c.out.lines().filter(|l| l.ends_with(" c")).count() >= 4, "curves, not straight lines");
+        assert!(
+            c.out.lines().filter(|l| l.ends_with(" c")).count() >= 4,
+            "curves, not straight lines"
+        );
         // The arc passes through its top (y down): the upper half of the socket.
         assert!(c.out.contains("20 21 c"), "{}", c.out);
     }
@@ -813,7 +1053,12 @@ mod tests {
         doc.meta.city = String::from("Liège");
         let child = doc.differentials[1].id;
         let mut circuit = crate::model::Circuit::new(10, child);
-        for (id, kind) in [(11, "socket"), (12, "light"), (13, "microwave"), (14, "hood")] {
+        for (id, kind) in [
+            (11, "socket"),
+            (12, "light"),
+            (13, "microwave"),
+            (14, "hood"),
+        ] {
             circuit.push_alone(crate::model::Point::new(id, kind));
         }
         doc.circuits.push(circuit);
@@ -822,20 +1067,44 @@ mod tests {
         let rows = crate::listing::rows(&doc, &labels);
         let texts = Texts::new();
         let sheets = dossier::sheets(&doc, &scenes, &rows, &texts);
-        let pdf = document(&sheets, &scenes, &texts, false, &doc.meta.address_line(), &Pictures::new());
+        let pdf = document(
+            &sheets,
+            &scenes,
+            &texts,
+            false,
+            &doc.meta.address_line(),
+            &Pictures::new(),
+        );
         assert!(pdf.is_ascii());
         assert!(pdf.starts_with("%PDF-1.4\n") && pdf.ends_with("%%EOF\n"));
         assert_eq!(pdf.matches("/Type /Page ").count(), sheets.len());
         // Every cross-reference offset points at its object.
         let mut checked = 0;
         let xref = pdf.find("\nxref\n").unwrap() + 1; // not the "xref" of "startxref"
-        for (i, line) in pdf[xref..].lines().skip(3).take_while(|l| l.ends_with(" n ")).enumerate() {
+        for (i, line) in pdf[xref..]
+            .lines()
+            .skip(3)
+            .take_while(|l| l.ends_with(" n "))
+            .enumerate()
+        {
             checked = i + 1;
             let offset: usize = line[..10].parse().unwrap();
-            assert!(pdf[offset..].starts_with(&format!("{} 0 obj", i + 1)), "object {}", i + 1);
+            assert!(
+                pdf[offset..].starts_with(&format!("{} 0 obj", i + 1)),
+                "object {}",
+                i + 1
+            );
         }
         assert_eq!(checked, 7 + 2 * sheets.len());
-        let startxref: usize = pdf.rsplit("startxref\n").next().unwrap().lines().next().unwrap().parse().unwrap();
+        let startxref: usize = pdf
+            .rsplit("startxref\n")
+            .next()
+            .unwrap()
+            .lines()
+            .next()
+            .unwrap()
+            .parse()
+            .unwrap();
         assert_eq!(startxref, xref);
         // Each stream declares its exact length.
         for part in pdf.split("<< /Length ").skip(1) {
@@ -844,9 +1113,16 @@ mod tests {
             assert!(rest[len..].starts_with("\nendstream"));
         }
         // Every dossier is complete: no mention of an offer, no transparency.
-        assert!(!pdf.contains("NON VALABLE") && !pdf.contains("Version gratuite") && !pdf.contains("ExtGState"));
+        assert!(
+            !pdf.contains("NON VALABLE")
+                && !pdf.contains("Version gratuite")
+                && !pdf.contains("ExtGState")
+        );
         // The address on two lines in the title block of every sheet.
-        assert_eq!(pdf.matches("(Rue de l'\\311glise 3) Tj").count(), sheets.len());
+        assert_eq!(
+            pdf.matches("(Rue de l'\\311glise 3) Tj").count(),
+            sheets.len()
+        );
         assert_eq!(pdf.matches("(4000 Li\\350ge) Tj").count(), sheets.len());
     }
 }

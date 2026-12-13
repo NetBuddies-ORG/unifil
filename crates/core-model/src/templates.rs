@@ -85,68 +85,234 @@ pub struct Personal {
 /// Personal templates read for one listing, far above real use; the others are left out.
 pub const MAX_PERSONAL: usize = 200;
 
-const fn c(name: &'static str, diff: usize, breaker: u32, section_x10: u32, points: &'static [(&'static str, u32, u32)]) -> C {
-    C { name, diff, breaker, section_x10, three_phase: false, laying: None, points }
+const fn c(
+    name: &'static str,
+    diff: usize,
+    breaker: u32,
+    section_x10: u32,
+    points: &'static [(&'static str, u32, u32)],
+) -> C {
+    C {
+        name,
+        diff,
+        breaker,
+        section_x10,
+        three_phase: false,
+        laying: None,
+        points,
+    }
 }
 
-const fn tri(name: &'static str, diff: usize, breaker: u32, section_x10: u32, points: &'static [(&'static str, u32, u32)]) -> C {
-    C { name, diff, breaker, section_x10, three_phase: true, laying: None, points }
+const fn tri(
+    name: &'static str,
+    diff: usize,
+    breaker: u32,
+    section_x10: u32,
+    points: &'static [(&'static str, u32, u32)],
+) -> C {
+    C {
+        name,
+        diff,
+        breaker,
+        section_x10,
+        three_phase: true,
+        laying: None,
+        points,
+    }
 }
 
-const fn surface(name: &'static str, diff: usize, breaker: u32, section_x10: u32, points: &'static [(&'static str, u32, u32)]) -> C {
-    C { name, diff, breaker, section_x10, three_phase: false, laying: Some("surface"), points }
+const fn surface(
+    name: &'static str,
+    diff: usize,
+    breaker: u32,
+    section_x10: u32,
+    points: &'static [(&'static str, u32, u32)],
+) -> C {
+    C {
+        name,
+        diff,
+        breaker,
+        section_x10,
+        three_phase: false,
+        laying: Some("surface"),
+        points,
+    }
 }
 
 // Values after the official example (figure 3.1, p. 62): lighting C16 on 1.5 mm², sockets and machines C20
 // on 2.5 mm², cooker C25 three-phase on 4 mm², charging point C16 on 2.5 mm² behind its own 30 mA type B.
 // They are examples, not requirements. Content proposed by the `expert-rgie` agent on 11 November 2026.
 pub const TEMPLATES: &[Template] = &[
-    Template { key: "house", network: Network::Tri400N, diffs: Diffs::TwoBelow, to_verify: false, circuits: &[
-        tri("cooker", 0, 25, 40, &[("cooker", 1, 1)]),
-        c("oven", 0, 20, 25, &[("oven", 1, 1)]),
-        tri("heat_pump", 0, 16, 25, &[("heat_pump", 1, 1)]),
-        c("lighting_ground", 1, 16, 15, &[("light", 1, 1), ("light", 1, 2), ("light", 1, 1), ("light", 1, 2), ("wall_light", 1, 1)]),
-        c("lighting_upstairs", 1, 16, 15, &[("light", 4, 1)]),
-        c("sockets_living", 1, 20, 25, &[("socket", 8, 1)]),
-        c("sockets_kitchen", 1, 20, 25, &[("socket", 5, 1), ("hood", 1, 1), ("fridge", 1, 1), ("microwave", 1, 1)]),
-        c("dishwasher", 1, 20, 25, &[("dishwasher", 1, 1)]),
-        c("washing_machine", 1, 20, 25, &[("washing_machine", 1, 1)]),
-        c("dryer", 1, 20, 25, &[("dryer", 1, 1)]),
-        c("sockets_upstairs", 2, 20, 25, &[("socket", 8, 1)]),
-        c("bathroom", 2, 16, 25, &[("light", 1, 1), ("wall_light", 1, 1), ("socket", 2, 1), ("fan", 1, 1)]),
-        c("sockets_utility", 2, 20, 25, &[("socket", 5, 1)]),
-    ] },
-    Template { key: "apartment", network: Network::Tri400N, diffs: Diffs::Standard, to_verify: false, circuits: &[
-        tri("hob", 0, 25, 40, &[("cooker", 1, 1)]),
-        c("oven", 0, 20, 25, &[("oven", 1, 1)]),
-        c("boiler", 0, 16, 25, &[("boiler", 1, 1)]),
-        c("lighting_living_kitchen", 1, 16, 15, &[("light", 1, 1), ("light", 1, 2), ("light", 1, 1)]),
-        c("lighting_bedrooms_bathroom", 1, 16, 15, &[("light", 3, 1), ("wall_light", 1, 1)]),
-        c("sockets_living_bedrooms", 1, 20, 25, &[("socket", 8, 1)]),
-        c("sockets_kitchen_bathroom", 1, 20, 25, &[("socket", 5, 1), ("hood", 1, 1), ("fridge", 1, 1), ("microwave", 1, 1)]),
-        c("washing_machine", 1, 20, 25, &[("washing_machine", 1, 1)]),
-        c("dishwasher", 1, 20, 25, &[("dishwasher", 1, 1)]),
-    ] },
-    Template { key: "renovation", network: Network::Tri400N, diffs: Diffs::Standard, to_verify: false, circuits: &[
-        c("lighting_kitchen", 1, 16, 15, &[("light", 1, 2), ("fluorescent", 1, 1)]),
-        c("lighting_living", 1, 16, 15, &[("light", 1, 2), ("wall_light", 1, 2)]),
-        c("sockets_kitchen", 1, 20, 25, &[("socket", 5, 1), ("hood", 1, 1), ("fridge", 1, 1), ("microwave", 1, 1)]),
-        c("dishwasher", 1, 20, 25, &[("dishwasher", 1, 1)]),
-    ] },
-    Template { key: "annex", network: Network::Tri400N, diffs: Diffs::Standard, to_verify: false, circuits: &[
-        surface("lighting_garage", 1, 16, 15, &[("fluorescent", 1, 2), ("light", 1, 1)]),
-        surface("lighting_outdoor", 1, 16, 15, &[("wall_light", 1, 2)]),
-        surface("sockets_garage", 1, 20, 25, &[("socket", 4, 1)]),
-        // On its own circuit: the model does not know the motor's power, and from 2600 W it needs one (5.2.1.2).
-        surface("garage_door", 1, 16, 15, &[("motor", 1, 1)]),
-    ] },
-    Template { key: "charger", network: Network::Tri400N, diffs: Diffs::ChargerHead, to_verify: false, circuits: &[
-        tri("charger", 0, 16, 25, &[("charger", 1, 1)]),
-    ] },
+    Template {
+        key: "house",
+        network: Network::Tri400N,
+        diffs: Diffs::TwoBelow,
+        to_verify: false,
+        circuits: &[
+            tri("cooker", 0, 25, 40, &[("cooker", 1, 1)]),
+            c("oven", 0, 20, 25, &[("oven", 1, 1)]),
+            tri("heat_pump", 0, 16, 25, &[("heat_pump", 1, 1)]),
+            c(
+                "lighting_ground",
+                1,
+                16,
+                15,
+                &[
+                    ("light", 1, 1),
+                    ("light", 1, 2),
+                    ("light", 1, 1),
+                    ("light", 1, 2),
+                    ("wall_light", 1, 1),
+                ],
+            ),
+            c("lighting_upstairs", 1, 16, 15, &[("light", 4, 1)]),
+            c("sockets_living", 1, 20, 25, &[("socket", 8, 1)]),
+            c(
+                "sockets_kitchen",
+                1,
+                20,
+                25,
+                &[
+                    ("socket", 5, 1),
+                    ("hood", 1, 1),
+                    ("fridge", 1, 1),
+                    ("microwave", 1, 1),
+                ],
+            ),
+            c("dishwasher", 1, 20, 25, &[("dishwasher", 1, 1)]),
+            c("washing_machine", 1, 20, 25, &[("washing_machine", 1, 1)]),
+            c("dryer", 1, 20, 25, &[("dryer", 1, 1)]),
+            c("sockets_upstairs", 2, 20, 25, &[("socket", 8, 1)]),
+            c(
+                "bathroom",
+                2,
+                16,
+                25,
+                &[
+                    ("light", 1, 1),
+                    ("wall_light", 1, 1),
+                    ("socket", 2, 1),
+                    ("fan", 1, 1),
+                ],
+            ),
+            c("sockets_utility", 2, 20, 25, &[("socket", 5, 1)]),
+        ],
+    },
+    Template {
+        key: "apartment",
+        network: Network::Tri400N,
+        diffs: Diffs::Standard,
+        to_verify: false,
+        circuits: &[
+            tri("hob", 0, 25, 40, &[("cooker", 1, 1)]),
+            c("oven", 0, 20, 25, &[("oven", 1, 1)]),
+            c("boiler", 0, 16, 25, &[("boiler", 1, 1)]),
+            c(
+                "lighting_living_kitchen",
+                1,
+                16,
+                15,
+                &[("light", 1, 1), ("light", 1, 2), ("light", 1, 1)],
+            ),
+            c(
+                "lighting_bedrooms_bathroom",
+                1,
+                16,
+                15,
+                &[("light", 3, 1), ("wall_light", 1, 1)],
+            ),
+            c("sockets_living_bedrooms", 1, 20, 25, &[("socket", 8, 1)]),
+            c(
+                "sockets_kitchen_bathroom",
+                1,
+                20,
+                25,
+                &[
+                    ("socket", 5, 1),
+                    ("hood", 1, 1),
+                    ("fridge", 1, 1),
+                    ("microwave", 1, 1),
+                ],
+            ),
+            c("washing_machine", 1, 20, 25, &[("washing_machine", 1, 1)]),
+            c("dishwasher", 1, 20, 25, &[("dishwasher", 1, 1)]),
+        ],
+    },
+    Template {
+        key: "renovation",
+        network: Network::Tri400N,
+        diffs: Diffs::Standard,
+        to_verify: false,
+        circuits: &[
+            c(
+                "lighting_kitchen",
+                1,
+                16,
+                15,
+                &[("light", 1, 2), ("fluorescent", 1, 1)],
+            ),
+            c(
+                "lighting_living",
+                1,
+                16,
+                15,
+                &[("light", 1, 2), ("wall_light", 1, 2)],
+            ),
+            c(
+                "sockets_kitchen",
+                1,
+                20,
+                25,
+                &[
+                    ("socket", 5, 1),
+                    ("hood", 1, 1),
+                    ("fridge", 1, 1),
+                    ("microwave", 1, 1),
+                ],
+            ),
+            c("dishwasher", 1, 20, 25, &[("dishwasher", 1, 1)]),
+        ],
+    },
+    Template {
+        key: "annex",
+        network: Network::Tri400N,
+        diffs: Diffs::Standard,
+        to_verify: false,
+        circuits: &[
+            surface(
+                "lighting_garage",
+                1,
+                16,
+                15,
+                &[("fluorescent", 1, 2), ("light", 1, 1)],
+            ),
+            surface("lighting_outdoor", 1, 16, 15, &[("wall_light", 1, 2)]),
+            surface("sockets_garage", 1, 20, 25, &[("socket", 4, 1)]),
+            // On its own circuit: the model does not know the motor's power, and from 2600 W it needs one (5.2.1.2).
+            surface("garage_door", 1, 16, 15, &[("motor", 1, 1)]),
+        ],
+    },
+    Template {
+        key: "charger",
+        network: Network::Tri400N,
+        diffs: Diffs::ChargerHead,
+        to_verify: false,
+        circuits: &[tri("charger", 0, 16, 25, &[("charger", 1, 1)])],
+    },
     // The photovoltaic passages of Livre 1 have not been read yet (`docs/01-domaine-rgie.md` §9, point 3).
-    Template { key: "solar", network: Network::Tri400N, diffs: Diffs::HeadOnly, to_verify: true, circuits: &[
-        tri("inverter", 0, 16, 25, &[("inverter", 1, 1), ("solar_panels", 1, 1)]),
-    ] },
+    Template {
+        key: "solar",
+        network: Network::Tri400N,
+        diffs: Diffs::HeadOnly,
+        to_verify: true,
+        circuits: &[tri(
+            "inverter",
+            0,
+            16,
+            25,
+            &[("inverter", 1, 1), ("solar_panels", 1, 1)],
+        )],
+    },
 ];
 
 /// The example project of the first launch: a house, with its title block filled in.
@@ -161,55 +327,168 @@ fn template(key: &str) -> Option<&'static Template> {
 pub fn build(doc: &mut Document, key: &str, texts: &Texts) -> Result<(), CoreError> {
     let t = template(key).ok_or(CoreError::InvalidValue)?;
     let run = |doc: &mut Document, cmd: Command| apply(doc, &cmd);
-    let head = doc.differentials.iter().find(|d| d.parent.is_none()).map(|d| d.id).ok_or(CoreError::UnknownDifferential)?;
-    let child = doc.differentials.iter().find(|d| d.parent.is_some()).map(|d| d.id).ok_or(CoreError::UnknownDifferential)?;
+    let head = doc
+        .differentials
+        .iter()
+        .find(|d| d.parent.is_none())
+        .map(|d| d.id)
+        .ok_or(CoreError::UnknownDifferential)?;
+    let child = doc
+        .differentials
+        .iter()
+        .find(|d| d.parent.is_some())
+        .map(|d| d.id)
+        .ok_or(CoreError::UnknownDifferential)?;
     run(doc, Command::SetNetwork { network: t.network })?;
     let mut diffs = vec![head, child];
     match t.diffs {
         Diffs::Standard => {}
         Diffs::TwoBelow => {
-            run(doc, Command::AddDifferential { parent: Some(head), board: None })?;
-            diffs.push(doc.differentials.last().map(|d| d.id).ok_or(CoreError::UnknownDifferential)?);
+            run(
+                doc,
+                Command::AddDifferential {
+                    parent: Some(head),
+                    board: None,
+                },
+            )?;
+            diffs.push(
+                doc.differentials
+                    .last()
+                    .map(|d| d.id)
+                    .ok_or(CoreError::UnknownDifferential)?,
+            );
         }
         Diffs::HeadOnly | Diffs::ChargerHead => {
-            run(doc, Command::RemoveDifferential { differential: child })?;
+            run(
+                doc,
+                Command::RemoveDifferential {
+                    differential: child,
+                },
+            )?;
             diffs.truncate(1);
             if t.diffs == Diffs::ChargerHead {
-                run(doc, Command::SetDifferential { differential: head, sensitivity_ma: 30, kind: DifferentialType::B, rating_a: 40 })?;
+                run(
+                    doc,
+                    Command::SetDifferential {
+                        differential: head,
+                        sensitivity_ma: 30,
+                        kind: DifferentialType::B,
+                        rating_a: 40,
+                    },
+                )?;
             }
         }
     }
     for circuit in t.circuits {
-        let diff = *diffs.get(circuit.diff).ok_or(CoreError::UnknownDifferential)?;
+        let diff = *diffs
+            .get(circuit.diff)
+            .ok_or(CoreError::UnknownDifferential)?;
         run(doc, Command::AddCircuit { differential: diff })?;
-        let id = doc.circuits.last().map(|c| c.id).ok_or(CoreError::UnknownCircuit)?;
-        run(doc, Command::RenameCircuit { circuit: id, name: tr(texts, &format!("template.circuit.{}", circuit.name), &[]) })?;
-        run(doc, Command::SetBreaker { circuit: id, amps: circuit.breaker })?;
-        run(doc, Command::SetSection { circuit: id, section_x10: circuit.section_x10 })?;
+        let id = doc
+            .circuits
+            .last()
+            .map(|c| c.id)
+            .ok_or(CoreError::UnknownCircuit)?;
+        run(
+            doc,
+            Command::RenameCircuit {
+                circuit: id,
+                name: tr(texts, &format!("template.circuit.{}", circuit.name), &[]),
+            },
+        )?;
+        run(
+            doc,
+            Command::SetBreaker {
+                circuit: id,
+                amps: circuit.breaker,
+            },
+        )?;
+        run(
+            doc,
+            Command::SetSection {
+                circuit: id,
+                section_x10: circuit.section_x10,
+            },
+        )?;
         if circuit.three_phase {
-            run(doc, Command::SetThreePhase { circuit: id, on: true })?;
+            run(
+                doc,
+                Command::SetThreePhase {
+                    circuit: id,
+                    on: true,
+                },
+            )?;
         }
         if let Some(laying) = circuit.laying {
-            run(doc, Command::SetLaying { circuit: id, laying: laying.into() })?;
+            run(
+                doc,
+                Command::SetLaying {
+                    circuit: id,
+                    laying: laying.into(),
+                },
+            )?;
         }
         for (kind, n, quantity) in circuit.points {
             for _ in 0..*n {
                 // Each point on a branch of its own; a light with its switch before it.
-                run(doc, Command::AddBranch { circuit: id, kind: (*kind).into() })?;
-                let branch = doc.circuits.last().and_then(|c| c.branches.last()).map(|b| b.id).ok_or(CoreError::UnknownBranch)?;
-                let point = doc.branch(branch).and_then(|b| b.items.last()).map(|p| p.id).ok_or(CoreError::UnknownPoint)?;
+                run(
+                    doc,
+                    Command::AddBranch {
+                        circuit: id,
+                        kind: (*kind).into(),
+                    },
+                )?;
+                let branch = doc
+                    .circuits
+                    .last()
+                    .and_then(|c| c.branches.last())
+                    .map(|b| b.id)
+                    .ok_or(CoreError::UnknownBranch)?;
+                let point = doc
+                    .branch(branch)
+                    .and_then(|b| b.items.last())
+                    .map(|p| p.id)
+                    .ok_or(CoreError::UnknownPoint)?;
                 if catalog::kind(kind).is_some_and(|k| k.light) {
-                    run(doc, Command::InsertItem { branch, kind: "control_switch".into(), at: 0 })?;
+                    run(
+                        doc,
+                        Command::InsertItem {
+                            branch,
+                            kind: "control_switch".into(),
+                            at: 0,
+                        },
+                    )?;
                 }
                 if *quantity > 1 {
-                    run(doc, Command::SetQuantity { point, quantity: *quantity })?;
+                    run(
+                        doc,
+                        Command::SetQuantity {
+                            point,
+                            quantity: *quantity,
+                        },
+                    )?;
                 }
             }
         }
     }
     if key == EXAMPLE {
-        for field in ["street", "house", "postcode", "city", "client", "responsible", "quality", "number"] {
-            run(doc, Command::SetMeta { field: field.into(), value: tr(texts, &format!("example.{field}"), &[]) })?;
+        for field in [
+            "street",
+            "house",
+            "postcode",
+            "city",
+            "client",
+            "responsible",
+            "quality",
+            "number",
+        ] {
+            run(
+                doc,
+                Command::SetMeta {
+                    field: field.into(),
+                    value: tr(texts, &format!("example.{field}"), &[]),
+                },
+            )?;
         }
     }
     Ok(())
@@ -221,30 +500,57 @@ pub fn infos(personal: &[Stored]) -> Vec<Info> {
     let builtin = TEMPLATES.iter().map(|t| {
         let mut doc = Document::new();
         let _ = build(&mut doc, t.key, &Texts::new());
-        Info { key: t.key.to_string(), to_verify: t.to_verify, circuits: doc.circuits.len(), points: points(&doc), thumbnail: crate::thumbnail::svg(&doc), personal: None }
-    });
-    let personal = personal.iter().take(MAX_PERSONAL).map(|s| match crate::file::read_template(&s.file) {
-        Ok((name, doc)) => {
-            let findings: Vec<_> = crate::rules::check(&doc).into_iter().filter(|f| !crate::rules::of_the_dossier(f.code)).collect();
-            let errors = findings.iter().filter(|f| f.severity == crate::rules::Severity::Error).count() as u32;
-            Info {
-                key: s.id.clone(),
-                to_verify: false,
-                circuits: doc.circuits.len(),
-                points: points(&doc),
-                thumbnail: crate::thumbnail::svg(&doc),
-                personal: Some(Personal { name, errors, warnings: findings.len() as u32 - errors, error: None }),
-            }
+        Info {
+            key: t.key.to_string(),
+            to_verify: t.to_verify,
+            circuits: doc.circuits.len(),
+            points: points(&doc),
+            thumbnail: crate::thumbnail::svg(&doc),
+            personal: None,
         }
-        Err(e) => Info {
-            key: s.id.clone(),
-            to_verify: false,
-            circuits: 0,
-            points: 0,
-            thumbnail: String::new(),
-            personal: Some(Personal { name: String::new(), errors: 0, warnings: 0, error: Some(e) }),
-        },
     });
+    let personal =
+        personal
+            .iter()
+            .take(MAX_PERSONAL)
+            .map(|s| match crate::file::read_template(&s.file) {
+                Ok((name, doc)) => {
+                    let findings: Vec<_> = crate::rules::check(&doc)
+                        .into_iter()
+                        .filter(|f| !crate::rules::of_the_dossier(f.code))
+                        .collect();
+                    let errors = findings
+                        .iter()
+                        .filter(|f| f.severity == crate::rules::Severity::Error)
+                        .count() as u32;
+                    Info {
+                        key: s.id.clone(),
+                        to_verify: false,
+                        circuits: doc.circuits.len(),
+                        points: points(&doc),
+                        thumbnail: crate::thumbnail::svg(&doc),
+                        personal: Some(Personal {
+                            name,
+                            errors,
+                            warnings: findings.len() as u32 - errors,
+                            error: None,
+                        }),
+                    }
+                }
+                Err(e) => Info {
+                    key: s.id.clone(),
+                    to_verify: false,
+                    circuits: 0,
+                    points: 0,
+                    thumbnail: String::new(),
+                    personal: Some(Personal {
+                        name: String::new(),
+                        errors: 0,
+                        warnings: 0,
+                        error: Some(e),
+                    }),
+                },
+            });
     builtin.chain(personal).collect()
 }
 
@@ -261,7 +567,10 @@ mod tests {
             build(&mut doc, t, &Texts::new()).unwrap_or_else(|e| panic!("{t}: {e:?}"));
             assert!(!doc.circuits.is_empty(), "{t}");
             // Warnings too: a starting point should not show "à vérifier" before the user has drawn anything.
-            let findings: Vec<_> = check(&doc).into_iter().filter(|f| !crate::rules::of_the_dossier(f.code)).collect();
+            let findings: Vec<_> = check(&doc)
+                .into_iter()
+                .filter(|f| !crate::rules::of_the_dossier(f.code))
+                .collect();
             assert!(findings.is_empty(), "{t}: {findings:?}");
             assert!(crate::file::validate(&doc).is_ok(), "{t}");
         }
@@ -275,19 +584,38 @@ mod tests {
         doc.circuits[0].breaker_a = 32; // above table 4.11 for 1.5 mm²: an error to correct
         let wrong = crate::file::write_template(&doc, "À revoir").unwrap();
         let stored = [
-            Stored { id: "a".into(), file: good },
-            Stored { id: "b".into(), file: wrong },
-            Stored { id: "c".into(), file: "{}".into() },
+            Stored {
+                id: "a".into(),
+                file: good,
+            },
+            Stored {
+                id: "b".into(),
+                file: wrong,
+            },
+            Stored {
+                id: "c".into(),
+                file: "{}".into(),
+            },
         ];
         let list = infos(&stored);
         assert_eq!(list.len(), TEMPLATES.len() + 3);
         assert!(list[..TEMPLATES.len()].iter().all(|i| i.personal.is_none()));
-        let [a, b, c] = [&list[TEMPLATES.len()], &list[TEMPLATES.len() + 1], &list[TEMPLATES.len() + 2]];
+        let [a, b, c] = [
+            &list[TEMPLATES.len()],
+            &list[TEMPLATES.len() + 1],
+            &list[TEMPLATES.len() + 2],
+        ];
         let pa = a.personal.as_ref().unwrap();
-        assert_eq!((a.key.as_str(), pa.name.as_str(), pa.errors, a.circuits), ("a", "Cuisine Dupont", 0, doc.circuits.len()));
+        assert_eq!(
+            (a.key.as_str(), pa.name.as_str(), pa.errors, a.circuits),
+            ("a", "Cuisine Dupont", 0, doc.circuits.len())
+        );
         assert!(a.thumbnail.starts_with("<svg"));
         assert!(b.personal.as_ref().unwrap().errors > 0);
         let pc = c.personal.as_ref().unwrap();
-        assert_eq!((pc.error.clone(), c.thumbnail.as_str()), (Some(CoreError::NotAProject), ""));
+        assert_eq!(
+            (pc.error.clone(), c.thumbnail.as_str()),
+            (Some(CoreError::NotAProject), "")
+        );
     }
 }

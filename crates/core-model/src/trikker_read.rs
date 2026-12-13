@@ -36,11 +36,15 @@ pub(crate) struct El {
 
 impl El {
     pub(crate) fn attr(&self, name: &str) -> Option<&str> {
-        self.attrs.iter().find(|(n, _)| n == name).map(|(_, v)| v.as_str())
+        self.attrs
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, v)| v.as_str())
     }
 
     pub(crate) fn yes(&self, name: &str) -> bool {
-        self.attr(name).is_some_and(|v| v.eq_ignore_ascii_case("ja") || v.eq_ignore_ascii_case("true"))
+        self.attr(name)
+            .is_some_and(|v| v.eq_ignore_ascii_case("ja") || v.eq_ignore_ascii_case("true"))
     }
 
     pub(crate) fn child(&self, name: &str) -> Option<&El> {
@@ -49,12 +53,16 @@ impl El {
 
     /// The nodes wired after this one: the elements of its `Children`.
     pub(crate) fn children(&self) -> &[El] {
-        self.child("Children").map(|c| c.kids.as_slice()).unwrap_or(&[])
+        self.child("Children")
+            .map(|c| c.kids.as_slice())
+            .unwrap_or(&[])
     }
 
     /// The text of a child element, trimmed; `None` when absent or empty.
     pub(crate) fn text_of(&self, name: &str) -> Option<&str> {
-        self.child(name).map(|c| c.text.trim()).filter(|t| !t.is_empty())
+        self.child(name)
+            .map(|c| c.text.trim())
+            .filter(|t| !t.is_empty())
     }
 }
 
@@ -71,10 +79,17 @@ pub(crate) fn parse(text: &str) -> Result<El, CoreError> {
     let mut root: Option<El> = None;
     let mut count = 0usize;
     // Where the markup characters are, all ASCII: every index below falls on a character boundary.
-    let find = |from: usize, pat: &str| s.get(from..).and_then(|rest| rest.find(pat)).map(|k| from + k);
+    let find = |from: usize, pat: &str| {
+        s.get(from..)
+            .and_then(|rest| rest.find(pat))
+            .map(|k| from + k)
+    };
     let name_end = |from: usize| {
         let mut j = from;
-        while j < n && !b[j].is_ascii_whitespace() && !matches!(b[j], b'/' | b'>' | b'=' | b'<' | b'"' | b'\'') {
+        while j < n
+            && !b[j].is_ascii_whitespace()
+            && !matches!(b[j], b'/' | b'>' | b'=' | b'<' | b'"' | b'\'')
+        {
             j += 1;
         }
         j
@@ -108,7 +123,11 @@ pub(crate) fn parse(text: &str) -> Result<El, CoreError> {
             i = find(i + 4, "-->").ok_or_else(bad)? + 3;
         } else if rest.starts_with("<![CDATA[") {
             let end = find(i + 9, "]]>").ok_or_else(bad)?;
-            stack.last_mut().ok_or_else(bad)?.text.push_str(&s[i + 9..end]);
+            stack
+                .last_mut()
+                .ok_or_else(bad)?
+                .text
+                .push_str(&s[i + 9..end]);
             i = end + 3;
         } else if rest.starts_with("<!") {
             // <!DOCTYPE, <!ENTITY…: never read.
@@ -136,7 +155,10 @@ pub(crate) fn parse(text: &str) -> Result<El, CoreError> {
             if end == start {
                 return Err(bad());
             }
-            let mut el = El { name: s[start..end].to_string(), ..El::default() };
+            let mut el = El {
+                name: s[start..end].to_string(),
+                ..El::default()
+            };
             let mut j = end;
             let closed = loop {
                 j = skip_ws(j);
@@ -211,7 +233,10 @@ fn unescape(raw: &str) -> Result<String, CoreError> {
     while let Some(k) = rest.find('&') {
         out.push_str(&rest[..k]);
         let after = &rest[k + 1..];
-        let end = after.find(';').filter(|&e| e <= 10).ok_or(CoreError::NotATrikkerFile)?;
+        let end = after
+            .find(';')
+            .filter(|&e| e <= 10)
+            .ok_or(CoreError::NotATrikkerFile)?;
         let name = &after[..end];
         let c = match name {
             "amp" => '&',
@@ -220,14 +245,17 @@ fn unescape(raw: &str) -> Result<String, CoreError> {
             "quot" => '"',
             "apos" => '\'',
             _ => {
-                let code = if let Some(hex) = name.strip_prefix("#x").or_else(|| name.strip_prefix("#X")) {
+                let code = if let Some(hex) =
+                    name.strip_prefix("#x").or_else(|| name.strip_prefix("#X"))
+                {
                     u32::from_str_radix(hex, 16).ok()
                 } else if let Some(dec) = name.strip_prefix('#') {
                     dec.parse::<u32>().ok()
                 } else {
                     None
                 };
-                code.and_then(char::from_u32).ok_or(CoreError::NotATrikkerFile)?
+                code.and_then(char::from_u32)
+                    .ok_or(CoreError::NotATrikkerFile)?
             }
         };
         out.push(c);
@@ -265,7 +293,17 @@ struct Item {
 
 impl Item {
     fn new(kind: &'static str) -> Self {
-        Item { kind, quantity: 1, per_box: 1, waterproof: false, controlled: false, intermediates: 0, note: String::new(), ids: vec![], inter_ids: vec![] }
+        Item {
+            kind,
+            quantity: 1,
+            per_box: 1,
+            waterproof: false,
+            controlled: false,
+            intermediates: 0,
+            note: String::new(),
+            ids: vec![],
+            inter_ids: vec![],
+        }
     }
 
     fn is(&self, f: impl Fn(&catalog::Kind) -> bool) -> bool {
@@ -286,7 +324,12 @@ struct Run {
 impl Run {
     /// Nothing in it that switches or stands before what follows: it can share a branch with its neighbours.
     fn plain(&self) -> bool {
-        self.device.is_none() && self.segment.is_none() && self.items.iter().all(|i| !i.is(|k| k.switch) && i.kind != "transformer")
+        self.device.is_none()
+            && self.segment.is_none()
+            && self
+                .items
+                .iter()
+                .all(|i| !i.is(|k| k.switch) && i.kind != "transformer")
     }
 }
 
@@ -316,15 +359,38 @@ pub fn read(text: &str) -> Result<(Document, Vec<Note>), CoreError> {
     }
     let doc = Document::new();
     let defaults = [doc.differentials[0].id, doc.differentials[1].id];
-    let mut im = Im { doc, notes: Vec::new(), defaults, boards: 0, circuit: None, placed: BTreeMap::new() };
+    let mut im = Im {
+        doc,
+        notes: Vec::new(),
+        defaults,
+        boards: 0,
+        circuit: None,
+        placed: BTreeMap::new(),
+    };
     if root.attr("Version") != Some(crate::trikker::VERSION) {
-        im.note("version", About::Text(root.attr("Version").unwrap_or("?").chars().take(20).collect()));
+        im.note(
+            "version",
+            About::Text(
+                root.attr("Version")
+                    .unwrap_or("?")
+                    .chars()
+                    .take(20)
+                    .collect(),
+            ),
+        );
     }
     im.header(&root);
     // The start node that holds the installation; the other one holds the names of the rooms on the plan.
-    let start = nodes.kids.iter().find(|s| holds(s, &["Teller", "AutomatischeSchakelaar"])).ok_or(CoreError::NotATrikkerFile)?;
+    let start = nodes
+        .kids
+        .iter()
+        .find(|s| holds(s, &["Teller", "AutomatischeSchakelaar"]))
+        .ok_or(CoreError::NotATrikkerFile)?;
     im.tree(start);
-    if let Some(g) = root.child("Grondplan").filter(|g| holds(g, &["GrondplanNode", "Muur"])) {
+    if let Some(g) = root
+        .child("Grondplan")
+        .filter(|g| holds(g, &["GrondplanNode", "Muur"]))
+    {
         crate::trikker_plan::read(&mut im, g, nodes);
     }
     im.finish();
@@ -335,12 +401,17 @@ pub fn read(text: &str) -> Result<(Document, Vec<Note>), CoreError> {
 
 /// Whether `el` holds, at any depth, an element named one of `names`.
 fn holds(el: &El, names: &[&str]) -> bool {
-    el.kids.iter().any(|k| names.contains(&k.name.as_str()) || holds(k, names))
+    el.kids
+        .iter()
+        .any(|k| names.contains(&k.name.as_str()) || holds(k, names))
 }
 
 /// The value of `list` nearest to `v` (the smaller one when two are as near).
 fn nearest(list: &[u32], v: u32) -> u32 {
-    list.iter().copied().min_by_key(|x| (x.abs_diff(v), *x)).unwrap_or(v)
+    list.iter()
+        .copied()
+        .min_by_key(|x| (x.abs_diff(v), *x))
+        .unwrap_or(v)
 }
 
 /// "2,5", "2.5" or "10" in tenths: 25, 25, 100.
@@ -351,19 +422,41 @@ fn tenths(s: &str) -> Option<u32> {
 }
 
 pub(crate) fn number(s: Option<&str>) -> Option<u32> {
-    s.and_then(|s| s.trim().parse::<f64>().ok()).filter(|v| v.is_finite() && *v >= 0.0 && *v < 1e9).map(|v| v.round() as u32)
+    s.and_then(|s| s.trim().parse::<f64>().ok())
+        .filter(|v| v.is_finite() && *v >= 0.0 && *v < 1e9)
+        .map(|v| v.round() as u32)
 }
 
 /// One line of free text: no control character, at most `max` characters.
 pub(crate) fn line(s: &str, max: usize) -> (String, bool) {
-    let clean: String = s.chars().map(|c| if c.is_control() || matches!(c, '\u{2028}' | '\u{2029}') { ' ' } else { c }).collect();
+    let clean: String = s
+        .chars()
+        .map(|c| {
+            if c.is_control() || matches!(c, '\u{2028}' | '\u{2029}') {
+                ' '
+            } else {
+                c
+            }
+        })
+        .collect();
     let words = clean.split_whitespace().collect::<Vec<_>>().join(" ");
     let cut = words.chars().count() > max;
-    (words.chars().take(max).collect::<String>().trim_end().to_string(), cut)
+    (
+        words
+            .chars()
+            .take(max)
+            .collect::<String>()
+            .trim_end()
+            .to_string(),
+        cut,
+    )
 }
 
 fn is_belgium(country: &str) -> bool {
-    matches!(country.trim().to_lowercase().as_str(), "belgique" | "belgië" | "belgie" | "belgien" | "belgium")
+    matches!(
+        country.trim().to_lowercase().as_str(),
+        "belgique" | "belgië" | "belgie" | "belgien" | "belgium"
+    )
 }
 
 impl Im {
@@ -390,13 +483,20 @@ impl Im {
     fn meta(&mut self, field: &str, value: Option<&str>) {
         if let Some(v) = value.map(str::trim).filter(|v| !v.is_empty()) {
             let (v, _) = line(v, 120);
-            self.run(Command::SetMeta { field: field.into(), value: v });
+            self.run(Command::SetMeta {
+                field: field.into(),
+                value: v,
+            });
         }
     }
 
     fn address(&mut self, el: Option<&El>, fields: [&str; 5]) {
         let Some(a) = el else { return };
-        for (field, tag) in fields.iter().zip(["Straat", "Huisnummer", "Postcode", "Gemeente", "Land"]) {
+        for (field, tag) in
+            fields
+                .iter()
+                .zip(["Straat", "Huisnummer", "Postcode", "Gemeente", "Land"])
+        {
             let v = a.text_of(tag).filter(|v| tag != "Land" || !is_belgium(v));
             self.meta(field, v);
         }
@@ -405,13 +505,40 @@ impl Im {
     fn header(&mut self, root: &El) {
         let installer = root.child("Installateur");
         let user = root.child("Gebruiker").and_then(|g| g.attr("Naam"));
-        self.meta("responsible", installer.and_then(|i| i.attr("Naam")).or(user));
-        self.address(installer.and_then(|i| i.child("Adres")), ["responsible_street", "responsible_house", "responsible_postcode", "responsible_city", "responsible_country"]);
-        self.meta("organism", root.child("Controleorganisme").and_then(|o| o.attr("Naam")));
+        self.meta(
+            "responsible",
+            installer.and_then(|i| i.attr("Naam")).or(user),
+        );
+        self.address(
+            installer.and_then(|i| i.child("Adres")),
+            [
+                "responsible_street",
+                "responsible_house",
+                "responsible_postcode",
+                "responsible_city",
+                "responsible_country",
+            ],
+        );
+        self.meta(
+            "organism",
+            root.child("Controleorganisme").and_then(|o| o.attr("Naam")),
+        );
         let client = root.child("Klant");
         self.meta("client", client.and_then(|k| k.attr("Naam")));
-        self.address(client.and_then(|k| k.child("Adres")), ["client_street", "client_house", "client_postcode", "client_city", "client_country"]);
-        self.address(client.and_then(|k| k.child("Werfadres")), ["street", "house", "postcode", "city", "country"]);
+        self.address(
+            client.and_then(|k| k.child("Adres")),
+            [
+                "client_street",
+                "client_house",
+                "client_postcode",
+                "client_city",
+                "client_country",
+            ],
+        );
+        self.address(
+            client.and_then(|k| k.child("Werfadres")),
+            ["street", "house", "postcode", "city", "country"],
+        );
         // Where Trikker keeps the network is not known: Unifil's default stays, to be checked.
         self.note("network", About::Nothing);
     }
@@ -423,7 +550,10 @@ impl Im {
         // The street cable, then the meter, then the cable to the main board.
         let (street, meter) = match kids.iter().find(|k| k.name == "Teller") {
             Some(m) => (None, Some(m)),
-            None => match kids.iter().find(|k| k.name == "Leiding" && k.children().iter().any(|c| c.name == "Teller")) {
+            None => match kids
+                .iter()
+                .find(|k| k.name == "Leiding" && k.children().iter().any(|c| c.name == "Teller"))
+            {
                 Some(l) => (Some(l), l.children().iter().find(|c| c.name == "Teller")),
                 None => (None, None),
             },
@@ -436,7 +566,8 @@ impl Im {
         let cable = meter.children().iter().find(|c| c.name == "Leiding");
         let mut supply = Supply::default();
         if let Some(c) = cable {
-            let (kind, section, laying, conductors, fire) = self.cable_values(c, &command::SUPPLY_SECTIONS_X10);
+            let (kind, section, laying, conductors, fire) =
+                self.cable_values(c, &command::SUPPLY_SECTIONS_X10);
             supply.cable = kind;
             supply.section_x10 = section;
             (supply.laying, supply.in_conduit) = laying;
@@ -444,8 +575,15 @@ impl Im {
             supply.fire_class = fire;
         }
         if let Some(st) = street {
-            let (cable, section_x10, (laying, in_conduit), conductors, _) = self.cable_values(st, &command::SUPPLY_SECTIONS_X10);
-            supply.street = Some(StreetCable { cable, section_x10, conductors, laying, in_conduit });
+            let (cable, section_x10, (laying, in_conduit), conductors, _) =
+                self.cable_values(st, &command::SUPPLY_SECTIONS_X10);
+            supply.street = Some(StreetCable {
+                cable,
+                section_x10,
+                conductors,
+                laying,
+                in_conduit,
+            });
         }
         if !self.run(Command::SetSupply { supply }) {
             self.note("supply", About::Nothing);
@@ -457,9 +595,16 @@ impl Im {
     }
 
     /// Type, section (nearest of `sections`), laying, conductors and fire class of a `Leiding`.
-    fn cable_values(&mut self, c: &El, sections: &[u32]) -> (String, u32, (String, bool), Option<u8>, Option<String>) {
+    fn cable_values(
+        &mut self,
+        c: &El,
+        sections: &[u32],
+    ) -> (String, u32, (String, bool), Option<u8>, Option<String>) {
         let kind = c.attr("GeleiderType").map(str::trim).unwrap_or("");
-        let kind = match catalog::CABLES.iter().find(|k| k.eq_ignore_ascii_case(kind)) {
+        let kind = match catalog::CABLES
+            .iter()
+            .find(|k| k.eq_ignore_ascii_case(kind))
+        {
             Some(k) => k.to_string(),
             None => {
                 if !kind.is_empty() {
@@ -484,9 +629,24 @@ impl Im {
                 "embedded"
             }
         };
-        let conductors = number(c.attr("AantalGeleiders")).map(|n| n.min(255) as u8).filter(|n| command::CONDUCTORS.contains(n));
-        let fire = c.attr("Brandklasse").and_then(|f| catalog::FIRE_CLASSES.iter().find(|k| k.eq_ignore_ascii_case(f.trim()))).map(|f| f.to_string());
-        (kind, near.unwrap_or(sections[0].max(25)), (laying.to_string(), in_pipe), conductors, fire)
+        let conductors = number(c.attr("AantalGeleiders"))
+            .map(|n| n.min(255) as u8)
+            .filter(|n| command::CONDUCTORS.contains(n));
+        let fire = c
+            .attr("Brandklasse")
+            .and_then(|f| {
+                catalog::FIRE_CLASSES
+                    .iter()
+                    .find(|k| k.eq_ignore_ascii_case(f.trim()))
+            })
+            .map(|f| f.to_string());
+        (
+            kind,
+            near.unwrap_or(sections[0].max(25)),
+            (laying.to_string(), in_pipe),
+            conductors,
+            fire,
+        )
     }
 
     // ------------------------------------------------------------ boards and differentials
@@ -515,11 +675,23 @@ impl Im {
 
     /// The first head differential of the board, made when there is none.
     fn head_of(&mut self, board: Id) -> Id {
-        if let Some(d) = self.doc.differentials.iter().find(|d| d.board == board && d.parent.is_none()) {
+        if let Some(d) = self
+            .doc
+            .differentials
+            .iter()
+            .find(|d| d.board == board && d.parent.is_none())
+        {
             return d.id;
         }
-        self.run(Command::AddDifferential { parent: None, board: Some(board) });
-        self.doc.differentials.last().map(|d| d.id).unwrap_or(self.defaults[0])
+        self.run(Command::AddDifferential {
+            parent: None,
+            board: Some(board),
+        });
+        self.doc
+            .differentials
+            .last()
+            .map(|d| d.id)
+            .unwrap_or(self.defaults[0])
     }
 
     /// A differential and what is after it. `head`: the head differential it sits under, when it is not a head itself.
@@ -530,26 +702,49 @@ impl Im {
             // A breaker at the head with no residual current: what is after it is read as if it were not there.
             self.note("main_breaker", About::Nothing);
             for v in el.children().iter().filter(|c| c.name == "Verdeelbord") {
-                self.board(board, v.children(), head.is_none() && board == self.doc.main_board());
+                self.board(
+                    board,
+                    v.children(),
+                    head.is_none() && board == self.doc.main_board(),
+                );
             }
             return;
         };
-        if !self.run(Command::AddDifferential { parent: head, board: Some(board) }) {
+        if !self.run(Command::AddDifferential {
+            parent: head,
+            board: Some(board),
+        }) {
             self.note("differential", About::Nothing);
             return;
         }
-        let id = self.doc.differentials.last().map(|d| d.id).unwrap_or(self.defaults[0]);
+        let id = self
+            .doc
+            .differentials
+            .last()
+            .map(|d| d.id)
+            .unwrap_or(self.defaults[0]);
         let sensitivity_ma = nearest(&command::SENSITIVITIES_MA, ma);
         let rating = number(el.attr("NominaleStroomsterkte")).unwrap_or(40);
         let rating_a = nearest(&command::DIFF_RATINGS_A, rating);
         let kind = rcd_type(el.attr("VerliesstroomschakelaarType"));
-        if sensitivity_ma != ma || rating_a != rating || kind.is_none() && el.attr("VerliesstroomschakelaarType").is_some() {
+        if sensitivity_ma != ma
+            || rating_a != rating
+            || kind.is_none() && el.attr("VerliesstroomschakelaarType").is_some()
+        {
             self.note("differential_values", About::Text(format!("{ma} mA")));
         }
-        self.run(Command::SetDifferential { differential: id, sensitivity_ma, kind: kind.unwrap_or(DifferentialType::A), rating_a });
+        self.run(Command::SetDifferential {
+            differential: id,
+            sensitivity_ma,
+            kind: kind.unwrap_or(DifferentialType::A),
+            rating_a,
+        });
         if let Some(name) = el.attr("NaamKring").filter(|n| !n.trim().is_empty()) {
             let (name, _) = line(name, MAX_DIFFERENTIAL_NAME);
-            self.run(Command::RenameDifferential { differential: id, name });
+            self.run(Command::RenameDifferential {
+                differential: id,
+                name,
+            });
         }
         // Its children hang under it; theirs, two levels down, under the head.
         for v in el.children().iter().filter(|c| c.name == "Verdeelbord") {
@@ -564,7 +759,13 @@ impl Im {
             match k.name.as_str() {
                 "AutomatischeSchakelaar" if is_differential(k) => {
                     if head.is_some() {
-                        self.note("differential_depth", About::Text(format!("{} mA", k.attr("VerliesStroomsterkte").unwrap_or("?"))));
+                        self.note(
+                            "differential_depth",
+                            About::Text(format!(
+                                "{} mA",
+                                k.attr("VerliesStroomsterkte").unwrap_or("?")
+                            )),
+                        );
                     }
                     self.differential(k, board, Some(under));
                 }
@@ -579,14 +780,21 @@ impl Im {
     // ------------------------------------------------------------ circuits
 
     fn circuit(&mut self, el: &El, holder: Id) {
-        if !self.run(Command::AddCircuit { differential: holder }) {
+        if !self.run(Command::AddCircuit {
+            differential: holder,
+        }) {
             self.note("circuit", About::Nothing);
             return;
         }
-        let Some(id) = self.doc.circuits.last().map(|c| c.id) else { return };
+        let Some(id) = self.doc.circuits.last().map(|c| c.id) else {
+            return;
+        };
         self.circuit = Some(id);
         if let Some(name) = el.attr("NaamKring").filter(|n| !n.trim().is_empty()) {
-            self.run(Command::RenameCircuit { circuit: id, name: line(name, 60).0 });
+            self.run(Command::RenameCircuit {
+                circuit: id,
+                name: line(name, 60).0,
+            });
         }
         if let Some(a) = number(el.attr("NominaleStroomsterkte")) {
             let amps = nearest(&command::BREAKERS_A, a);
@@ -596,9 +804,15 @@ impl Im {
             self.run(Command::SetBreaker { circuit: id, amps });
         }
         match el.attr("Uitschakelcurve").map(str::trim) {
-            Some("B") => self.run(Command::SetCurve { circuit: id, curve: Curve::B }),
+            Some("B") => self.run(Command::SetCurve {
+                circuit: id,
+                curve: Curve::B,
+            }),
             Some("C") | None => true,
-            Some("D") => self.run(Command::SetCurve { circuit: id, curve: Curve::D }),
+            Some("D") => self.run(Command::SetCurve {
+                circuit: id,
+                curve: Curve::D,
+            }),
             Some(_) => {
                 self.note("curve", About::Circuit(id));
                 true
@@ -609,12 +823,24 @@ impl Im {
             if ka * 100 != a {
                 self.note("breaking", About::Circuit(id));
             }
-            self.run(Command::SetBreakingCapacity { circuit: id, breaking_ka_x10: ka });
+            self.run(Command::SetBreakingCapacity {
+                circuit: id,
+                breaking_ka_x10: ka,
+            });
         }
         if let Some(ma) = number(el.attr("VerliesStroomsterkte")) {
             let sensitivity_ma = nearest(&command::RCBO_SENSITIVITIES_MA, ma);
-            let kind = rcd_type(el.attr("VerliesstroomschakelaarType")).unwrap_or(DifferentialType::A);
-            if sensitivity_ma != ma || !self.run(Command::SetRcbo { circuit: id, rcd: Some(Rcd { sensitivity_ma, kind }) }) {
+            let kind =
+                rcd_type(el.attr("VerliesstroomschakelaarType")).unwrap_or(DifferentialType::A);
+            if sensitivity_ma != ma
+                || !self.run(Command::SetRcbo {
+                    circuit: id,
+                    rcd: Some(Rcd {
+                        sensitivity_ma,
+                        kind,
+                    }),
+                })
+            {
                 self.note("rcbo", About::Circuit(id));
             }
         }
@@ -628,7 +854,11 @@ impl Im {
         self.circuit_cable(id, cable);
         if let Some(b) = cable.children().iter().find(|c| c.name == "Verdeelbord") {
             self.sub_board(id, b);
-            if cable.children().iter().any(|c| c.name != "Verdeelbord" && c.name != "Nota") {
+            if cable
+                .children()
+                .iter()
+                .any(|c| c.name != "Verdeelbord" && c.name != "Nota")
+            {
                 self.note("feed_items", About::Circuit(id));
             }
         } else {
@@ -638,29 +868,63 @@ impl Im {
     }
 
     fn circuit_cable(&mut self, id: Id, cable: &El) {
-        let (kind, section_x10, (laying, in_conduit), conductors, fire) = self.cable_values(cable, &command::SECTIONS_X10);
-        self.run(Command::SetCable { circuit: id, cable: kind });
-        self.run(Command::SetSection { circuit: id, section_x10 });
-        self.run(Command::SetLaying { circuit: id, laying });
+        let (kind, section_x10, (laying, in_conduit), conductors, fire) =
+            self.cable_values(cable, &command::SECTIONS_X10);
+        self.run(Command::SetCable {
+            circuit: id,
+            cable: kind,
+        });
+        self.run(Command::SetSection {
+            circuit: id,
+            section_x10,
+        });
+        self.run(Command::SetLaying {
+            circuit: id,
+            laying,
+        });
         if in_conduit {
-            self.run(Command::SetInConduit { circuit: id, on: true });
+            self.run(Command::SetInConduit {
+                circuit: id,
+                on: true,
+            });
         }
-        if cable.attr("MateriaalKarakteristiek").is_some_and(|m| m.trim().eq_ignore_ascii_case("ICTA")) {
-            self.run(Command::SetConduit { circuit: id, conduit: Some("icta".into()) });
+        if cable
+            .attr("MateriaalKarakteristiek")
+            .is_some_and(|m| m.trim().eq_ignore_ascii_case("ICTA"))
+        {
+            self.run(Command::SetConduit {
+                circuit: id,
+                conduit: Some("icta".into()),
+            });
         } else if cable.attr("MateriaalKarakteristiek").is_some() {
             self.note("conduit", About::Circuit(id));
         }
-        if cable.attr("Beschermingsgeleider").is_some_and(|v| v.eq_ignore_ascii_case("nee")) {
-            self.run(Command::SetProtectiveConductor { circuit: id, on: false });
+        if cable
+            .attr("Beschermingsgeleider")
+            .is_some_and(|v| v.eq_ignore_ascii_case("nee"))
+        {
+            self.run(Command::SetProtectiveConductor {
+                circuit: id,
+                on: false,
+            });
         }
         if let Some(f) = fire {
-            self.run(Command::SetFireClass { circuit: id, fire_class: Some(f) });
+            self.run(Command::SetFireClass {
+                circuit: id,
+                fire_class: Some(f),
+            });
         }
         // The conductors are written only when they are not those of the network.
         if let Some(n) = conductors {
-            let default = self.doc.circuit(id).map(|c| layout::conductors(&self.doc, c));
+            let default = self
+                .doc
+                .circuit(id)
+                .map(|c| layout::conductors(&self.doc, c));
             if default != Some(n) {
-                self.run(Command::SetConductors { circuit: id, conductors: Some(n) });
+                self.run(Command::SetConductors {
+                    circuit: id,
+                    conductors: Some(n),
+                });
             }
         }
     }
@@ -669,16 +933,26 @@ impl Im {
         self.boards += 1;
         // The file names no board: a name of its own, to rename.
         let mut name = format!("TD{}", self.boards + 1);
-        while self.doc.boards.iter().any(|b| b.name.eq_ignore_ascii_case(&name)) {
+        while self
+            .doc
+            .boards
+            .iter()
+            .any(|b| b.name.eq_ignore_ascii_case(&name))
+        {
             self.boards += 1;
             name = format!("TD{}", self.boards + 1);
         }
-        if !self.run(Command::AddBoard { circuit: feed, name }) {
+        if !self.run(Command::AddBoard {
+            circuit: feed,
+            name,
+        }) {
             self.note("sub_board", About::Circuit(feed));
             return;
         }
         self.note("board_name", About::Nothing);
-        let Some(board) = self.doc.boards.last().map(|b| b.id) else { return };
+        let Some(board) = self.doc.boards.last().map(|b| b.id) else {
+            return;
+        };
         let saved = self.circuit.take();
         self.board(board, el.children(), false);
         self.circuit = saved;
@@ -697,8 +971,16 @@ impl Im {
                 continue;
             }
             if let Some(last) = runs.last_mut() {
-                let plugged_by_mistake = last.items.last().is_some_and(|i| i.kind == "socket") && run.items.first().is_some_and(|i| i.is(|k| !k.socket && !k.light && !k.passive));
-                if last.plain() && run.plain() && last.items.len() + run.items.len() <= MAX_ITEMS && !plugged_by_mistake {
+                let plugged_by_mistake = last.items.last().is_some_and(|i| i.kind == "socket")
+                    && run
+                        .items
+                        .first()
+                        .is_some_and(|i| i.is(|k| !k.socket && !k.light && !k.passive));
+                if last.plain()
+                    && run.plain()
+                    && last.items.len() + run.items.len() <= MAX_ITEMS
+                    && !plugged_by_mistake
+                {
                     last.items.extend(run.items);
                     continue;
                 }
@@ -710,46 +992,92 @@ impl Im {
             if run.items.len() > MAX_ITEMS {
                 self.note("branch_split", About::Circuit(circuit));
             }
-            let mut chunks: Vec<Vec<Item>> = run.items.chunks(MAX_ITEMS).map(|c| c.to_vec()).collect();
+            let mut chunks: Vec<Vec<Item>> =
+                run.items.chunks(MAX_ITEMS).map(|c| c.to_vec()).collect();
             let first = chunks.remove(0);
-            self.make_branch(circuit, first, run.device, run.segment.clone(), &run.buttons);
+            self.make_branch(
+                circuit,
+                first,
+                run.device,
+                run.segment.clone(),
+                &run.buttons,
+            );
             for rest in chunks {
                 self.make_branch(circuit, rest, None, run.segment.clone(), &[]);
             }
         }
     }
 
-    fn make_branch(&mut self, circuit: Id, items: Vec<Item>, device: Option<(&'static str, u8)>, segment: Option<Segment>, button_ids: &[String]) {
+    fn make_branch(
+        &mut self,
+        circuit: Id,
+        items: Vec<Item>,
+        device: Option<(&'static str, u8)>,
+        segment: Option<Segment>,
+        button_ids: &[String],
+    ) {
         let Some(first) = items.first() else { return };
-        if !self.run(Command::AddBranch { circuit, kind: first.kind.into() }) {
+        if !self.run(Command::AddBranch {
+            circuit,
+            kind: first.kind.into(),
+        }) {
             self.note("circuit_full", About::Circuit(circuit));
             return;
         }
-        let Some(branch) = self.doc.circuit(circuit).and_then(|c| c.branches.last()).map(|b| b.id) else { return };
+        let Some(branch) = self
+            .doc
+            .circuit(circuit)
+            .and_then(|c| c.branches.last())
+            .map(|b| b.id)
+        else {
+            return;
+        };
         for (k, item) in items.iter().enumerate() {
-            if k > 0 && !self.run(Command::AddItem { branch, kind: item.kind.into() }) {
+            if k > 0
+                && !self.run(Command::AddItem {
+                    branch,
+                    kind: item.kind.into(),
+                })
+            {
                 self.note("item", About::Circuit(circuit));
                 continue;
             }
-            let Some(point) = self.doc.branch(branch).and_then(|b| b.items.last()).map(|p| p.id) else { continue };
+            let Some(point) = self
+                .doc
+                .branch(branch)
+                .and_then(|b| b.items.last())
+                .map(|p| p.id)
+            else {
+                continue;
+            };
             self.item_values(point, item);
             for id in &item.ids {
                 self.placed.insert(id.clone(), Placed::Point { point });
             }
             for id in &item.inter_ids {
-                self.placed.insert(id.clone(), Placed::Intermediate { point });
+                self.placed
+                    .insert(id.clone(), Placed::Intermediate { point });
             }
         }
         if let Some(s) = segment {
-            if !self.run(Command::SetSegment { branch, segment: Some(s) }) {
+            if !self.run(Command::SetSegment {
+                branch,
+                segment: Some(s),
+            }) {
                 self.note("segment", About::Circuit(circuit));
             }
         }
         if let Some((dev, buttons)) = device {
-            if !self.run(Command::SetDevice { branch, device: Some(dev.into()) }) {
+            if !self.run(Command::SetDevice {
+                branch,
+                device: Some(dev.into()),
+            }) {
                 self.note("device_refused", About::Circuit(circuit));
             } else if self.doc.branch(branch).is_some_and(|b| b.has_buttons()) {
-                let ok = self.doc.branch(branch).is_some_and(|b| b.buttons_ok(buttons));
+                let ok = self
+                    .doc
+                    .branch(branch)
+                    .is_some_and(|b| b.buttons_ok(buttons));
                 if !ok || !self.run(Command::SetButtons { branch, buttons }) {
                     self.note("buttons", About::Circuit(circuit));
                 }
@@ -764,23 +1092,45 @@ impl Im {
 
     fn item_values(&mut self, point: Id, item: &Item) {
         let here = self.here();
-        if item.quantity > 1 && !self.run(Command::SetQuantity { point, quantity: item.quantity }) {
+        if item.quantity > 1
+            && !self.run(Command::SetQuantity {
+                point,
+                quantity: item.quantity,
+            })
+        {
             self.notes.push(("quantity", here));
         }
         if item.per_box > 1 {
-            self.run(Command::SetPerBox { point, per_box: item.per_box });
+            self.run(Command::SetPerBox {
+                point,
+                per_box: item.per_box,
+            });
         }
         if item.waterproof {
-            self.run(Command::SetSocketOption { point, option: "waterproof".into(), on: true });
+            self.run(Command::SetSocketOption {
+                point,
+                option: "waterproof".into(),
+                on: true,
+            });
         }
         if item.controlled {
-            self.run(Command::SetSocketOption { point, option: "controlled".into(), on: true });
+            self.run(Command::SetSocketOption {
+                point,
+                option: "controlled".into(),
+                on: true,
+            });
         }
         if item.intermediates > 0 {
-            self.run(Command::SetIntermediates { point, intermediates: item.intermediates });
+            self.run(Command::SetIntermediates {
+                point,
+                intermediates: item.intermediates,
+            });
         }
         if !item.note.is_empty() {
-            self.run(Command::SetNote { point, note: item.note.clone() });
+            self.run(Command::SetNote {
+                point,
+                note: item.note.clone(),
+            });
         }
     }
 
@@ -794,7 +1144,11 @@ impl Im {
                 while cur.name == "Drukknop" {
                     buttons += number(cur.attr("Aantal")).filter(|&a| a > 0).unwrap_or(1);
                     ids.extend(cur.attr("Id").map(String::from));
-                    match cur.children().iter().find(|c| c.name == "Drukknop" || c.name == "Relais") {
+                    match cur
+                        .children()
+                        .iter()
+                        .find(|c| c.name == "Drukknop" || c.name == "Relais")
+                    {
                         Some(next) => cur = next,
                         None => break,
                     }
@@ -802,7 +1156,10 @@ impl Im {
                 if cur.name != "Relais" {
                     // Push-buttons with nothing they drive in the board.
                     self.note("push_button", self.here());
-                    return Run { items: self.series(cur.children(), false), ..Run::default() };
+                    return Run {
+                        items: self.series(cur.children(), false),
+                        ..Run::default()
+                    };
                 }
                 let device = match cur.attr("Type") {
                     Some("Minuterie") => "timer",
@@ -813,16 +1170,35 @@ impl Im {
                         "relay"
                     }
                 };
-                Run { device: Some((device, buttons.min(255) as u8)), segment: None, items: self.series(cur.children(), false), buttons: ids }
+                Run {
+                    device: Some((device, buttons.min(255) as u8)),
+                    segment: None,
+                    items: self.series(cur.children(), false),
+                    buttons: ids,
+                }
             }
             "Leiding" => {
-                let (cable, section_x10, (laying, in_conduit), _, _) = self.cable_values(n, &command::SECTIONS_X10);
+                let (cable, section_x10, (laying, in_conduit), _, _) =
+                    self.cable_values(n, &command::SECTIONS_X10);
                 if holds(n, &["Relais", "Drukknop"]) {
                     self.note("device_inside", self.here());
                 }
-                Run { segment: Some(Segment { cable, section_x10, laying, in_conduit, length_m: None }), items: self.series(n.children(), false), ..Run::default() }
+                Run {
+                    segment: Some(Segment {
+                        cable,
+                        section_x10,
+                        laying,
+                        in_conduit,
+                        length_m: None,
+                    }),
+                    items: self.series(n.children(), false),
+                    ..Run::default()
+                }
             }
-            _ => Run { items: self.node(n, false), ..Run::default() },
+            _ => Run {
+                items: self.node(n, false),
+                ..Run::default()
+            },
         }
     }
 
@@ -851,7 +1227,9 @@ impl Im {
             }
             "Lichtpunt" => {
                 let mut it = Item::new(light_kind(n));
-                if n.attr("Type") == Some("TL") && n.attr("AantalBuislampen").is_some_and(|a| a != "Een") {
+                if n.attr("Type") == Some("TL")
+                    && n.attr("AantalBuislampen").is_some_and(|a| a != "Een")
+                {
                     self.note("tubes", self.here());
                 }
                 if let Some(q) = number(n.attr("Aantal")) {
@@ -943,11 +1321,19 @@ impl Im {
             // What hangs beside the chain on its first switches, then what the last one switches.
             let mut link = n;
             while !std::ptr::eq(link, end) {
-                let next = link.children().iter().find(|c| c.name == "Schakelaar").unwrap_or(end);
+                let next = link
+                    .children()
+                    .iter()
+                    .find(|c| c.name == "Schakelaar")
+                    .unwrap_or(end);
                 if !std::ptr::eq(link, n) {
                     it.inter_ids.extend(link.attr("Id").map(String::from));
                 }
-                if link.children().iter().any(|c| c.name != "Schakelaar" && c.name != "Nota") {
+                if link
+                    .children()
+                    .iter()
+                    .any(|c| c.name != "Schakelaar" && c.name != "Nota")
+                {
                     self.note("two_way_branch", self.here());
                 }
                 link = next;
@@ -956,7 +1342,11 @@ impl Im {
             out.extend(self.series(end.children(), true));
             return out;
         }
-        let kind = match (n.attr("AantalPolen") == Some("Dubbelpolig"), n.yes("Dimmer"), n.yes("Trekschakelaar")) {
+        let kind = match (
+            n.attr("AantalPolen") == Some("Dubbelpolig"),
+            n.yes("Dimmer"),
+            n.yes("Trekschakelaar"),
+        ) {
             (true, true, _) => "control_dimmer_bipolar",
             (true, false, _) => "control_bipolar",
             (false, true, _) => "control_dimmer",
@@ -997,7 +1387,13 @@ impl Im {
 
     /// The notes written on a node, joined on one line and cut to the length of a note.
     fn notes_of(&mut self, n: &El) -> String {
-        let texts: Vec<&str> = n.children().iter().filter(|c| c.name == "Nota").filter_map(|c| c.attr("Tekst")).filter(|t| !t.trim().is_empty()).collect();
+        let texts: Vec<&str> = n
+            .children()
+            .iter()
+            .filter(|c| c.name == "Nota")
+            .filter_map(|c| c.attr("Tekst"))
+            .filter(|t| !t.trim().is_empty())
+            .collect();
         if texts.is_empty() {
             return String::new();
         }
@@ -1013,9 +1409,14 @@ impl Im {
     /// The differentials of the empty document go when nothing was put on them.
     fn finish(&mut self) {
         let [head, child] = self.defaults;
-        let used = |doc: &Document, d: Id| doc.circuits.iter().any(|c| c.differential == d) || doc.differentials.iter().any(|x| x.parent == Some(d));
+        let used = |doc: &Document, d: Id| {
+            doc.circuits.iter().any(|c| c.differential == d)
+                || doc.differentials.iter().any(|x| x.parent == Some(d))
+        };
         if !used(&self.doc, child) {
-            self.run(Command::RemoveDifferential { differential: child });
+            self.run(Command::RemoveDifferential {
+                differential: child,
+            });
         }
         if !used(&self.doc, head) {
             self.run(Command::RemoveDifferential { differential: head });
@@ -1035,7 +1436,10 @@ impl Im {
             let n = match out.iter_mut().position(|n| n.code == *code) {
                 Some(k) => &mut out[k],
                 None => {
-                    out.push(Note { code, items: vec![] });
+                    out.push(Note {
+                        code,
+                        items: vec![],
+                    });
                     out.last_mut().expect("just pushed")
                 }
             };
@@ -1083,7 +1487,14 @@ fn merge_sockets(items: &mut Vec<Item>) {
     let mut out: Vec<Item> = Vec::with_capacity(items.len());
     for it in items.drain(..) {
         if let Some(last) = out.last_mut() {
-            let same = |a: &Item, b: &Item| a.kind == "socket" && a.per_box == b.per_box && a.waterproof == b.waterproof && a.controlled == b.controlled && a.note.is_empty() && b.note.is_empty();
+            let same = |a: &Item, b: &Item| {
+                a.kind == "socket"
+                    && a.per_box == b.per_box
+                    && a.waterproof == b.waterproof
+                    && a.controlled == b.controlled
+                    && a.note.is_empty()
+                    && b.note.is_empty()
+            };
             if it.kind == "socket" && same(last, &it) && last.quantity < 8 {
                 last.quantity += 1;
                 last.ids.extend(it.ids);
@@ -1296,33 +1707,93 @@ pub(crate) mod tests {
         assert_eq!(doc.supply.fire_class.as_deref(), Some("Cca"));
         assert_eq!(doc.supply.laying, "surface");
         let street = doc.supply.street.as_ref().unwrap();
-        assert_eq!((street.cable.as_str(), street.laying.as_str()), ("EXVB", "buried"));
+        assert_eq!(
+            (street.cable.as_str(), street.laying.as_str()),
+            ("EXVB", "buried")
+        );
         // Differentials: the 300 mA head, the 30 mA under it, the 10 mA brought up beside it (two levels).
-        let ds: Vec<(u32, bool, &str)> = doc.differentials.iter().map(|d| (d.sensitivity_ma, d.parent.is_some(), d.name.as_str())).collect();
-        assert_eq!(ds, vec![(300, false, ""), (30, true, "RDC"), (10, true, "")]);
+        let ds: Vec<(u32, bool, &str)> = doc
+            .differentials
+            .iter()
+            .map(|d| (d.sensitivity_ma, d.parent.is_some(), d.name.as_str()))
+            .collect();
+        assert_eq!(
+            ds,
+            vec![(300, false, ""), (30, true, "RDC"), (10, true, "")]
+        );
         assert!(codes(&notes).contains(&"differential_depth"));
         // Circuits.
         assert_eq!(doc.circuits.len(), 3);
         let sockets = &doc.circuits[0];
-        assert_eq!((sockets.name.as_str(), sockets.breaker_a, sockets.laying.as_str(), sockets.in_conduit, sockets.conduit.as_deref()), ("Prises", 20, "embedded", true, Some("icta")));
+        assert_eq!(
+            (
+                sockets.name.as_str(),
+                sockets.breaker_a,
+                sockets.laying.as_str(),
+                sockets.in_conduit,
+                sockets.conduit.as_deref()
+            ),
+            ("Prises", 20, "embedded", true, Some("icta"))
+        );
         assert_eq!(sockets.section_x10, 25);
         // Two identical double sockets become one socket x2; the radiator stays plugged into its socket.
-        let items: Vec<(&str, u32, u8)> = sockets.branches.iter().flat_map(|b| b.items.iter().map(|p| (p.kind.as_str(), p.quantity, p.per_box))).collect();
-        assert_eq!(items, vec![("socket", 2, 2), ("socket", 1, 1), ("heater", 1, 1)]);
+        let items: Vec<(&str, u32, u8)> = sockets
+            .branches
+            .iter()
+            .flat_map(|b| {
+                b.items
+                    .iter()
+                    .map(|p| (p.kind.as_str(), p.quantity, p.per_box))
+            })
+            .collect();
+        assert_eq!(
+            items,
+            vec![("socket", 2, 2), ("socket", 1, 1), ("heater", 1, 1)]
+        );
         let br = &sockets.branches[0];
         assert!(matches!(br.roles()[2], Role::Plugged { .. }));
         assert_eq!(br.items[1].note, "Salle de bain");
         // The lighting circuit: "2.5" read as 2.5 mm², 10 kA, curve B.
         let light = &doc.circuits[1];
-        assert_eq!((light.section_x10, light.breaking_ka_x10, light.curve), (25, 100, Curve::B));
-        let kinds: Vec<Vec<&str>> = light.branches.iter().map(|b| b.items.iter().map(|p| p.kind.as_str()).collect()).collect();
-        assert_eq!(kinds, vec![vec!["control_two_way", "light"], vec!["control_bipolar", "socket"], vec!["spot"], vec!["light"]]);
+        assert_eq!(
+            (light.section_x10, light.breaking_ka_x10, light.curve),
+            (25, 100, Curve::B)
+        );
+        let kinds: Vec<Vec<&str>> = light
+            .branches
+            .iter()
+            .map(|b| b.items.iter().map(|p| p.kind.as_str()).collect())
+            .collect();
+        assert_eq!(
+            kinds,
+            vec![
+                vec!["control_two_way", "light"],
+                vec!["control_bipolar", "socket"],
+                vec!["spot"],
+                vec!["light"]
+            ]
+        );
         assert_eq!(light.branches[0].items[0].intermediates, 1);
         assert_eq!(light.branches[0].items[1].quantity, 2);
         let switched = &light.branches[1].items[1];
-        assert!(switched.controlled && switched.waterproof, "a socket under a switch is switched by it");
-        assert_eq!((light.branches[2].device.as_deref(), light.branches[2].buttons), (Some("teleswitch"), 3));
-        assert_eq!((light.branches[3].device.as_deref(), light.branches[3].buttons), (Some("timer"), 1));
+        assert!(
+            switched.controlled && switched.waterproof,
+            "a socket under a switch is switched by it"
+        );
+        assert_eq!(
+            (
+                light.branches[2].device.as_deref(),
+                light.branches[2].buttons
+            ),
+            (Some("teleswitch"), 3)
+        );
+        assert_eq!(
+            (
+                light.branches[3].device.as_deref(),
+                light.branches[3].buttons
+            ),
+            (Some("timer"), 1)
+        );
         assert!(light.branches[3].items[0].waterproof);
         // Nothing of the plan is read: every point is still to place.
         assert!(doc.floors.iter().all(|f| f.placements.is_empty()));
@@ -1372,25 +1843,88 @@ pub(crate) mod tests {
         let ground = &doc.floors[0];
         // Millimetres become centimetres; the four sides are outside walls, the partition is not.
         assert_eq!(ground.walls.len(), 5);
-        assert_eq!(ground.walls.iter().filter(|w| w.kind == WallKind::Exterior).count(), 4);
-        assert_eq!((ground.walls[4].x1, ground.walls[4].y2, ground.walls[4].kind), (200, 300, WallKind::Partition));
-        let door = ground.openings.iter().find(|o| o.kind == OpeningKind::Door).unwrap();
+        assert_eq!(
+            ground
+                .walls
+                .iter()
+                .filter(|w| w.kind == WallKind::Exterior)
+                .count(),
+            4
+        );
+        assert_eq!(
+            (ground.walls[4].x1, ground.walls[4].y2, ground.walls[4].kind),
+            (200, 300, WallKind::Partition)
+        );
+        let door = ground
+            .openings
+            .iter()
+            .find(|o| o.kind == OpeningKind::Door)
+            .unwrap();
         assert_eq!((door.wall, door.width_cm), (ground.walls[2].id, 80));
-        assert_eq!(door.at, 400 - 130, "measured from the start of its wall, which runs the other way");
+        assert_eq!(
+            door.at,
+            400 - 130,
+            "measured from the start of its wall, which runs the other way"
+        );
         assert_eq!(door.flip & 2, 2, "turned to the other side");
-        let window = ground.openings.iter().find(|o| o.kind == OpeningKind::Window).unwrap();
-        assert_eq!((window.wall, window.at, window.width_cm), (ground.walls[0].id, 250, 100));
+        let window = ground
+            .openings
+            .iter()
+            .find(|o| o.kind == OpeningKind::Window)
+            .unwrap();
+        assert_eq!(
+            (window.wall, window.at, window.width_cm),
+            (ground.walls[0].id, 250, 100)
+        );
         assert_eq!(ground.openings.len(), 2, "a window on no wall is left out");
-        assert_eq!((ground.zones[0].width_cm, ground.zones[0].depth_cm, ground.zones[0].angle), (100, 60, 270));
-        assert_eq!(ground.furniture.iter().map(|f| (f.kind.as_str(), f.width_cm, f.depth_cm, f.angle)).collect::<Vec<_>>(), vec![("wc", 40, 65, 180)]);
-        assert_eq!((ground.stairs[0].x, ground.stairs[0].y, ground.stairs[0].width_cm, ground.stairs[0].length_cm, ground.stairs[0].angle), (100, 150, 90, 200, 0));
+        assert_eq!(
+            (
+                ground.zones[0].width_cm,
+                ground.zones[0].depth_cm,
+                ground.zones[0].angle
+            ),
+            (100, 60, 270)
+        );
+        assert_eq!(
+            ground
+                .furniture
+                .iter()
+                .map(|f| (f.kind.as_str(), f.width_cm, f.depth_cm, f.angle))
+                .collect::<Vec<_>>(),
+            vec![("wc", 40, 65, 180)]
+        );
+        assert_eq!(
+            (
+                ground.stairs[0].x,
+                ground.stairs[0].y,
+                ground.stairs[0].width_cm,
+                ground.stairs[0].length_cm,
+                ground.stairs[0].angle
+            ),
+            (100, 150, 90, 200, 0)
+        );
         // Symbols: the two merged sockets on their one point, the two ends of the two-way chain and its intermediate,
         // the two lamps, a push-button; the board upstairs.
-        let count = |what: fn(&Placed) -> bool| doc.floors.iter().flat_map(|f| &f.placements).filter(|p| what(&p.what)).count();
+        let count = |what: fn(&Placed) -> bool| {
+            doc.floors
+                .iter()
+                .flat_map(|f| &f.placements)
+                .filter(|p| what(&p.what))
+                .count()
+        };
         assert_eq!(count(|p| matches!(p, Placed::Intermediate { .. })), 1);
         assert_eq!(count(|p| matches!(p, Placed::Button { .. })), 1);
         assert_eq!(count(|p| matches!(p, Placed::Point { .. })), 6);
-        assert_eq!(doc.floors[1].placements.iter().map(|p| p.what).collect::<Vec<_>>(), vec![Placed::Board { board: doc.main_board() }]);
+        assert_eq!(
+            doc.floors[1]
+                .placements
+                .iter()
+                .map(|p| p.what)
+                .collect::<Vec<_>>(),
+            vec![Placed::Board {
+                board: doc.main_board()
+            }]
+        );
         let sockets = ground.placements.iter().find(|p| p.x == 60).unwrap();
         assert_eq!(sockets.angle, 90);
         let socket = match sockets.what {
@@ -1398,33 +1932,89 @@ pub(crate) mod tests {
             _ => panic!("a point"),
         };
         assert_eq!((socket.kind.as_str(), socket.quantity), ("socket", 2));
-        assert_eq!(doc.floors[1].rooms.iter().map(|r| (r.name.as_str(), r.x, r.y)).collect::<Vec<_>>(), vec![("Cuisine", 100, 100)]);
+        assert_eq!(
+            doc.floors[1]
+                .rooms
+                .iter()
+                .map(|r| (r.name.as_str(), r.x, r.y))
+                .collect::<Vec<_>>(),
+            vec![("Cuisine", 100, 100)]
+        );
         let c = codes(&notes);
-        for code in ["plan", "wall_kind", "door_swing", "stair", "furniture", "floor_name", "plan_opening", "plan_figure", "plan_skipped"] {
+        for code in [
+            "plan",
+            "wall_kind",
+            "door_swing",
+            "stair",
+            "furniture",
+            "floor_name",
+            "plan_opening",
+            "plan_figure",
+            "plan_skipped",
+        ] {
             assert!(c.contains(&code), "{code} in {c:?}");
         }
-        assert!(notes.iter().any(|n| n.code == "plan_skipped" && n.items == vec!["Aardingsstrip".to_string()]));
-        assert!(notes.iter().any(|n| n.code == "plan_figure" && n.items == vec!["99_plante.png".to_string()]));
+        assert!(notes
+            .iter()
+            .any(|n| n.code == "plan_skipped" && n.items == vec!["Aardingsstrip".to_string()]));
+        assert!(notes
+            .iter()
+            .any(|n| n.code == "plan_figure" && n.items == vec!["99_plante.png".to_string()]));
     }
 
     #[test]
     fn a_plan_written_for_trikker_reads_back() {
-        let text = SAMPLE.replace("<Grondplan />", PLAN).replace(r#"<Nota Id="61" Tekst="Cuisine" TekstGrootte="4" />"#, r#"<Nota Id="61" Tekst="Cuisine" TekstGrootte="4" /><VerdeelbordGrondplan Id="62" />"#);
+        let text = SAMPLE.replace("<Grondplan />", PLAN).replace(
+            r#"<Nota Id="61" Tekst="Cuisine" TekstGrootte="4" />"#,
+            r#"<Nota Id="61" Tekst="Cuisine" TekstGrootte="4" /><VerdeelbordGrondplan Id="62" />"#,
+        );
         let (doc, _) = read(&text).unwrap();
-        let (xml, _) = crate::trikker::export(&doc, &crate::picture::Pictures::new(), &crate::dossier::Texts::new(), "2026-12-13T10:00:00+01:00", "fr");
+        let (xml, _) = crate::trikker::export(
+            &doc,
+            &crate::picture::Pictures::new(),
+            &crate::dossier::Texts::new(),
+            "2026-12-13T10:00:00+01:00",
+            "fr",
+        );
         let (again, _) = read(&xml).unwrap();
         // The export moves the plan to its own origin: compared by sizes, not by place.
         let shape = |d: &Document| {
             d.floors
                 .iter()
                 .map(|f| {
-                    let walls: Vec<_> = f.walls.iter().map(|w| (crate::plan::length_cm(w.x1, w.y1, w.x2, w.y2), w.kind)).collect();
-                    let openings: Vec<_> = f.openings.iter().map(|o| (o.kind, o.at, o.width_cm, o.flip)).collect();
-                    let stairs: Vec<_> = f.stairs.iter().map(|s| (s.width_cm, s.length_cm, s.angle)).collect();
+                    let walls: Vec<_> = f
+                        .walls
+                        .iter()
+                        .map(|w| (crate::plan::length_cm(w.x1, w.y1, w.x2, w.y2), w.kind))
+                        .collect();
+                    let openings: Vec<_> = f
+                        .openings
+                        .iter()
+                        .map(|o| (o.kind, o.at, o.width_cm, o.flip))
+                        .collect();
+                    let stairs: Vec<_> = f
+                        .stairs
+                        .iter()
+                        .map(|s| (s.width_cm, s.length_cm, s.angle))
+                        .collect();
                     let rooms: Vec<_> = f.rooms.iter().map(|r| r.name.clone()).collect();
-                    let mut symbols: Vec<_> = f.placements.iter().map(|p| (std::mem::discriminant(&p.what), p.angle)).collect();
+                    let mut symbols: Vec<_> = f
+                        .placements
+                        .iter()
+                        .map(|p| (std::mem::discriminant(&p.what), p.angle))
+                        .collect();
                     symbols.sort_by_key(|s| s.1);
-                    (walls, openings, stairs, rooms, symbols, f.zones.iter().map(|z| (z.width_cm, z.depth_cm, z.angle)).collect::<Vec<_>>())
+                    (
+                        walls,
+                        openings,
+                        stairs,
+                        rooms,
+                        symbols,
+                        f.zones
+                            .iter()
+                            .map(|z| (z.width_cm, z.depth_cm, z.angle))
+                            .collect::<Vec<_>>(),
+                    )
                 })
                 .collect::<Vec<_>>()
         };
@@ -1447,20 +2037,46 @@ pub(crate) mod tests {
     #[test]
     fn a_project_written_for_trikker_reads_back() {
         let (doc, _) = read(SAMPLE).unwrap();
-        let (xml, _) = crate::trikker::export(&doc, &crate::picture::Pictures::new(), &crate::dossier::Texts::new(), "2026-12-13T10:00:00+01:00", "fr");
+        let (xml, _) = crate::trikker::export(
+            &doc,
+            &crate::picture::Pictures::new(),
+            &crate::dossier::Texts::new(),
+            "2026-12-13T10:00:00+01:00",
+            "fr",
+        );
         let (again, _) = read(&xml).unwrap();
         // Circuits compared in any order: Trikker writes the differentials under a differential before its circuits.
         let shape = |d: &Document| {
             let mut all: Vec<_> = d
                 .circuits
                 .iter()
-                .map(|c| (c.breaker_a, c.section_x10, c.cable.clone(), c.laying.clone(), c.branches.iter().flat_map(|b| b.items.iter().map(|p| (p.kind.clone(), p.quantity, p.per_box))).collect::<Vec<_>>()))
+                .map(|c| {
+                    (
+                        c.breaker_a,
+                        c.section_x10,
+                        c.cable.clone(),
+                        c.laying.clone(),
+                        c.branches
+                            .iter()
+                            .flat_map(|b| {
+                                b.items
+                                    .iter()
+                                    .map(|p| (p.kind.clone(), p.quantity, p.per_box))
+                            })
+                            .collect::<Vec<_>>(),
+                    )
+                })
                 .collect();
             all.sort();
             all
         };
         assert_eq!(shape(&again), shape(&doc));
-        let sens = |d: &Document| d.differentials.iter().map(|x| (x.sensitivity_ma, x.parent.is_some())).collect::<Vec<_>>();
+        let sens = |d: &Document| {
+            d.differentials
+                .iter()
+                .map(|x| (x.sensitivity_ma, x.parent.is_some()))
+                .collect::<Vec<_>>()
+        };
         assert_eq!(sens(&again), sens(&doc));
     }
 
@@ -1468,18 +2084,54 @@ pub(crate) mod tests {
     fn a_buried_cable_in_a_conduit_goes_to_trikker_and_back_with_both() {
         let (mut doc, _) = read(SAMPLE).unwrap();
         let id = doc.circuits[0].id;
-        crate::command::apply(&mut doc, &Command::SetLaying { circuit: id, laying: "buried".into() }).unwrap();
-        crate::command::apply(&mut doc, &Command::SetInConduit { circuit: id, on: true }).unwrap();
-        let (xml, _) = crate::trikker::export(&doc, &crate::picture::Pictures::new(), &crate::dossier::Texts::new(), "2026-12-13T10:00:00+01:00", "fr");
-        assert!(xml.lines().any(|l| l.contains("InBuis=\"Ja\"") && l.contains("Plaatsing=\"Ondergronds\"")), "two settings, as in Trikker");
+        crate::command::apply(
+            &mut doc,
+            &Command::SetLaying {
+                circuit: id,
+                laying: "buried".into(),
+            },
+        )
+        .unwrap();
+        crate::command::apply(
+            &mut doc,
+            &Command::SetInConduit {
+                circuit: id,
+                on: true,
+            },
+        )
+        .unwrap();
+        let (xml, _) = crate::trikker::export(
+            &doc,
+            &crate::picture::Pictures::new(),
+            &crate::dossier::Texts::new(),
+            "2026-12-13T10:00:00+01:00",
+            "fr",
+        );
+        assert!(
+            xml.lines()
+                .any(|l| l.contains("InBuis=\"Ja\"") && l.contains("Plaatsing=\"Ondergronds\"")),
+            "two settings, as in Trikker"
+        );
         let (again, _) = read(&xml).unwrap();
-        assert!(again.circuits.iter().any(|c| c.laying == "buried" && c.in_conduit), "the conduit of a buried cable is no longer lost");
+        assert!(
+            again
+                .circuits
+                .iter()
+                .any(|c| c.laying == "buried" && c.in_conduit),
+            "the conduit of a buried cable is no longer lost"
+        );
     }
 
     #[test]
     fn what_is_not_a_trikker_file_is_refused() {
-        assert_eq!(read("{\"app\":\"unifil\"}").unwrap_err(), CoreError::NotATrikkerFile);
-        assert_eq!(read("<Document><RootNodes/></Document>").unwrap_err(), CoreError::NotATrikkerFile);
+        assert_eq!(
+            read("{\"app\":\"unifil\"}").unwrap_err(),
+            CoreError::NotATrikkerFile
+        );
+        assert_eq!(
+            read("<Document><RootNodes/></Document>").unwrap_err(),
+            CoreError::NotATrikkerFile
+        );
         assert_eq!(read("<Other><RootNodes><StartNode><Children><Teller/></Children></StartNode></RootNodes></Other>").unwrap_err(), CoreError::NotATrikkerFile);
         let truncated = &SAMPLE[..SAMPLE.len() / 2];
         assert_eq!(read(truncated).unwrap_err(), CoreError::NotATrikkerFile);

@@ -13,7 +13,9 @@ pub struct WasmEngine {
 impl WasmEngine {
     #[wasm_bindgen(constructor)]
     pub fn new() -> WasmEngine {
-        WasmEngine { inner: Engine::new() }
+        WasmEngine {
+            inner: Engine::new(),
+        }
     }
 
     pub fn dispatch(&mut self, request_json: &str) -> String {

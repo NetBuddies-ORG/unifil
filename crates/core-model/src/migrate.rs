@@ -104,11 +104,18 @@ impl LegacyPoint {
 
     /// The switch element this light had, under `id`; `None` without one. A key that no format knew is damage.
     fn switch(&self, id: Id) -> Result<Option<Point>, CoreError> {
-        let Some(key) = self.control.as_deref() else { return Ok(None) };
+        let Some(key) = self.control.as_deref() else {
+            return Ok(None);
+        };
         let p = match key {
             "two_way" => Point::new(id, "control_two_way"),
-            "intermediate" => Point { intermediates: self.intermediates.clamp(1, 4), ..Point::new(id, "control_two_way") },
-            "switch" | "double" | "dimmer" | "pushbutton" | "detector" | "bipolar" => Point::new(id, &format!("control_{key}")),
+            "intermediate" => Point {
+                intermediates: self.intermediates.clamp(1, 4),
+                ..Point::new(id, "control_two_way")
+            },
+            "switch" | "double" | "dimmer" | "pushbutton" | "detector" | "bipolar" => {
+                Point::new(id, &format!("control_{key}"))
+            }
             _ => return Err(CoreError::FileDamaged),
         };
         Ok(Some(p))
@@ -119,8 +126,15 @@ impl LegacyPoint {
 /// parsed document.
 pub fn to_16(doc: &mut Value, max_points: usize) -> Result<(), CoreError> {
     let bad = CoreError::FileDamaged;
-    let mut next_id = doc.get("next_id").and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok()).ok_or(bad.clone())?;
-    let circuits = doc.get_mut("circuits").and_then(Value::as_array_mut).ok_or(bad.clone())?;
+    let mut next_id = doc
+        .get("next_id")
+        .and_then(Value::as_u64)
+        .and_then(|n| u32::try_from(n).ok())
+        .ok_or(bad.clone())?;
+    let circuits = doc
+        .get_mut("circuits")
+        .and_then(Value::as_array_mut)
+        .ok_or(bad.clone())?;
 
     // Read every point first, and bound what the migration adds before allocating it: one switch per light at most.
     // A circuit already written with branches (a document of this version marked with an older number) is left as
@@ -128,11 +142,19 @@ pub fn to_16(doc: &mut Value, max_points: usize) -> Result<(), CoreError> {
     let mut legacy: Vec<Option<Vec<LegacyPoint>>> = Vec::with_capacity(circuits.len());
     for c in circuits.iter_mut() {
         let points = c.as_object_mut().and_then(|o| o.remove("points"));
-        let points: Option<Vec<LegacyPoint>> = points.map(serde_json::from_value).transpose().map_err(|_| bad.clone())?;
+        let points: Option<Vec<LegacyPoint>> = points
+            .map(serde_json::from_value)
+            .transpose()
+            .map_err(|_| bad.clone())?;
         legacy.push(points);
     }
     let count: usize = legacy.iter().flatten().map(Vec::len).sum();
-    let switches = legacy.iter().flatten().flatten().filter(|p| p.control.is_some()).count();
+    let switches = legacy
+        .iter()
+        .flatten()
+        .flatten()
+        .filter(|p| p.control.is_some())
+        .count();
     if count + switches > max_points {
         return Err(bad);
     }
@@ -148,9 +170,16 @@ pub fn to_16(doc: &mut Value, max_points: usize) -> Result<(), CoreError> {
     for (c, points) in circuits.iter_mut().zip(&legacy) {
         let Some(points) = points else { continue };
         let ids: HashSet<Id> = points.iter().map(|p| p.id).collect();
-        let leaders: HashSet<Id> = points.iter().filter(|p| p.switched_with.is_none()).map(|p| p.id).collect();
+        let leaders: HashSet<Id> = points
+            .iter()
+            .filter(|p| p.switched_with.is_none())
+            .map(|p| p.id)
+            .collect();
         // A light switched with another light of its circuit, itself switched by no other one: it joins its branch.
-        let follows = |p: &LegacyPoint| p.switched_with.filter(|m| ids.contains(m) && leaders.contains(m) && *m != p.id);
+        let follows = |p: &LegacyPoint| {
+            p.switched_with
+                .filter(|m| ids.contains(m) && leaders.contains(m) && *m != p.id)
+        };
         let mut branches: Vec<Branch> = Vec::with_capacity(points.len());
         for p in points.iter().filter(|p| follows(p).is_none()) {
             let light = catalog::kind(&p.kind).is_some_and(|k| k.light);
@@ -167,29 +196,60 @@ pub fn to_16(doc: &mut Value, max_points: usize) -> Result<(), CoreError> {
                 items.push(sw);
             }
             items.push(p.point());
-            branches.push(Branch { id: fresh()?, items, segment: p.segment.clone(), device: p.device.clone(), buttons: 0 });
+            branches.push(Branch {
+                id: fresh()?,
+                items,
+                segment: p.segment.clone(),
+                device: p.device.clone(),
+                buttons: 0,
+            });
         }
         for p in points.iter() {
             let Some(m) = follows(p) else { continue };
-            match branches.iter_mut().find(|b| b.items.iter().any(|q| q.id == m)).filter(|b| b.items.len() < MAX_ITEMS) {
+            match branches
+                .iter_mut()
+                .find(|b| b.items.iter().any(|q| q.id == m))
+                .filter(|b| b.items.len() < MAX_ITEMS)
+            {
                 Some(b) => b.items.push(p.point()),
                 None => {
                     let id = fresh()?;
-                    branches.push(Branch { id, items: vec![p.point()], segment: p.segment.clone(), device: p.device.clone(), buttons: 0 });
+                    branches.push(Branch {
+                        id,
+                        items: vec![p.point()],
+                        segment: p.segment.clone(),
+                        device: p.device.clone(),
+                        buttons: 0,
+                    });
                 }
             }
         }
         // Branches in the order of their first point, as the points were.
         let rank: HashMap<Id, usize> = points.iter().enumerate().map(|(i, p)| (p.id, i)).collect();
-        branches.sort_by_key(|b| b.items.iter().filter_map(|p| rank.get(&p.id)).min().copied().unwrap_or(usize::MAX));
+        branches.sort_by_key(|b| {
+            b.items
+                .iter()
+                .filter_map(|p| rank.get(&p.id))
+                .min()
+                .copied()
+                .unwrap_or(usize::MAX)
+        });
         let mut written = serde_json::to_value(&branches).map_err(|_| CoreError::FileDamaged)?;
         // As format 16 wrote them: no `buttons` on a branch, the buttons on the push-button element (`to_17` follows).
         for b in written.as_array_mut().into_iter().flatten() {
             if let Some(o) = b.as_object_mut() {
                 o.remove("buttons");
             }
-            for item in b.get_mut("items").and_then(Value::as_array_mut).into_iter().flatten() {
-                let id = item.get("id").and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok());
+            for item in b
+                .get_mut("items")
+                .and_then(Value::as_array_mut)
+                .into_iter()
+                .flatten()
+            {
+                let id = item
+                    .get("id")
+                    .and_then(Value::as_u64)
+                    .and_then(|n| u32::try_from(n).ok());
                 if let Some(n) = id.and_then(|id| buttons_of.get(&id)) {
                     item["buttons"] = Value::from(*n);
                 }
@@ -203,7 +263,9 @@ pub fn to_16(doc: &mut Value, max_points: usize) -> Result<(), CoreError> {
     let mut seen: HashMap<Id, usize> = HashMap::new();
     if let Some(floors) = doc.get_mut("floors").and_then(Value::as_array_mut) {
         for f in floors.iter_mut() {
-            let Some(placements) = f.get_mut("placements").and_then(Value::as_array_mut) else { continue };
+            let Some(placements) = f.get_mut("placements").and_then(Value::as_array_mut) else {
+                continue;
+            };
             let mut kept = Vec::with_capacity(placements.len());
             for mut p in placements.drain(..) {
                 let what = p.get("what").ok_or(CoreError::FileDamaged)?;
@@ -211,11 +273,21 @@ pub fn to_16(doc: &mut Value, max_points: usize) -> Result<(), CoreError> {
                     kept.push(p);
                     continue;
                 }
-                let light = what.get("point").and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok()).ok_or(CoreError::FileDamaged)?;
+                let light = what
+                    .get("point")
+                    .and_then(Value::as_u64)
+                    .and_then(|n| u32::try_from(n).ok())
+                    .ok_or(CoreError::FileDamaged)?;
                 // A light without a switch had no symbol to keep: format 15 took it off at once.
-                let Some((sw, kind)) = switch_of.get(&light) else { return Err(CoreError::FileDamaged) };
+                let Some((sw, kind)) = switch_of.get(&light) else {
+                    return Err(CoreError::FileDamaged);
+                };
                 let n = seen.entry(light).or_insert(0);
-                let t = if kind == "control_two_way" && *n >= 2 { "intermediate" } else { "point" };
+                let t = if kind == "control_two_way" && *n >= 2 {
+                    "intermediate"
+                } else {
+                    "point"
+                };
                 *n += 1;
                 p["what"] = serde_json::json!({ "t": t, "point": sw });
                 kept.push(p);
@@ -228,7 +300,9 @@ pub fn to_16(doc: &mut Value, max_points: usize) -> Result<(), CoreError> {
 }
 
 fn id_of(v: &Value) -> Result<Id, CoreError> {
-    v.as_u64().and_then(|n| u32::try_from(n).ok()).ok_or(CoreError::FileDamaged)
+    v.as_u64()
+        .and_then(|n| u32::try_from(n).ok())
+        .ok_or(CoreError::FileDamaged)
 }
 
 /// Brings a document of format 16, as read, to format 17: the push-button elements become the push-buttons of the
@@ -238,18 +312,30 @@ pub fn to_17(doc: &mut Value) -> Result<(), CoreError> {
     let mut owner: HashMap<Id, Id> = HashMap::new();
     let mut buttons: HashMap<Id, u32> = HashMap::new();
     let mut gone: HashSet<Id> = HashSet::new();
-    let circuits = doc.get_mut("circuits").and_then(Value::as_array_mut).ok_or(CoreError::FileDamaged)?;
+    let circuits = doc
+        .get_mut("circuits")
+        .and_then(Value::as_array_mut)
+        .ok_or(CoreError::FileDamaged)?;
     for c in circuits.iter_mut() {
-        let Some(branches) = c.get_mut("branches").and_then(Value::as_array_mut) else { continue };
+        let Some(branches) = c.get_mut("branches").and_then(Value::as_array_mut) else {
+            continue;
+        };
         let mut kept = Vec::with_capacity(branches.len());
         for mut b in branches.drain(..) {
             let id = id_of(b.get("id").ok_or(CoreError::FileDamaged)?)?;
-            let items = b.get_mut("items").and_then(Value::as_array_mut).ok_or(CoreError::FileDamaged)?;
+            let items = b
+                .get_mut("items")
+                .and_then(Value::as_array_mut)
+                .ok_or(CoreError::FileDamaged)?;
             let mut found: Vec<(Id, u32)> = Vec::new();
             let mut rest = Vec::with_capacity(items.len());
             for item in items.drain(..) {
                 if item.get("kind").and_then(Value::as_str) == Some("control_pushbutton") {
-                    let n = item.get("buttons").and_then(Value::as_u64).unwrap_or(1).clamp(1, 6) as u32;
+                    let n = item
+                        .get("buttons")
+                        .and_then(Value::as_u64)
+                        .unwrap_or(1)
+                        .clamp(1, 6) as u32;
                     found.push((id_of(item.get("id").ok_or(CoreError::FileDamaged)?)?, n));
                 } else {
                     rest.push(item);
@@ -278,16 +364,27 @@ pub fn to_17(doc: &mut Value) -> Result<(), CoreError> {
     let mut placed: HashMap<Id, u32> = HashMap::new();
     if let Some(floors) = doc.get_mut("floors").and_then(Value::as_array_mut) {
         for f in floors.iter_mut() {
-            let Some(placements) = f.get_mut("placements").and_then(Value::as_array_mut) else { continue };
+            let Some(placements) = f.get_mut("placements").and_then(Value::as_array_mut) else {
+                continue;
+            };
             let mut kept = Vec::with_capacity(placements.len());
             for mut p in placements.drain(..) {
                 let what = p.get("what").ok_or(CoreError::FileDamaged)?;
-                let pushbutton = what.get("t").and_then(Value::as_str) == Some("point") && what.get("point").map(id_of).transpose()?.is_some_and(|id| owner.contains_key(&id));
+                let pushbutton = what.get("t").and_then(Value::as_str) == Some("point")
+                    && what
+                        .get("point")
+                        .map(id_of)
+                        .transpose()?
+                        .is_some_and(|id| owner.contains_key(&id));
                 if !pushbutton {
                     kept.push(p);
                     continue;
                 }
-                let branch = owner[&what.get("point").map(id_of).transpose()?.ok_or(CoreError::FileDamaged)?];
+                let branch = owner[&what
+                    .get("point")
+                    .map(id_of)
+                    .transpose()?
+                    .ok_or(CoreError::FileDamaged)?];
                 let n = placed.entry(branch).or_insert(0);
                 // A branch that went had nothing to switch; more symbols than a teleswitch may have buttons cannot be.
                 if gone.contains(&branch) || *n >= MAX_BUTTONS as u32 {
@@ -300,11 +397,20 @@ pub fn to_17(doc: &mut Value) -> Result<(), CoreError> {
             *placements = kept;
         }
     }
-    let circuits = doc.get_mut("circuits").and_then(Value::as_array_mut).ok_or(CoreError::FileDamaged)?;
-    for b in circuits.iter_mut().filter_map(|c| c.get_mut("branches").and_then(Value::as_array_mut)).flatten() {
+    let circuits = doc
+        .get_mut("circuits")
+        .and_then(Value::as_array_mut)
+        .ok_or(CoreError::FileDamaged)?;
+    for b in circuits
+        .iter_mut()
+        .filter_map(|c| c.get_mut("branches").and_then(Value::as_array_mut))
+        .flatten()
+    {
         let id = id_of(b.get("id").ok_or(CoreError::FileDamaged)?)?;
         if let Some(n) = buttons.get(&id) {
-            let n = (*n).max(placed.get(&id).copied().unwrap_or(0)).clamp(1, MAX_BUTTONS as u32);
+            let n = (*n)
+                .max(placed.get(&id).copied().unwrap_or(0))
+                .clamp(1, MAX_BUTTONS as u32);
             b["buttons"] = Value::from(n);
         } else if b.get("device").and_then(Value::as_str) == Some("teleswitch") {
             // A teleswitch without a push-button element (format 16 only said it lacked some): the usual two.
@@ -318,11 +424,23 @@ pub fn to_17(doc: &mut Value) -> Result<(), CoreError> {
 /// What an older format could not hold is refused, so that no file enters the current format with what no version
 /// of its own format ever wrote: a note, a transformer or its values in a document older than format 18 is damage.
 pub fn to_18(doc: &Value) -> Result<(), CoreError> {
-    let circuits = doc.get("circuits").and_then(Value::as_array).ok_or(CoreError::FileDamaged)?;
+    let circuits = doc
+        .get("circuits")
+        .and_then(Value::as_array)
+        .ok_or(CoreError::FileDamaged)?;
     for c in circuits {
-        let branches = c.get("branches").and_then(Value::as_array).into_iter().flatten();
-        for item in branches.filter_map(|b| b.get("items").and_then(Value::as_array)).flatten() {
-            let new = ["note", "volts_in", "volts_out", "power_w"].iter().any(|k| item.get(*k).is_some());
+        let branches = c
+            .get("branches")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten();
+        for item in branches
+            .filter_map(|b| b.get("items").and_then(Value::as_array))
+            .flatten()
+        {
+            let new = ["note", "volts_in", "volts_out", "power_w"]
+                .iter()
+                .any(|k| item.get(*k).is_some());
             if new || item.get("kind").and_then(Value::as_str) == Some("transformer") {
                 return Err(CoreError::FileDamaged);
             }
@@ -338,20 +456,45 @@ pub fn to_19(doc: &Value) -> Result<(), CoreError> {
     if doc.get("network").and_then(Value::as_str) == Some("bi230") {
         return Err(CoreError::FileDamaged);
     }
-    let differentials = doc.get("differentials").and_then(Value::as_array).into_iter().flatten();
+    let differentials = doc
+        .get("differentials")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten();
     for d in differentials {
-        if d.get("sensitivity_ma").and_then(Value::as_u64) == Some(10) || d.get("rating_a").and_then(Value::as_u64) == Some(16) {
+        if d.get("sensitivity_ma").and_then(Value::as_u64) == Some(10)
+            || d.get("rating_a").and_then(Value::as_u64) == Some(16)
+        {
             return Err(CoreError::FileDamaged);
         }
     }
-    let circuits = doc.get("circuits").and_then(Value::as_array).ok_or(CoreError::FileDamaged)?;
-    for b in circuits.iter().filter_map(|c| c.get("branches").and_then(Value::as_array)).flatten() {
+    let circuits = doc
+        .get("circuits")
+        .and_then(Value::as_array)
+        .ok_or(CoreError::FileDamaged)?;
+    for b in circuits
+        .iter()
+        .filter_map(|c| c.get("branches").and_then(Value::as_array))
+        .flatten()
+    {
         let timer = b.get("device").and_then(Value::as_str) == Some("timer");
-        if timer && b.get("buttons").and_then(Value::as_u64).is_some_and(|n| n > 0) {
+        if timer
+            && b.get("buttons")
+                .and_then(Value::as_u64)
+                .is_some_and(|n| n > 0)
+        {
             return Err(CoreError::FileDamaged);
         }
-        for item in b.get("items").and_then(Value::as_array).into_iter().flatten() {
-            let new_kind = matches!(item.get("kind").and_then(Value::as_str), Some("hob" | "whirlpool" | "control_pull"));
+        for item in b
+            .get("items")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            let new_kind = matches!(
+                item.get("kind").and_then(Value::as_str),
+                Some("hob" | "whirlpool" | "control_pull")
+            );
             if new_kind || item.get("controlled").is_some() {
                 return Err(CoreError::FileDamaged);
             }
@@ -364,25 +507,49 @@ pub fn to_19(doc: &Value) -> Result<(), CoreError> {
 /// differential, the material of a conduit, a waterproof light, the bipolar dimmer, the beacon, pictures and zones on
 /// the plan): such a file is damaged, not repaired.
 pub fn to_20(doc: &Value) -> Result<(), CoreError> {
-    let differentials = doc.get("differentials").and_then(Value::as_array).into_iter().flatten();
+    let differentials = doc
+        .get("differentials")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten();
     if differentials.into_iter().any(|d| d.get("name").is_some()) {
         return Err(CoreError::FileDamaged);
     }
-    let circuits = doc.get("circuits").and_then(Value::as_array).ok_or(CoreError::FileDamaged)?;
+    let circuits = doc
+        .get("circuits")
+        .and_then(Value::as_array)
+        .ok_or(CoreError::FileDamaged)?;
     if circuits.iter().any(|c| c.get("conduit").is_some()) {
         return Err(CoreError::FileDamaged);
     }
-    for b in circuits.iter().filter_map(|c| c.get("branches").and_then(Value::as_array)).flatten() {
-        for item in b.get("items").and_then(Value::as_array).into_iter().flatten() {
+    for b in circuits
+        .iter()
+        .filter_map(|c| c.get("branches").and_then(Value::as_array))
+        .flatten()
+    {
+        for item in b
+            .get("items")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
             let kind = item.get("kind").and_then(Value::as_str).unwrap_or_default();
-            let wet_light = kind != "socket" && item.get("waterproof").and_then(Value::as_bool) == Some(true);
+            let wet_light =
+                kind != "socket" && item.get("waterproof").and_then(Value::as_bool) == Some(true);
             if wet_light || matches!(kind, "beacon" | "control_dimmer_bipolar") {
                 return Err(CoreError::FileDamaged);
             }
         }
     }
-    let floors = doc.get("floors").and_then(Value::as_array).into_iter().flatten();
-    if floors.into_iter().any(|f| f.get("images").is_some() || f.get("zones").is_some()) {
+    let floors = doc
+        .get("floors")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten();
+    if floors
+        .into_iter()
+        .any(|f| f.get("images").is_some() || f.get("zones").is_some())
+    {
         return Err(CoreError::FileDamaged);
     }
     Ok(())
@@ -394,12 +561,20 @@ pub fn to_20(doc: &Value) -> Result<(), CoreError> {
 /// hold `in_conduit` nor `Meta::milliamps`: such a file is damaged, not repaired.
 pub fn to_21(doc: &mut Value) -> Result<(), CoreError> {
     fn one(cable: &mut Value) -> Result<(), CoreError> {
-        let Some(map) = cable.as_object_mut() else { return Ok(()) };
+        let Some(map) = cable.as_object_mut() else {
+            return Ok(());
+        };
         if map.contains_key("in_conduit") {
             return Err(CoreError::FileDamaged);
         }
-        let old = map.get("laying").and_then(Value::as_str).unwrap_or_default();
-        if let Some((_, laying)) = crate::catalog::OLD_CONDUIT_LAYINGS.iter().find(|(from, _)| *from == old) {
+        let old = map
+            .get("laying")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        if let Some((_, laying)) = crate::catalog::OLD_CONDUIT_LAYINGS
+            .iter()
+            .find(|(from, _)| *from == old)
+        {
             map.insert("laying".into(), Value::from(*laying));
             map.insert("in_conduit".into(), Value::Bool(true));
         }
@@ -414,8 +589,18 @@ pub fn to_21(doc: &mut Value) -> Result<(), CoreError> {
         }
         one(supply)?;
     }
-    for c in doc.get_mut("circuits").and_then(Value::as_array_mut).into_iter().flatten() {
-        for b in c.get_mut("branches").and_then(Value::as_array_mut).into_iter().flatten() {
+    for c in doc
+        .get_mut("circuits")
+        .and_then(Value::as_array_mut)
+        .into_iter()
+        .flatten()
+    {
+        for b in c
+            .get_mut("branches")
+            .and_then(Value::as_array_mut)
+            .into_iter()
+            .flatten()
+        {
             if let Some(segment) = b.get_mut("segment") {
                 one(segment)?;
             }

@@ -16,20 +16,51 @@ fn n(v: f64) -> String {
 const BOX: &str = r#"<rect x="7" y="7" width="26" height="26"/>"#;
 
 fn dot(x: f64, y: f64, r: f64) -> String {
-    format!(r#"<circle class="fill" cx="{}" cy="{}" r="{}"/>"#, n(x), n(y), n(r))
+    format!(
+        r#"<circle class="fill" cx="{}" cy="{}" r="{}"/>"#,
+        n(x),
+        n(y),
+        n(r)
+    )
 }
 
 fn txt(t: &str, x: f64, y: f64, size: f64) -> String {
-    format!(r#"<text x="{}" y="{}" font-size="{}" font-weight="700" text-anchor="middle">{t}</text>"#, n(x), n(y), n(size))
+    format!(
+        r#"<text x="{}" y="{}" font-size="{}" font-weight="700" text-anchor="middle">{t}</text>"#,
+        n(x),
+        n(y),
+        n(size)
+    )
 }
 
 fn lab(t: &str) -> String {
-    format!("{BOX}{}", txt(t, 20.0, 24.0, if t.chars().count() > 2 { 8.5 } else { 11.0 }))
+    format!(
+        "{BOX}{}",
+        txt(
+            t,
+            20.0,
+            24.0,
+            if t.chars().count() > 2 { 8.5 } else { 11.0 }
+        )
+    )
 }
 
 fn ast(x: f64, y: f64, r: f64) -> String {
     let (a, b) = (r * 0.87, r / 2.0);
-    format!(r#"<path d="M{} {} V{} M{} {} L{} {} M{} {} L{} {}"/>"#, n(x), n(y - r), n(y + r), n(x - a), n(y - b), n(x + a), n(y + b), n(x + a), n(y - b), n(x - a), n(y + b))
+    format!(
+        r#"<path d="M{} {} V{} M{} {} L{} {} M{} {} L{} {}"/>"#,
+        n(x),
+        n(y - r),
+        n(y + r),
+        n(x - a),
+        n(y - b),
+        n(x + a),
+        n(y + b),
+        n(x + a),
+        n(y - b),
+        n(x - a),
+        n(y + b)
+    )
 }
 
 fn vlines(x0: f64, x1: f64, y0: f64, y1: f64) -> String {
@@ -50,7 +81,12 @@ fn hatch_circle(cx: f64, cy: f64, r: f64) -> String {
         d += &format!("M{} {:.1} V{:.1} ", n(x), cy - h, cy + h);
         x += 4.0;
     }
-    format!(r#"<circle cx="{}" cy="{}" r="{}"/><path d="{d}"/>"#, n(cx), n(cy), n(r))
+    format!(
+        r#"<circle cx="{}" cy="{}" r="{}"/><path d="{d}"/>"#,
+        n(cx),
+        n(cy),
+        n(r)
+    )
 }
 
 // Socket: geometry taken from the official table (p. 54). The stem reaches the earth bar, tangent to the top
@@ -94,9 +130,25 @@ fn socket_path(per_box: u8, opts: &str) -> String {
         if earth {
             d += &format!(" M{} {} H{}", n(20.0 - HALF), n(b), n(20.0 + HALF));
         }
-        d += &format!(" M{} {} A{} {} 0 0 1 {} {}", n(20.0 - RX), n(e), n(RX), n(RY), n(20.0 + RX), n(e));
+        d += &format!(
+            " M{} {} A{} {} 0 0 1 {} {}",
+            n(20.0 - RX),
+            n(e),
+            n(RX),
+            n(RY),
+            n(20.0 + RX),
+            n(e)
+        );
         if child {
-            d += &format!(" M{} {} H{} M{} {} H{}", n(20.0 - RX - TICK), n(e), n(20.0 - RX), n(20.0 + RX), n(e), n(20.0 + RX + TICK));
+            d += &format!(
+                " M{} {} H{} M{} {} H{}",
+                n(20.0 - RX - TICK),
+                n(e),
+                n(20.0 - RX),
+                n(20.0 + RX),
+                n(e),
+                n(20.0 + RX + TICK)
+            );
         }
     }
     if switch {
@@ -113,7 +165,17 @@ const INTER: &str = r#"<circle cx="14" cy="28" r="4"/><path d="M17 25 L29 8"/>"#
 const LONG: &str = r#"<rect x="3" y="12" width="34" height="16"/>"#;
 
 fn comb(x: f64, y: f64) -> String {
-    format!(r#"<path d="M{} {} V{} H{} V{} M{} {} V{}"/>"#, n(x), n(y + 7.0), n(y), n(x + 10.0), n(y + 7.0), n(x + 5.0), n(y), n(y + 7.0))
+    format!(
+        r#"<path d="M{} {} V{} H{} V{} M{} {} V{}"/>"#,
+        n(x),
+        n(y + 7.0),
+        n(y),
+        n(x + 10.0),
+        n(y + 7.0),
+        n(x + 5.0),
+        n(y),
+        n(y + 7.0)
+    )
 }
 
 /// The drawing of a symbol that does not depend on the number of outlets. `None` for an unknown key.
@@ -242,14 +304,30 @@ pub fn upright(kind: &str, per_box: u8) -> String {
 /// `upright`, with the socket options of a point.
 pub fn upright_with(kind: &str, per_box: u8, opts: &str) -> String {
     if kind != "socket" {
-        let drawing = fixed(kind).or_else(|| fixed("appliance")).unwrap_or_default();
+        let drawing = fixed(kind)
+            .or_else(|| fixed("appliance"))
+            .unwrap_or_default();
         // A waterproof light: the "h" of F3 at the same place, top right (legend, 3.1.2.1 a).
-        return if opts == WATERPROOF { format!("{drawing}{}", txt("h", 35.0, 9.0, 10.0)) } else { drawing };
+        return if opts == WATERPROOF {
+            format!("{drawing}{}", txt("h", 35.0, 9.0, 10.0))
+        } else {
+            drawing
+        };
     }
     let h = BAR + RY + PITCH * (per_box.clamp(1, 4) - 1) as f64 - STEM;
     let f = (30.0 / h).min(1.0);
-    let letter = if opts.contains('w') { txt("h", 33.0, 16.0, 10.0) } else { String::new() };
-    format!(r#"<g transform="translate({:.2} {:.2}) scale({:.3})">{}</g>{letter}"#, 20.0 * (1.0 - f), (40.0 - h * f) / 2.0 - STEM * f, f, socket_path(per_box, opts))
+    let letter = if opts.contains('w') {
+        txt("h", 33.0, 16.0, 10.0)
+    } else {
+        String::new()
+    };
+    format!(
+        r#"<g transform="translate({:.2} {:.2}) scale({:.3})">{}</g>{letter}"#,
+        20.0 * (1.0 - f),
+        (40.0 - h * f) / 2.0 - STEM * f,
+        f,
+        socket_path(per_box, opts)
+    )
 }
 
 /// A symbol on the single-line diagram: a socket follows the wire, turned a quarter turn. Its watertight
@@ -258,13 +336,28 @@ pub fn on_diagram(kind: &str, inline: bool, per_box: u8, opts: &str) -> String {
     if !inline {
         return upright_with(kind, per_box, opts);
     }
-    let letter = if opts.contains('w') { txt("h", 13.0, if opts.contains('s') { 35.0 } else { 13.0 }, 10.0) } else { String::new() };
-    format!(r#"<g transform="rotate(-90 20 20)">{}</g>{letter}"#, socket_path(per_box, opts))
+    let letter = if opts.contains('w') {
+        txt(
+            "h",
+            13.0,
+            if opts.contains('s') { 35.0 } else { 13.0 },
+            10.0,
+        )
+    } else {
+        String::new()
+    };
+    format!(
+        r#"<g transform="rotate(-90 20 20)">{}</g>{letter}"#,
+        socket_path(per_box, opts)
+    )
 }
 
 /// Icon of a laying mode: its marks on a horizontal stroke.
 pub fn laying_icon(key: &str) -> String {
-    format!(r#"<path d="M4 26 H36"/>{}"#, fixed(&format!("laying_{key}")).unwrap_or_default())
+    format!(
+        r#"<path d="M4 26 H36"/>{}"#,
+        fixed(&format!("laying_{key}")).unwrap_or_default()
+    )
 }
 
 /// The socket symbols of table 2.23: general (F1), earth contact (F4), child protection (F5), both (F6),
@@ -308,10 +401,18 @@ pub fn for_legend(key: &str) -> String {
 /// `inline:socket/n` (along the wire); with `:flags` appended when its options are not the default ones.
 pub fn name(kind: &str, inline: bool, per_box: u8, opts: &str) -> String {
     if kind != "socket" {
-        return if opts == WATERPROOF { format!("{kind}:{WATERPROOF}") } else { kind.to_string() };
+        return if opts == WATERPROOF {
+            format!("{kind}:{WATERPROOF}")
+        } else {
+            kind.to_string()
+        };
     }
     let n = per_box.clamp(1, 4);
-    let variant = if opts == DEFAULT_SOCKET { String::new() } else { format!(":{opts}") };
+    let variant = if opts == DEFAULT_SOCKET {
+        String::new()
+    } else {
+        format!(":{opts}")
+    };
     match (inline, n, variant.is_empty()) {
         (true, _, _) => format!("inline:socket/{n}{variant}"),
         (false, 1, true) => String::from("socket"),
@@ -322,18 +423,52 @@ pub fn name(kind: &str, inline: bool, per_box: u8, opts: &str) -> String {
 /// Every drawing the interface needs whatever the document, by `name`; plus `icon:laying` (laying buttons).
 pub fn all() -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
-    let mut keys: Vec<String> = ["meter", "earth", "earth_switch", "contact", "differential", "circuit", "rcbo", "surge_arrester", "board", "control_intermediate", "control_pushbutton", "breaking_capacity", "differential_text", "differential_text_ma"].iter().map(|k| k.to_string()).collect();
+    let mut keys: Vec<String> = [
+        "meter",
+        "earth",
+        "earth_switch",
+        "contact",
+        "differential",
+        "circuit",
+        "rcbo",
+        "surge_arrester",
+        "board",
+        "control_intermediate",
+        "control_pushbutton",
+        "breaking_capacity",
+        "differential_text",
+        "differential_text_ma",
+    ]
+    .iter()
+    .map(|k| k.to_string())
+    .collect();
     keys.extend(catalog::KINDS.iter().map(|k| k.key.to_string()));
     keys.extend(catalog::DEVICES.iter().map(|d| format!("device_{}", d.key)));
-    keys.extend(catalog::LAYINGS.iter().flat_map(|l| [Some(l.key), l.conduit.map(|m| m.key)]).flatten().map(|k| format!("laying_{k}")));
+    keys.extend(
+        catalog::LAYINGS
+            .iter()
+            .flat_map(|l| [Some(l.key), l.conduit.map(|m| m.key)])
+            .flatten()
+            .map(|k| format!("laying_{k}")),
+    );
     for key in keys {
         out.insert(key.clone(), upright(&key, 1));
     }
     for per_box in 1..=4u8 {
-        out.insert(name("socket", false, per_box, DEFAULT_SOCKET), upright("socket", per_box));
-        out.insert(name("socket", true, per_box, DEFAULT_SOCKET), on_diagram("socket", true, per_box, DEFAULT_SOCKET));
+        out.insert(
+            name("socket", false, per_box, DEFAULT_SOCKET),
+            upright("socket", per_box),
+        );
+        out.insert(
+            name("socket", true, per_box, DEFAULT_SOCKET),
+            on_diagram("socket", true, per_box, DEFAULT_SOCKET),
+        );
     }
-    for key in catalog::LAYINGS.iter().flat_map(|l| [Some(l.key), l.conduit.map(|m| m.key)]).flatten() {
+    for key in catalog::LAYINGS
+        .iter()
+        .flat_map(|l| [Some(l.key), l.conduit.map(|m| m.key)])
+        .flatten()
+    {
         out.insert(format!("icon:{key}"), laying_icon(key));
     }
     out
@@ -343,14 +478,28 @@ pub fn all() -> BTreeMap<String, String> {
 /// whatever the number of possible combinations.
 pub fn for_document(doc: &crate::model::Document) -> BTreeMap<String, String> {
     let mut out = all();
-    for p in doc.circuits.iter().flat_map(|c| c.items()).filter(|p| p.kind == "socket" && !p.default_socket_options()) {
+    for p in doc
+        .circuits
+        .iter()
+        .flat_map(|c| c.items())
+        .filter(|p| p.kind == "socket" && !p.default_socket_options())
+    {
         let opts = p.socket_flags();
-        out.entry(name("socket", true, p.per_box, &opts)).or_insert_with(|| on_diagram("socket", true, p.per_box, &opts));
-        out.entry(name("socket", false, p.per_box, &opts)).or_insert_with(|| upright_with("socket", p.per_box, &opts));
-        out.entry(socket_legend_key(&opts)).or_insert_with(|| upright_with("socket", 1, &opts));
+        out.entry(name("socket", true, p.per_box, &opts))
+            .or_insert_with(|| on_diagram("socket", true, p.per_box, &opts));
+        out.entry(name("socket", false, p.per_box, &opts))
+            .or_insert_with(|| upright_with("socket", p.per_box, &opts));
+        out.entry(socket_legend_key(&opts))
+            .or_insert_with(|| upright_with("socket", 1, &opts));
     }
-    for p in doc.circuits.iter().flat_map(|c| c.items()).filter(|p| p.waterproof && p.is_light()) {
-        out.entry(name(&p.kind, false, 1, WATERPROOF)).or_insert_with(|| upright_with(&p.kind, 1, WATERPROOF));
+    for p in doc
+        .circuits
+        .iter()
+        .flat_map(|c| c.items())
+        .filter(|p| p.waterproof && p.is_light())
+    {
+        out.entry(name(&p.kind, false, 1, WATERPROOF))
+            .or_insert_with(|| upright_with(&p.kind, 1, WATERPROOF));
     }
     out
 }
@@ -368,7 +517,11 @@ mod tests {
         for d in catalog::DEVICES {
             assert!(fixed(&format!("device_{}", d.key)).is_some(), "{}", d.key);
         }
-        for key in catalog::LAYINGS.iter().flat_map(|l| [Some(l.key), l.conduit.map(|m| m.key)]).flatten() {
+        for key in catalog::LAYINGS
+            .iter()
+            .flat_map(|l| [Some(l.key), l.conduit.map(|m| m.key)])
+            .flatten()
+        {
             assert!(fixed(&format!("laying_{key}")).is_some(), "{key}");
         }
     }
@@ -380,32 +533,88 @@ mod tests {
             let mut rest = svg.as_str();
             while let Some(i) = rest.find('<') {
                 rest = &rest[i + 1..];
-                let tag: String = rest.chars().take_while(|c| c.is_ascii_alphabetic()).collect();
-                assert!(["path", "circle", "rect", "text", "g"].contains(&tag.as_str()) || rest.starts_with('/'), "{key}: <{tag}>");
+                let tag: String = rest
+                    .chars()
+                    .take_while(|c| c.is_ascii_alphabetic())
+                    .collect();
+                assert!(
+                    ["path", "circle", "rect", "text", "g"].contains(&tag.as_str())
+                        || rest.starts_with('/'),
+                    "{key}: <{tag}>"
+                );
             }
             for d in svg.split(" d=\"").skip(1) {
                 let d = &d[..d.find('"').unwrap()];
-                assert!(d.chars().filter(|c| c.is_ascii_alphabetic()).all(|c| "MLHVQTAZmlhvqtaz".contains(c)), "{key}: {d}");
+                assert!(
+                    d.chars()
+                        .filter(|c| c.is_ascii_alphabetic())
+                        .all(|c| "MLHVQTAZmlhvqtaz".contains(c)),
+                    "{key}: {d}"
+                );
             }
         }
     }
 
     #[test]
     fn the_added_symbols_are_drawn_and_distinct() {
-        let keys = ["fluorescent_triple", "led_strip", "floodlight", "floodlight_narrow", "floodlight_wide", "emergency_light", "emergency_block", "bell", "buzzer", "horn", "siren", "clock", "master_clock", "door_strike", "tv_socket", "speaker", "intercom", "smoke_detector", "alarm", "alarm_panel", "storage_heater", "storage_heater_fan", "freezer", "pump", "valve", "battery", "transformer"];
+        let keys = [
+            "fluorescent_triple",
+            "led_strip",
+            "floodlight",
+            "floodlight_narrow",
+            "floodlight_wide",
+            "emergency_light",
+            "emergency_block",
+            "bell",
+            "buzzer",
+            "horn",
+            "siren",
+            "clock",
+            "master_clock",
+            "door_strike",
+            "tv_socket",
+            "speaker",
+            "intercom",
+            "smoke_detector",
+            "alarm",
+            "alarm_panel",
+            "storage_heater",
+            "storage_heater_fan",
+            "freezer",
+            "pump",
+            "valve",
+            "battery",
+            "transformer",
+        ];
         let drawings: Vec<String> = keys.iter().map(|k| upright(k, 1)).collect();
         for (i, a) in drawings.iter().enumerate() {
             assert!(!a.is_empty() && *a != BOX, "{}", keys[i]);
-            assert!(drawings.iter().skip(i + 1).all(|b| b != a), "{} is drawn like another", keys[i]);
+            assert!(
+                drawings.iter().skip(i + 1).all(|b| b != a),
+                "{} is drawn like another",
+                keys[i]
+            );
         }
     }
 
     #[test]
     fn drawings_match_the_former_interface_output() {
         // Same strings as ui/src/lib/symbols.ts produced, so the screen does not change.
-        assert_eq!(fixed("hood").unwrap(), r#"<rect x="7" y="7" width="26" height="26"/><text x="20" y="24" font-size="11" font-weight="700" text-anchor="middle">HO</text>"#);
-        assert_eq!(socket_path(1, DEFAULT_SOCKET), r#"<path d="M20 6 V21 M11 21 H29 M12.5 28 A7.5 7 0 0 1 27.5 28 M10 28 H12.5 M27.5 28 H30" style="stroke-linecap:butt"/>"#);
-        assert_eq!(upright("socket", 1), format!(r#"<g transform="translate(0.00 3.00) scale(1.000)">{}</g>"#, socket_path(1, DEFAULT_SOCKET)));
+        assert_eq!(
+            fixed("hood").unwrap(),
+            r#"<rect x="7" y="7" width="26" height="26"/><text x="20" y="24" font-size="11" font-weight="700" text-anchor="middle">HO</text>"#
+        );
+        assert_eq!(
+            socket_path(1, DEFAULT_SOCKET),
+            r#"<path d="M20 6 V21 M11 21 H29 M12.5 28 A7.5 7 0 0 1 27.5 28 M10 28 H12.5 M27.5 28 H30" style="stroke-linecap:butt"/>"#
+        );
+        assert_eq!(
+            upright("socket", 1),
+            format!(
+                r#"<g transform="translate(0.00 3.00) scale(1.000)">{}</g>"#,
+                socket_path(1, DEFAULT_SOCKET)
+            )
+        );
         assert_eq!(upright("toaster", 1), BOX);
     }
 
@@ -420,7 +629,10 @@ mod tests {
         assert!(socket_path(1, "ecs").contains("L30 6") && !base.contains("L30 6"));
         // The watertight letter is text outside the rotated group: it stays upright on the diagram.
         let wet = on_diagram("socket", true, 1, "ecw");
-        assert!(wet.ends_with(r#"text-anchor="middle">h</text>"#) && wet.contains(r#"</g><text x="13" y="13""#));
+        assert!(
+            wet.ends_with(r#"text-anchor="middle">h</text>"#)
+                && wet.contains(r#"</g><text x="13" y="13""#)
+        );
         assert!(on_diagram("socket", true, 1, "ecws").contains(r#"</g><text x="13" y="35""#));
         assert!(!on_diagram("socket", true, 1, DEFAULT_SOCKET).contains("<text"));
     }
@@ -437,13 +649,32 @@ mod tests {
         let base = for_document(&doc).len();
         let child = doc.differentials[1].id;
         let mut c = crate::model::Circuit::new(10, child);
-        let wet = || crate::model::Point { waterproof: true, ..crate::model::Point::new(11, "socket") };
-        c.branches.push(crate::model::Branch::new(14, vec![wet(), crate::model::Point { id: 12, ..wet() }]));
-        c.branches.push(crate::model::Branch::new(15, vec![crate::model::Point::new(13, "socket")]));
+        let wet = || crate::model::Point {
+            waterproof: true,
+            ..crate::model::Point::new(11, "socket")
+        };
+        c.branches.push(crate::model::Branch::new(
+            14,
+            vec![wet(), crate::model::Point { id: 12, ..wet() }],
+        ));
+        c.branches.push(crate::model::Branch::new(
+            15,
+            vec![crate::model::Point::new(13, "socket")],
+        ));
         doc.circuits.push(c);
         let table = for_document(&doc);
-        assert_eq!(table.len(), base + 2, "one variant, upright (also its legend drawing) and along the wire");
-        assert!(official_socket("ec") && official_socket("w") && official_socket("s") && !official_socket("ecw") && !official_socket("es"));
+        assert_eq!(
+            table.len(),
+            base + 2,
+            "one variant, upright (also its legend drawing) and along the wire"
+        );
+        assert!(
+            official_socket("ec")
+                && official_socket("w")
+                && official_socket("s")
+                && !official_socket("ecw")
+                && !official_socket("es")
+        );
         assert_eq!(socket_legend_opts(&socket_legend_key("ecw")), Some("ecw"));
         assert_eq!(for_legend("socket/1:ecw"), upright_with("socket", 1, "ecw"));
         assert_eq!(for_legend("hood"), upright("hood", 1));

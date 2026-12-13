@@ -35,90 +35,311 @@ pub struct Kind {
 }
 
 const fn k(key: &'static str, category: &'static str, official: Option<&'static str>) -> Kind {
-    Kind { key, category, official, socket: false, light: false, dedicated: false, heating: false, high_power: false, water: false, fixed: false, charger: false, passive: false, switch: false, source: false }
+    Kind {
+        key,
+        category,
+        official,
+        socket: false,
+        light: false,
+        dedicated: false,
+        heating: false,
+        high_power: false,
+        water: false,
+        fixed: false,
+        charger: false,
+        passive: false,
+        switch: false,
+        source: false,
+    }
 }
 
 pub const KINDS: &[Kind] = &[
-    Kind { socket: true, ..k("socket", "sockets", Some("F6")) },
-    Kind { passive: true, ..k("data_socket", "sockets", Some("F10")) },
-    Kind { light: true, ..k("light", "lighting", Some("G1")) },
-    Kind { light: true, ..k("wall_light", "lighting", Some("G2")) },
-    Kind { light: true, ..k("fluorescent", "lighting", Some("G3")) },
-    Kind { light: true, ..k("fluorescent_triple", "lighting", Some("G4")) },
+    Kind {
+        socket: true,
+        ..k("socket", "sockets", Some("F6"))
+    },
+    Kind {
+        passive: true,
+        ..k("data_socket", "sockets", Some("F10"))
+    },
+    Kind {
+        light: true,
+        ..k("light", "lighting", Some("G1"))
+    },
+    Kind {
+        light: true,
+        ..k("wall_light", "lighting", Some("G2"))
+    },
+    Kind {
+        light: true,
+        ..k("fluorescent", "lighting", Some("G3"))
+    },
+    Kind {
+        light: true,
+        ..k("fluorescent_triple", "lighting", Some("G4"))
+    },
     // An LED strip is one element that counts as one lamp; it is not in table 2.23 (legend).
-    Kind { light: true, ..k("led_strip", "lighting", None) },
-    Kind { light: true, ..k("floodlight", "lighting", Some("G5")) },
-    Kind { light: true, ..k("floodlight_narrow", "lighting", Some("G6")) },
-    Kind { light: true, ..k("floodlight_wide", "lighting", Some("G7")) },
-    Kind { light: true, ..k("emergency_light", "lighting", Some("G9")) },
-    Kind { light: true, ..k("emergency_block", "lighting", Some("G10")) },
+    Kind {
+        light: true,
+        ..k("led_strip", "lighting", None)
+    },
+    Kind {
+        light: true,
+        ..k("floodlight", "lighting", Some("G5"))
+    },
+    Kind {
+        light: true,
+        ..k("floodlight_narrow", "lighting", Some("G6"))
+    },
+    Kind {
+        light: true,
+        ..k("floodlight_wide", "lighting", Some("G7"))
+    },
+    Kind {
+        light: true,
+        ..k("emergency_light", "lighting", Some("G9"))
+    },
+    Kind {
+        light: true,
+        ..k("emergency_block", "lighting", Some("G10"))
+    },
     // A spot is a light point (G1) with the word "spot" written by it (`mention`), not a projector (G5 to G7).
-    Kind { light: true, ..k("spot", "lighting", Some("G1")) },
+    Kind {
+        light: true,
+        ..k("spot", "lighting", Some("G1"))
+    },
     // A beacon lighting a path (format 20): a light point (G1) with the word "balise" written by it (`mention`).
     // It is lighting for the rules (5.3.5.2 b, 4.2.4.3 b; advice of the RGIE expert, 13 December 2026).
-    Kind { light: true, ..k("beacon", "lighting", Some("G1")) },
-    Kind { dedicated: true, water: true, ..k("washing_machine", "kitchen", Some("G29")) },
-    Kind { dedicated: true, water: true, ..k("dryer", "kitchen", Some("G30")) },
-    Kind { dedicated: true, water: true, ..k("dishwasher", "kitchen", Some("G31")) },
-    Kind { dedicated: true, fixed: true, ..k("oven", "kitchen", Some("G28")) },
-    Kind { dedicated: true, fixed: true, ..k("cooker", "kitchen", Some("G26")) },
+    Kind {
+        light: true,
+        ..k("beacon", "lighting", Some("G1"))
+    },
+    Kind {
+        dedicated: true,
+        water: true,
+        ..k("washing_machine", "kitchen", Some("G29"))
+    },
+    Kind {
+        dedicated: true,
+        water: true,
+        ..k("dryer", "kitchen", Some("G30"))
+    },
+    Kind {
+        dedicated: true,
+        water: true,
+        ..k("dishwasher", "kitchen", Some("G31"))
+    },
+    Kind {
+        dedicated: true,
+        fixed: true,
+        ..k("oven", "kitchen", Some("G28"))
+    },
+    Kind {
+        dedicated: true,
+        fixed: true,
+        ..k("cooker", "kitchen", Some("G26"))
+    },
     // A hob shares G26 with the cooker ("Cuisinière, taque de cuisson") and is named among the dedicated
     // appliances (5.2.1.2).
-    Kind { dedicated: true, fixed: true, ..k("hob", "kitchen", Some("G26")) },
-    Kind { fixed: true, ..k("hood", "kitchen", None) },
-    Kind { fixed: true, ..k("fridge", "kitchen", Some("G32")) },
-    Kind { fixed: true, ..k("microwave", "kitchen", Some("G27")) },
-    Kind { fixed: true, ..k("freezer", "kitchen", Some("G33")) },
-    Kind { fixed: true, high_power: true, ..k("boiler", "heating", Some("G24")) },
-    Kind { fixed: true, high_power: true, ..k("water_heater", "heating", Some("G23")) },
-    Kind { fixed: true, heating: true, ..k("heater", "heating", Some("G20")) },
-    Kind { fixed: true, heating: true, ..k("storage_heater", "heating", Some("G21")) },
-    Kind { fixed: true, heating: true, ..k("storage_heater_fan", "heating", Some("G22")) },
+    Kind {
+        dedicated: true,
+        fixed: true,
+        ..k("hob", "kitchen", Some("G26"))
+    },
+    Kind {
+        fixed: true,
+        ..k("hood", "kitchen", None)
+    },
+    Kind {
+        fixed: true,
+        ..k("fridge", "kitchen", Some("G32"))
+    },
+    Kind {
+        fixed: true,
+        ..k("microwave", "kitchen", Some("G27"))
+    },
+    Kind {
+        fixed: true,
+        ..k("freezer", "kitchen", Some("G33"))
+    },
+    Kind {
+        fixed: true,
+        high_power: true,
+        ..k("boiler", "heating", Some("G24"))
+    },
+    Kind {
+        fixed: true,
+        high_power: true,
+        ..k("water_heater", "heating", Some("G23"))
+    },
+    Kind {
+        fixed: true,
+        heating: true,
+        ..k("heater", "heating", Some("G20"))
+    },
+    Kind {
+        fixed: true,
+        heating: true,
+        ..k("storage_heater", "heating", Some("G21"))
+    },
+    Kind {
+        fixed: true,
+        heating: true,
+        ..k("storage_heater_fan", "heating", Some("G22"))
+    },
     // Whether a heat pump is "fixed electric heating" in the sense of 5.2.1.2 is not settled (docs/01 §7).
-    Kind { fixed: true, high_power: true, ..k("heat_pump", "heating", None) },
-    Kind { dedicated: true, charger: true, ..k("charger", "energy", Some("G35")) },
-    Kind { source: true, ..k("solar_panels", "energy", Some("H2")) },
-    Kind { source: true, ..k("inverter", "energy", Some("H4")) },
+    Kind {
+        fixed: true,
+        high_power: true,
+        ..k("heat_pump", "heating", None)
+    },
+    Kind {
+        dedicated: true,
+        charger: true,
+        ..k("charger", "energy", Some("G35"))
+    },
+    Kind {
+        source: true,
+        ..k("solar_panels", "energy", Some("H2"))
+    },
+    Kind {
+        source: true,
+        ..k("inverter", "energy", Some("H4"))
+    },
     // A transformer or a power supply (H1): one point of its circuit, which counts for what stands behind it
     // (`Role::Behind`). `fixed`: it counts as one socket in a mixed circuit, like any fixed appliance.
-    Kind { fixed: true, ..k("transformer", "energy", Some("H1")) },
+    Kind {
+        fixed: true,
+        ..k("transformer", "energy", Some("H1"))
+    },
     // Not in table 2.23, but 3.1.2.2 a names the battery among the sources (legend).
-    Kind { source: true, ..k("battery", "energy", None) },
+    Kind {
+        source: true,
+        ..k("battery", "energy", None)
+    },
     // Low current and signalling: never counted among the points of a circuit (passive). Without an official
     // symbol, the legend explains the drawing.
-    Kind { passive: true, ..k("bell", "signal", Some("G12")) },
-    Kind { passive: true, ..k("buzzer", "signal", Some("G13")) },
-    Kind { passive: true, ..k("horn", "signal", Some("G14")) },
-    Kind { passive: true, ..k("siren", "signal", Some("G15")) },
-    Kind { passive: true, ..k("clock", "signal", Some("G16")) },
-    Kind { passive: true, ..k("master_clock", "signal", Some("G17")) },
-    Kind { passive: true, ..k("door_strike", "signal", Some("G18")) },
-    Kind { passive: true, ..k("tv_socket", "signal", None) },
-    Kind { passive: true, ..k("speaker", "signal", None) },
-    Kind { passive: true, ..k("intercom", "signal", None) },
-    Kind { passive: true, ..k("smoke_detector", "signal", None) },
-    Kind { passive: true, ..k("alarm", "signal", None) },
-    Kind { passive: true, ..k("alarm_panel", "signal", None) },
-    Kind { fixed: true, ..k("fan", "other", Some("G19")) },
-    Kind { fixed: true, high_power: true, ..k("motor", "other", Some("G34")) },
-    Kind { fixed: true, ..k("pump", "other", None) },
-    Kind { fixed: true, ..k("valve", "other", None) },
-    Kind { passive: true, ..k("junction_box", "other", Some("B4")) },
-    Kind { fixed: true, high_power: true, ..k("appliance", "other", Some("G25")) },
+    Kind {
+        passive: true,
+        ..k("bell", "signal", Some("G12"))
+    },
+    Kind {
+        passive: true,
+        ..k("buzzer", "signal", Some("G13"))
+    },
+    Kind {
+        passive: true,
+        ..k("horn", "signal", Some("G14"))
+    },
+    Kind {
+        passive: true,
+        ..k("siren", "signal", Some("G15"))
+    },
+    Kind {
+        passive: true,
+        ..k("clock", "signal", Some("G16"))
+    },
+    Kind {
+        passive: true,
+        ..k("master_clock", "signal", Some("G17"))
+    },
+    Kind {
+        passive: true,
+        ..k("door_strike", "signal", Some("G18"))
+    },
+    Kind {
+        passive: true,
+        ..k("tv_socket", "signal", None)
+    },
+    Kind {
+        passive: true,
+        ..k("speaker", "signal", None)
+    },
+    Kind {
+        passive: true,
+        ..k("intercom", "signal", None)
+    },
+    Kind {
+        passive: true,
+        ..k("smoke_detector", "signal", None)
+    },
+    Kind {
+        passive: true,
+        ..k("alarm", "signal", None)
+    },
+    Kind {
+        passive: true,
+        ..k("alarm_panel", "signal", None)
+    },
+    Kind {
+        fixed: true,
+        ..k("fan", "other", Some("G19"))
+    },
+    Kind {
+        fixed: true,
+        high_power: true,
+        ..k("motor", "other", Some("G34"))
+    },
+    Kind {
+        fixed: true,
+        ..k("pump", "other", None)
+    },
+    Kind {
+        fixed: true,
+        ..k("valve", "other", None)
+    },
+    Kind {
+        passive: true,
+        ..k("junction_box", "other", Some("B4"))
+    },
+    Kind {
+        fixed: true,
+        high_power: true,
+        ..k("appliance", "other", Some("G25"))
+    },
     // A whirlpool bath: no symbol of its own, the fixed appliance (G25) with its name written by it (`mention`).
     // It uses water, hence behind 30 mA at most (4.2.4.3 b).
-    Kind { fixed: true, high_power: true, water: true, ..k("whirlpool", "other", Some("G25")) },
+    Kind {
+        fixed: true,
+        high_power: true,
+        water: true,
+        ..k("whirlpool", "other", Some("G25"))
+    },
     // Controls (family E). The key is also the name of the drawing. A two-way switch (E7) is the whole chain:
     // E7, E9 x `Point::intermediates`, E7.
-    Kind { switch: true, ..k("control_switch", "switches", Some("E1")) },
-    Kind { switch: true, ..k("control_pull", "switches", Some("E11")) },
-    Kind { switch: true, ..k("control_bipolar", "switches", Some("E4")) },
-    Kind { switch: true, ..k("control_double", "switches", Some("E6")) },
-    Kind { switch: true, ..k("control_two_way", "switches", Some("E7")) },
-    Kind { switch: true, ..k("control_dimmer", "switches", Some("E10")) },
+    Kind {
+        switch: true,
+        ..k("control_switch", "switches", Some("E1"))
+    },
+    Kind {
+        switch: true,
+        ..k("control_pull", "switches", Some("E11"))
+    },
+    Kind {
+        switch: true,
+        ..k("control_bipolar", "switches", Some("E4"))
+    },
+    Kind {
+        switch: true,
+        ..k("control_double", "switches", Some("E6"))
+    },
+    Kind {
+        switch: true,
+        ..k("control_two_way", "switches", Some("E7"))
+    },
+    Kind {
+        switch: true,
+        ..k("control_dimmer", "switches", Some("E10"))
+    },
     // Bipolar dimmer: the marks of E4 and E10 on one stroke, not in table 2.23 (legend; format 20).
-    Kind { switch: true, ..k("control_dimmer_bipolar", "switches", None) },
-    Kind { switch: true, ..k("control_detector", "switches", Some("E21")) },
+    Kind {
+        switch: true,
+        ..k("control_dimmer_bipolar", "switches", None)
+    },
+    Kind {
+        switch: true,
+        ..k("control_detector", "switches", Some("E21"))
+    },
 ];
 
 /// A word written by the symbol of a kind drawn with another kind's symbol: a key of the interface's texts.
@@ -134,7 +355,11 @@ pub fn mention(kind: &str) -> Option<&'static str> {
 /// Symbols a control puts on the plan: a two-way chain has its two two-way switches (`Placed::Point`) and its
 /// intermediates (`Placed::Intermediate`).
 pub fn control_symbols(kind: &str) -> u32 {
-    if kind == "control_two_way" { 2 } else { 1 }
+    if kind == "control_two_way" {
+        2
+    } else {
+        1
+    }
 }
 
 /// Device sitting in the board, drawn on the feed of the point it drives.
@@ -148,13 +373,41 @@ pub struct Device {
 }
 
 pub const DEVICES: &[Device] = &[
-    Device { key: "teleswitch", official: Some("E18"), light_only: true },
-    Device { key: "timer", official: Some("E16"), light_only: true },
-    Device { key: "contactor", official: None, light_only: false },
-    Device { key: "time_switch", official: Some("E17"), light_only: false },
-    Device { key: "relay", official: None, light_only: false },
-    Device { key: "twilight_switch", official: None, light_only: false },
-    Device { key: "load_shedder", official: None, light_only: false },
+    Device {
+        key: "teleswitch",
+        official: Some("E18"),
+        light_only: true,
+    },
+    Device {
+        key: "timer",
+        official: Some("E16"),
+        light_only: true,
+    },
+    Device {
+        key: "contactor",
+        official: None,
+        light_only: false,
+    },
+    Device {
+        key: "time_switch",
+        official: Some("E17"),
+        light_only: false,
+    },
+    Device {
+        key: "relay",
+        official: None,
+        light_only: false,
+    },
+    Device {
+        key: "twilight_switch",
+        official: None,
+        light_only: false,
+    },
+    Device {
+        key: "load_shedder",
+        official: None,
+        light_only: false,
+    },
 ];
 
 pub const CABLES: &[&str] = &["XVB", "EXVB", "XGB", "VOB", "VVB"];
@@ -184,14 +437,44 @@ pub struct ConduitMark {
 }
 
 pub const LAYINGS: &[Laying] = &[
-    Laying { key: "embedded", official: "C6", below: false, conduit: Some(ConduitMark { key: "conduit_embedded", official: Some("C8") }) },
-    Laying { key: "surface", official: "C7", below: true, conduit: Some(ConduitMark { key: "conduit_surface", official: None }) },
-    Laying { key: "overhead", official: "C3", below: false, conduit: None },
-    Laying { key: "buried", official: "C2", below: false, conduit: Some(ConduitMark { key: "conduit_buried", official: None }) },
+    Laying {
+        key: "embedded",
+        official: "C6",
+        below: false,
+        conduit: Some(ConduitMark {
+            key: "conduit_embedded",
+            official: Some("C8"),
+        }),
+    },
+    Laying {
+        key: "surface",
+        official: "C7",
+        below: true,
+        conduit: Some(ConduitMark {
+            key: "conduit_surface",
+            official: None,
+        }),
+    },
+    Laying {
+        key: "overhead",
+        official: "C3",
+        below: false,
+        conduit: None,
+    },
+    Laying {
+        key: "buried",
+        official: "C2",
+        below: false,
+        conduit: Some(ConduitMark {
+            key: "conduit_buried",
+            official: None,
+        }),
+    },
 ];
 
 /// Layings of format 20 and before that carried the conduit, read again as a laying and a conduit (`migrate::to_21`).
-pub const OLD_CONDUIT_LAYINGS: &[(&str, &str)] = &[("conduit_embedded", "embedded"), ("conduit", "surface")];
+pub const OLD_CONDUIT_LAYINGS: &[(&str, &str)] =
+    &[("conduit_embedded", "embedded"), ("conduit", "surface")];
 
 /// What is drawn on a cable: the key of its marks (`laying_{key}`) and whether they are of table 2.23.
 pub fn laying_marks(laying: &str, in_conduit: bool) -> Option<(&'static str, bool)> {
@@ -218,8 +501,16 @@ pub struct Conduit {
 }
 
 pub const CONDUITS: &[Conduit] = &[
-    Conduit { key: "icta", text: "ICTA", legend_key: None },
-    Conduit { key: "rigid", text: "RIG", legend_key: Some("conduit_rigid") },
+    Conduit {
+        key: "icta",
+        text: "ICTA",
+        legend_key: None,
+    },
+    Conduit {
+        key: "rigid",
+        text: "RIG",
+        legend_key: Some("conduit_rigid"),
+    },
 ];
 
 pub fn conduit(key: &str) -> Option<&'static Conduit> {
@@ -245,25 +536,84 @@ mod tests {
     #[test]
     fn keys_are_unique() {
         for (i, a) in KINDS.iter().enumerate() {
-            assert!(KINDS.iter().skip(i + 1).all(|b| b.key != a.key), "duplicate key {}", a.key);
+            assert!(
+                KINDS.iter().skip(i + 1).all(|b| b.key != a.key),
+                "duplicate key {}",
+                a.key
+            );
         }
     }
 
     #[test]
     fn kinds_without_an_official_symbol_are_the_ones_of_the_legend() {
-        let none: Vec<&str> = KINDS.iter().filter(|k| k.official.is_none()).map(|k| k.key).collect();
-        for key in ["led_strip", "control_dimmer_bipolar", "battery", "tv_socket", "speaker", "intercom", "smoke_detector", "alarm", "alarm_panel", "pump", "valve", "hood", "heat_pump"] {
+        let none: Vec<&str> = KINDS
+            .iter()
+            .filter(|k| k.official.is_none())
+            .map(|k| k.key)
+            .collect();
+        for key in [
+            "led_strip",
+            "control_dimmer_bipolar",
+            "battery",
+            "tv_socket",
+            "speaker",
+            "intercom",
+            "smoke_detector",
+            "alarm",
+            "alarm_panel",
+            "pump",
+            "valve",
+            "hood",
+            "heat_pump",
+        ] {
             assert!(none.contains(&key), "{key}");
         }
-        assert!(KINDS.iter().filter(|k| k.category == "signal").all(|k| k.passive), "signalling is never counted");
+        assert!(
+            KINDS
+                .iter()
+                .filter(|k| k.category == "signal")
+                .all(|k| k.passive),
+            "signalling is never counted"
+        );
     }
 
     #[test]
     fn each_kind_has_one_dedicated_circuit_rule_at_most() {
         for k in KINDS {
-            assert!([k.dedicated, k.heating, k.high_power].iter().filter(|&&b| b).count() <= 1, "{}", k.key);
-            assert!(!k.passive || !(k.socket || k.light || k.fixed || k.dedicated || k.heating || k.high_power), "{}", k.key);
-            assert!(!k.switch || !(k.socket || k.light || k.fixed || k.dedicated || k.heating || k.high_power || k.passive || k.water || k.charger), "{}", k.key);
+            assert!(
+                [k.dedicated, k.heating, k.high_power]
+                    .iter()
+                    .filter(|&&b| b)
+                    .count()
+                    <= 1,
+                "{}",
+                k.key
+            );
+            assert!(
+                !k.passive
+                    || !(k.socket
+                        || k.light
+                        || k.fixed
+                        || k.dedicated
+                        || k.heating
+                        || k.high_power),
+                "{}",
+                k.key
+            );
+            assert!(
+                !k.switch
+                    || !(k.socket
+                        || k.light
+                        || k.fixed
+                        || k.dedicated
+                        || k.heating
+                        || k.high_power
+                        || k.passive
+                        || k.water
+                        || k.charger),
+                "{}",
+                k.key
+            );
             assert_eq!(k.switch, k.category == "switches", "{}", k.key);
         }
     }

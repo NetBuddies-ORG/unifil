@@ -43,43 +43,63 @@ pub struct RowNote {
 }
 
 pub fn rows(doc: &Document, labels: &Labels) -> Vec<Row> {
-    doc.ordered_circuits().into_iter().map(|c| {
-        let mut content: Vec<(String, u32)> = Vec::new();
-        // Controls are drawn on the diagram, not listed: what the circuit feeds is listed.
-        for p in c.items().filter(|p| !p.is_control()) {
-            match content.iter_mut().find(|(k, _)| *k == p.kind) {
-                Some(entry) => entry.1 += p.quantity,
-                None => content.push((p.kind.clone(), p.quantity)),
+    doc.ordered_circuits()
+        .into_iter()
+        .map(|c| {
+            let mut content: Vec<(String, u32)> = Vec::new();
+            // Controls are drawn on the diagram, not listed: what the circuit feeds is listed.
+            for p in c.items().filter(|p| !p.is_control()) {
+                match content.iter_mut().find(|(k, _)| *k == p.kind) {
+                    Some(entry) => entry.1 += p.quantity,
+                    None => content.push((p.kind.clone(), p.quantity)),
+                }
             }
-        }
-        let notes: Vec<RowNote> = c.items().filter(|p| !p.note.is_empty()).map(|p| RowNote { label: labels.points.get(&p.id).cloned().unwrap_or_default(), note: p.note.clone() }).collect();
-        // Its own residual current function, or the nearest differential upstream: a circuit right on a sub-board's
-        // feed is protected by those before it.
-        let d = doc.upstream(c).into_iter().next();
-        let (sensitivity_ma, differential_type) = match c.rcd {
-            Some(r) => (r.sensitivity_ma, r.kind),
-            None => (d.map_or(0, |d| d.sensitivity_ma), d.map_or(DifferentialType::A, |d| d.kind)),
-        };
-        Row {
-            circuit: c.id,
-            board: doc.board_of(c).unwrap_or_default(),
-            holder: c.differential,
-            letter: labels.circuits.get(&c.id).cloned().unwrap_or_default(),
-            name: c.name.clone(),
-            sensitivity_ma,
-            differential_type,
-            breaker_a: c.breaker_a,
-            curve: c.curve,
-            rcbo: c.rcd.is_some(),
-            poles: if c.three_phase { doc.network.poles() } else { 2 },
-            cable: cable_text(doc, c),
-            // In a conduit: the key of its marks ("conduit_embedded"), translated as the laying and the conduit.
-            laying: crate::catalog::laying_marks(&c.laying, c.in_conduit).map_or_else(|| c.laying.clone(), |(k, _)| k.to_string()),
-            content,
-            notes,
-            feeds: doc.fed_board(c.id).map_or(String::new(), |b| b.name.clone()),
-        }
-    }).collect()
+            let notes: Vec<RowNote> = c
+                .items()
+                .filter(|p| !p.note.is_empty())
+                .map(|p| RowNote {
+                    label: labels.points.get(&p.id).cloned().unwrap_or_default(),
+                    note: p.note.clone(),
+                })
+                .collect();
+            // Its own residual current function, or the nearest differential upstream: a circuit right on a sub-board's
+            // feed is protected by those before it.
+            let d = doc.upstream(c).into_iter().next();
+            let (sensitivity_ma, differential_type) = match c.rcd {
+                Some(r) => (r.sensitivity_ma, r.kind),
+                None => (
+                    d.map_or(0, |d| d.sensitivity_ma),
+                    d.map_or(DifferentialType::A, |d| d.kind),
+                ),
+            };
+            Row {
+                circuit: c.id,
+                board: doc.board_of(c).unwrap_or_default(),
+                holder: c.differential,
+                letter: labels.circuits.get(&c.id).cloned().unwrap_or_default(),
+                name: c.name.clone(),
+                sensitivity_ma,
+                differential_type,
+                breaker_a: c.breaker_a,
+                curve: c.curve,
+                rcbo: c.rcd.is_some(),
+                poles: if c.three_phase {
+                    doc.network.poles()
+                } else {
+                    2
+                },
+                cable: cable_text(doc, c),
+                // In a conduit: the key of its marks ("conduit_embedded"), translated as the laying and the conduit.
+                laying: crate::catalog::laying_marks(&c.laying, c.in_conduit)
+                    .map_or_else(|| c.laying.clone(), |(k, _)| k.to_string()),
+                content,
+                notes,
+                feeds: doc
+                    .fed_board(c.id)
+                    .map_or(String::new(), |b| b.name.clone()),
+            }
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -93,7 +113,12 @@ mod tests {
     }
 
     fn circuit(doc: &mut Document, holder: Id) -> Id {
-        run(doc, Command::AddCircuit { differential: holder });
+        run(
+            doc,
+            Command::AddCircuit {
+                differential: holder,
+            },
+        );
         doc.circuits.last().unwrap().id
     }
 
@@ -104,15 +129,43 @@ mod tests {
         let diff = doc.differentials[1].id;
         let first = circuit(&mut doc, diff);
         let feed = circuit(&mut doc, diff);
-        run(&mut doc, Command::SetSection { circuit: feed, section_x10: 100 });
-        run(&mut doc, Command::SetBreaker { circuit: feed, amps: 40 });
-        run(&mut doc, Command::AddBoard { circuit: feed, name: "Garage".into() });
+        run(
+            &mut doc,
+            Command::SetSection {
+                circuit: feed,
+                section_x10: 100,
+            },
+        );
+        run(
+            &mut doc,
+            Command::SetBreaker {
+                circuit: feed,
+                amps: 40,
+            },
+        );
+        run(
+            &mut doc,
+            Command::AddBoard {
+                circuit: feed,
+                name: "Garage".into(),
+            },
+        );
         let garage = doc.boards.last().unwrap().id;
         let on_feed = circuit(&mut doc, garage);
 
         let rows = rows(&doc, &labels::compute(&doc));
-        let seen: Vec<(Id, Id, Id, &str)> = rows.iter().map(|r| (r.circuit, r.board, r.holder, r.letter.as_str())).collect();
-        assert_eq!(seen, vec![(first, main, diff, "A"), (feed, main, diff, "B"), (on_feed, garage, garage, "C")]);
+        let seen: Vec<(Id, Id, Id, &str)> = rows
+            .iter()
+            .map(|r| (r.circuit, r.board, r.holder, r.letter.as_str()))
+            .collect();
+        assert_eq!(
+            seen,
+            vec![
+                (first, main, diff, "A"),
+                (feed, main, diff, "B"),
+                (on_feed, garage, garage, "C")
+            ]
+        );
         assert_eq!(rows[1].feeds, "Garage");
     }
 
@@ -122,15 +175,45 @@ mod tests {
         let d = doc.differentials[1].id;
         let c = circuit(&mut doc, d);
         for kind in ["control_switch", "light", "socket"] {
-            run(&mut doc, Command::AddBranch { circuit: c, kind: kind.into() });
+            run(
+                &mut doc,
+                Command::AddBranch {
+                    circuit: c,
+                    kind: kind.into(),
+                },
+            );
         }
         let ids: Vec<Id> = doc.circuit(c).unwrap().items().map(|p| p.id).collect();
-        run(&mut doc, Command::SetNote { point: ids[2], note: "lave-linge".into() });
-        run(&mut doc, Command::SetNote { point: ids[0], note: "entrée".into() });
+        run(
+            &mut doc,
+            Command::SetNote {
+                point: ids[2],
+                note: "lave-linge".into(),
+            },
+        );
+        run(
+            &mut doc,
+            Command::SetNote {
+                point: ids[0],
+                note: "entrée".into(),
+            },
+        );
         let rows = rows(&doc, &labels::compute(&doc));
         // The switch is on a branch of its own here and switches nothing: its label is empty; the socket is A2.
-        assert_eq!(rows[0].notes.iter().map(|n| (n.label.as_str(), n.note.as_str())).collect::<Vec<_>>(), [("", "entrée"), ("A2", "lave-linge")]);
+        assert_eq!(
+            rows[0]
+                .notes
+                .iter()
+                .map(|n| (n.label.as_str(), n.note.as_str()))
+                .collect::<Vec<_>>(),
+            [("", "entrée"), ("A2", "lave-linge")]
+        );
         let empty = circuit(&mut doc, d);
-        assert!(super::rows(&doc, &labels::compute(&doc)).iter().find(|r| r.circuit == empty).unwrap().notes.is_empty());
+        assert!(super::rows(&doc, &labels::compute(&doc))
+            .iter()
+            .find(|r| r.circuit == empty)
+            .unwrap()
+            .notes
+            .is_empty());
     }
 }

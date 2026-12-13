@@ -31,7 +31,11 @@ fn letter(index: usize) -> String {
     if index < 26 {
         ((a + index as u8) as char).to_string()
     } else {
-        format!("{}{}", (a + (index / 26 - 1) as u8) as char, (a + (index % 26) as u8) as char)
+        format!(
+            "{}{}",
+            (a + (index / 26 - 1) as u8) as char,
+            (a + (index % 26) as u8) as char
+        )
     }
 }
 
@@ -48,11 +52,15 @@ pub fn compute(doc: &Document) -> Labels {
         let numbers = numbers(c);
         let alone = numbers.len() == 1;
         for (id, n) in &numbers {
-            out.points.insert(*id, if alone { l.clone() } else { format!("{l}{n}") });
+            out.points
+                .insert(*id, if alone { l.clone() } else { format!("{l}{n}") });
         }
         for b in &c.branches {
             for g in b.groups() {
-                let served: Vec<String> = g.served().filter_map(|id| out.points.get(id).cloned()).collect();
+                let served: Vec<String> = g
+                    .served()
+                    .filter_map(|id| out.points.get(id).cloned())
+                    .collect();
                 let text = served.join(", ");
                 for id in &g.controls {
                     out.points.insert(*id, text.clone());
@@ -65,7 +73,11 @@ pub fn compute(doc: &Document) -> Labels {
                 }
             }
             if b.has_buttons() {
-                let driven: Vec<String> = b.driven().iter().filter_map(|id| out.points.get(id).cloned()).collect();
+                let driven: Vec<String> = b
+                    .driven()
+                    .iter()
+                    .filter_map(|id| out.points.get(id).cloned())
+                    .collect();
                 out.branches.insert(b.id, driven.join(", "));
             }
         }
@@ -86,10 +98,24 @@ mod tests {
         let mut doc = Document::new();
         let child = doc.differentials[1].id;
         let mut a = Circuit::new(10, child);
-        a.branches.push(Branch::new(20, vec![Point::new(11, "control_switch"), Point::new(12, "light")]));
+        a.branches.push(Branch::new(
+            20,
+            vec![Point::new(11, "control_switch"), Point::new(12, "light")],
+        ));
         let mut b = Circuit::new(30, child);
-        b.branches.push(Branch::new(40, vec![Point::new(31, "socket"), Point::new(32, "washing_machine")]));
-        b.branches.push(Branch::new(41, vec![Point::new(33, "control_double"), Point::new(34, "light"), Point::new(35, "spot"), Point::new(36, "socket")]));
+        b.branches.push(Branch::new(
+            40,
+            vec![Point::new(31, "socket"), Point::new(32, "washing_machine")],
+        ));
+        b.branches.push(Branch::new(
+            41,
+            vec![
+                Point::new(33, "control_double"),
+                Point::new(34, "light"),
+                Point::new(35, "spot"),
+                Point::new(36, "socket"),
+            ],
+        ));
         doc.circuits.extend([a, b]);
         let l = compute(&doc);
         // A switch and its light: one point, the letter alone.
@@ -107,10 +133,24 @@ mod tests {
         let mut doc = Document::new();
         let child = doc.differentials[1].id;
         let mut a = Circuit::new(10, child);
-        a.branches.push(Branch::new(20, vec![Point::new(11, "socket"), Point::new(12, "data_socket"), Point::new(13, "bell")]));
+        a.branches.push(Branch::new(
+            20,
+            vec![
+                Point::new(11, "socket"),
+                Point::new(12, "data_socket"),
+                Point::new(13, "bell"),
+            ],
+        ));
         doc.circuits.push(a);
         let l = compute(&doc);
-        assert_eq!((l.points[&11].as_str(), l.points[&12].as_str(), l.points[&13].as_str()), ("A1", "A2", "A3"));
+        assert_eq!(
+            (
+                l.points[&11].as_str(),
+                l.points[&12].as_str(),
+                l.points[&13].as_str()
+            ),
+            ("A1", "A2", "A3")
+        );
     }
 
     #[test]

@@ -78,7 +78,10 @@ pub struct Rule {
 
 /// The only sites a source link may lead to (SPF Économie, Moniteur belge). The desktop shell refuses any other
 /// address, so the window can never be made to open an arbitrary page.
-pub const SOURCE_SITES: &[&str] = &["https://economie.fgov.be/", "https://www.ejustice.just.fgov.be/"];
+pub const SOURCE_SITES: &[&str] = &[
+    "https://economie.fgov.be/",
+    "https://www.ejustice.just.fgov.be/",
+];
 
 /// Every rule of `check`, in the order of the RGIE. Keep in step with `check` (a test does).
 pub const REFERENCE: Reference = Reference {
@@ -221,35 +224,69 @@ fn kinds(c: &Circuit) -> impl Iterator<Item = &'static Kind> + '_ {
 /// count; neither do controls (a light with its switch is one point), an appliance plugged into a socket (the
 /// socket counts) nor what stands behind a transformer (the transformer counts, `Role::Behind`).
 fn loads(c: &Circuit) -> impl Iterator<Item = (&Point, &'static Kind)> + '_ {
-    c.counted().filter_map(|p| catalog::kind(&p.kind).map(|k| (p, k))).filter(|(_, k)| !k.passive)
+    c.counted()
+        .filter_map(|p| catalog::kind(&p.kind).map(|k| (p, k)))
+        .filter(|(_, k)| !k.passive)
 }
 
 pub fn check(doc: &Document) -> Vec<Finding> {
     let mut out = Vec::new();
     // Warnings found while `on_circuit` holds `out`; appended after the circuits.
     let mut warnings = Vec::new();
-    let mut on_circuit = |code: &'static str, reference: &'static str, c: &Circuit, value: u32, limit: u32| {
-        out.push(Finding { severity: Severity::Error, code, reference, verified: true, circuit: Some(c.id), differential: None, value, limit });
-    };
+    let mut on_circuit =
+        |code: &'static str, reference: &'static str, c: &Circuit, value: u32, limit: u32| {
+            out.push(Finding {
+                severity: Severity::Error,
+                code,
+                reference,
+                verified: true,
+                circuit: Some(c.id),
+                differential: None,
+                value,
+                limit,
+            });
+        };
     for c in &doc.circuits {
         // The breaker protects the whole run: the smallest section, a point's own cable included (4.4.1.4).
         let smallest = c.smallest_section();
         if let Some(max) = max_breaker_a(smallest) {
             if c.breaker_a > max {
-                on_circuit("breaker_too_high", "4.4.1.4, tableau 4.11", c, c.breaker_a, max);
+                on_circuit(
+                    "breaker_too_high",
+                    "4.4.1.4, tableau 4.11",
+                    c,
+                    c.breaker_a,
+                    max,
+                );
             }
         }
         // 5.3.5.2 b: at most eight socket outlets, single or multiple, per final circuit. In a mixed circuit a fixed
         // appliance that is not on a dedicated circuit counts as one socket: one point is one appliance, or a set
         // switched together, so counting points never reports too much.
-        let sockets: u32 = loads(c).filter(|(_, k)| k.socket).map(|(p, _)| p.quantity).sum();
-        let fixed = loads(c).filter(|(_, k)| k.fixed && !k.dedicated && !k.heating).count() as u32;
+        let sockets: u32 = loads(c)
+            .filter(|(_, k)| k.socket)
+            .map(|(p, _)| p.quantity)
+            .sum();
+        let fixed = loads(c)
+            .filter(|(_, k)| k.fixed && !k.dedicated && !k.heating)
+            .count() as u32;
         let lights = loads(c).filter(|(_, k)| k.light).count() as u32;
         if sockets > 0 && sockets + fixed > 8 {
             on_circuit("too_many_sockets", "5.3.5.2 b", c, sockets + fixed, 8);
-        } else if [sockets, fixed, lights].iter().filter(|&&n| n > 0).count() >= 2 && sockets + fixed + lights > 8 {
+        } else if [sockets, fixed, lights].iter().filter(|&&n| n > 0).count() >= 2
+            && sockets + fixed + lights > 8
+        {
             // Same paragraph, as read: a light point would count as one socket too. Not confirmed, hence a warning.
-            warnings.push(Finding { severity: Severity::Warning, code: "mixed_too_many_points", reference: "5.3.5.2 b", verified: false, circuit: Some(c.id), differential: None, value: sockets + fixed + lights, limit: 8 });
+            warnings.push(Finding {
+                severity: Severity::Warning,
+                code: "mixed_too_many_points",
+                reference: "5.3.5.2 b",
+                verified: false,
+                circuit: Some(c.id),
+                differential: None,
+                value: sockets + fixed + lights,
+                limit: 8,
+            });
         }
         // Table 5.1: 1.5 mm² only for circuits without a socket, so every stretch of a circuit with a socket is 2.5 mm².
         if sockets > 0 && smallest < 25 {
@@ -278,22 +315,48 @@ pub fn check(doc: &Document) -> Vec<Finding> {
         // From 2600 W an appliance needs its own circuit. The power is not in the model: a warning, unless an
         // error above already asks to split the circuit.
         if appliances > 1 && !alone_broken && !heating_broken && kinds(c).any(|k| k.high_power) {
-            warnings.push(Finding { severity: Severity::Warning, code: "may_need_dedicated", reference: "5.2.1.2", verified: true, circuit: Some(c.id), differential: None, value: appliances, limit: 1 });
+            warnings.push(Finding {
+                severity: Severity::Warning,
+                code: "may_need_dedicated",
+                reference: "5.2.1.2",
+                verified: true,
+                circuit: Some(c.id),
+                differential: None,
+                value: appliances,
+                limit: 1,
+            });
         }
         // 7.22.4.1 b: a charging point has its own differential of 30 mA at most: the nearest one upstream protects
         // no other final circuit, sub-boards included.
         // Its own combined breaker of 30 mA or less is such a differential.
         if kinds(c).any(|k| k.charger) && !c.own_30ma() {
-            let shared = near.map_or(0, |d| doc.circuits.iter().filter(|x| behind(doc, x, d.id)).count() as u32);
+            let shared = near.map_or(0, |d| {
+                doc.circuits.iter().filter(|x| behind(doc, x, d.id)).count() as u32
+            });
             if near.is_none() || shared > 1 {
-                on_circuit("charger_own_differential", "7.22.4.1 b", c, shared.max(1), 1);
+                on_circuit(
+                    "charger_own_differential",
+                    "7.22.4.1 b",
+                    c,
+                    shared.max(1),
+                    1,
+                );
             }
         }
     }
     let main = doc.main_board();
     for d in &doc.differentials {
         let mut on_diff = |code: &'static str, reference: &'static str, value: u32, limit: u32| {
-            out.push(Finding { severity: Severity::Error, code, reference, verified: true, circuit: None, differential: Some(d.id), value, limit });
+            out.push(Finding {
+                severity: Severity::Error,
+                code,
+                reference,
+                verified: true,
+                circuit: None,
+                differential: Some(d.id),
+                value,
+                limit,
+            });
         };
         // 4.2.4.3 b: at most eight final circuits behind a differential of 30 mA or less: those for which it is the
         // nearest one upstream, sub-boards included. A feed is not a final circuit.
@@ -303,9 +366,22 @@ pub fn check(doc: &Document) -> Vec<Finding> {
                 on_diff("too_many_circuits", "4.2.4.3 b", n, 8);
             } else {
                 // Whether the circuits of a sub-board with its own 30 mA count too is an open question: a warning.
-                let all = doc.circuits.iter().filter(|c| terminal(doc, c) && doc.upstream(c).iter().any(|x| x.id == d.id)).count() as u32;
+                let all = doc
+                    .circuits
+                    .iter()
+                    .filter(|c| terminal(doc, c) && doc.upstream(c).iter().any(|x| x.id == d.id))
+                    .count() as u32;
                 if all > 8 {
-                    warnings.push(Finding { severity: Severity::Warning, code: "too_many_circuits_downstream", reference: "4.2.4.3 b", verified: false, circuit: None, differential: Some(d.id), value: all, limit: 8 });
+                    warnings.push(Finding {
+                        severity: Severity::Warning,
+                        code: "too_many_circuits_downstream",
+                        reference: "4.2.4.3 b",
+                        verified: false,
+                        circuit: None,
+                        differential: Some(d.id),
+                        value: all,
+                        limit: 8,
+                    });
                 }
             }
         }
@@ -319,29 +395,77 @@ pub fn check(doc: &Document) -> Vec<Finding> {
     // separation transformer. The model knows neither exception, and the general symbol (F1) does not say the
     // socket has no earth: a warning, counted once per circuit. Data sockets are not concerned.
     for c in &doc.circuits {
-        let bare: u32 = c.items().filter(|p| catalog::kind(&p.kind).is_some_and(|k| k.socket) && !p.earth).map(|p| p.quantity).sum();
+        let bare: u32 = c
+            .items()
+            .filter(|p| catalog::kind(&p.kind).is_some_and(|k| k.socket) && !p.earth)
+            .map(|p| p.quantity)
+            .sum();
         if bare > 0 {
-            warnings.push(Finding { severity: Severity::Warning, code: "socket_without_earth", reference: "5.3.5.2 b", verified: true, circuit: Some(c.id), differential: None, value: bare, limit: 0 });
+            warnings.push(Finding {
+                severity: Severity::Warning,
+                code: "socket_without_earth",
+                reference: "5.3.5.2 b",
+                verified: true,
+                circuit: Some(c.id),
+                differential: None,
+                value: bare,
+                limit: 0,
+            });
         }
     }
     for c in &doc.circuits {
         // 5.4.3.6: in a dwelling every cable has a protective conductor, except towards switches, at SELV and upstream
         // of the general differential; none of these is a circuit of the model.
         if !c.protective {
-            out.push(Finding { severity: Severity::Error, code: "missing_protective_conductor", reference: "5.4.3.6", verified: true, circuit: Some(c.id), differential: None, value: 0, limit: 0 });
+            out.push(Finding {
+                severity: Severity::Error,
+                code: "missing_protective_conductor",
+                reference: "5.4.3.6",
+                verified: true,
+                circuit: Some(c.id),
+                differential: None,
+                value: 0,
+                limit: 0,
+            });
         }
         // 5.2.7.2: Fca only where 5.2.7.1 exempts the cable (embedded under 3 cm of non-combustible material, buried…).
         // The depth is not in the model: a warning, except buried or overhead.
-        if c.fire_class.as_deref() == Some("Fca") && !matches!(c.laying.as_str(), "buried" | "overhead") {
-            warnings.push(Finding { severity: Severity::Warning, code: "fire_class_fca", reference: "5.2.7.2", verified: true, circuit: Some(c.id), differential: None, value: 0, limit: 0 });
+        if c.fire_class.as_deref() == Some("Fca")
+            && !matches!(c.laying.as_str(), "buried" | "overhead")
+        {
+            warnings.push(Finding {
+                severity: Severity::Warning,
+                code: "fire_class_fca",
+                reference: "5.2.7.2",
+                verified: true,
+                circuit: Some(c.id),
+                differential: None,
+                value: 0,
+                limit: 0,
+            });
         }
     }
     out.append(&mut warnings);
     // Consistency checks of the drawing. They are not RGIE rules: no article, `verified: false`, shown as warnings.
     for c in &doc.circuits {
-        let warn = |code: &'static str| Finding { severity: Severity::Warning, code, reference: "", verified: false, circuit: Some(c.id), differential: None, value: 0, limit: 0 };
+        let warn = |code: &'static str| Finding {
+            severity: Severity::Warning,
+            code,
+            reference: "",
+            verified: false,
+            circuit: Some(c.id),
+            differential: None,
+            value: 0,
+            limit: 0,
+        };
         // A teleswitch or a timer left on a branch with nothing to switch (its last light removed): kept, said here.
-        if c.branches.iter().any(|b| b.device.as_deref().and_then(catalog::device).is_some_and(|d| d.light_only) && !b.has_switchable()) {
+        if c.branches.iter().any(|b| {
+            b.device
+                .as_deref()
+                .and_then(catalog::device)
+                .is_some_and(|d| d.light_only)
+                && !b.has_switchable()
+        }) {
             out.push(warn("device_controls_nothing"));
         }
         if c.cable == "VOB" && !c.in_conduit {
@@ -349,7 +473,11 @@ pub fn check(doc: &Document) -> Vec<Finding> {
         }
         // Table 2.23 E: a double switch switches two circuits separately: something on each of its two outputs.
         let groups: Vec<Group> = c.branches.iter().flat_map(Branch::groups).collect();
-        let double = |g: &Group| g.controls.iter().any(|id| c.items().any(|p| p.id == *id && p.kind == "control_double"));
+        let double = |g: &Group| {
+            g.controls
+                .iter()
+                .any(|id| c.items().any(|p| p.id == *id && p.kind == "control_double"))
+        };
         if groups.iter().any(|g| double(g) && g.out2.is_empty()) {
             out.push(warn("double_switch_one_point"));
         }
@@ -359,38 +487,81 @@ pub fn check(doc: &Document) -> Vec<Finding> {
             out.push(warn("switch_controls_nothing"));
         }
         // A light with no control before it on its branch (3.1.2.2 a asks the switches on the diagram).
-        let mut switched: Vec<Id> = groups.iter().flat_map(|g| g.served().copied().collect::<Vec<_>>()).collect();
+        let mut switched: Vec<Id> = groups
+            .iter()
+            .flat_map(|g| g.served().copied().collect::<Vec<_>>())
+            .collect();
         // A teleswitch or a timer drives the lights of its branch from the board.
-        for b in c.branches.iter().filter(|b| b.device.as_deref().and_then(catalog::device).is_some_and(|d| d.light_only)) {
+        for b in c.branches.iter().filter(|b| {
+            b.device
+                .as_deref()
+                .and_then(catalog::device)
+                .is_some_and(|d| d.light_only)
+        }) {
             switched.extend(b.driven());
         }
-        let bare = c.loads().filter(|p| p.is_light() && !switched.contains(&p.id)).count() as u32;
+        let bare = c
+            .loads()
+            .filter(|p| p.is_light() && !switched.contains(&p.id))
+            .count() as u32;
         if bare > 0 {
-            out.push(Finding { value: bare, ..warn("light_without_switch") });
+            out.push(Finding {
+                value: bare,
+                ..warn("light_without_switch")
+            });
         }
         // Fewer conductors than the circuit's live conductors, plus its protective conductor.
         if let Some(n) = c.conductors {
-            let live = if !c.three_phase { 2 } else if doc.network == Network::Tri230 { 3 } else { 4 };
+            let live = if !c.three_phase {
+                2
+            } else if doc.network == Network::Tri230 {
+                3
+            } else {
+                4
+            };
             let needed = live + u8::from(c.protective);
             if n < needed {
-                out.push(Finding { value: n as u32, limit: needed as u32, ..warn("conductors_inconsistent") });
+                out.push(Finding {
+                    value: n as u32,
+                    limit: needed as u32,
+                    ..warn("conductors_inconsistent")
+                });
             }
         }
         // A breaker of a sub-board stronger than the one feeding the board: no article forbids it, it is most often
         // a typing mistake.
-        let feed = doc.board_of(c).and_then(|b| doc.board(b)).and_then(|b| b.feed).and_then(|f| doc.circuit(f));
+        let feed = doc
+            .board_of(c)
+            .and_then(|b| doc.board(b))
+            .and_then(|b| b.feed)
+            .and_then(|f| doc.circuit(f));
         if let Some(f) = feed.filter(|f| c.breaker_a > f.breaker_a) {
-            out.push(Finding { value: c.breaker_a, limit: f.breaker_a, ..warn("breaker_above_feed") });
+            out.push(Finding {
+                value: c.breaker_a,
+                limit: f.breaker_a,
+                ..warn("breaker_above_feed")
+            });
         }
     }
     // 3.1.2.1 a: what every sheet must state. The VAT number only applies to those who have one: a warning.
     // The address of the installation needs its street, its postcode and its locality; a plot may have no number,
     // and the country goes without saying. One finding, whichever part is missing.
     let m = &doc.meta;
-    let address = if [&m.street, &m.postcode, &m.city].iter().any(|v| v.trim().is_empty()) { "" } else { "set" };
+    let address = if [&m.street, &m.postcode, &m.city]
+        .iter()
+        .any(|v| v.trim().is_empty())
+    {
+        ""
+    } else {
+        "set"
+    };
     for (value, code, severity) in [
         (address, "missing_address", Severity::Error),
-        (m.responsible.as_str(), "missing_responsible", Severity::Error),
+        (
+            m.responsible.as_str(),
+            "missing_responsible",
+            Severity::Error,
+        ),
         (m.quality.as_str(), "missing_quality", Severity::Error),
         (m.number.as_str(), "missing_number", Severity::Error),
         (m.version.as_str(), "missing_version", Severity::Error),
@@ -398,7 +569,16 @@ pub fn check(doc: &Document) -> Vec<Finding> {
         (m.vat.as_str(), "missing_vat", Severity::Warning),
     ] {
         if value.trim().is_empty() {
-            out.push(Finding { severity, code, reference: "3.1.2.1 a", verified: true, circuit: None, differential: None, value: 0, limit: 0 });
+            out.push(Finding {
+                severity,
+                code,
+                reference: "3.1.2.1 a",
+                verified: true,
+                circuit: None,
+                differential: None,
+                value: 0,
+                limit: 0,
+            });
         }
     }
     // 3.1.2.3 a: the position plan shows the board, the sockets, the light points, the switches, the fixed
@@ -406,14 +586,36 @@ pub fn check(doc: &Document) -> Vec<Finding> {
     // some are missing (an existing project keeps working): a warning that counts what is left to place.
     let to_place = plan::remaining(doc);
     if to_place > 0 && doc.circuits.iter().any(|c| !c.is_empty()) {
-        out.push(Finding { severity: Severity::Warning, code: "points_to_place", reference: "3.1.2.3 a", verified: true, circuit: None, differential: None, value: to_place, limit: 0 });
+        out.push(Finding {
+            severity: Severity::Warning,
+            code: "points_to_place",
+            reference: "3.1.2.3 a",
+            verified: true,
+            circuit: None,
+            differential: None,
+            value: to_place,
+            limit: 0,
+        });
     }
     // 5.3.5.2 b: at least two separate lighting circuits "pour les unités d'habitation qui comprennent plus de deux
     // locaux et/ou emplacements". The model does not know the rooms: a warning that recalls the condition. A mixed
     // circuit with a light counts as a lighting circuit; no lighting at all (a charging point alone) says nothing.
-    let lighting = doc.circuits.iter().filter(|c| kinds(c).any(|k| k.light)).count() as u32;
+    let lighting = doc
+        .circuits
+        .iter()
+        .filter(|c| kinds(c).any(|k| k.light))
+        .count() as u32;
     if lighting == 1 {
-        out.push(Finding { severity: Severity::Warning, code: "one_lighting_circuit", reference: "5.3.5.2 b", verified: true, circuit: None, differential: None, value: lighting, limit: 2 });
+        out.push(Finding {
+            severity: Severity::Warning,
+            code: "one_lighting_circuit",
+            reference: "5.3.5.2 b",
+            verified: true,
+            circuit: None,
+            differential: None,
+            value: lighting,
+            limit: 2,
+        });
     }
     out
 }
@@ -425,19 +627,57 @@ mod tests {
     #[test]
     fn points_missing_from_the_plan_are_a_warning_that_counts_them() {
         use crate::command::{apply, Command};
-        let to_place = |d: &Document| check(d).into_iter().find(|f| f.code == "points_to_place").map(|f| (f.severity, f.value, f.reference));
+        let to_place = |d: &Document| {
+            check(d)
+                .into_iter()
+                .find(|f| f.code == "points_to_place")
+                .map(|f| (f.severity, f.value, f.reference))
+        };
         let mut d = Document::new();
         assert_eq!(to_place(&d), None, "nothing drawn yet: nothing to say");
         let child = d.differentials[1].id;
-        apply(&mut d, &Command::AddCircuit { differential: child }).unwrap();
+        apply(
+            &mut d,
+            &Command::AddCircuit {
+                differential: child,
+            },
+        )
+        .unwrap();
         let c = d.circuits[0].id;
-        apply(&mut d, &Command::AddBranch { circuit: c, kind: "socket".into() }).unwrap();
+        apply(
+            &mut d,
+            &Command::AddBranch {
+                circuit: c,
+                kind: "socket".into(),
+            },
+        )
+        .unwrap();
         // The socket and the board.
         assert_eq!(to_place(&d), Some((Severity::Warning, 2, "3.1.2.3 a")));
         let (floor, point) = (d.floors[0].id, d.circuits[0].points()[0].id);
-        apply(&mut d, &Command::Place { floor, what: Placed::Point { point }, x: 100, y: 100, angle: 0 }).unwrap();
+        apply(
+            &mut d,
+            &Command::Place {
+                floor,
+                what: Placed::Point { point },
+                x: 100,
+                y: 100,
+                angle: 0,
+            },
+        )
+        .unwrap();
         let board = d.main_board();
-        apply(&mut d, &Command::Place { floor, what: Placed::Board { board }, x: 300, y: 100, angle: 0 }).unwrap();
+        apply(
+            &mut d,
+            &Command::Place {
+                floor,
+                what: Placed::Board { board },
+                x: 300,
+                y: 100,
+                angle: 0,
+            },
+        )
+        .unwrap();
         assert_eq!(to_place(&d), None);
     }
 
@@ -446,9 +686,21 @@ mod tests {
         let src = include_str!("rules.rs");
         let check = &src[src.find("pub fn check").unwrap()..src.find("#[cfg(test)]").unwrap()];
         for rule in REFERENCE.rules {
-            let code = if rule.code == "title_block" { "missing_address" } else { rule.code };
-            assert!(check.contains(&format!("\"{code}\"")), "{} is not checked", rule.code);
-            assert!(check.contains(&format!("\"{}\"", rule.reference)), "{} cites another article", rule.code);
+            let code = if rule.code == "title_block" {
+                "missing_address"
+            } else {
+                rule.code
+            };
+            assert!(
+                check.contains(&format!("\"{code}\"")),
+                "{} is not checked",
+                rule.code
+            );
+            assert!(
+                check.contains(&format!("\"{}\"", rule.reference)),
+                "{} cites another article",
+                rule.code
+            );
         }
     }
 
@@ -470,72 +722,209 @@ mod tests {
     }
 
     fn found(doc: &Document, code: &str) -> Option<(Severity, u32)> {
-        check(doc).into_iter().find(|f| f.code == code).map(|f| (f.severity, f.value))
+        check(doc)
+            .into_iter()
+            .find(|f| f.code == code)
+            .map(|f| (f.severity, f.value))
     }
 
     #[test]
     fn signalling_is_never_counted_among_the_eight_points() {
-        let signals: Vec<&str> = catalog::KINDS.iter().filter(|k| k.category == "signal").map(|k| k.key).collect();
+        let signals: Vec<&str> = catalog::KINDS
+            .iter()
+            .filter(|k| k.category == "signal")
+            .map(|k| k.key)
+            .collect();
         assert!(signals.len() >= 13);
         for key in signals {
-            assert_eq!(found(&doc(&[&[("socket", 8), (key, 1)]]), "too_many_sockets"), None, "{key}");
+            assert_eq!(
+                found(&doc(&[&[("socket", 8), (key, 1)]]), "too_many_sockets"),
+                None,
+                "{key}"
+            );
         }
-        assert_eq!(found(&doc(&[&[("socket", 8), ("fridge", 1)]]), "too_many_sockets"), Some((Severity::Error, 9)));
+        assert_eq!(
+            found(&doc(&[&[("socket", 8), ("fridge", 1)]]), "too_many_sockets"),
+            Some((Severity::Error, 9))
+        );
     }
 
     #[test]
     fn a_fixed_appliance_counts_as_one_socket() {
         assert_eq!(found(&doc(&[&[("socket", 8)]]), "too_many_sockets"), None);
-        assert_eq!(found(&doc(&[&[("socket", 5), ("hood", 1), ("fridge", 1), ("microwave", 1)]]), "too_many_sockets"), None);
-        assert_eq!(found(&doc(&[&[("socket", 7), ("fridge", 1), ("hood", 1)]]), "too_many_sockets"), Some((Severity::Error, 9)));
-        assert_eq!(found(&doc(&[&[("socket", 8), ("junction_box", 1)]]), "too_many_sockets"), None);
+        assert_eq!(
+            found(
+                &doc(&[&[("socket", 5), ("hood", 1), ("fridge", 1), ("microwave", 1)]]),
+                "too_many_sockets"
+            ),
+            None
+        );
+        assert_eq!(
+            found(
+                &doc(&[&[("socket", 7), ("fridge", 1), ("hood", 1)]]),
+                "too_many_sockets"
+            ),
+            Some((Severity::Error, 9))
+        );
+        assert_eq!(
+            found(
+                &doc(&[&[("socket", 8), ("junction_box", 1)]]),
+                "too_many_sockets"
+            ),
+            None
+        );
         // Without a socket, the circuit is not one of sockets.
-        assert_eq!(found(&doc(&[&[("fridge", 1); 9]]), "too_many_sockets"), None);
+        assert_eq!(
+            found(&doc(&[&[("fridge", 1); 9]]), "too_many_sockets"),
+            None
+        );
     }
 
     #[test]
     fn a_mixed_circuit_with_many_lights_is_a_warning() {
         let mixed = doc(&[&[("socket", 6), ("fridge", 1), ("light", 1), ("light", 3)]]);
-        assert_eq!(found(&mixed, "mixed_too_many_points"), Some((Severity::Warning, 9)));
+        assert_eq!(
+            found(&mixed, "mixed_too_many_points"),
+            Some((Severity::Warning, 9))
+        );
         assert_eq!(found(&mixed, "too_many_sockets"), None);
-        assert_eq!(found(&doc(&[&[("light", 1); 12]]), "mixed_too_many_points"), None);
-        assert_eq!(found(&doc(&[&[("socket", 6), ("light", 1), ("light", 1)]]), "mixed_too_many_points"), None);
+        assert_eq!(
+            found(&doc(&[&[("light", 1); 12]]), "mixed_too_many_points"),
+            None
+        );
+        assert_eq!(
+            found(
+                &doc(&[&[("socket", 6), ("light", 1), ("light", 1)]]),
+                "mixed_too_many_points"
+            ),
+            None
+        );
         // The error, when it applies, is enough.
-        assert_eq!(found(&doc(&[&[("socket", 9), ("light", 1)]]), "mixed_too_many_points"), None);
+        assert_eq!(
+            found(
+                &doc(&[&[("socket", 9), ("light", 1)]]),
+                "mixed_too_many_points"
+            ),
+            None
+        );
     }
 
     #[test]
     fn a_named_machine_is_alone_on_its_circuit() {
-        assert_eq!(found(&doc(&[&[("washing_machine", 1)]]), "dedicated_not_alone"), None);
-        assert_eq!(found(&doc(&[&[("washing_machine", 1), ("socket", 1)]]), "dedicated_not_alone"), Some((Severity::Error, 2)));
-        assert_eq!(found(&doc(&[&[("washing_machine", 2)]]), "dedicated_not_alone"), Some((Severity::Error, 2)));
-        assert_eq!(found(&doc(&[&[("junction_box", 1), ("cooker", 1)]]), "dedicated_not_alone"), None);
+        assert_eq!(
+            found(&doc(&[&[("washing_machine", 1)]]), "dedicated_not_alone"),
+            None
+        );
+        assert_eq!(
+            found(
+                &doc(&[&[("washing_machine", 1), ("socket", 1)]]),
+                "dedicated_not_alone"
+            ),
+            Some((Severity::Error, 2))
+        );
+        assert_eq!(
+            found(&doc(&[&[("washing_machine", 2)]]), "dedicated_not_alone"),
+            Some((Severity::Error, 2))
+        );
+        assert_eq!(
+            found(
+                &doc(&[&[("junction_box", 1), ("cooker", 1)]]),
+                "dedicated_not_alone"
+            ),
+            None
+        );
     }
 
     #[test]
     fn heating_has_circuits_of_its_own() {
-        assert_eq!(found(&doc(&[&[("heater", 1), ("heater", 2), ("heater", 1)]]), "heating_not_dedicated"), None);
-        assert_eq!(found(&doc(&[&[("heater", 1), ("socket", 2)]]), "heating_not_dedicated"), Some((Severity::Error, 1)));
-        assert_eq!(found(&doc(&[&[("heater", 1), ("heat_pump", 1)]]), "heating_not_dedicated"), Some((Severity::Error, 1)));
-        assert_eq!(found(&doc(&[&[("heater", 1), ("junction_box", 1)]]), "heating_not_dedicated"), None);
+        assert_eq!(
+            found(
+                &doc(&[&[("heater", 1), ("heater", 2), ("heater", 1)]]),
+                "heating_not_dedicated"
+            ),
+            None
+        );
+        assert_eq!(
+            found(
+                &doc(&[&[("heater", 1), ("socket", 2)]]),
+                "heating_not_dedicated"
+            ),
+            Some((Severity::Error, 1))
+        );
+        assert_eq!(
+            found(
+                &doc(&[&[("heater", 1), ("heat_pump", 1)]]),
+                "heating_not_dedicated"
+            ),
+            Some((Severity::Error, 1))
+        );
+        assert_eq!(
+            found(
+                &doc(&[&[("heater", 1), ("junction_box", 1)]]),
+                "heating_not_dedicated"
+            ),
+            None
+        );
     }
 
     #[test]
     fn a_possibly_powerful_appliance_sharing_its_circuit_is_a_warning() {
         assert_eq!(found(&doc(&[&[("boiler", 1)]]), "may_need_dedicated"), None);
-        assert_eq!(found(&doc(&[&[("boiler", 1), ("socket", 1)]]), "may_need_dedicated"), Some((Severity::Warning, 2)));
-        assert_eq!(found(&doc(&[&[("motor", 2)]]), "may_need_dedicated"), Some((Severity::Warning, 2)));
-        assert_eq!(found(&doc(&[&[("fridge", 1), ("socket", 4)]]), "may_need_dedicated"), None);
+        assert_eq!(
+            found(
+                &doc(&[&[("boiler", 1), ("socket", 1)]]),
+                "may_need_dedicated"
+            ),
+            Some((Severity::Warning, 2))
+        );
+        assert_eq!(
+            found(&doc(&[&[("motor", 2)]]), "may_need_dedicated"),
+            Some((Severity::Warning, 2))
+        );
+        assert_eq!(
+            found(
+                &doc(&[&[("fridge", 1), ("socket", 4)]]),
+                "may_need_dedicated"
+            ),
+            None
+        );
         // An error already asks to split the circuit.
-        assert_eq!(found(&doc(&[&[("heater", 1), ("boiler", 1)]]), "may_need_dedicated"), None);
-        assert_eq!(found(&doc(&[&[("oven", 1), ("water_heater", 1)]]), "may_need_dedicated"), None);
+        assert_eq!(
+            found(
+                &doc(&[&[("heater", 1), ("boiler", 1)]]),
+                "may_need_dedicated"
+            ),
+            None
+        );
+        assert_eq!(
+            found(
+                &doc(&[&[("oven", 1), ("water_heater", 1)]]),
+                "may_need_dedicated"
+            ),
+            None
+        );
     }
 
     #[test]
     fn a_single_lighting_circuit_is_a_warning() {
-        assert_eq!(found(&doc(&[&[("light", 2), ("socket", 3)]]), "one_lighting_circuit"), Some((Severity::Warning, 1)));
-        assert_eq!(found(&doc(&[&[("light", 2)], &[("socket", 2), ("wall_light", 1)]]), "one_lighting_circuit"), None);
-        assert_eq!(found(&doc(&[&[("charger", 1)]]), "one_lighting_circuit"), None);
+        assert_eq!(
+            found(
+                &doc(&[&[("light", 2), ("socket", 3)]]),
+                "one_lighting_circuit"
+            ),
+            Some((Severity::Warning, 1))
+        );
+        assert_eq!(
+            found(
+                &doc(&[&[("light", 2)], &[("socket", 2), ("wall_light", 1)]]),
+                "one_lighting_circuit"
+            ),
+            None
+        );
+        assert_eq!(
+            found(&doc(&[&[("charger", 1)]]), "one_lighting_circuit"),
+            None
+        );
     }
 
     #[test]
@@ -544,8 +933,17 @@ mod tests {
         for c in CHANGES {
             assert!(iso(c.date) && c.in_force.is_none_or(iso), "{}", c.key);
             assert!(c.kind == "rgie" || c.kind == "unifil", "{}", c.key);
-            assert!(c.rule.is_none_or(|r| REFERENCE.rules.iter().any(|x| x.code == r)), "{}", c.key);
-            assert!(c.kind == "unifil" || !c.url.is_empty(), "{}: an RGIE change cites its source", c.key);
+            assert!(
+                c.rule
+                    .is_none_or(|r| REFERENCE.rules.iter().any(|x| x.code == r)),
+                "{}",
+                c.key
+            );
+            assert!(
+                c.kind == "unifil" || !c.url.is_empty(),
+                "{}: an RGIE change cites its source",
+                c.key
+            );
         }
         assert!(CHANGES.windows(2).all(|w| w[0].date >= w[1].date));
         assert!(REFERENCE.rules.iter().all(|r| iso(r.since)));
@@ -553,7 +951,9 @@ mod tests {
 
     #[test]
     fn every_source_is_an_official_site_the_desktop_may_open() {
-        let official = |url: &str| SOURCE_SITES.iter().any(|s| url.starts_with(s)) && !url.contains(char::is_whitespace);
+        let official = |url: &str| {
+            SOURCE_SITES.iter().any(|s| url.starts_with(s)) && !url.contains(char::is_whitespace)
+        };
         assert!(official(REFERENCE.url));
         assert!(CHANGES.iter().all(|c| c.url.is_empty() || official(c.url)));
         // Printed pages of Livre 1 version 07 that cite rules run from p. 48 (chapter 2.12) to p. 251 (7.22).
@@ -568,11 +968,22 @@ mod tests {
         c.push_alone(Point::new(11, "socket"));
         c.push_alone(Point::new(12, "data_socket"));
         d.circuits.push(c);
-        let earth = |d: &Document| check(d).into_iter().find(|f| f.code == "socket_without_earth").map(|f| (f.severity, f.value, f.reference, f.verified));
+        let earth = |d: &Document| {
+            check(d)
+                .into_iter()
+                .find(|f| f.code == "socket_without_earth")
+                .map(|f| (f.severity, f.value, f.reference, f.verified))
+        };
         assert_eq!(earth(&d), None);
         d.circuits[0].branches[0].items[0].earth = false;
         d.circuits[0].branches[0].items[0].quantity = 3;
         assert_eq!(earth(&d), Some((Severity::Warning, 3, "5.3.5.2 b", true)));
-        assert_eq!(check(&d).iter().filter(|f| f.code == "socket_without_earth").count(), 1);
+        assert_eq!(
+            check(&d)
+                .iter()
+                .filter(|f| f.code == "socket_without_earth")
+                .count(),
+            1
+        );
     }
 }

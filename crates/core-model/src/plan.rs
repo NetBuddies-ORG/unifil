@@ -12,7 +12,10 @@ use serde::Serialize;
 
 use crate::catalog;
 use crate::labels::Labels;
-use crate::model::{Background, WallKind, Document, Floor, Furniture, Id, Opening, OpeningKind, Placed, PlanImage, Room, Stair, StairShape, Wall, Zone, PLAN_MAX_CM};
+use crate::model::{
+    Background, Document, Floor, Furniture, Id, Opening, OpeningKind, Placed, PlanImage, Room,
+    Stair, StairShape, Wall, WallKind, Zone, PLAN_MAX_CM,
+};
 use crate::symbols;
 
 /// Size of a symbol's box on the plan. Symbols are not to scale: they stay readable whatever the dwelling.
@@ -47,10 +50,19 @@ pub const DEFAULT_ZONE_CM: (i32, i32) = (200, 150);
 
 /// The colours a zone may take, light enough for the symbols to stay readable through them, half-transparent.
 /// The key is stored; the colour is the same on the screen and on paper.
-pub const ZONE_COLORS: &[(&str, &str)] = &[("yellow", "#f2d35c"), ("blue", "#7fb0e6"), ("green", "#8fcf94"), ("red", "#ec8f8f"), ("grey", "#b9b9b9")];
+pub const ZONE_COLORS: &[(&str, &str)] = &[
+    ("yellow", "#f2d35c"),
+    ("blue", "#7fb0e6"),
+    ("green", "#8fcf94"),
+    ("red", "#ec8f8f"),
+    ("grey", "#b9b9b9"),
+];
 
 pub fn zone_color(key: &str) -> Option<&'static str> {
-    ZONE_COLORS.iter().find(|(k, _)| *k == key).map(|(_, hex)| *hex)
+    ZONE_COLORS
+        .iter()
+        .find(|(k, _)| *k == key)
+        .map(|(_, hex)| *hex)
 }
 
 /// A side of a picture or of a zone, within bounds.
@@ -62,7 +74,10 @@ pub fn side_ok(cm: i32, bounds: (i32, i32)) -> bool {
 fn corners(x: i32, y: i32, w: i32, h: i32, angle: u16) -> Stroke {
     let at = placed_at(x, y, angle);
     let (hw, hh) = (w as f32 / 2.0, h as f32 / 2.0);
-    [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]].into_iter().map(at).collect()
+    [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]]
+        .into_iter()
+        .map(at)
+        .collect()
 }
 
 /// A picture laid on the level, as drawn: its key (the interface asks for its content once), its corners.
@@ -97,7 +112,17 @@ pub fn image_views(floor: &Floor) -> Vec<ImageView> {
     floor
         .images
         .iter()
-        .map(|i: &PlanImage| ImageView { id: i.id, picture: i.picture.clone(), x: i.x, y: i.y, width_cm: i.width_cm, height_cm: i.height_cm(), angle: i.angle, mirror: i.mirror, corners: corners(i.x, i.y, i.width_cm, i.height_cm(), i.angle) })
+        .map(|i: &PlanImage| ImageView {
+            id: i.id,
+            picture: i.picture.clone(),
+            x: i.x,
+            y: i.y,
+            width_cm: i.width_cm,
+            height_cm: i.height_cm(),
+            angle: i.angle,
+            mirror: i.mirror,
+            corners: corners(i.x, i.y, i.width_cm, i.height_cm(), i.angle),
+        })
         .collect()
 }
 
@@ -105,7 +130,17 @@ pub fn zone_views(floor: &Floor) -> Vec<ZoneView> {
     floor
         .zones
         .iter()
-        .map(|z: &Zone| ZoneView { id: z.id, x: z.x, y: z.y, width_cm: z.width_cm, depth_cm: z.depth_cm, angle: z.angle, color: z.color.clone(), fill: zone_color(&z.color).unwrap_or("#b9b9b9"), corners: corners(z.x, z.y, z.width_cm, z.depth_cm, z.angle) })
+        .map(|z: &Zone| ZoneView {
+            id: z.id,
+            x: z.x,
+            y: z.y,
+            width_cm: z.width_cm,
+            depth_cm: z.depth_cm,
+            angle: z.angle,
+            color: z.color.clone(),
+            fill: zone_color(&z.color).unwrap_or("#b9b9b9"),
+            corners: corners(z.x, z.y, z.width_cm, z.depth_cm, z.angle),
+        })
         .collect()
 }
 
@@ -126,9 +161,15 @@ pub fn default_width(kind: OpeningKind) -> i32 {
 pub fn stair_ok(shape: StairShape, width_cm: i32, length_cm: i32, length2_cm: i32) -> bool {
     let flight = |l: i32| (50..=1_000).contains(&l);
     match shape {
-        StairShape::Straight => (50..=300).contains(&width_cm) && flight(length_cm) && length2_cm == 0,
-        StairShape::Quarter => (50..=300).contains(&width_cm) && flight(length_cm) && flight(length2_cm),
-        StairShape::Spiral => (100..=300).contains(&width_cm) && flight(length_cm) && length2_cm == 0,
+        StairShape::Straight => {
+            (50..=300).contains(&width_cm) && flight(length_cm) && length2_cm == 0
+        }
+        StairShape::Quarter => {
+            (50..=300).contains(&width_cm) && flight(length_cm) && flight(length2_cm)
+        }
+        StairShape::Spiral => {
+            (100..=300).contains(&width_cm) && flight(length_cm) && length2_cm == 0
+        }
     }
 }
 
@@ -141,18 +182,54 @@ pub struct FurnitureKind {
 }
 
 pub const FURNITURE: &[FurnitureKind] = &[
-    FurnitureKind { key: "bed_single", size: (90, 200) },
-    FurnitureKind { key: "bed_double", size: (160, 200) },
-    FurnitureKind { key: "sofa", size: (200, 90) },
-    FurnitureKind { key: "table", size: (160, 150) },
-    FurnitureKind { key: "wardrobe", size: (120, 60) },
-    FurnitureKind { key: "kitchen_unit", size: (240, 60) },
-    FurnitureKind { key: "sink", size: (120, 60) },
-    FurnitureKind { key: "bathtub", size: (170, 75) },
-    FurnitureKind { key: "shower", size: (90, 90) },
-    FurnitureKind { key: "wc", size: (40, 65) },
-    FurnitureKind { key: "washbasin", size: (60, 45) },
-    FurnitureKind { key: "car", size: (180, 450) },
+    FurnitureKind {
+        key: "bed_single",
+        size: (90, 200),
+    },
+    FurnitureKind {
+        key: "bed_double",
+        size: (160, 200),
+    },
+    FurnitureKind {
+        key: "sofa",
+        size: (200, 90),
+    },
+    FurnitureKind {
+        key: "table",
+        size: (160, 150),
+    },
+    FurnitureKind {
+        key: "wardrobe",
+        size: (120, 60),
+    },
+    FurnitureKind {
+        key: "kitchen_unit",
+        size: (240, 60),
+    },
+    FurnitureKind {
+        key: "sink",
+        size: (120, 60),
+    },
+    FurnitureKind {
+        key: "bathtub",
+        size: (170, 75),
+    },
+    FurnitureKind {
+        key: "shower",
+        size: (90, 90),
+    },
+    FurnitureKind {
+        key: "wc",
+        size: (40, 65),
+    },
+    FurnitureKind {
+        key: "washbasin",
+        size: (60, 45),
+    },
+    FurnitureKind {
+        key: "car",
+        size: (180, 450),
+    },
 ];
 
 pub fn furniture_kind(key: &str) -> Option<&'static FurnitureKind> {
@@ -176,9 +253,13 @@ pub fn background_ok(b: &Background) -> bool {
 
 /// The four corners of the picture of a level, on the plan.
 pub fn background_corners(b: &Background) -> [[f64; 2]; 4] {
-    let (w, h) = (b.width_px as f64 * b.scale / 2.0, b.height_px as f64 * b.scale / 2.0);
+    let (w, h) = (
+        b.width_px as f64 * b.scale / 2.0,
+        b.height_px as f64 * b.scale / 2.0,
+    );
     let (sin, cos) = b.angle.to_radians().sin_cos();
-    [[-w, -h], [w, -h], [w, h], [-w, h]].map(|[x, y]| [b.x + x * cos - y * sin, b.y + x * sin + y * cos])
+    [[-w, -h], [w, -h], [w, h], [-w, h]]
+        .map(|[x, y]| [b.x + x * cos - y * sin, b.y + x * sin + y * cos])
 }
 
 pub fn furniture_size_ok(width_cm: i32, depth_cm: i32) -> bool {
@@ -191,9 +272,19 @@ pub fn furniture_size_ok(width_cm: i32, depth_cm: i32) -> bool {
 /// every command, so that it is undone with the command that caused it.
 pub fn tidy(doc: &mut Document) {
     for f in doc.floors.iter_mut().filter(|f| !f.openings.is_empty()) {
-        let lengths: HashMap<Id, i32> = f.walls.iter().map(|w| (w.id, length_cm(w.x1, w.y1, w.x2, w.y2) as i32)).collect();
+        let lengths: HashMap<Id, i32> = f
+            .walls
+            .iter()
+            .map(|w| (w.id, length_cm(w.x1, w.y1, w.x2, w.y2) as i32))
+            .collect();
         f.openings.retain_mut(|o| {
-            let Some(length) = lengths.get(&o.wall).copied().filter(|l| *l >= MIN_OPENING_CM) else { return false };
+            let Some(length) = lengths
+                .get(&o.wall)
+                .copied()
+                .filter(|l| *l >= MIN_OPENING_CM)
+            else {
+                return false;
+            };
             o.width_cm = o.width_cm.min(length);
             o.at = o.at.clamp(0, length - o.width_cm);
             true
@@ -238,7 +329,12 @@ pub fn kind_mount(kind: &str) -> Option<Mount> {
     Some(Mount { turn, offset_cm })
 }
 /// Area shown while the plan is empty, in the middle of the space: the dwelling can then grow on every side.
-const EMPTY: Bounds = Bounds { x: 4_400, y: 4_600, w: 1_200, h: 800 };
+const EMPTY: Bounds = Bounds {
+    x: 4_400,
+    y: 4_600,
+    w: 1_200,
+    h: 800,
+};
 /// Margin kept around a drawn plan.
 const MARGIN: i32 = 100;
 
@@ -255,15 +351,34 @@ pub fn length_cm(x1: i32, y1: i32, x2: i32, y2: i32) -> u32 {
 pub fn wanted(doc: &Document, what: Placed) -> u32 {
     match what {
         Placed::Board { board } => u32::from(doc.board(board).is_some()),
-        Placed::Point { point } => doc.point(point).filter(|p| catalog::kind(&p.kind).is_some()).map_or(0, |p| if p.is_control() { catalog::control_symbols(&p.kind) } else { p.quantity }),
-        Placed::Intermediate { point } => doc.point(point).filter(|p| p.kind == "control_two_way").map_or(0, |p| p.intermediates as u32),
-        Placed::Button { branch } => doc.branch(branch).filter(|b| b.has_buttons()).map_or(0, |b| b.buttons as u32),
+        Placed::Point { point } => doc
+            .point(point)
+            .filter(|p| catalog::kind(&p.kind).is_some())
+            .map_or(0, |p| {
+                if p.is_control() {
+                    catalog::control_symbols(&p.kind)
+                } else {
+                    p.quantity
+                }
+            }),
+        Placed::Intermediate { point } => doc
+            .point(point)
+            .filter(|p| p.kind == "control_two_way")
+            .map_or(0, |p| p.intermediates as u32),
+        Placed::Button { branch } => doc
+            .branch(branch)
+            .filter(|b| b.has_buttons())
+            .map_or(0, |b| b.buttons as u32),
     }
 }
 
 /// How many symbols of `what` are on the plan, all levels together.
 pub fn placed(doc: &Document, what: Placed) -> u32 {
-    doc.floors.iter().flat_map(|f| f.placements.iter()).filter(|p| p.what == what).count() as u32
+    doc.floors
+        .iter()
+        .flat_map(|f| f.placements.iter())
+        .filter(|p| p.what == what)
+        .count() as u32
 }
 
 /// Removes the placements that have nothing left to show: their point is gone, its quantity went down, its
@@ -298,24 +413,58 @@ pub fn valid(doc: &Document) -> bool {
         f.name.chars().count() <= 60
             && f.walls.len() <= MAX_WALLS
             && f.rooms.len() <= MAX_ROOMS
-            && f.walls.iter().all(|w| in_plan(w.x1, w.y1) && in_plan(w.x2, w.y2) && length_cm(w.x1, w.y1, w.x2, w.y2) >= MIN_WALL_CM as u32)
-            && f.rooms.iter().all(|r| in_plan(r.x, r.y) && !r.name.is_empty() && r.name.chars().count() <= 60)
-            && f.placements.iter().all(|p| in_plan(p.x, p.y) && p.angle < 360)
+            && f.walls.iter().all(|w| {
+                in_plan(w.x1, w.y1)
+                    && in_plan(w.x2, w.y2)
+                    && length_cm(w.x1, w.y1, w.x2, w.y2) >= MIN_WALL_CM as u32
+            })
+            && f.rooms
+                .iter()
+                .all(|r| in_plan(r.x, r.y) && !r.name.is_empty() && r.name.chars().count() <= 60)
+            && f.placements
+                .iter()
+                .all(|p| in_plan(p.x, p.y) && p.angle < 360)
             && f.openings.len() <= MAX_OPENINGS
             && f.stairs.len() <= MAX_STAIRS
             && f.openings.iter().all(|o| {
                 f.walls.iter().find(|w| w.id == o.wall).is_some_and(|w| {
-                    o.flip < 4 && (MIN_OPENING_CM..=MAX_OPENING_CM).contains(&o.width_cm) && o.at >= 0 && o.at <= length_cm(w.x1, w.y1, w.x2, w.y2) as i32 - o.width_cm
+                    o.flip < 4
+                        && (MIN_OPENING_CM..=MAX_OPENING_CM).contains(&o.width_cm)
+                        && o.at >= 0
+                        && o.at <= length_cm(w.x1, w.y1, w.x2, w.y2) as i32 - o.width_cm
                 })
             })
-            && f.stairs.iter().all(|s| in_plan(s.x, s.y) && stair_ok(s.shape, s.width_cm, s.length_cm, s.length2_cm) && s.angle < 360)
+            && f.stairs.iter().all(|s| {
+                in_plan(s.x, s.y)
+                    && stair_ok(s.shape, s.width_cm, s.length_cm, s.length2_cm)
+                    && s.angle < 360
+            })
             && f.furniture.len() <= MAX_FURNITURE
-            && f.furniture.iter().all(|m| in_plan(m.x, m.y) && furniture_kind(&m.kind).is_some() && furniture_size_ok(m.width_cm, m.depth_cm) && m.angle < 360)
+            && f.furniture.iter().all(|m| {
+                in_plan(m.x, m.y)
+                    && furniture_kind(&m.kind).is_some()
+                    && furniture_size_ok(m.width_cm, m.depth_cm)
+                    && m.angle < 360
+            })
             && f.background.as_ref().is_none_or(background_ok)
             && f.images.len() <= MAX_IMAGES
-            && f.images.iter().all(|i| in_plan(i.x, i.y) && crate::picture::is_key(&i.picture) && side_ok(i.width_cm, IMAGE_CM) && i.angle < 360 && i.width_px > 0 && i.height_px > 0 && side_ok(i.height_cm(), IMAGE_CM))
+            && f.images.iter().all(|i| {
+                in_plan(i.x, i.y)
+                    && crate::picture::is_key(&i.picture)
+                    && side_ok(i.width_cm, IMAGE_CM)
+                    && i.angle < 360
+                    && i.width_px > 0
+                    && i.height_px > 0
+                    && side_ok(i.height_cm(), IMAGE_CM)
+            })
             && f.zones.len() <= MAX_ZONES
-            && f.zones.iter().all(|z| in_plan(z.x, z.y) && side_ok(z.width_cm, ZONE_CM) && side_ok(z.depth_cm, ZONE_CM) && z.angle < 360 && zone_color(&z.color).is_some())
+            && f.zones.iter().all(|z| {
+                in_plan(z.x, z.y)
+                    && side_ok(z.width_cm, ZONE_CM)
+                    && side_ok(z.depth_cm, ZONE_CM)
+                    && z.angle < 360
+                    && zone_color(&z.color).is_some()
+            })
             && f.openings.iter().all(|o| match o.kind {
                 OpeningKind::Door => true,
                 OpeningKind::Garage => o.flip & 1 == 0,
@@ -374,10 +523,21 @@ pub struct ItemView {
 /// The label of a free symbol sits at its lower right; the label of a symbol that hangs on a wall sits on the
 /// side opposite to its wall side, so that it is never written on the wall.
 fn label_place(mount: Option<Mount>, angle: u16) -> ([f32; 2], &'static str) {
-    let Some(m) = mount else { return ([0.45, 0.4], "start") };
+    let Some(m) = mount else {
+        return ([0.45, 0.4], "start");
+    };
     let a = (((angle + 360 - m.turn % 360) % 360) as f32).to_radians();
     let (dx, dy) = (-a.sin(), a.cos());
-    ([dx * 0.6, dy * 0.8], if dx > 0.3 { "start" } else if dx < -0.3 { "end" } else { "middle" })
+    (
+        [dx * 0.6, dy * 0.8],
+        if dx > 0.3 {
+            "start"
+        } else if dx < -0.3 {
+            "end"
+        } else {
+            "middle"
+        },
+    )
 }
 
 /// A line of the drawing, point by point, in centimetres.
@@ -445,7 +605,12 @@ pub struct FurnitureChoice {
 /// Short dashes from `a` to `b`, for what is drawn but not built (a garage door lifted under the ceiling).
 fn dashed(a: [f32; 2], b: [f32; 2], out: &mut Vec<Stroke>) {
     let len = (b[0] - a[0]).hypot(b[1] - a[1]);
-    let at = |t: f32| [a[0] + (b[0] - a[0]) * t / len.max(0.001), a[1] + (b[1] - a[1]) * t / len.max(0.001)];
+    let at = |t: f32| {
+        [
+            a[0] + (b[0] - a[0]) * t / len.max(0.001),
+            a[1] + (b[1] - a[1]) * t / len.max(0.001),
+        ]
+    };
     let mut t = 0.0;
     while t < len {
         out.push(vec![at(t), at((t + 15.0).min(len))]);
@@ -463,20 +628,36 @@ fn rect(x0: f32, y0: f32, x1: f32, y1: f32) -> Stroke {
 }
 
 fn ellipse(cx: f32, cy: f32, rx: f32, ry: f32) -> Stroke {
-    closed((0..24).map(|i| {
-        let a = i as f32 / 24.0 * std::f32::consts::TAU;
-        [cx + rx * a.cos(), cy + ry * a.sin()]
-    }).collect())
+    closed(
+        (0..24)
+            .map(|i| {
+                let a = i as f32 / 24.0 * std::f32::consts::TAU;
+                [cx + rx * a.cos(), cy + ry * a.sin()]
+            })
+            .collect(),
+    )
 }
 
 /// A rectangle with rounded corners of radius `r`.
 fn rounded(x0: f32, y0: f32, x1: f32, y1: f32, r: f32) -> Stroke {
     let r = r.min((x1 - x0) / 2.0).min((y1 - y0) / 2.0).max(0.0);
-    let corners = [(x1 - r, y0 + r, -90.0), (x1 - r, y1 - r, 0.0), (x0 + r, y1 - r, 90.0), (x0 + r, y0 + r, 180.0)];
-    closed(corners.iter().flat_map(|&(cx, cy, from): &(f32, f32, f32)| (0..=4).map(move |i| {
-        let a = (from + i as f32 * 22.5).to_radians();
-        [cx + r * a.cos(), cy + r * a.sin()]
-    })).collect())
+    let corners = [
+        (x1 - r, y0 + r, -90.0),
+        (x1 - r, y1 - r, 0.0),
+        (x0 + r, y1 - r, 90.0),
+        (x0 + r, y0 + r, 180.0),
+    ];
+    closed(
+        corners
+            .iter()
+            .flat_map(|&(cx, cy, from): &(f32, f32, f32)| {
+                (0..=4).map(move |i| {
+                    let a = (from + i as f32 * 22.5).to_radians();
+                    [cx + r * a.cos(), cy + r * a.sin()]
+                })
+            })
+            .collect(),
+    )
 }
 
 /// The lines of a piece of furniture `w` wide and `d` deep, around its centre, its back towards the top.
@@ -498,7 +679,13 @@ fn furniture_lines(key: &str, w: f32, d: f32) -> Vec<Stroke> {
         }
         "sofa" => {
             let (back, arm) = ((d * 0.28).min(25.0), (w * 0.12).min(20.0));
-            vec![outline, vec![[-hw + arm, -hd + back], [hw - arm, -hd + back]], vec![[-hw + arm, -hd + back], [-hw + arm, hd]], vec![[hw - arm, -hd + back], [hw - arm, hd]], vec![[0.0, -hd + back], [0.0, hd]]]
+            vec![
+                outline,
+                vec![[-hw + arm, -hd + back], [hw - arm, -hd + back]],
+                vec![[-hw + arm, -hd + back], [-hw + arm, hd]],
+                vec![[hw - arm, -hd + back], [hw - arm, hd]],
+                vec![[0.0, -hd + back], [0.0, hd]],
+            ]
         }
         "table" => {
             // The top, and a chair on each side of it, every 60 cm.
@@ -513,7 +700,11 @@ fn furniture_lines(key: &str, w: f32, d: f32) -> Vec<Stroke> {
             out
         }
         // The usual mark of a cupboard: its diagonals.
-        "wardrobe" => vec![outline, vec![[-hw, -hd], [hw, hd]], vec![[hw, -hd], [-hw, hd]]],
+        "wardrobe" => vec![
+            outline,
+            vec![[-hw, -hd], [hw, hd]],
+            vec![[hw, -hd], [-hw, hd]],
+        ],
         "kitchen_unit" => {
             let mut out = vec![outline, vec![[-hw, hd - 5.0], [hw, hd - 5.0]]];
             let mut x = -hw + 60.0;
@@ -533,11 +724,29 @@ fn furniture_lines(key: &str, w: f32, d: f32) -> Vec<Stroke> {
             }
             out
         }
-        "bathtub" => vec![outline, rounded(-hw + 7.0, -hd + 7.0, hw - 7.0, hd - 7.0, (hd - 7.0).min(25.0)), ellipse(-hw + 22.0, 0.0, 3.0, 3.0)],
-        "shower" => vec![outline, vec![[-hw, -hd], [hw, hd]], vec![[hw, -hd], [-hw, hd]], ellipse(0.0, 0.0, 4.0, 4.0)],
+        "bathtub" => vec![
+            outline,
+            rounded(
+                -hw + 7.0,
+                -hd + 7.0,
+                hw - 7.0,
+                hd - 7.0,
+                (hd - 7.0).min(25.0),
+            ),
+            ellipse(-hw + 22.0, 0.0, 3.0, 3.0),
+        ],
+        "shower" => vec![
+            outline,
+            vec![[-hw, -hd], [hw, hd]],
+            vec![[hw, -hd], [-hw, hd]],
+            ellipse(0.0, 0.0, 4.0, 4.0),
+        ],
         "wc" => {
             let tank = (d * 0.28).min(20.0);
-            vec![rect(-hw, -hd, hw, -hd + tank), ellipse(0.0, (tank + 2.0) / 2.0, hw - 2.0, hd - tank / 2.0 - 3.0)]
+            vec![
+                rect(-hw, -hd, hw, -hd + tank),
+                ellipse(0.0, (tank + 2.0) / 2.0, hw - 2.0, hd - tank / 2.0 - 3.0),
+            ]
         }
         "washbasin" => vec![outline, ellipse(0.0, 3.0, hw - 7.0, hd - 9.0)],
         "car" => vec![
@@ -554,15 +763,36 @@ fn furniture_lines(key: &str, w: f32, d: f32) -> Vec<Stroke> {
 /// Turns `angle` degrees clockwise around the origin, then moves to (`x`, `y`).
 fn placed_at(x: i32, y: i32, angle: u16) -> impl Fn([f32; 2]) -> [f32; 2] {
     let (sin, cos) = (angle as f32).to_radians().sin_cos();
-    move |[px, py]| [x as f32 + px * cos - py * sin, y as f32 + px * sin + py * cos]
+    move |[px, py]| {
+        [
+            x as f32 + px * cos - py * sin,
+            y as f32 + px * sin + py * cos,
+        ]
+    }
 }
 
 fn furniture_view(m: &Furniture) -> FurnitureView {
     let at = placed_at(m.x, m.y, m.angle);
     let (hw, hd) = (m.width_cm as f32 / 2.0, m.depth_cm as f32 / 2.0);
-    let outline = [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]].into_iter().map(&at).collect();
-    let lines = furniture_lines(&m.kind, m.width_cm as f32, m.depth_cm as f32).into_iter().map(|l| l.into_iter().map(&at).collect()).collect();
-    FurnitureView { id: m.id, kind: m.kind.clone(), x: m.x, y: m.y, width_cm: m.width_cm, depth_cm: m.depth_cm, angle: m.angle, outline, lines }
+    let outline = [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]]
+        .into_iter()
+        .map(&at)
+        .collect();
+    let lines = furniture_lines(&m.kind, m.width_cm as f32, m.depth_cm as f32)
+        .into_iter()
+        .map(|l| l.into_iter().map(&at).collect())
+        .collect();
+    FurnitureView {
+        id: m.id,
+        kind: m.kind.clone(),
+        x: m.x,
+        y: m.y,
+        width_cm: m.width_cm,
+        depth_cm: m.depth_cm,
+        angle: m.angle,
+        outline,
+        lines,
+    }
 }
 
 pub fn furniture_views(floor: &Floor) -> Vec<FurnitureView> {
@@ -576,8 +806,20 @@ pub fn furniture_choices() -> Vec<FurnitureChoice> {
         .map(|k| {
             let (w, d) = (k.size.0 as f32, k.size.1 as f32);
             let scale = 34.0 / w.max(d);
-            let icon = furniture_lines(k.key, w, d).into_iter().map(|l| l.into_iter().map(|[x, y]| [20.0 + x * scale, 20.0 + y * scale]).collect()).collect();
-            FurnitureChoice { key: k.key, width_cm: k.size.0, depth_cm: k.size.1, icon }
+            let icon = furniture_lines(k.key, w, d)
+                .into_iter()
+                .map(|l| {
+                    l.into_iter()
+                        .map(|[x, y]| [20.0 + x * scale, 20.0 + y * scale])
+                        .collect()
+                })
+                .collect();
+            FurnitureChoice {
+                key: k.key,
+                width_cm: k.size.0,
+                depth_cm: k.size.1,
+                icon,
+            }
         })
         .collect()
 }
@@ -589,13 +831,23 @@ fn opening_view(w: &Wall, o: &Opening) -> OpeningView {
     // Along the wall, and across it (to the right of its drawing direction).
     let (ux, uy) = (dx / len, dy / len);
     let (nx, ny) = (-uy, ux);
-    let (at, width, half) = (o.at as f32, o.width_cm as f32, w.kind.thickness_cm() as f32 / 2.0);
-    let pt = |along: f32, across: f32| [ax + ux * along + nx * across, ay + uy * along + ny * across];
+    let (at, width, half) = (
+        o.at as f32,
+        o.width_cm as f32,
+        w.kind.thickness_cm() as f32 / 2.0,
+    );
+    let pt =
+        |along: f32, across: f32| [ax + ux * along + nx * across, ay + uy * along + ny * across];
     // The two jambs close the wall on each side of the opening.
-    let mut lines = vec![vec![pt(at, -half), pt(at, half)], vec![pt(at + width, -half), pt(at + width, half)]];
+    let mut lines = vec![
+        vec![pt(at, -half), pt(at, half)],
+        vec![pt(at + width, -half), pt(at + width, half)],
+    ];
     match o.kind {
         // The two faces of the wall and the glass between them.
-        OpeningKind::Window => lines.extend([-half, 0.0, half].map(|a| vec![pt(at, a), pt(at + width, a)])),
+        OpeningKind::Window => {
+            lines.extend([-half, 0.0, half].map(|a| vec![pt(at, a), pt(at + width, a)]))
+        }
         // The closed door in the wall, and, dashed on the garage side, the door lifted under the ceiling: it
         // takes no room on the floor, but the space under it is not a place for a socket.
         OpeningKind::Garage => {
@@ -609,24 +861,49 @@ fn opening_view(w: &Wall, o: &Opening) -> OpeningView {
         }
         // The leaf, open at a right angle, and the quarter circle it sweeps.
         OpeningKind::Door => {
-            let (hinge, dir) = if o.flip & 1 == 0 { (at, 1.0) } else { (at + width, -1.0) };
+            let (hinge, dir) = if o.flip & 1 == 0 {
+                (at, 1.0)
+            } else {
+                (at + width, -1.0)
+            };
             let side = if o.flip & 2 == 0 { 1.0 } else { -1.0 };
             lines.push(vec![pt(hinge, 0.0), pt(hinge, side * width)]);
-            lines.push((0..=12).map(|i| {
-                let a = i as f32 / 12.0 * std::f32::consts::FRAC_PI_2;
-                pt(hinge + dir * width * a.sin(), side * width * a.cos())
-            }).collect());
+            lines.push(
+                (0..=12)
+                    .map(|i| {
+                        let a = i as f32 / 12.0 * std::f32::consts::FRAC_PI_2;
+                        pt(hinge + dir * width * a.sin(), side * width * a.cos())
+                    })
+                    .collect(),
+            );
         }
     }
     let ([x1, y1], [x2, y2]) = (pt(at, 0.0), pt(at + width, 0.0));
-    OpeningView { id: o.id, wall: o.wall, kind: o.kind, at: o.at, width_cm: o.width_cm, x1, y1, x2, y2, wall_cm: w.kind.thickness_cm(), lines }
+    OpeningView {
+        id: o.id,
+        wall: o.wall,
+        kind: o.kind,
+        at: o.at,
+        width_cm: o.width_cm,
+        x1,
+        y1,
+        x2,
+        y2,
+        wall_cm: w.kind.thickness_cm(),
+        lines,
+    }
 }
 
 fn stair_view(s: &Stair) -> StairView {
     let at = placed_at(s.x, s.y, s.angle);
     let (outline, lines) = match s.shape {
         StairShape::Straight => straight_stair(s.width_cm as f32, s.length_cm as f32),
-        StairShape::Quarter => quarter_stair(s.width_cm as f32, s.length_cm as f32, s.length2_cm as f32, s.mirror),
+        StairShape::Quarter => quarter_stair(
+            s.width_cm as f32,
+            s.length_cm as f32,
+            s.length2_cm as f32,
+            s.mirror,
+        ),
         StairShape::Spiral => spiral_stair(s.width_cm as f32, s.mirror),
     };
     StairView {
@@ -640,14 +917,27 @@ fn stair_view(s: &Stair) -> StairView {
         length2_cm: s.length2_cm,
         mirror: s.mirror,
         outline: outline.into_iter().map(&at).collect(),
-        lines: lines.into_iter().map(|l| l.into_iter().map(&at).collect()).collect(),
+        lines: lines
+            .into_iter()
+            .map(|l| l.into_iter().map(&at).collect())
+            .collect(),
     }
 }
 
 /// An arrow head at `tip`, coming from direction (`dx`, `dy`).
 fn head(tip: [f32; 2], dx: f32, dy: f32, size: f32) -> Stroke {
     let (nx, ny) = (-dy, dx);
-    vec![[tip[0] - dx * size + nx * size, tip[1] - dy * size + ny * size], tip, [tip[0] - dx * size - nx * size, tip[1] - dy * size - ny * size]]
+    vec![
+        [
+            tip[0] - dx * size + nx * size,
+            tip[1] - dy * size + ny * size,
+        ],
+        tip,
+        [
+            tip[0] - dx * size - nx * size,
+            tip[1] - dy * size - ny * size,
+        ],
+    ]
 }
 
 /// A straight flight `w` wide and `l` long around its centre, going up towards the top.
@@ -657,7 +947,9 @@ fn straight_stair(w: f32, l: f32) -> (Stroke, Vec<Stroke>) {
     let mut lines = vec![closed(outline.clone())];
     let steps = (l / STEP_CM).round().max(2.0);
     let step = l / steps;
-    lines.extend((1..steps as i32).map(|i| vec![[-hw, -hl + step * i as f32], [hw, -hl + step * i as f32]]));
+    lines.extend(
+        (1..steps as i32).map(|i| vec![[-hw, -hl + step * i as f32], [hw, -hl + step * i as f32]]),
+    );
     // The arrow goes up the stairs, from the middle of the first step to the middle of the last one.
     let top = -hl + step / 2.0;
     lines.push(vec![[0.0, hl - step / 2.0], [0.0, top]]);
@@ -672,14 +964,25 @@ fn quarter_stair(w: f32, l1: f32, l2: f32, mirror: bool) -> (Stroke, Vec<Stroke>
     let sx = if mirror { -1.0 } else { 1.0 };
     // Built with the landing at the top left, then centred and mirrored.
     let p = |x: f32, y: f32| [sx * (x - cw / 2.0), y - ch / 2.0];
-    let outline = vec![p(0.0, 0.0), p(cw, 0.0), p(cw, w), p(w, w), p(w, ch), p(0.0, ch)];
+    let outline = vec![
+        p(0.0, 0.0),
+        p(cw, 0.0),
+        p(cw, w),
+        p(w, w),
+        p(w, ch),
+        p(0.0, ch),
+    ];
     let mut lines = vec![closed(outline.clone())];
     let steps1 = (l1 / STEP_CM).round().max(2.0);
     let step1 = l1 / steps1;
-    lines.extend((0..steps1 as i32).map(|i| vec![p(0.0, w + step1 * i as f32), p(w, w + step1 * i as f32)]));
+    lines.extend(
+        (0..steps1 as i32).map(|i| vec![p(0.0, w + step1 * i as f32), p(w, w + step1 * i as f32)]),
+    );
     let steps2 = (l2 / STEP_CM).round().max(2.0);
     let step2 = l2 / steps2;
-    lines.extend((0..steps2 as i32).map(|i| vec![p(w + step2 * i as f32, 0.0), p(w + step2 * i as f32, w)]));
+    lines.extend(
+        (0..steps2 as i32).map(|i| vec![p(w + step2 * i as f32, 0.0), p(w + step2 * i as f32, w)]),
+    );
     // Up the first flight, across the landing, along the second one.
     let end = p(cw - step2 / 2.0, w / 2.0);
     lines.push(vec![p(w / 2.0, ch - step1 / 2.0), p(w / 2.0, w / 2.0), end]);
@@ -705,16 +1008,33 @@ fn spiral_stair(d: f32, mirror: bool) -> (Stroke, Vec<Stroke>) {
     }));
     // The arrow follows the middle of the steps.
     let mid = (r + post) / 2.0;
-    let arc: Stroke = (0..=24).map(|i| at(mid, 12.0 + i as f32 * 276.0 / 24.0)).collect();
+    let arc: Stroke = (0..=24)
+        .map(|i| at(mid, 12.0 + i as f32 * 276.0 / 24.0))
+        .collect();
     let (tip, before) = (arc[arc.len() - 1], arc[arc.len() - 2]);
     let len = (tip[0] - before[0]).hypot(tip[1] - before[1]).max(0.001);
-    lines.push(head(tip, (tip[0] - before[0]) / len, (tip[1] - before[1]) / len, (r / 6.0).min(15.0)));
+    lines.push(head(
+        tip,
+        (tip[0] - before[0]) / len,
+        (tip[1] - before[1]) / len,
+        (r / 6.0).min(15.0),
+    ));
     lines.push(arc);
     (outline, lines)
 }
 
 pub fn opening_views(floor: &Floor) -> Vec<OpeningView> {
-    floor.openings.iter().filter_map(|o| floor.walls.iter().find(|w| w.id == o.wall).map(|w| opening_view(w, o))).collect()
+    floor
+        .openings
+        .iter()
+        .filter_map(|o| {
+            floor
+                .walls
+                .iter()
+                .find(|w| w.id == o.wall)
+                .map(|w| opening_view(w, o))
+        })
+        .collect()
 }
 
 pub fn stair_views(floor: &Floor) -> Vec<StairView> {
@@ -783,13 +1103,20 @@ fn drawing(doc: &Document, what: Placed) -> (String, String) {
     match what {
         Placed::Board { .. } => (String::from("board"), String::from("plan.board")),
         Placed::Point { point } => match doc.point(point) {
-            Some(p) => {
-                (symbols::name(&p.kind, false, p.per_box, &symbols::opts_of(p)), format!("kind.{}", p.kind))
-            }
+            Some(p) => (
+                symbols::name(&p.kind, false, p.per_box, &symbols::opts_of(p)),
+                format!("kind.{}", p.kind),
+            ),
             None => (String::from("appliance"), String::from("kind.appliance")),
         },
-        Placed::Intermediate { .. } => (String::from("control_intermediate"), String::from("kind.control_intermediate")),
-        Placed::Button { .. } => (String::from("control_pushbutton"), String::from("kind.control_pushbutton")),
+        Placed::Intermediate { .. } => (
+            String::from("control_intermediate"),
+            String::from("kind.control_intermediate"),
+        ),
+        Placed::Button { .. } => (
+            String::from("control_pushbutton"),
+            String::from("kind.control_pushbutton"),
+        ),
     }
 }
 
@@ -811,15 +1138,25 @@ fn note(doc: &Document, what: Placed) -> String {
 fn label(labels: &Labels, what: Placed) -> String {
     match what {
         Placed::Board { board } => labels.boards.get(&board).cloned().unwrap_or_default(),
-        Placed::Point { point } | Placed::Intermediate { point } => labels.points.get(&point).cloned().unwrap_or_default(),
+        Placed::Point { point } | Placed::Intermediate { point } => {
+            labels.points.get(&point).cloned().unwrap_or_default()
+        }
         Placed::Button { branch } => labels.branches.get(&branch).cloned().unwrap_or_default(),
     }
 }
 
 /// Everything the installation puts on the plan, in the order of the single-line diagram, the boards first.
 pub fn everything(doc: &Document) -> Vec<Placed> {
-    let mut out: Vec<Placed> = doc.ordered_boards().iter().map(|b| Placed::Board { board: b.id }).collect();
-    for b in doc.ordered_circuits().into_iter().flat_map(|c| c.branches.iter()) {
+    let mut out: Vec<Placed> = doc
+        .ordered_boards()
+        .iter()
+        .map(|b| Placed::Board { board: b.id })
+        .collect();
+    for b in doc
+        .ordered_circuits()
+        .into_iter()
+        .flat_map(|c| c.branches.iter())
+    {
         // The push-buttons of its teleswitch first: the teleswitch heads the branch.
         if wanted(doc, Placed::Button { branch: b.id }) > 0 {
             out.push(Placed::Button { branch: b.id });
@@ -836,7 +1173,10 @@ pub fn everything(doc: &Document) -> Vec<Placed> {
 
 /// Symbols still to place in the whole document.
 pub fn remaining(doc: &Document) -> u32 {
-    everything(doc).into_iter().map(|w| wanted(doc, w).saturating_sub(placed(doc, w))).sum()
+    everything(doc)
+        .into_iter()
+        .map(|w| wanted(doc, w).saturating_sub(placed(doc, w)))
+        .sum()
 }
 
 pub fn bounds(floor: &Floor) -> Bounds {
@@ -846,21 +1186,60 @@ pub fn bounds(floor: &Floor) -> Bounds {
 /// What the drawing occupies with `margin` centimetres around it; a default area while the plan is empty.
 pub fn bounds_with(floor: &Floor, margin: i32) -> Bounds {
     let half = SYMBOL_CM / 2;
-    let xs = floor.walls.iter().flat_map(|w| [w.x1, w.x2]).chain(floor.rooms.iter().map(|r| r.x)).chain(floor.placements.iter().flat_map(|p| [p.x - half, p.x + half]));
-    let ys = floor.walls.iter().flat_map(|w| [w.y1, w.y2]).chain(floor.rooms.iter().map(|r| r.y)).chain(floor.placements.iter().flat_map(|p| [p.y - half, p.y + half]));
+    let xs = floor
+        .walls
+        .iter()
+        .flat_map(|w| [w.x1, w.x2])
+        .chain(floor.rooms.iter().map(|r| r.x))
+        .chain(
+            floor
+                .placements
+                .iter()
+                .flat_map(|p| [p.x - half, p.x + half]),
+        );
+    let ys = floor
+        .walls
+        .iter()
+        .flat_map(|w| [w.y1, w.y2])
+        .chain(floor.rooms.iter().map(|r| r.y))
+        .chain(
+            floor
+                .placements
+                .iter()
+                .flat_map(|p| [p.y - half, p.y + half]),
+        );
     let (mut xs, mut ys): (Vec<i32>, Vec<i32>) = (xs.collect(), ys.collect());
     // A door swings out of its wall, and stairs and furniture have a size: their lines count too.
-    let (openings, stairs, furniture) = (opening_views(floor), stair_views(floor), furniture_views(floor));
+    let (openings, stairs, furniture) = (
+        opening_views(floor),
+        stair_views(floor),
+        furniture_views(floor),
+    );
     // Pictures and zones are printed (format 20): the sheet holds them whole.
     let (images, zones) = (image_views(floor), zone_views(floor));
-    let lines = openings.iter().flat_map(|o| o.lines.iter()).chain(stairs.iter().flat_map(|s| s.lines.iter())).chain(furniture.iter().flat_map(|m| m.lines.iter()))
-        .chain(images.iter().map(|i| &i.corners)).chain(zones.iter().map(|z| &z.corners));
+    let lines = openings
+        .iter()
+        .flat_map(|o| o.lines.iter())
+        .chain(stairs.iter().flat_map(|s| s.lines.iter()))
+        .chain(furniture.iter().flat_map(|m| m.lines.iter()))
+        .chain(images.iter().map(|i| &i.corners))
+        .chain(zones.iter().map(|z| &z.corners));
     for [x, y] in lines.flatten() {
         xs.extend([x.floor() as i32, x.ceil() as i32]);
         ys.extend([y.floor() as i32, y.ceil() as i32]);
     }
-    match (xs.iter().min(), xs.iter().max(), ys.iter().min(), ys.iter().max()) {
-        (Some(x0), Some(x1), Some(y0), Some(y1)) => Bounds { x: x0 - margin, y: y0 - margin, w: x1 - x0 + 2 * margin, h: y1 - y0 + 2 * margin },
+    match (
+        xs.iter().min(),
+        xs.iter().max(),
+        ys.iter().min(),
+        ys.iter().max(),
+    ) {
+        (Some(x0), Some(x1), Some(y0), Some(y1)) => Bounds {
+            x: x0 - margin,
+            y: y0 - margin,
+            w: x1 - x0 + 2 * margin,
+            h: y1 - y0 + 2 * margin,
+        },
         _ => EMPTY,
     }
 }
@@ -868,15 +1247,38 @@ pub fn bounds_with(floor: &Floor, margin: i32) -> Bounds {
 /// The screen shows the whole picture under the level too, so that it can be traced; the printed sheet does not
 /// (`dossier.rs` takes `bounds_with`, which leaves the picture out).
 fn with_background(b: Bounds, floor: &Floor) -> Bounds {
-    let Some(bg) = &floor.background else { return b };
+    let Some(bg) = &floor.background else {
+        return b;
+    };
     let corners = background_corners(bg);
-    let empty = floor.walls.is_empty() && floor.rooms.is_empty() && floor.placements.is_empty() && floor.openings.is_empty() && floor.stairs.is_empty() && floor.furniture.is_empty() && floor.images.is_empty() && floor.zones.is_empty();
-    let (mut x0, mut y0, mut x1, mut y1) = if empty { (f64::MAX, f64::MAX, f64::MIN, f64::MIN) } else { (b.x as f64, b.y as f64, (b.x + b.w) as f64, (b.y + b.h) as f64) };
+    let empty = floor.walls.is_empty()
+        && floor.rooms.is_empty()
+        && floor.placements.is_empty()
+        && floor.openings.is_empty()
+        && floor.stairs.is_empty()
+        && floor.furniture.is_empty()
+        && floor.images.is_empty()
+        && floor.zones.is_empty();
+    let (mut x0, mut y0, mut x1, mut y1) = if empty {
+        (f64::MAX, f64::MAX, f64::MIN, f64::MIN)
+    } else {
+        (
+            b.x as f64,
+            b.y as f64,
+            (b.x + b.w) as f64,
+            (b.y + b.h) as f64,
+        )
+    };
     for [x, y] in corners {
         (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y));
     }
     let m = MARGIN as f64 / 2.0;
-    Bounds { x: (x0 - m).floor() as i32, y: (y0 - m).floor() as i32, w: (x1 - x0 + 2.0 * m).ceil() as i32, h: (y1 - y0 + 2.0 * m).ceil() as i32 }
+    Bounds {
+        x: (x0 - m).floor() as i32,
+        y: (y0 - m).floor() as i32,
+        w: (x1 - x0 + 2.0 * m).ceil() as i32,
+        h: (y1 - y0 + 2.0 * m).ceil() as i32,
+    }
 }
 
 /// Symbols of this level that are not in table 2.23, in the order they were placed: the printed sheet
@@ -884,9 +1286,15 @@ fn with_background(b: Bounds, floor: &Floor) -> Bounds {
 pub fn legend(doc: &Document, floor: &Floor) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for p in &floor.placements {
-        let Placed::Point { point } = p.what else { continue };
-        let Some(point) = doc.point(point) else { continue };
-        let Some(kind) = catalog::kind(&point.kind) else { continue };
+        let Placed::Point { point } = p.what else {
+            continue;
+        };
+        let Some(point) = doc.point(point) else {
+            continue;
+        };
+        let Some(kind) = catalog::kind(&point.kind) else {
+            continue;
+        };
         let key = if kind.socket && !symbols::official_socket(&point.socket_flags()) {
             symbols::socket_legend_key(&point.socket_flags())
         } else if point.waterproof && kind.light {
@@ -916,7 +1324,21 @@ pub fn scene(doc: &Document, labels: &Labels, floor: &Floor) -> PlanScene {
             let (drawing, name) = drawing(doc, p.what);
             let mount = mount(doc, p.what);
             let (label_at, label_anchor) = label_place(mount, p.angle);
-            ItemView { id: p.id, what: p.what, x: p.x, y: p.y, drawing, label: label(labels, p.what), name, angle: p.angle, mount, mention: mention(doc, p.what), note: note(doc, p.what), label_at, label_anchor }
+            ItemView {
+                id: p.id,
+                what: p.what,
+                x: p.x,
+                y: p.y,
+                drawing,
+                label: label(labels, p.what),
+                name,
+                angle: p.angle,
+                mount,
+                mention: mention(doc, p.what),
+                note: note(doc, p.what),
+                label_at,
+                label_anchor,
+            }
         })
         .collect();
     let to_place: Vec<ToPlace> = everything(doc)
@@ -925,12 +1347,35 @@ pub fn scene(doc: &Document, labels: &Labels, floor: &Floor) -> PlanScene {
             let total = wanted(doc, what);
             let remaining = total.saturating_sub(placed(doc, what));
             let (drawing, name) = drawing(doc, what);
-            (remaining > 0).then(|| ToPlace { what, drawing, label: label(labels, what), name, mention: mention(doc, what), note: note(doc, what), remaining, total, mount: mount(doc, what) })
+            (remaining > 0).then(|| ToPlace {
+                what,
+                drawing,
+                label: label(labels, what),
+                name,
+                mention: mention(doc, what),
+                note: note(doc, what),
+                remaining,
+                total,
+                mount: mount(doc, what),
+            })
         })
         .collect();
     PlanScene {
         floor: floor.id,
-        walls: floor.walls.iter().map(|w| WallView { id: w.id, x1: w.x1, y1: w.y1, x2: w.x2, y2: w.y2, length_cm: length_cm(w.x1, w.y1, w.x2, w.y2), kind: w.kind, thickness_cm: w.kind.thickness_cm() }).collect(),
+        walls: floor
+            .walls
+            .iter()
+            .map(|w| WallView {
+                id: w.id,
+                x1: w.x1,
+                y1: w.y1,
+                x2: w.x2,
+                y2: w.y2,
+                length_cm: length_cm(w.x1, w.y1, w.x2, w.y2),
+                kind: w.kind,
+                thickness_cm: w.kind.thickness_cm(),
+            })
+            .collect(),
         rooms: floor.rooms.clone(),
         openings: opening_views(floor),
         stairs: stair_views(floor),
@@ -943,7 +1388,10 @@ pub fn scene(doc: &Document, labels: &Labels, floor: &Floor) -> PlanScene {
         items,
         remaining: to_place.iter().map(|t| t.remaining).sum(),
         to_place,
-        kind_mounts: catalog::KINDS.iter().filter_map(|k| kind_mount(k.key).map(|m| (k.key, m))).collect(),
+        kind_mounts: catalog::KINDS
+            .iter()
+            .filter_map(|k| kind_mount(k.key).map(|m| (k.key, m)))
+            .collect(),
         bounds: with_background(bounds(floor), floor),
         symbol_cm: SYMBOL_CM,
         wall_cm: WALL_CM,
@@ -958,11 +1406,31 @@ mod tests {
     fn doc_with_light() -> (Document, Id, Id) {
         let mut doc = Document::new();
         let child = doc.differentials[1].id;
-        apply(&mut doc, &Command::AddCircuit { differential: child }).unwrap();
+        apply(
+            &mut doc,
+            &Command::AddCircuit {
+                differential: child,
+            },
+        )
+        .unwrap();
         let c = doc.circuits[0].id;
-        apply(&mut doc, &Command::AddBranch { circuit: c, kind: "control_switch".into() }).unwrap();
+        apply(
+            &mut doc,
+            &Command::AddBranch {
+                circuit: c,
+                kind: "control_switch".into(),
+            },
+        )
+        .unwrap();
         let b = doc.circuits[0].branches[0].id;
-        apply(&mut doc, &Command::AddItem { branch: b, kind: "light".into() }).unwrap();
+        apply(
+            &mut doc,
+            &Command::AddItem {
+                branch: b,
+                kind: "light".into(),
+            },
+        )
+        .unwrap();
         let p = doc.circuits[0].points()[1].id;
         let floor = doc.floors[0].id;
         (doc, p, floor)
@@ -976,34 +1444,123 @@ mod tests {
     #[test]
     fn a_light_x3_is_placed_three_times_and_no_more() {
         let (mut doc, p, floor) = doc_with_light();
-        apply(&mut doc, &Command::SetQuantity { point: p, quantity: 3 }).unwrap();
+        apply(
+            &mut doc,
+            &Command::SetQuantity {
+                point: p,
+                quantity: 3,
+            },
+        )
+        .unwrap();
         let what = Placed::Point { point: p };
-        assert_eq!((wanted(&doc, what), wanted(&doc, Placed::Point { point: switch(&doc) })), (3, 1));
+        assert_eq!(
+            (
+                wanted(&doc, what),
+                wanted(
+                    &doc,
+                    Placed::Point {
+                        point: switch(&doc)
+                    }
+                )
+            ),
+            (3, 1)
+        );
         // Board, three lights, one switch.
         assert_eq!(remaining(&doc), 5);
         for i in 0..3 {
-            apply(&mut doc, &Command::Place { floor, what, x: 100 + i * 100, y: 100, angle: 0 }).unwrap();
+            apply(
+                &mut doc,
+                &Command::Place {
+                    floor,
+                    what,
+                    x: 100 + i * 100,
+                    y: 100,
+                    angle: 0,
+                },
+            )
+            .unwrap();
         }
-        assert_eq!(apply(&mut doc, &Command::Place { floor, what, x: 500, y: 100, angle: 0 }).unwrap_err(), CoreError::AlreadyPlaced);
+        assert_eq!(
+            apply(
+                &mut doc,
+                &Command::Place {
+                    floor,
+                    what,
+                    x: 500,
+                    y: 100,
+                    angle: 0
+                }
+            )
+            .unwrap_err(),
+            CoreError::AlreadyPlaced
+        );
         assert_eq!(remaining(&doc), 2);
         let labels = crate::labels::compute(&doc);
         let scene = scene(&doc, &labels, &doc.floors[0]);
         assert_eq!(scene.items.len(), 3);
-        assert!(scene.items.iter().all(|i| i.label == "A" && i.drawing == "light"));
-        assert_eq!(scene.to_place.iter().map(|t| (t.name.as_str(), t.remaining)).collect::<Vec<_>>(), vec![("plan.board", 1), ("kind.control_switch", 1)]);
+        assert!(scene
+            .items
+            .iter()
+            .all(|i| i.label == "A" && i.drawing == "light"));
+        assert_eq!(
+            scene
+                .to_place
+                .iter()
+                .map(|t| (t.name.as_str(), t.remaining))
+                .collect::<Vec<_>>(),
+            vec![("plan.board", 1), ("kind.control_switch", 1)]
+        );
     }
 
     #[test]
     fn lowering_the_quantity_or_removing_the_switch_takes_the_extra_symbols_off() {
         let (mut doc, p, floor) = doc_with_light();
-        apply(&mut doc, &Command::SetQuantity { point: p, quantity: 2 }).unwrap();
+        apply(
+            &mut doc,
+            &Command::SetQuantity {
+                point: p,
+                quantity: 2,
+            },
+        )
+        .unwrap();
         for x in [100, 200] {
-            apply(&mut doc, &Command::Place { floor, what: Placed::Point { point: p }, x, y: 100, angle: 0 }).unwrap();
+            apply(
+                &mut doc,
+                &Command::Place {
+                    floor,
+                    what: Placed::Point { point: p },
+                    x,
+                    y: 100,
+                    angle: 0,
+                },
+            )
+            .unwrap();
         }
         let sw = switch(&doc);
-        apply(&mut doc, &Command::Place { floor, what: Placed::Point { point: sw }, x: 300, y: 100, angle: 0 }).unwrap();
-        apply(&mut doc, &Command::SetQuantity { point: p, quantity: 1 }).unwrap();
-        assert_eq!(doc.floors[0].placements.len(), 2, "the second light is gone, the first one keeps its place");
+        apply(
+            &mut doc,
+            &Command::Place {
+                floor,
+                what: Placed::Point { point: sw },
+                x: 300,
+                y: 100,
+                angle: 0,
+            },
+        )
+        .unwrap();
+        apply(
+            &mut doc,
+            &Command::SetQuantity {
+                point: p,
+                quantity: 1,
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            doc.floors[0].placements.len(),
+            2,
+            "the second light is gone, the first one keeps its place"
+        );
         assert_eq!(doc.floors[0].placements[0].x, 100);
         apply(&mut doc, &Command::RemoveItem { point: sw }).unwrap();
         assert_eq!(doc.floors[0].placements.len(), 1);
@@ -1015,12 +1572,36 @@ mod tests {
     fn the_switch_carries_the_label_of_the_light_and_follows_the_diagram() {
         let (mut doc, p, floor) = doc_with_light();
         let c = doc.circuits[0].id;
-        apply(&mut doc, &Command::AddBranch { circuit: c, kind: "socket".into() }).unwrap();
+        apply(
+            &mut doc,
+            &Command::AddBranch {
+                circuit: c,
+                kind: "socket".into(),
+            },
+        )
+        .unwrap();
         let sw = switch(&doc);
-        apply(&mut doc, &Command::Place { floor, what: Placed::Point { point: sw }, x: 300, y: 100, angle: 0 }).unwrap();
+        apply(
+            &mut doc,
+            &Command::Place {
+                floor,
+                what: Placed::Point { point: sw },
+                x: 300,
+                y: 100,
+                angle: 0,
+            },
+        )
+        .unwrap();
         let labels = crate::labels::compute(&doc);
         let s = scene(&doc, &labels, &doc.floors[0]);
-        assert_eq!((s.items[0].label.as_str(), s.items[0].drawing.as_str(), s.items[0].name.as_str()), ("A1", "control_switch", "kind.control_switch"));
+        assert_eq!(
+            (
+                s.items[0].label.as_str(),
+                s.items[0].drawing.as_str(),
+                s.items[0].name.as_str()
+            ),
+            ("A1", "control_switch", "kind.control_switch")
+        );
         let _ = p;
     }
 
@@ -1028,50 +1609,202 @@ mod tests {
     fn a_switch_put_down_alone_on_the_plan_gets_a_branch_of_its_own_and_hangs_on_the_wall() {
         let (mut doc, _, floor) = doc_with_light();
         let c = doc.circuits[0].id;
-        apply(&mut doc, &Command::AddPointOnPlan { circuit: c, kind: "control_two_way".into(), floor, x: 400, y: 150, angle: 90 }).unwrap();
+        apply(
+            &mut doc,
+            &Command::AddPointOnPlan {
+                circuit: c,
+                kind: "control_two_way".into(),
+                floor,
+                x: 400,
+                y: 150,
+                angle: 90,
+            },
+        )
+        .unwrap();
         let b = doc.circuits[0].branches.last().unwrap();
-        assert_eq!(b.items.iter().map(|p| p.kind.as_str()).collect::<Vec<_>>(), ["control_two_way"], "a switch alone, no light");
+        assert_eq!(
+            b.items.iter().map(|p| p.kind.as_str()).collect::<Vec<_>>(),
+            ["control_two_way"],
+            "a switch alone, no light"
+        );
         let sw = b.items[0].id;
         let placed = doc.floors[0].placements.last().unwrap();
-        assert_eq!((placed.what, placed.x, placed.angle), (Placed::Point { point: sw }, 400, 90));
+        assert_eq!(
+            (placed.what, placed.x, placed.angle),
+            (Placed::Point { point: sw }, 400, 90)
+        );
         // Against a wall at the distance of a switch, before and once it exists; its second E7 is left to place.
         let s = scene(&doc, &crate::labels::compute(&doc), &doc.floors[0]);
-        assert_eq!(s.kind_mounts.get("control_two_way"), Some(&Mount { turn: 0, offset_cm: 31 }));
-        assert_eq!(s.items.last().unwrap().mount, Some(Mount { turn: 0, offset_cm: 31 }));
-        assert!(s.to_place.iter().any(|t| t.what == Placed::Point { point: sw } && t.remaining == 1));
-        assert!(catalog::KINDS.iter().filter(|k| k.switch).all(|k| s.kind_mounts.contains_key(k.key)));
+        assert_eq!(
+            s.kind_mounts.get("control_two_way"),
+            Some(&Mount {
+                turn: 0,
+                offset_cm: 31
+            })
+        );
+        assert_eq!(
+            s.items.last().unwrap().mount,
+            Some(Mount {
+                turn: 0,
+                offset_cm: 31
+            })
+        );
+        assert!(s
+            .to_place
+            .iter()
+            .any(|t| t.what == Placed::Point { point: sw } && t.remaining == 1));
+        assert!(catalog::KINDS
+            .iter()
+            .filter(|k| k.switch)
+            .all(|k| s.kind_mounts.contains_key(k.key)));
         // Refused on the feed of a sub-board, like any other point.
-        assert_eq!(apply(&mut doc, &Command::AddPointOnPlan { circuit: 9_999, kind: "control_switch".into(), floor, x: 400, y: 150, angle: 0 }).unwrap_err(), CoreError::UnknownCircuit);
+        assert_eq!(
+            apply(
+                &mut doc,
+                &Command::AddPointOnPlan {
+                    circuit: 9_999,
+                    kind: "control_switch".into(),
+                    floor,
+                    x: 400,
+                    y: 150,
+                    angle: 0
+                }
+            )
+            .unwrap_err(),
+            CoreError::UnknownCircuit
+        );
     }
 
     #[test]
     fn the_note_of_a_point_goes_with_each_of_its_symbols_and_with_what_is_left_to_place() {
         let (mut doc, p, floor) = doc_with_light();
-        apply(&mut doc, &Command::SetNote { point: p, note: "salon".into() }).unwrap();
-        apply(&mut doc, &Command::SetQuantity { point: p, quantity: 2 }).unwrap();
-        apply(&mut doc, &Command::Place { floor, what: Placed::Point { point: p }, x: 100, y: 100, angle: 0 }).unwrap();
+        apply(
+            &mut doc,
+            &Command::SetNote {
+                point: p,
+                note: "salon".into(),
+            },
+        )
+        .unwrap();
+        apply(
+            &mut doc,
+            &Command::SetQuantity {
+                point: p,
+                quantity: 2,
+            },
+        )
+        .unwrap();
+        apply(
+            &mut doc,
+            &Command::Place {
+                floor,
+                what: Placed::Point { point: p },
+                x: 100,
+                y: 100,
+                angle: 0,
+            },
+        )
+        .unwrap();
         let labels = crate::labels::compute(&doc);
         let s = scene(&doc, &labels, &doc.floors[0]);
-        assert_eq!((s.items[0].note.as_str(), s.to_place.iter().find(|t| t.what == Placed::Point { point: p }).map(|t| (t.note.as_str(), t.remaining))), ("salon", Some(("salon", 1))));
+        assert_eq!(
+            (
+                s.items[0].note.as_str(),
+                s.to_place
+                    .iter()
+                    .find(|t| t.what == Placed::Point { point: p })
+                    .map(|t| (t.note.as_str(), t.remaining))
+            ),
+            ("salon", Some(("salon", 1)))
+        );
         // What has no note says nothing, and the board, the buttons and the intermediates have none.
-        assert!(s.to_place.iter().filter(|t| t.what != Placed::Point { point: p }).all(|t| t.note.is_empty()));
-        let json = serde_json::to_string(&s.to_place.iter().find(|t| t.what == Placed::Point { point: switch(&doc) }).unwrap()).unwrap();
+        assert!(s
+            .to_place
+            .iter()
+            .filter(|t| t.what != Placed::Point { point: p })
+            .all(|t| t.note.is_empty()));
+        let json = serde_json::to_string(
+            &s.to_place
+                .iter()
+                .find(|t| {
+                    t.what
+                        == Placed::Point {
+                            point: switch(&doc),
+                        }
+                })
+                .unwrap(),
+        )
+        .unwrap();
         assert!(!json.contains("note"), "{json}");
     }
 
     #[test]
     fn walls_are_measured_and_bounded() {
         let (mut doc, _, floor) = doc_with_light();
-        apply(&mut doc, &Command::AddWall { floor, x1: 0, y1: 0, x2: 300, y2: 400, kind: crate::model::WallKind::Partition }).unwrap();
+        apply(
+            &mut doc,
+            &Command::AddWall {
+                floor,
+                x1: 0,
+                y1: 0,
+                x2: 300,
+                y2: 400,
+                kind: crate::model::WallKind::Partition,
+            },
+        )
+        .unwrap();
         let wall = doc.floors[0].walls[0].id;
         assert_eq!(length_cm(0, 0, 300, 400), 500);
         // Correcting the measure keeps the start and the direction.
-        apply(&mut doc, &Command::SetWallLength { wall, length_cm: 250 }).unwrap();
-        assert_eq!((doc.floors[0].walls[0].x2, doc.floors[0].walls[0].y2), (150, 200));
-        for bad in [Command::AddWall { floor, x1: 0, y1: 0, x2: 5, y2: 0, kind: crate::model::WallKind::Partition }, Command::AddWall { floor, x1: -1, y1: 0, x2: 100, y2: 0, kind: crate::model::WallKind::Partition }, Command::AddWall { floor, x1: 0, y1: 0, x2: PLAN_MAX_CM + 1, y2: 0, kind: crate::model::WallKind::Partition }, Command::SetWallLength { wall, length_cm: 5 }] {
-            assert_eq!(apply(&mut doc, &bad).unwrap_err(), CoreError::InvalidValue, "{bad:?}");
+        apply(
+            &mut doc,
+            &Command::SetWallLength {
+                wall,
+                length_cm: 250,
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            (doc.floors[0].walls[0].x2, doc.floors[0].walls[0].y2),
+            (150, 200)
+        );
+        for bad in [
+            Command::AddWall {
+                floor,
+                x1: 0,
+                y1: 0,
+                x2: 5,
+                y2: 0,
+                kind: crate::model::WallKind::Partition,
+            },
+            Command::AddWall {
+                floor,
+                x1: -1,
+                y1: 0,
+                x2: 100,
+                y2: 0,
+                kind: crate::model::WallKind::Partition,
+            },
+            Command::AddWall {
+                floor,
+                x1: 0,
+                y1: 0,
+                x2: PLAN_MAX_CM + 1,
+                y2: 0,
+                kind: crate::model::WallKind::Partition,
+            },
+            Command::SetWallLength { wall, length_cm: 5 },
+        ] {
+            assert_eq!(
+                apply(&mut doc, &bad).unwrap_err(),
+                CoreError::InvalidValue,
+                "{bad:?}"
+            );
         }
-        assert_eq!(apply(&mut doc, &Command::RemoveWall { wall: 9999 }).unwrap_err(), CoreError::UnknownPlanItem);
+        assert_eq!(
+            apply(&mut doc, &Command::RemoveWall { wall: 9999 }).unwrap_err(),
+            CoreError::UnknownPlanItem
+        );
         let b = bounds(&doc.floors[0]);
         assert_eq!((b.x, b.y, b.w, b.h), (-100, -100, 350, 400));
     }
@@ -1080,57 +1813,258 @@ mod tests {
     fn correcting_a_measure_keeps_a_rectangular_room_rectangular() {
         let (mut doc, _, floor) = doc_with_light();
         // A room of 5.80 m by 4.50 m, drawn in one go, and a wall that ends in the middle of its top wall.
-        for (x1, y1, x2, y2) in [(1000, 1000, 1580, 1000), (1580, 1000, 1580, 1450), (1580, 1450, 1000, 1450), (1000, 1450, 1000, 1000), (1300, 1000, 1300, 800)] {
-            apply(&mut doc, &Command::AddWall { floor, x1, y1, x2, y2, kind: crate::model::WallKind::Partition }).unwrap();
+        for (x1, y1, x2, y2) in [
+            (1000, 1000, 1580, 1000),
+            (1580, 1000, 1580, 1450),
+            (1580, 1450, 1000, 1450),
+            (1000, 1450, 1000, 1000),
+            (1300, 1000, 1300, 800),
+        ] {
+            apply(
+                &mut doc,
+                &Command::AddWall {
+                    floor,
+                    x1,
+                    y1,
+                    x2,
+                    y2,
+                    kind: crate::model::WallKind::Partition,
+                },
+            )
+            .unwrap();
         }
-        let ends = |d: &Document| d.floors[0].walls.iter().map(|w| (w.x1, w.y1, w.x2, w.y2)).collect::<Vec<_>>();
+        let ends = |d: &Document| {
+            d.floors[0]
+                .walls
+                .iter()
+                .map(|w| (w.x1, w.y1, w.x2, w.y2))
+                .collect::<Vec<_>>()
+        };
         let top = doc.floors[0].walls[0].id;
         // The top wall measures 5 m: the right wall is carried whole, the bottom wall shortens with it.
-        apply(&mut doc, &Command::SetWallLength { wall: top, length_cm: 500 }).unwrap();
-        assert_eq!(ends(&doc), vec![(1000, 1000, 1500, 1000), (1500, 1000, 1500, 1450), (1500, 1450, 1000, 1450), (1000, 1450, 1000, 1000), (1300, 1000, 1300, 800)]);
+        apply(
+            &mut doc,
+            &Command::SetWallLength {
+                wall: top,
+                length_cm: 500,
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            ends(&doc),
+            vec![
+                (1000, 1000, 1500, 1000),
+                (1500, 1000, 1500, 1450),
+                (1500, 1450, 1000, 1450),
+                (1000, 1450, 1000, 1000),
+                (1300, 1000, 1300, 800)
+            ]
+        );
         // The left wall, drawn upwards, measures 4 m: its end is the start of the top wall, which is carried too.
         let left = doc.floors[0].walls[3].id;
-        apply(&mut doc, &Command::SetWallLength { wall: left, length_cm: 400 }).unwrap();
-        assert_eq!(ends(&doc)[..4], [(1000, 1050, 1500, 1050), (1500, 1050, 1500, 1450), (1500, 1450, 1000, 1450), (1000, 1450, 1000, 1050)]);
+        apply(
+            &mut doc,
+            &Command::SetWallLength {
+                wall: left,
+                length_cm: 400,
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            ends(&doc)[..4],
+            [
+                (1000, 1050, 1500, 1050),
+                (1500, 1050, 1500, 1450),
+                (1500, 1450, 1000, 1450),
+                (1000, 1450, 1000, 1050)
+            ]
+        );
         // Too far: the room would leave the plan. Nothing is kept of a refused command (the engine works on a copy).
         let mut copy = doc.clone();
-        assert_eq!(apply(&mut copy, &Command::SetWallLength { wall: top, length_cm: 9_500 }).unwrap_err(), CoreError::InvalidValue);
+        assert_eq!(
+            apply(
+                &mut copy,
+                &Command::SetWallLength {
+                    wall: top,
+                    length_cm: 9_500
+                }
+            )
+            .unwrap_err(),
+            CoreError::InvalidValue
+        );
     }
 
     #[test]
     fn dragging_a_corner_moves_the_walls_that_meet_there() {
         let (mut doc, _, floor) = doc_with_light();
-        for (x1, y1, x2, y2) in [(1000, 1000, 1400, 1000), (1400, 1000, 1400, 1300), (1400, 1300, 1000, 1300)] {
-            apply(&mut doc, &Command::AddWall { floor, x1, y1, x2, y2, kind: crate::model::WallKind::Partition }).unwrap();
+        for (x1, y1, x2, y2) in [
+            (1000, 1000, 1400, 1000),
+            (1400, 1000, 1400, 1300),
+            (1400, 1300, 1000, 1300),
+        ] {
+            apply(
+                &mut doc,
+                &Command::AddWall {
+                    floor,
+                    x1,
+                    y1,
+                    x2,
+                    y2,
+                    kind: crate::model::WallKind::Partition,
+                },
+            )
+            .unwrap();
         }
-        let ends = |d: &Document| d.floors[0].walls.iter().map(|w| (w.x1, w.y1, w.x2, w.y2)).collect::<Vec<_>>();
-        apply(&mut doc, &Command::MoveCorner { floor, x: 1400, y: 1300, to_x: 1360, to_y: 1300 }).unwrap();
-        assert_eq!(ends(&doc), vec![(1000, 1000, 1400, 1000), (1400, 1000, 1360, 1300), (1360, 1300, 1000, 1300)]);
-        assert_eq!(apply(&mut doc, &Command::MoveCorner { floor, x: 5, y: 5, to_x: 50, to_y: 50 }).unwrap_err(), CoreError::UnknownPlanItem);
+        let ends = |d: &Document| {
+            d.floors[0]
+                .walls
+                .iter()
+                .map(|w| (w.x1, w.y1, w.x2, w.y2))
+                .collect::<Vec<_>>()
+        };
+        apply(
+            &mut doc,
+            &Command::MoveCorner {
+                floor,
+                x: 1400,
+                y: 1300,
+                to_x: 1360,
+                to_y: 1300,
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            ends(&doc),
+            vec![
+                (1000, 1000, 1400, 1000),
+                (1400, 1000, 1360, 1300),
+                (1360, 1300, 1000, 1300)
+            ]
+        );
+        assert_eq!(
+            apply(
+                &mut doc,
+                &Command::MoveCorner {
+                    floor,
+                    x: 5,
+                    y: 5,
+                    to_x: 50,
+                    to_y: 50
+                }
+            )
+            .unwrap_err(),
+            CoreError::UnknownPlanItem
+        );
         // Onto the other end of a wall: it would have no length left.
-        assert_eq!(apply(&mut doc.clone(), &Command::MoveCorner { floor, x: 1360, y: 1300, to_x: 1400, to_y: 1000 }).unwrap_err(), CoreError::InvalidValue);
-        assert_eq!(apply(&mut doc.clone(), &Command::MoveCorner { floor, x: 1360, y: 1300, to_x: -10, to_y: 0 }).unwrap_err(), CoreError::InvalidValue);
+        assert_eq!(
+            apply(
+                &mut doc.clone(),
+                &Command::MoveCorner {
+                    floor,
+                    x: 1360,
+                    y: 1300,
+                    to_x: 1400,
+                    to_y: 1000
+                }
+            )
+            .unwrap_err(),
+            CoreError::InvalidValue
+        );
+        assert_eq!(
+            apply(
+                &mut doc.clone(),
+                &Command::MoveCorner {
+                    floor,
+                    x: 1360,
+                    y: 1300,
+                    to_x: -10,
+                    to_y: 0
+                }
+            )
+            .unwrap_err(),
+            CoreError::InvalidValue
+        );
     }
 
     #[test]
     fn an_opening_lives_in_its_wall() {
         let (mut doc, _, floor) = doc_with_light();
-        apply(&mut doc, &Command::AddWall { floor, x1: 1000, y1: 1000, x2: 1400, y2: 1000, kind: crate::model::WallKind::Partition }).unwrap();
+        apply(
+            &mut doc,
+            &Command::AddWall {
+                floor,
+                x1: 1000,
+                y1: 1000,
+                x2: 1400,
+                y2: 1000,
+                kind: crate::model::WallKind::Partition,
+            },
+        )
+        .unwrap();
         let wall = doc.floors[0].walls[0].id;
         // Asked beyond the end of the wall: brought back inside it.
-        apply(&mut doc, &Command::AddOpening { wall, kind: OpeningKind::Door, at: 390 }).unwrap();
-        apply(&mut doc, &Command::AddOpening { wall, kind: OpeningKind::Window, at: 50 }).unwrap();
+        apply(
+            &mut doc,
+            &Command::AddOpening {
+                wall,
+                kind: OpeningKind::Door,
+                at: 390,
+            },
+        )
+        .unwrap();
+        apply(
+            &mut doc,
+            &Command::AddOpening {
+                wall,
+                kind: OpeningKind::Window,
+                at: 50,
+            },
+        )
+        .unwrap();
         let (door, window) = (doc.floors[0].openings[0].id, doc.floors[0].openings[1].id);
-        let at = |d: &Document| d.floors[0].openings.iter().map(|o| (o.at, o.width_cm)).collect::<Vec<_>>();
+        let at = |d: &Document| {
+            d.floors[0]
+                .openings
+                .iter()
+                .map(|o| (o.at, o.width_cm))
+                .collect::<Vec<_>>()
+        };
         assert_eq!(at(&doc), vec![(320, 80), (50, 120)]);
         // A wider window keeps its middle; too wide for the wall is refused.
-        apply(&mut doc, &Command::SetOpeningWidth { opening: window, width_cm: 160 }).unwrap();
+        apply(
+            &mut doc,
+            &Command::SetOpeningWidth {
+                opening: window,
+                width_cm: 160,
+            },
+        )
+        .unwrap();
         assert_eq!(at(&doc)[1], (30, 160));
-        for bad in [Command::SetOpeningWidth { opening: window, width_cm: 500 }, Command::SetOpeningWidth { opening: window, width_cm: 10 }] {
-            assert_eq!(apply(&mut doc.clone(), &bad).unwrap_err(), CoreError::InvalidValue, "{bad:?}");
+        for bad in [
+            Command::SetOpeningWidth {
+                opening: window,
+                width_cm: 500,
+            },
+            Command::SetOpeningWidth {
+                opening: window,
+                width_cm: 10,
+            },
+        ] {
+            assert_eq!(
+                apply(&mut doc.clone(), &bad).unwrap_err(),
+                CoreError::InvalidValue,
+                "{bad:?}"
+            );
         }
         // The wall gets shorter: the door slides back, the window gets narrower, both stay in the wall.
-        apply(&mut doc, &Command::SetWallLength { wall, length_cm: 100 }).unwrap();
+        apply(
+            &mut doc,
+            &Command::SetWallLength {
+                wall,
+                length_cm: 100,
+            },
+        )
+        .unwrap();
         assert_eq!(at(&doc), vec![(20, 80), (0, 100)]);
         assert!(valid(&doc));
         // On a wall that does not exist: no document made by the commands says so.
@@ -1138,39 +2072,137 @@ mod tests {
         broken.floors[0].openings[0].wall = 9999;
         assert!(!valid(&broken));
         // Onto another wall, then the hinges to the other edge, the other side of the wall, and back.
-        apply(&mut doc, &Command::AddWall { floor, x1: 1000, y1: 1000, x2: 1000, y2: 1300, kind: crate::model::WallKind::Partition }).unwrap();
+        apply(
+            &mut doc,
+            &Command::AddWall {
+                floor,
+                x1: 1000,
+                y1: 1000,
+                x2: 1000,
+                y2: 1300,
+                kind: crate::model::WallKind::Partition,
+            },
+        )
+        .unwrap();
         let other = doc.floors[0].walls[1].id;
-        apply(&mut doc, &Command::MoveOpening { opening: door, wall: other, at: 110 }).unwrap();
-        assert_eq!((doc.floors[0].openings[0].wall, doc.floors[0].openings[0].at), (other, 110));
+        apply(
+            &mut doc,
+            &Command::MoveOpening {
+                opening: door,
+                wall: other,
+                at: 110,
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            (doc.floors[0].openings[0].wall, doc.floors[0].openings[0].at),
+            (other, 110)
+        );
         for (side, expected) in [(false, 1), (true, 3), (false, 2), (true, 0)] {
-            apply(&mut doc, &Command::FlipOpening { opening: door, side }).unwrap();
+            apply(
+                &mut doc,
+                &Command::FlipOpening {
+                    opening: door,
+                    side,
+                },
+            )
+            .unwrap();
             assert_eq!(doc.floors[0].openings[0].flip, expected);
         }
         // A window turns neither way.
         for side in [false, true] {
-            assert_eq!(apply(&mut doc.clone(), &Command::FlipOpening { opening: window, side }).unwrap_err(), CoreError::InvalidValue);
+            assert_eq!(
+                apply(
+                    &mut doc.clone(),
+                    &Command::FlipOpening {
+                        opening: window,
+                        side
+                    }
+                )
+                .unwrap_err(),
+                CoreError::InvalidValue
+            );
         }
         // The wall goes, its openings with it.
         apply(&mut doc, &Command::RemoveWall { wall: other }).unwrap();
-        assert_eq!(doc.floors[0].openings.iter().map(|o| o.id).collect::<Vec<_>>(), vec![window]);
+        assert_eq!(
+            doc.floors[0]
+                .openings
+                .iter()
+                .map(|o| o.id)
+                .collect::<Vec<_>>(),
+            vec![window]
+        );
         apply(&mut doc, &Command::RemoveOpening { opening: window }).unwrap();
-        assert_eq!(apply(&mut doc, &Command::RemoveOpening { opening: window }).unwrap_err(), CoreError::UnknownPlanItem);
-        assert_eq!(apply(&mut doc, &Command::AddOpening { wall: 9999, kind: OpeningKind::Garage, at: 0 }).unwrap_err(), CoreError::UnknownPlanItem);
+        assert_eq!(
+            apply(&mut doc, &Command::RemoveOpening { opening: window }).unwrap_err(),
+            CoreError::UnknownPlanItem
+        );
+        assert_eq!(
+            apply(
+                &mut doc,
+                &Command::AddOpening {
+                    wall: 9999,
+                    kind: OpeningKind::Garage,
+                    at: 0
+                }
+            )
+            .unwrap_err(),
+            CoreError::UnknownPlanItem
+        );
     }
 
     #[test]
     fn a_door_is_drawn_with_its_leaf_and_its_swing() {
         let (mut doc, _, floor) = doc_with_light();
-        apply(&mut doc, &Command::AddWall { floor, x1: 1000, y1: 1000, x2: 1400, y2: 1000, kind: crate::model::WallKind::Partition }).unwrap();
+        apply(
+            &mut doc,
+            &Command::AddWall {
+                floor,
+                x1: 1000,
+                y1: 1000,
+                x2: 1400,
+                y2: 1000,
+                kind: crate::model::WallKind::Partition,
+            },
+        )
+        .unwrap();
         let wall = doc.floors[0].walls[0].id;
-        apply(&mut doc, &Command::AddOpening { wall, kind: OpeningKind::Door, at: 100 }).unwrap();
-        let round = |v: &OpeningView| v.lines.iter().map(|l| l.iter().map(|p| [p[0].round() as i32, p[1].round() as i32]).collect::<Vec<_>>()).collect::<Vec<_>>();
+        apply(
+            &mut doc,
+            &Command::AddOpening {
+                wall,
+                kind: OpeningKind::Door,
+                at: 100,
+            },
+        )
+        .unwrap();
+        let round = |v: &OpeningView| {
+            v.lines
+                .iter()
+                .map(|l| {
+                    l.iter()
+                        .map(|p| [p[0].round() as i32, p[1].round() as i32])
+                        .collect::<Vec<_>>()
+                })
+                .collect::<Vec<_>>()
+        };
         let view = &opening_views(&doc.floors[0])[0];
-        assert_eq!((view.x1, view.y1, view.x2, view.y2), (1100.0, 1000.0, 1180.0, 1000.0));
+        assert_eq!(
+            (view.x1, view.y1, view.x2, view.y2),
+            (1100.0, 1000.0, 1180.0, 1000.0)
+        );
         let lines = round(view);
         // Two jambs across the wall, the leaf at a right angle from the hinge, the arc back to the other edge.
         // A partition is 10 cm thick: the jambs cross it from 5 cm on one side to 5 cm on the other.
-        assert_eq!(lines[..3], [vec![[1100, 995], [1100, 1005]], vec![[1180, 995], [1180, 1005]], vec![[1100, 1000], [1100, 1080]]]);
+        assert_eq!(
+            lines[..3],
+            [
+                vec![[1100, 995], [1100, 1005]],
+                vec![[1180, 995], [1180, 1005]],
+                vec![[1100, 1000], [1100, 1080]]
+            ]
+        );
         assert_eq!((lines[3][0], lines[3][12]), ([1100, 1080], [1180, 1000]));
         // The door swing counts in what the drawing occupies: from the far face of the wall to the tip of the leaf.
         assert_eq!(bounds(&doc.floors[0]).h, 5 + 80 + 200);
@@ -1180,7 +2212,10 @@ mod tests {
             apply(&mut doc, &Command::FlipOpening { opening, side }).unwrap();
         }
         let lines = round(&opening_views(&doc.floors[0])[0]);
-        assert_eq!((lines[2].clone(), lines[3][12]), (vec![[1180, 1000], [1180, 920]], [1100, 1000]));
+        assert_eq!(
+            (lines[2].clone(), lines[3][12]),
+            (vec![[1180, 1000], [1180, 920]], [1100, 1000])
+        );
         let labels = crate::labels::compute(&doc);
         assert_eq!(scene(&doc, &labels, &doc.floors[0]).openings.len(), 1);
     }
@@ -1188,20 +2223,78 @@ mod tests {
     #[test]
     fn stairs_are_placed_sized_and_turned() {
         let (mut doc, _, floor) = doc_with_light();
-        apply(&mut doc, &Command::AddStair { floor, x: 1000, y: 1000 }).unwrap();
+        apply(
+            &mut doc,
+            &Command::AddStair {
+                floor,
+                x: 1000,
+                y: 1000,
+            },
+        )
+        .unwrap();
         let stair = doc.floors[0].stairs[0].id;
         let view = &stair_views(&doc.floors[0])[0];
-        assert_eq!(view.outline, vec![[955.0, 850.0], [1045.0, 850.0], [1045.0, 1150.0], [955.0, 1150.0]]);
+        assert_eq!(
+            view.outline,
+            vec![
+                [955.0, 850.0],
+                [1045.0, 850.0],
+                [1045.0, 1150.0],
+                [955.0, 1150.0]
+            ]
+        );
         // The edge, eleven lines between twelve steps, the arrow and its head.
         assert_eq!(view.lines.len(), 1 + 11 + 2);
-        apply(&mut doc, &Command::SetStair { stair, width_cm: 100, length_cm: 200, angle: 90, length2_cm: 0, mirror: false }).unwrap();
-        apply(&mut doc, &Command::MoveStair { stair, x: 2000, y: 2000 }).unwrap();
-        let corners: Vec<[i32; 2]> = stair_views(&doc.floors[0])[0].outline.iter().map(|p| [p[0].round() as i32, p[1].round() as i32]).collect();
-        assert_eq!(corners, vec![[2100, 1950], [2100, 2050], [1900, 2050], [1900, 1950]]);
+        apply(
+            &mut doc,
+            &Command::SetStair {
+                stair,
+                width_cm: 100,
+                length_cm: 200,
+                angle: 90,
+                length2_cm: 0,
+                mirror: false,
+            },
+        )
+        .unwrap();
+        apply(
+            &mut doc,
+            &Command::MoveStair {
+                stair,
+                x: 2000,
+                y: 2000,
+            },
+        )
+        .unwrap();
+        let corners: Vec<[i32; 2]> = stair_views(&doc.floors[0])[0]
+            .outline
+            .iter()
+            .map(|p| [p[0].round() as i32, p[1].round() as i32])
+            .collect();
+        assert_eq!(
+            corners,
+            vec![[2100, 1950], [2100, 2050], [1900, 2050], [1900, 1950]]
+        );
         assert!(valid(&doc));
-        let set = |width_cm, angle, length2_cm| Command::SetStair { stair, width_cm, length_cm: 200, angle, length2_cm, mirror: false };
-        for bad in [set(10, 0, 0), set(100, 360, 0), set(100, 0, 150), Command::MoveStair { stair, x: -1, y: 0 }] {
-            assert_eq!(apply(&mut doc.clone(), &bad).unwrap_err(), CoreError::InvalidValue, "{bad:?}");
+        let set = |width_cm, angle, length2_cm| Command::SetStair {
+            stair,
+            width_cm,
+            length_cm: 200,
+            angle,
+            length2_cm,
+            mirror: false,
+        };
+        for bad in [
+            set(10, 0, 0),
+            set(100, 360, 0),
+            set(100, 0, 150),
+            Command::MoveStair { stair, x: -1, y: 0 },
+        ] {
+            assert_eq!(
+                apply(&mut doc.clone(), &bad).unwrap_err(),
+                CoreError::InvalidValue,
+                "{bad:?}"
+            );
         }
         apply(&mut doc, &Command::RemoveStair { stair }).unwrap();
         assert!(doc.floors[0].stairs.is_empty());
@@ -1210,20 +2303,61 @@ mod tests {
     #[test]
     fn a_garage_door_shows_its_lifted_door_on_the_garage_side() {
         let (mut doc, _, floor) = doc_with_light();
-        apply(&mut doc, &Command::AddWall { floor, x1: 1000, y1: 1000, x2: 1400, y2: 1000, kind: crate::model::WallKind::Partition }).unwrap();
+        apply(
+            &mut doc,
+            &Command::AddWall {
+                floor,
+                x1: 1000,
+                y1: 1000,
+                x2: 1400,
+                y2: 1000,
+                kind: crate::model::WallKind::Partition,
+            },
+        )
+        .unwrap();
         let wall = doc.floors[0].walls[0].id;
-        apply(&mut doc, &Command::AddOpening { wall, kind: OpeningKind::Garage, at: 50 }).unwrap();
+        apply(
+            &mut doc,
+            &Command::AddOpening {
+                wall,
+                kind: OpeningKind::Garage,
+                at: 50,
+            },
+        )
+        .unwrap();
         let opening = doc.floors[0].openings[0].id;
         let reach = |d: &Document| {
-            let ys = opening_views(&d.floors[0])[0].lines.iter().flatten().map(|p| p[1].round() as i32).collect::<Vec<_>>();
+            let ys = opening_views(&d.floors[0])[0]
+                .lines
+                .iter()
+                .flatten()
+                .map(|p| p[1].round() as i32)
+                .collect::<Vec<_>>();
             (*ys.iter().min().unwrap(), *ys.iter().max().unwrap())
         };
         // 2.40 m wide: the door, lifted, reaches 1.92 m into the garage, beyond the face of the wall.
         assert_eq!(reach(&doc), (995, 1000 + 5 + 192));
         // "Retourner" puts it on the other side; its hinges mean nothing.
-        apply(&mut doc, &Command::FlipOpening { opening, side: true }).unwrap();
+        apply(
+            &mut doc,
+            &Command::FlipOpening {
+                opening,
+                side: true,
+            },
+        )
+        .unwrap();
         assert_eq!(reach(&doc), (1000 - 5 - 192, 1005));
-        assert_eq!(apply(&mut doc, &Command::FlipOpening { opening, side: false }).unwrap_err(), CoreError::InvalidValue);
+        assert_eq!(
+            apply(
+                &mut doc,
+                &Command::FlipOpening {
+                    opening,
+                    side: false
+                }
+            )
+            .unwrap_err(),
+            CoreError::InvalidValue
+        );
         assert!(valid(&doc));
         let mut broken = doc.clone();
         broken.floors[0].openings[0].flip = 1;
@@ -1233,34 +2367,127 @@ mod tests {
     #[test]
     fn a_staircase_turns_a_quarter_or_winds_around_a_post() {
         let (mut doc, _, floor) = doc_with_light();
-        apply(&mut doc, &Command::AddStair { floor, x: 2000, y: 2000 }).unwrap();
+        apply(
+            &mut doc,
+            &Command::AddStair {
+                floor,
+                x: 2000,
+                y: 2000,
+            },
+        )
+        .unwrap();
         let stair = doc.floors[0].stairs[0].id;
-        let corners = |d: &Document| stair_views(&d.floors[0])[0].outline.iter().map(|p| [p[0].round() as i32, p[1].round() as i32]).collect::<Vec<_>>();
+        let corners = |d: &Document| {
+            stair_views(&d.floors[0])[0]
+                .outline
+                .iter()
+                .map(|p| [p[0].round() as i32, p[1].round() as i32])
+                .collect::<Vec<_>>()
+        };
         // A quarter turn: 3 m up, a 90 cm landing, 1.50 m to the right; centred on what it covers.
-        apply(&mut doc, &Command::SetStairShape { stair, shape: StairShape::Quarter }).unwrap();
-        assert_eq!((doc.floors[0].stairs[0].width_cm, doc.floors[0].stairs[0].length2_cm), (90, 150));
-        assert_eq!(corners(&doc), vec![[1880, 1805], [2120, 1805], [2120, 1895], [1970, 1895], [1970, 2195], [1880, 2195]]);
+        apply(
+            &mut doc,
+            &Command::SetStairShape {
+                stair,
+                shape: StairShape::Quarter,
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            (
+                doc.floors[0].stairs[0].width_cm,
+                doc.floors[0].stairs[0].length2_cm
+            ),
+            (90, 150)
+        );
+        assert_eq!(
+            corners(&doc),
+            vec![
+                [1880, 1805],
+                [2120, 1805],
+                [2120, 1895],
+                [1970, 1895],
+                [1970, 2195],
+                [1880, 2195]
+            ]
+        );
         // To the left instead.
-        apply(&mut doc, &Command::SetStair { stair, width_cm: 90, length_cm: 300, angle: 0, length2_cm: 150, mirror: true }).unwrap();
+        apply(
+            &mut doc,
+            &Command::SetStair {
+                stair,
+                width_cm: 90,
+                length_cm: 300,
+                angle: 0,
+                length2_cm: 150,
+                mirror: true,
+            },
+        )
+        .unwrap();
         assert_eq!(corners(&doc)[..2], [[2120, 1805], [1880, 1805]]);
         assert!(valid(&doc));
-        let bad = Command::SetStair { stair, width_cm: 90, length_cm: 300, angle: 0, length2_cm: 0, mirror: true };
-        assert_eq!(apply(&mut doc.clone(), &bad).unwrap_err(), CoreError::InvalidValue, "a quarter turn has a second flight");
+        let bad = Command::SetStair {
+            stair,
+            width_cm: 90,
+            length_cm: 300,
+            angle: 0,
+            length2_cm: 0,
+            mirror: true,
+        };
+        assert_eq!(
+            apply(&mut doc.clone(), &bad).unwrap_err(),
+            CoreError::InvalidValue,
+            "a quarter turn has a second flight"
+        );
         // A spiral: 1.40 m across, steps from the post to the edge, an arrow along them.
-        apply(&mut doc, &Command::SetStairShape { stair, shape: StairShape::Spiral }).unwrap();
+        apply(
+            &mut doc,
+            &Command::SetStairShape {
+                stair,
+                shape: StairShape::Spiral,
+            },
+        )
+        .unwrap();
         let s = &doc.floors[0].stairs[0];
-        assert_eq!((s.shape, s.width_cm, s.length2_cm), (StairShape::Spiral, 140, 0));
+        assert_eq!(
+            (s.shape, s.width_cm, s.length2_cm),
+            (StairShape::Spiral, 140, 0)
+        );
         let view = &stair_views(&doc.floors[0])[0];
-        let far = view.outline.iter().map(|p| ((p[0] - 2000.0).hypot(p[1] - 2000.0)).round() as i32).collect::<Vec<_>>();
+        let far = view
+            .outline
+            .iter()
+            .map(|p| ((p[0] - 2000.0).hypot(p[1] - 2000.0)).round() as i32)
+            .collect::<Vec<_>>();
         assert!(far.iter().all(|r| *r == 70), "{far:?}");
         // The edge, the post, 13 steps, the arrow head and the arrow.
         assert_eq!(view.lines.len(), 2 + 13 + 2);
-        let too_small = Command::SetStair { stair, width_cm: 80, length_cm: 300, angle: 0, length2_cm: 0, mirror: false };
-        assert_eq!(apply(&mut doc.clone(), &too_small).unwrap_err(), CoreError::InvalidValue);
+        let too_small = Command::SetStair {
+            stair,
+            width_cm: 80,
+            length_cm: 300,
+            angle: 0,
+            length2_cm: 0,
+            mirror: false,
+        };
+        assert_eq!(
+            apply(&mut doc.clone(), &too_small).unwrap_err(),
+            CoreError::InvalidValue
+        );
         // Back to straight: the usual width again.
-        apply(&mut doc, &Command::SetStairShape { stair, shape: StairShape::Straight }).unwrap();
+        apply(
+            &mut doc,
+            &Command::SetStairShape {
+                stair,
+                shape: StairShape::Straight,
+            },
+        )
+        .unwrap();
         let s = &doc.floors[0].stairs[0];
-        assert_eq!((s.shape, s.width_cm, s.length_cm, s.length2_cm), (StairShape::Straight, 90, 300, 0));
+        assert_eq!(
+            (s.shape, s.width_cm, s.length_cm, s.length2_cm),
+            (StairShape::Straight, 90, 300, 0)
+        );
         assert!(valid(&doc));
         let mut broken = doc.clone();
         broken.floors[0].stairs[0].length2_cm = 120;
@@ -1271,62 +2498,214 @@ mod tests {
     fn furniture_is_put_moved_sized_and_never_an_appliance() {
         let (mut doc, _, floor) = doc_with_light();
         // Nothing of the furniture list is a point of the installation.
-        assert!(FURNITURE.iter().all(|k| catalog::kind(k.key).is_none()), "an appliance is placed as a point");
-        apply(&mut doc, &Command::AddFurniture { floor, kind: "bed_double".into(), x: 3000, y: 3000 }).unwrap();
+        assert!(
+            FURNITURE.iter().all(|k| catalog::kind(k.key).is_none()),
+            "an appliance is placed as a point"
+        );
+        apply(
+            &mut doc,
+            &Command::AddFurniture {
+                floor,
+                kind: "bed_double".into(),
+                x: 3000,
+                y: 3000,
+            },
+        )
+        .unwrap();
         let bed = doc.floors[0].furniture[0].id;
         let view = &furniture_views(&doc.floors[0])[0];
-        assert_eq!(view.outline, vec![[2920.0, 2900.0], [3080.0, 2900.0], [3080.0, 3100.0], [2920.0, 3100.0]]);
+        assert_eq!(
+            view.outline,
+            vec![
+                [2920.0, 2900.0],
+                [3080.0, 2900.0],
+                [3080.0, 3100.0],
+                [2920.0, 3100.0]
+            ]
+        );
         assert!(view.lines.len() >= 3, "the edge, the fold and two pillows");
-        apply(&mut doc, &Command::MoveFurniture { furniture: bed, x: 3200, y: 3000, angle: 90 }).unwrap();
-        apply(&mut doc, &Command::SetFurnitureSize { furniture: bed, width_cm: 140, depth_cm: 190 }).unwrap();
-        let corners = furniture_views(&doc.floors[0])[0].outline.iter().map(|p| [p[0].round() as i32, p[1].round() as i32]).collect::<Vec<_>>();
-        assert_eq!(corners, vec![[3295, 2930], [3295, 3070], [3105, 3070], [3105, 2930]]);
+        apply(
+            &mut doc,
+            &Command::MoveFurniture {
+                furniture: bed,
+                x: 3200,
+                y: 3000,
+                angle: 90,
+            },
+        )
+        .unwrap();
+        apply(
+            &mut doc,
+            &Command::SetFurnitureSize {
+                furniture: bed,
+                width_cm: 140,
+                depth_cm: 190,
+            },
+        )
+        .unwrap();
+        let corners = furniture_views(&doc.floors[0])[0]
+            .outline
+            .iter()
+            .map(|p| [p[0].round() as i32, p[1].round() as i32])
+            .collect::<Vec<_>>();
+        assert_eq!(
+            corners,
+            vec![[3295, 2930], [3295, 3070], [3105, 3070], [3105, 2930]]
+        );
         // It counts in what the drawing covers, and is offered in the list with its drawing.
-        assert_eq!(bounds_with(&doc.floors[0], 0), Bounds { x: 3105, y: 2930, w: 190, h: 140 });
+        assert_eq!(
+            bounds_with(&doc.floors[0], 0),
+            Bounds {
+                x: 3105,
+                y: 2930,
+                w: 190,
+                h: 140
+            }
+        );
         let labels = crate::labels::compute(&doc);
         let s = scene(&doc, &labels, &doc.floors[0]);
-        assert_eq!((s.furniture.len(), s.furniture_choices.len()), (1, FURNITURE.len()));
-        assert!(s.furniture_choices.iter().flat_map(|c| c.icon.iter().flatten()).all(|p| (0.0..=40.0).contains(&p[0]) && (0.0..=40.0).contains(&p[1])));
+        assert_eq!(
+            (s.furniture.len(), s.furniture_choices.len()),
+            (1, FURNITURE.len())
+        );
+        assert!(s
+            .furniture_choices
+            .iter()
+            .flat_map(|c| c.icon.iter().flatten())
+            .all(|p| (0.0..=40.0).contains(&p[0]) && (0.0..=40.0).contains(&p[1])));
         assert!(valid(&doc));
         for bad in [
-            Command::AddFurniture { floor, kind: "washing_machine".into(), x: 0, y: 0 },
-            Command::AddFurniture { floor, kind: "sofa".into(), x: -5, y: 0 },
-            Command::MoveFurniture { furniture: bed, x: 0, y: 0, angle: 360 },
-            Command::SetFurnitureSize { furniture: bed, width_cm: 5, depth_cm: 100 },
+            Command::AddFurniture {
+                floor,
+                kind: "washing_machine".into(),
+                x: 0,
+                y: 0,
+            },
+            Command::AddFurniture {
+                floor,
+                kind: "sofa".into(),
+                x: -5,
+                y: 0,
+            },
+            Command::MoveFurniture {
+                furniture: bed,
+                x: 0,
+                y: 0,
+                angle: 360,
+            },
+            Command::SetFurnitureSize {
+                furniture: bed,
+                width_cm: 5,
+                depth_cm: 100,
+            },
         ] {
-            assert_eq!(apply(&mut doc.clone(), &bad).unwrap_err(), CoreError::InvalidValue, "{bad:?}");
+            assert_eq!(
+                apply(&mut doc.clone(), &bad).unwrap_err(),
+                CoreError::InvalidValue,
+                "{bad:?}"
+            );
         }
         let mut broken = doc.clone();
         broken.floors[0].furniture[0].kind = "fridge".into();
         assert!(!valid(&broken));
         apply(&mut doc, &Command::RemoveFurniture { furniture: bed }).unwrap();
         assert!(doc.floors[0].furniture.is_empty());
-        assert_eq!(apply(&mut doc, &Command::RemoveFurniture { furniture: bed }).unwrap_err(), CoreError::UnknownPlanItem);
+        assert_eq!(
+            apply(&mut doc, &Command::RemoveFurniture { furniture: bed }).unwrap_err(),
+            CoreError::UnknownPlanItem
+        );
     }
 
     #[test]
     fn an_outside_wall_is_thicker_than_a_partition_and_its_openings_follow() {
         let (mut doc, _, floor) = doc_with_light();
-        apply(&mut doc, &Command::AddWall { floor, x1: 1000, y1: 1000, x2: 1400, y2: 1000, kind: WallKind::Exterior }).unwrap();
-        apply(&mut doc, &Command::AddWall { floor, x1: 1000, y1: 1000, x2: 1000, y2: 1400, kind: WallKind::Partition }).unwrap();
+        apply(
+            &mut doc,
+            &Command::AddWall {
+                floor,
+                x1: 1000,
+                y1: 1000,
+                x2: 1400,
+                y2: 1000,
+                kind: WallKind::Exterior,
+            },
+        )
+        .unwrap();
+        apply(
+            &mut doc,
+            &Command::AddWall {
+                floor,
+                x1: 1000,
+                y1: 1000,
+                x2: 1000,
+                y2: 1400,
+                kind: WallKind::Partition,
+            },
+        )
+        .unwrap();
         let (outside, inside) = (doc.floors[0].walls[0].id, doc.floors[0].walls[1].id);
         let labels = crate::labels::compute(&doc);
         let s = scene(&doc, &labels, &doc.floors[0]);
-        assert_eq!(s.walls.iter().map(|w| (w.kind, w.thickness_cm)).collect::<Vec<_>>(), vec![(WallKind::Exterior, 30), (WallKind::Partition, 10)]);
+        assert_eq!(
+            s.walls
+                .iter()
+                .map(|w| (w.kind, w.thickness_cm))
+                .collect::<Vec<_>>(),
+            vec![(WallKind::Exterior, 30), (WallKind::Partition, 10)]
+        );
         // A door in the outside wall: its jambs cross the 30 cm of the wall, and the wall is erased that wide.
-        apply(&mut doc, &Command::AddOpening { wall: outside, kind: OpeningKind::Door, at: 100 }).unwrap();
+        apply(
+            &mut doc,
+            &Command::AddOpening {
+                wall: outside,
+                kind: OpeningKind::Door,
+                at: 100,
+            },
+        )
+        .unwrap();
         let view = &opening_views(&doc.floors[0])[0];
         let ys: Vec<i32> = view.lines[0].iter().map(|p| p[1].round() as i32).collect();
         assert_eq!((ys, view.wall_cm), (vec![985, 1015], 30));
         // The kind changes in one undoable step; the axis does not move.
         let before = doc.clone();
-        apply(&mut doc, &Command::SetWallKind { wall: inside, kind: WallKind::Exterior }).unwrap();
-        assert_eq!((doc.floors[0].walls[1].kind, doc.floors[0].walls[1].x1), (WallKind::Exterior, 1000));
+        apply(
+            &mut doc,
+            &Command::SetWallKind {
+                wall: inside,
+                kind: WallKind::Exterior,
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            (doc.floors[0].walls[1].kind, doc.floors[0].walls[1].x1),
+            (WallKind::Exterior, 1000)
+        );
         assert_ne!(doc, before);
-        assert_eq!(apply(&mut doc, &Command::SetWallKind { wall: 9999, kind: WallKind::Partition }).unwrap_err(), CoreError::UnknownPlanItem);
+        assert_eq!(
+            apply(
+                &mut doc,
+                &Command::SetWallKind {
+                    wall: 9999,
+                    kind: WallKind::Partition
+                }
+            )
+            .unwrap_err(),
+            CoreError::UnknownPlanItem
+        );
         // A new level that takes the walls takes their kind too.
-        apply(&mut doc, &Command::AddFloor { name: "Étage".into(), after: None, walls_from: Some(floor) }).unwrap();
-        assert!(doc.floors[1].walls.iter().all(|w| w.kind == WallKind::Exterior));
+        apply(
+            &mut doc,
+            &Command::AddFloor {
+                name: "Étage".into(),
+                after: None,
+                walls_from: Some(floor),
+            },
+        )
+        .unwrap();
+        assert!(doc.floors[1]
+            .walls
+            .iter()
+            .all(|w| w.kind == WallKind::Exterior));
         // A file of format 13 has no kind: its walls are partitions; an unknown kind is a damaged file.
         let text = crate::file::write(&doc);
         let mut old: serde_json::Value = serde_json::from_str(&text).unwrap();
@@ -1337,41 +2716,133 @@ mod tests {
             }
         }
         let back = crate::file::read(&old.to_string()).unwrap();
-        assert!(back.floors.iter().flat_map(|f| &f.walls).all(|w| w.kind == WallKind::Partition));
-        assert_eq!(crate::file::read(&text.replacen("\"exterior\"", "\"brick\"", 1)).unwrap_err(), CoreError::FileDamaged);
+        assert!(back
+            .floors
+            .iter()
+            .flat_map(|f| &f.walls)
+            .all(|w| w.kind == WallKind::Partition));
+        assert_eq!(
+            crate::file::read(&text.replacen("\"exterior\"", "\"brick\"", 1)).unwrap_err(),
+            CoreError::FileDamaged
+        );
     }
 
     #[test]
     fn what_hangs_on_a_wall_says_so_and_keeps_its_angle() {
         let (mut doc, light, floor) = doc_with_light();
         let c = doc.circuits[0].id;
-        apply(&mut doc, &Command::AddBranch { circuit: c, kind: "socket".into() }).unwrap();
+        apply(
+            &mut doc,
+            &Command::AddBranch {
+                circuit: c,
+                kind: "socket".into(),
+            },
+        )
+        .unwrap();
         let socket = doc.circuits[0].points()[2].id;
         assert_eq!(mount(&doc, Placed::Point { point: light }), None);
-        assert_eq!(mount(&doc, Placed::Point { point: socket }), Some(Mount { turn: 0, offset_cm: 17 }));
-        assert!(mount(&doc, Placed::Point { point: switch(&doc) }).is_some());
-        apply(&mut doc, &Command::Place { floor, what: Placed::Point { point: socket }, x: 500, y: 524, angle: 90 }).unwrap();
+        assert_eq!(
+            mount(&doc, Placed::Point { point: socket }),
+            Some(Mount {
+                turn: 0,
+                offset_cm: 17
+            })
+        );
+        assert!(mount(
+            &doc,
+            Placed::Point {
+                point: switch(&doc)
+            }
+        )
+        .is_some());
+        apply(
+            &mut doc,
+            &Command::Place {
+                floor,
+                what: Placed::Point { point: socket },
+                x: 500,
+                y: 524,
+                angle: 90,
+            },
+        )
+        .unwrap();
         let placement = doc.floors[0].placements[0].id;
         let labels = crate::labels::compute(&doc);
         let s = scene(&doc, &labels, &doc.floors[0]);
-        assert_eq!((s.items[0].angle, s.items[0].mount), (90, Some(Mount { turn: 0, offset_cm: 17 })));
+        assert_eq!(
+            (s.items[0].angle, s.items[0].mount),
+            (
+                90,
+                Some(Mount {
+                    turn: 0,
+                    offset_cm: 17
+                })
+            )
+        );
         // Turned a quarter turn, its wall side is on the right: the label is written on its left.
-        assert_eq!((s.items[0].label_at.map(|v| (v * 10.0).round() as i32), s.items[0].label_anchor), ([-6, 0], "end"));
+        assert_eq!(
+            (
+                s.items[0].label_at.map(|v| (v * 10.0).round() as i32),
+                s.items[0].label_anchor
+            ),
+            ([-6, 0], "end")
+        );
         assert_eq!(label_place(None, 0), ([0.45, 0.4], "start"));
         // The board, the switch and the socket hang on a wall; the ceiling light does not.
-        assert!(s.to_place.iter().all(|t| t.mount.is_some() == (t.what != Placed::Point { point: light })));
-        apply(&mut doc, &Command::MovePlacement { placement, x: 600, y: 524, angle: 180 }).unwrap();
+        assert!(s
+            .to_place
+            .iter()
+            .all(|t| t.mount.is_some() == (t.what != Placed::Point { point: light })));
+        apply(
+            &mut doc,
+            &Command::MovePlacement {
+                placement,
+                x: 600,
+                y: 524,
+                angle: 180,
+            },
+        )
+        .unwrap();
         assert_eq!(doc.floors[0].placements[0].angle, 180);
-        assert_eq!(apply(&mut doc, &Command::MovePlacement { placement, x: 600, y: 524, angle: 360 }).unwrap_err(), CoreError::InvalidValue);
+        assert_eq!(
+            apply(
+                &mut doc,
+                &Command::MovePlacement {
+                    placement,
+                    x: 600,
+                    y: 524,
+                    angle: 360
+                }
+            )
+            .unwrap_err(),
+            CoreError::InvalidValue
+        );
         // A command written before the angle existed still reads: the symbol is upright.
-        let old: Command = serde_json::from_str(r#"{"type":"move_placement","placement":1,"x":1,"y":2}"#).unwrap();
-        assert_eq!(old, Command::MovePlacement { placement: 1, x: 1, y: 2, angle: 0 });
+        let old: Command =
+            serde_json::from_str(r#"{"type":"move_placement","placement":1,"x":1,"y":2}"#).unwrap();
+        assert_eq!(
+            old,
+            Command::MovePlacement {
+                placement: 1,
+                x: 1,
+                y: 2,
+                angle: 0
+            }
+        );
     }
 
     #[test]
     fn an_empty_plan_shows_a_default_area() {
         let doc = Document::new();
-        assert_eq!(bounds(&doc.floors[0]), Bounds { x: 4400, y: 4600, w: 1200, h: 800 });
+        assert_eq!(
+            bounds(&doc.floors[0]),
+            Bounds {
+                x: 4400,
+                y: 4600,
+                w: 1200,
+                h: 800
+            }
+        );
         assert!(valid(&doc));
     }
 }

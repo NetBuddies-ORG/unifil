@@ -9,8 +9,8 @@
 
 use serde::Serialize;
 
-use crate::layout::{self, Target};
 use crate::labels::Labels;
+use crate::layout::{self, Target};
 use crate::model::*;
 
 /// Modules on one row of rail: a common size of household enclosures. To be made adjustable with the enclosure.
@@ -92,12 +92,17 @@ pub struct BoardFace {
 /// Poles of a circuit's breaker: two on a single-phase circuit (a line and the neutral, or two phases), all the live
 /// conductors on a three-phase one.
 fn breaker_poles(doc: &Document, c: &Circuit) -> u8 {
-    if c.three_phase { doc.network.poles() } else { 2 }
+    if c.three_phase {
+        doc.network.poles()
+    } else {
+        2
+    }
 }
 
 /// Usual width in modules of each device.
 fn breaker_modules(doc: &Document, c: &Circuit) -> u32 {
-    let single_neutral = matches!(doc.network, Network::Mono230 | Network::Tri400N) && !c.three_phase;
+    let single_neutral =
+        matches!(doc.network, Network::Mono230 | Network::Tri400N) && !c.three_phase;
     match (c.rcd.is_some(), single_neutral) {
         // 1P+N: one module; with its residual current function, two.
         (false, true) => 1,
@@ -111,7 +116,11 @@ fn breaker_modules(doc: &Document, c: &Circuit) -> u32 {
 }
 
 fn differential_modules(doc: &Document) -> u32 {
-    if doc.network.poles() > 2 { 4 } else { 2 }
+    if doc.network.poles() > 2 {
+        4
+    } else {
+        2
+    }
 }
 
 fn surge_modules(doc: &Document) -> u32 {
@@ -143,9 +152,16 @@ fn circuit_slots(doc: &Document, labels: &Labels, c: &Circuit) -> Vec<Slot> {
     };
     let mut lines = vec![breaker_line(c)];
     if let Some(r) = c.rcd {
-        lines.push(format!("{} {:?}", layout::sensitivity_text(doc, r.sensitivity_ma), r.kind));
+        lines.push(format!(
+            "{} {:?}",
+            layout::sensitivity_text(doc, r.sensitivity_ma),
+            r.kind
+        ));
     }
-    let target = Target { t: "circuit", id: c.id };
+    let target = Target {
+        t: "circuit",
+        id: c.id,
+    };
     let mut out = vec![Slot {
         kind,
         target,
@@ -164,11 +180,18 @@ fn circuit_slots(doc: &Document, labels: &Labels, c: &Circuit) -> Vec<Slot> {
         if let Some(key) = b.device.as_deref() {
             out.push(Slot {
                 kind: SlotKind::Device,
-                target: Target { t: "branch", id: b.id },
+                target: Target {
+                    t: "branch",
+                    id: b.id,
+                },
                 row: 0,
                 start: 0,
                 modules: device_modules(key, c.three_phase),
-                poles: if c.three_phase { doc.network.poles() } else { 2 },
+                poles: if c.three_phase {
+                    doc.network.poles()
+                } else {
+                    2
+                },
                 letter: letter.clone(),
                 lines: vec![],
                 device: key.to_string(),
@@ -183,13 +206,23 @@ fn circuit_slots(doc: &Document, labels: &Labels, c: &Circuit) -> Vec<Slot> {
 fn differential_slot(doc: &Document, d: &Differential) -> Slot {
     Slot {
         kind: SlotKind::Differential,
-        target: Target { t: "differential", id: d.id },
+        target: Target {
+            t: "differential",
+            id: d.id,
+        },
         row: 0,
         start: 0,
         modules: differential_modules(doc),
         poles: doc.network.poles(),
         letter: String::new(),
-        lines: vec![format!("{}A {}", d.rating_a, layout::sensitivity_text(doc, d.sensitivity_ma)), format!("Type {:?}", d.kind)],
+        lines: vec![
+            format!(
+                "{}A {}",
+                d.rating_a,
+                layout::sensitivity_text(doc, d.sensitivity_ma)
+            ),
+            format!("Type {:?}", d.kind),
+        ],
         device: String::new(),
         cable: String::new(),
         feeds: None,
@@ -201,13 +234,24 @@ fn differential_slot(doc: &Document, d: &Differential) -> Slot {
 /// main board the surge arrester follows the first head.
 fn groups(doc: &Document, labels: &Labels, board: Id) -> Vec<Vec<Slot>> {
     let mut out = Vec::new();
-    let circuits_of = |holder: Id| -> Vec<Slot> { doc.circuits.iter().filter(|c| c.differential == holder).flat_map(|c| circuit_slots(doc, labels, c)).collect() };
+    let circuits_of = |holder: Id| -> Vec<Slot> {
+        doc.circuits
+            .iter()
+            .filter(|c| c.differential == holder)
+            .flat_map(|c| circuit_slots(doc, labels, c))
+            .collect()
+    };
     let direct = circuits_of(board);
     if !direct.is_empty() {
         out.push(direct);
     }
     let main = board == doc.main_board();
-    for (i, head) in doc.differentials.iter().filter(|d| d.parent.is_none() && d.board == board).enumerate() {
+    for (i, head) in doc
+        .differentials
+        .iter()
+        .filter(|d| d.parent.is_none() && d.board == board)
+        .enumerate()
+    {
         let mut g = vec![differential_slot(doc, head)];
         g.extend(circuits_of(head.id));
         out.push(g);
@@ -226,7 +270,11 @@ fn groups(doc: &Document, labels: &Labels, board: Id) -> Vec<Vec<Slot>> {
                 feeds: None,
             }]);
         }
-        for child in doc.differentials.iter().filter(|d| d.parent == Some(head.id)) {
+        for child in doc
+            .differentials
+            .iter()
+            .filter(|d| d.parent == Some(head.id))
+        {
             let mut g = vec![differential_slot(doc, child)];
             g.extend(circuits_of(child.id));
             out.push(g);
@@ -255,7 +303,11 @@ fn pack(groups: &mut [Vec<Slot>], width: u32) -> u32 {
             at += s.modules;
         }
     }
-    if at == 0 && row > 0 { row } else { row + 1 }
+    if at == 0 && row > 0 {
+        row
+    } else {
+        row + 1
+    }
 }
 
 /// The front of every board, in the order of `Document::ordered_boards`.
@@ -275,15 +327,31 @@ pub fn faces(doc: &Document, labels: &Labels) -> Vec<BoardFace> {
             let free = room - used;
             let spare = (0..rows)
                 .filter_map(|row| {
-                    let end = slots.iter().filter(|s| s.row == row).map(|s| s.start + s.modules).max().unwrap_or(0);
-                    (end < ROW_MODULES).then_some(Spare { row, start: end, modules: ROW_MODULES - end })
+                    let end = slots
+                        .iter()
+                        .filter(|s| s.row == row)
+                        .map(|s| s.start + s.modules)
+                        .max()
+                        .unwrap_or(0);
+                    (end < ROW_MODULES).then_some(Spare {
+                        row,
+                        start: end,
+                        modules: ROW_MODULES - end,
+                    })
                 })
                 .collect();
-            let circuits = doc.circuits.iter().filter(|c| doc.board_of(c) == Some(board.id)).count() as u32;
+            let circuits = doc
+                .circuits
+                .iter()
+                .filter(|c| doc.board_of(c) == Some(board.id))
+                .count() as u32;
             BoardFace {
                 board: board.id,
                 name: labels.boards.get(&board.id).cloned().unwrap_or_default(),
-                fed_by: board.feed.and_then(|f| labels.circuits.get(&f).cloned()).unwrap_or_default(),
+                fed_by: board
+                    .feed
+                    .and_then(|f| labels.circuits.get(&f).cloned())
+                    .unwrap_or_default(),
                 rows,
                 row_modules: ROW_MODULES,
                 used,
@@ -291,7 +359,11 @@ pub fn faces(doc: &Document, labels: &Labels) -> Vec<BoardFace> {
                 free_percent: free * 100 / room,
                 slots,
                 spare,
-                supply: if board.feed.is_none() { layout::supply_text(doc) } else { String::new() },
+                supply: if board.feed.is_none() {
+                    layout::supply_text(doc)
+                } else {
+                    String::new()
+                },
                 earth_terminals: circuits + 1,
             }
         })
@@ -324,7 +396,16 @@ mod tests {
         let doc = doc_with(3);
         let f = face(&doc);
         let kinds: Vec<(SlotKind, u32)> = f.slots.iter().map(|s| (s.kind, s.modules)).collect();
-        assert_eq!(kinds, vec![(SlotKind::Differential, 4), (SlotKind::Differential, 4), (SlotKind::Breaker, 1), (SlotKind::Breaker, 1), (SlotKind::Breaker, 1)]);
+        assert_eq!(
+            kinds,
+            vec![
+                (SlotKind::Differential, 4),
+                (SlotKind::Differential, 4),
+                (SlotKind::Breaker, 1),
+                (SlotKind::Breaker, 1),
+                (SlotKind::Breaker, 1)
+            ]
+        );
         assert_eq!(f.used, 11);
         assert_eq!(f.slots[2].letter, "A");
         assert_eq!(f.slots[2].lines, vec!["C20"]);
@@ -335,7 +416,10 @@ mod tests {
     fn widths_follow_the_network_and_the_circuit() {
         let mut doc = doc_with(3);
         doc.circuits[1].three_phase = true;
-        doc.circuits[2].rcd = Some(Rcd { sensitivity_ma: 30, kind: DifferentialType::A });
+        doc.circuits[2].rcd = Some(Rcd {
+            sensitivity_ma: 30,
+            kind: DifferentialType::A,
+        });
         let f = face(&doc);
         assert_eq!(f.slots[3].modules, 4, "3P+N on 3 x 400 V + N");
         assert_eq!((f.slots[4].kind, f.slots[4].modules), (SlotKind::Rcbo, 2));
@@ -361,7 +445,21 @@ mod tests {
         let f = face(&doc_with(3));
         assert_eq!((f.used, f.rows, f.free), (11, 2, 15));
         assert!(f.free_percent >= RESERVE_PERCENT);
-        assert_eq!(f.spare, vec![Spare { row: 0, start: 11, modules: 2 }, Spare { row: 1, start: 0, modules: 13 }]);
+        assert_eq!(
+            f.spare,
+            vec![
+                Spare {
+                    row: 0,
+                    start: 11,
+                    modules: 2
+                },
+                Spare {
+                    row: 1,
+                    start: 0,
+                    modules: 13
+                }
+            ]
+        );
         assert_eq!(f.spare.iter().map(|s| s.modules).sum::<u32>(), f.free);
     }
 
@@ -372,14 +470,26 @@ mod tests {
         let head = doc.differentials[0].id;
         let main = doc.main_board();
         let second = doc.fresh_id();
-        doc.differentials.push(Differential { id: second, sensitivity_ma: 30, kind: DifferentialType::A, rating_a: 40, parent: Some(head), board: main, name: String::new() });
+        doc.differentials.push(Differential {
+            id: second,
+            sensitivity_ma: 30,
+            kind: DifferentialType::A,
+            rating_a: 40,
+            parent: Some(head),
+            board: main,
+            name: String::new(),
+        });
         for _ in 0..4 {
             let id = doc.fresh_id();
             doc.circuits.push(Circuit::new(id, second));
         }
         let f = face(&doc);
         let diff2 = f.slots.iter().find(|s| s.target.id == second).unwrap();
-        assert_eq!((diff2.row, diff2.start), (1, 0), "kept with its circuits on a new row");
+        assert_eq!(
+            (diff2.row, diff2.start),
+            (1, 0),
+            "kept with its circuits on a new row"
+        );
         assert!(f.slots.iter().all(|s| s.start + s.modules <= ROW_MODULES));
     }
 
@@ -403,7 +513,16 @@ mod tests {
         doc.circuits[0].branches.push(branch);
         let f = face(&doc);
         let kinds: Vec<SlotKind> = f.slots.iter().map(|s| s.kind).collect();
-        assert_eq!(kinds, vec![SlotKind::Differential, SlotKind::Surge, SlotKind::Differential, SlotKind::Breaker, SlotKind::Device]);
+        assert_eq!(
+            kinds,
+            vec![
+                SlotKind::Differential,
+                SlotKind::Surge,
+                SlotKind::Differential,
+                SlotKind::Breaker,
+                SlotKind::Device
+            ]
+        );
         assert_eq!(f.slots[4].device, "teleswitch");
         assert_eq!(f.slots[4].letter, "A");
         assert_eq!(f.slots[4].target, Target { t: "branch", id: b });
@@ -412,7 +531,12 @@ mod tests {
     #[test]
     fn every_board_device_of_the_catalog_has_a_width() {
         for d in catalog::DEVICES {
-            assert!((1..=4).contains(&device_modules(d.key, false)) && (1..=4).contains(&device_modules(d.key, true)), "{}", d.key);
+            assert!(
+                (1..=4).contains(&device_modules(d.key, false))
+                    && (1..=4).contains(&device_modules(d.key, true)),
+                "{}",
+                d.key
+            );
         }
     }
 
@@ -421,14 +545,24 @@ mod tests {
         let mut doc = doc_with(2);
         let feed = doc.circuits[1].id;
         let sub = doc.fresh_id();
-        doc.boards.push(Board { id: sub, name: "Garage".into(), feed: Some(feed) });
+        doc.boards.push(Board {
+            id: sub,
+            name: "Garage".into(),
+            feed: Some(feed),
+        });
         let id = doc.fresh_id();
         doc.circuits.push(Circuit::new(id, sub));
         let fs = faces(&doc, &labels::compute(&doc));
         assert_eq!(fs.len(), 2);
         let main_feed = fs[0].slots.iter().find(|s| s.target.id == feed).unwrap();
-        assert_eq!((main_feed.kind, main_feed.feeds), (SlotKind::Feed, Some(sub)));
-        assert_eq!((fs[1].name.as_str(), fs[1].fed_by.as_str()), ("Garage", "B"));
+        assert_eq!(
+            (main_feed.kind, main_feed.feeds),
+            (SlotKind::Feed, Some(sub))
+        );
+        assert_eq!(
+            (fs[1].name.as_str(), fs[1].fed_by.as_str()),
+            ("Garage", "B")
+        );
         assert_eq!(fs[1].slots.len(), 1);
         assert_eq!(fs[1].slots[0].letter, "C");
         assert_eq!(fs[0].earth_terminals, 3);

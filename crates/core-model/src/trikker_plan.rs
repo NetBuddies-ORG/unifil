@@ -25,7 +25,15 @@ const SIDE_CM: f64 = 40.0;
 
 /// Reads the plan of `g` into the project of `im`. `nodes` is the `RootNodes` of the file: the nodes its symbols name.
 pub(crate) fn read(im: &mut Im, g: &El, nodes: &El) {
-    let pages: Vec<&El> = g.child("Pages").map(|p| p.kids.iter().filter(|k| k.name == "GrondplanPage").collect()).unwrap_or_default();
+    let pages: Vec<&El> = g
+        .child("Pages")
+        .map(|p| {
+            p.kids
+                .iter()
+                .filter(|k| k.name == "GrondplanPage")
+                .collect()
+        })
+        .unwrap_or_default();
     if pages.is_empty() {
         return;
     }
@@ -41,7 +49,11 @@ pub(crate) fn read(im: &mut Im, g: &El, nodes: &El) {
             None => r.im.doc.floors[0].id,
             Some(after) => {
                 // The file names no level: "+1", "+2"…, to rename.
-                if !r.im.run(Command::AddFloor { name: format!("+{k}"), after: Some(after), walls_from: None }) {
+                if !r.im.run(Command::AddFloor {
+                    name: format!("+{k}"),
+                    after: Some(after),
+                    walls_from: None,
+                }) {
                     r.im.note("plan_floors", About::Nothing);
                     break;
                 }
@@ -61,7 +73,10 @@ pub(crate) fn read(im: &mut Im, g: &El, nodes: &El) {
 fn index(el: &El, out: &mut BTreeMap<String, (String, String)>) {
     for k in &el.kids {
         if let Some(id) = k.attr("Id") {
-            out.insert(id.to_string(), (k.name.clone(), k.attr("Tekst").unwrap_or("").to_string()));
+            out.insert(
+                id.to_string(),
+                (k.name.clone(), k.attr("Tekst").unwrap_or("").to_string()),
+            );
         }
         index(k, out);
     }
@@ -84,13 +99,21 @@ fn shift(pages: &[&El]) -> Pt {
     for p in pages {
         walk(p, &mut each);
     }
-    let axis = |m: f64| if m.is_finite() && m < 0.0 { -m + 50.0 } else { 0.0 };
+    let axis = |m: f64| {
+        if m.is_finite() && m < 0.0 {
+            -m + 50.0
+        } else {
+            0.0
+        }
+    };
     (axis(min.0), axis(min.1))
 }
 
 /// A length of the file (millimetres) in centimetres.
 fn coord(v: Option<&str>) -> Option<f64> {
-    v.and_then(|s| s.trim().replace(',', ".").parse::<f64>().ok()).filter(|v| v.is_finite() && v.abs() < 1e7).map(|v| v / 10.0)
+    v.and_then(|s| s.trim().replace(',', ".").parse::<f64>().ok())
+        .filter(|v| v.is_finite() && v.abs() < 1e7)
+        .map(|v| v / 10.0)
 }
 
 /// Degrees, clockwise, 0 to 359.
@@ -111,15 +134,28 @@ fn dist(a: Pt, b: Pt) -> f64 {
 
 /// The zone colour of Unifil nearest to a colour of the file (a signed ARGB number).
 fn zone_color(argb: Option<&str>) -> String {
-    let rgb = argb.and_then(|s| s.trim().parse::<i64>().ok()).map(|v| (v as u32) & 0x00ff_ffff);
-    let Some(rgb) = rgb else { return plan::ZONE_COLORS[0].0.to_string() };
-    let split = |c: u32| [((c >> 16) & 0xff) as i32, ((c >> 8) & 0xff) as i32, (c & 0xff) as i32];
+    let rgb = argb
+        .and_then(|s| s.trim().parse::<i64>().ok())
+        .map(|v| (v as u32) & 0x00ff_ffff);
+    let Some(rgb) = rgb else {
+        return plan::ZONE_COLORS[0].0.to_string();
+    };
+    let split = |c: u32| {
+        [
+            ((c >> 16) & 0xff) as i32,
+            ((c >> 8) & 0xff) as i32,
+            (c & 0xff) as i32,
+        ]
+    };
     let want = split(rgb);
     plan::ZONE_COLORS
         .iter()
         .min_by_key(|(_, hex)| {
             let have = split(u32::from_str_radix(hex.trim_start_matches('#'), 16).unwrap_or(0));
-            want.iter().zip(have).map(|(a, b)| (a - b).pow(2)).sum::<i32>()
+            want.iter()
+                .zip(have)
+                .map(|(a, b)| (a - b).pow(2))
+                .sum::<i32>()
         })
         .map(|(k, _)| k.to_string())
         .unwrap_or_default()
@@ -166,12 +202,20 @@ fn outside(p: Pt, walls: &[(Pt, Pt)]) -> bool {
     for &(a, b) in walls {
         // Crossing the horizontal line through p.
         if (a.1.min(b.1)..=a.1.max(b.1)).contains(&p.1) {
-            let x = if (b.1 - a.1).abs() < 1e-9 { [a.0, b.0] } else { [a.0 + (p.1 - a.1) * (b.0 - a.0) / (b.1 - a.1); 2] };
+            let x = if (b.1 - a.1).abs() < 1e-9 {
+                [a.0, b.0]
+            } else {
+                [a.0 + (p.1 - a.1) * (b.0 - a.0) / (b.1 - a.1); 2]
+            };
             hit[0] |= x.iter().any(|&x| x > p.0);
             hit[1] |= x.iter().any(|&x| x < p.0);
         }
         if (a.0.min(b.0)..=a.0.max(b.0)).contains(&p.0) {
-            let y = if (b.0 - a.0).abs() < 1e-9 { [a.1, b.1] } else { [a.1 + (p.0 - a.0) * (b.1 - a.1) / (b.0 - a.0); 2] };
+            let y = if (b.0 - a.0).abs() < 1e-9 {
+                [a.1, b.1]
+            } else {
+                [a.1 + (p.0 - a.0) * (b.1 - a.1) / (b.0 - a.0); 2]
+            };
             hit[2] |= y.iter().any(|&y| y > p.1);
             hit[3] |= y.iter().any(|&y| y < p.1);
         }
@@ -188,7 +232,12 @@ fn exterior(wall: (Pt, Pt), walls: &[(Pt, Pt)]) -> bool {
     }
     let mid = ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0);
     let n = (-(b.1 - a.1) / len, (b.0 - a.0) / len);
-    [1.0, -1.0].iter().any(|s| outside((mid.0 + s * SIDE_CM * n.0, mid.1 + s * SIDE_CM * n.1), walls))
+    [1.0, -1.0].iter().any(|s| {
+        outside(
+            (mid.0 + s * SIDE_CM * n.0, mid.1 + s * SIDE_CM * n.1),
+            walls,
+        )
+    })
 }
 
 struct Reader<'a> {
@@ -201,7 +250,10 @@ struct Reader<'a> {
 impl Reader<'_> {
     fn pt(&self, el: Option<&El>) -> Option<Pt> {
         let el = el?;
-        Some((coord(el.attr("X"))? + self.shift.0, coord(el.attr("Y"))? + self.shift.1))
+        Some((
+            coord(el.attr("X"))? + self.shift.0,
+            coord(el.attr("Y"))? + self.shift.1,
+        ))
     }
 
     fn ends(&self, el: &El) -> Option<(Pt, Pt)> {
@@ -217,15 +269,33 @@ impl Reader<'_> {
     }
 
     fn page(&mut self, floor: Id, page: &El) {
-        let pieces: &[El] = page.child("GrondplanElementen").map(|e| e.kids.as_slice()).unwrap_or(&[]);
+        let pieces: &[El] = page
+            .child("GrondplanElementen")
+            .map(|e| e.kids.as_slice())
+            .unwrap_or(&[]);
         // Walls first: doors and windows go into them.
-        let segments: Vec<(Pt, Pt)> = pieces.iter().filter(|p| p.name == "Muur").filter_map(|p| self.ends(p)).collect();
+        let segments: Vec<(Pt, Pt)> = pieces
+            .iter()
+            .filter(|p| p.name == "Muur")
+            .filter_map(|p| self.ends(p))
+            .collect();
         let mut walls: Vec<(Id, Pt, Pt)> = Vec::new();
         let mut guessed = false;
         for &(a, b) in &segments {
-            let kind = if exterior((a, b), &segments) { WallKind::Exterior } else { WallKind::Partition };
+            let kind = if exterior((a, b), &segments) {
+                WallKind::Exterior
+            } else {
+                WallKind::Partition
+            };
             guessed |= kind == WallKind::Exterior;
-            let cmd = Command::AddWall { floor, x1: whole(a.0), y1: whole(a.1), x2: whole(b.0), y2: whole(b.1), kind };
+            let cmd = Command::AddWall {
+                floor,
+                x1: whole(a.0),
+                y1: whole(a.1),
+                x2: whole(b.0),
+                y2: whole(b.1),
+                kind,
+            };
             if !self.im.run(cmd) {
                 if dist(a, b) < plan::MIN_WALL_CM as f64 {
                     continue; // a stroke too short to be a wall
@@ -261,7 +331,9 @@ impl Reader<'_> {
 
     /// A door, a window or a garage door, on the wall that holds both its ends.
     fn opening(&mut self, el: &El, walls: &[(Id, Pt, Pt)], kind: OpeningKind) {
-        let Some((p1, p2)) = self.ends(el) else { return };
+        let Some((p1, p2)) = self.ends(el) else {
+            return;
+        };
         let mut best: Option<(f64, Id, f64, f64)> = None;
         for &(id, a, b) in walls {
             let len = dist(a, b);
@@ -290,19 +362,38 @@ impl Reader<'_> {
             self.im.note("plan_opening", About::Nothing);
             return;
         }
-        let Some(opening) = self.im.doc.floors.iter().find(|f| f.walls.iter().any(|w| w.id == wall)).and_then(|f| f.openings.last()).map(|o| o.id) else { return };
-        self.im.run(Command::SetOpeningWidth { opening, width_cm: width });
+        let Some(opening) = self
+            .im
+            .doc
+            .floors
+            .iter()
+            .find(|f| f.walls.iter().any(|w| w.id == wall))
+            .and_then(|f| f.openings.last())
+            .map(|o| o.id)
+        else {
+            return;
+        };
+        self.im.run(Command::SetOpeningWidth {
+            opening,
+            width_cm: width,
+        });
         self.im.run(Command::MoveOpening { opening, wall, at });
         if kind == OpeningKind::Door {
             // Which edge Trikker hinges a "left" door on is not known: read from its first end, and reported.
             let reversed = t1 > t2;
             if (el.attr("Type") == Some("RechtsDraaiend")) != reversed {
-                self.im.run(Command::FlipOpening { opening, side: false });
+                self.im.run(Command::FlipOpening {
+                    opening,
+                    side: false,
+                });
             }
             self.im.note("door_swing", About::Nothing);
         }
         if kind != OpeningKind::Window && el.yes("Gespiegeld") {
-            self.im.run(Command::FlipOpening { opening, side: true });
+            self.im.run(Command::FlipOpening {
+                opening,
+                side: true,
+            });
         }
     }
 
@@ -310,62 +401,155 @@ impl Reader<'_> {
     fn stair(&mut self, floor: Id, el: &El) {
         let Some((a, b)) = self.ends(el) else { return };
         let mid = ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0);
-        if !self.im.run(Command::AddStair { floor, x: whole(mid.0), y: whole(mid.1) }) {
+        if !self.im.run(Command::AddStair {
+            floor,
+            x: whole(mid.0),
+            y: whole(mid.1),
+        }) {
             self.outside_plan();
             return;
         }
-        let Some(stair) = self.floor(floor).and_then(|f| f.stairs.last()).map(|s| s.id) else { return };
-        let width_cm = coord(el.attr("Breedte")).map(whole).unwrap_or(90).clamp(50, 300);
+        let Some(stair) = self
+            .floor(floor)
+            .and_then(|f| f.stairs.last())
+            .map(|s| s.id)
+        else {
+            return;
+        };
+        let width_cm = coord(el.attr("Breedte"))
+            .map(whole)
+            .unwrap_or(90)
+            .clamp(50, 300);
         let length_cm = whole(dist(a, b)).clamp(50, 1_000);
         // Angle 0 goes up towards the top of the plan; clockwise.
         let angle = degrees((b.0 - a.0).atan2(-(b.1 - a.1)).to_degrees());
-        self.im.run(Command::SetStair { stair, width_cm, length_cm, angle, length2_cm: 0, mirror: false });
+        self.im.run(Command::SetStair {
+            stair,
+            width_cm,
+            length_cm,
+            angle,
+            length2_cm: 0,
+            mirror: false,
+        });
         self.im.note("stair", About::Nothing);
     }
 
     fn zone(&mut self, floor: Id, el: &El) {
-        let Some(c) = self.pt(el.child("Center")) else { return };
-        if !self.im.run(Command::AddZone { floor, x: whole(c.0), y: whole(c.1) }) {
+        let Some(c) = self.pt(el.child("Center")) else {
+            return;
+        };
+        if !self.im.run(Command::AddZone {
+            floor,
+            x: whole(c.0),
+            y: whole(c.1),
+        }) {
             self.outside_plan();
             return;
         }
-        let Some(zone) = self.floor(floor).and_then(|f| f.zones.last()).map(|z| z.id) else { return };
-        let side = |v: Option<&str>| coord(v).map(whole).unwrap_or(100).clamp(plan::ZONE_CM.0, plan::ZONE_CM.1);
+        let Some(zone) = self.floor(floor).and_then(|f| f.zones.last()).map(|z| z.id) else {
+            return;
+        };
+        let side = |v: Option<&str>| {
+            coord(v)
+                .map(whole)
+                .unwrap_or(100)
+                .clamp(plan::ZONE_CM.0, plan::ZONE_CM.1)
+        };
         let color = zone_color(el.text_of("KleurAsInt"));
-        self.im.run(Command::SetZone { zone, width_cm: side(el.attr("Breedte")), depth_cm: side(el.attr("Hoogte")), color });
-        let angle = degrees(el.attr("Hoek").and_then(|h| h.trim().parse::<f64>().ok()).unwrap_or(0.0));
-        self.im.run(Command::MoveZone { zone, x: whole(c.0), y: whole(c.1), angle });
+        self.im.run(Command::SetZone {
+            zone,
+            width_cm: side(el.attr("Breedte")),
+            depth_cm: side(el.attr("Hoogte")),
+            color,
+        });
+        let angle = degrees(
+            el.attr("Hoek")
+                .and_then(|h| h.trim().parse::<f64>().ok())
+                .unwrap_or(0.0),
+        );
+        self.im.run(Command::MoveZone {
+            zone,
+            x: whole(c.0),
+            y: whole(c.1),
+            angle,
+        });
     }
 
     /// A picture of furniture becomes the piece of furniture it shows; the picture itself is not kept.
     fn figure(&mut self, floor: Id, el: &El) {
-        let Some(c) = self.pt(el.child("Center")) else { return };
-        let side = |v: Option<&str>| coord(v).map(whole).unwrap_or(100).clamp(plan::FURNITURE_CM.0, plan::FURNITURE_CM.1);
+        let Some(c) = self.pt(el.child("Center")) else {
+            return;
+        };
+        let side = |v: Option<&str>| {
+            coord(v)
+                .map(whole)
+                .unwrap_or(100)
+                .clamp(plan::FURNITURE_CM.0, plan::FURNITURE_CM.1)
+        };
         let (width_cm, depth_cm) = (side(el.attr("Breedte")), side(el.attr("Hoogte")));
         let file = el.attr("FileName").unwrap_or("");
         let Some(kind) = furniture(file, width_cm) else {
             self.im.note("plan_figure", About::Text(line(file, 40).0));
             return;
         };
-        if !self.im.run(Command::AddFurniture { floor, kind: kind.into(), x: whole(c.0), y: whole(c.1) }) {
+        if !self.im.run(Command::AddFurniture {
+            floor,
+            kind: kind.into(),
+            x: whole(c.0),
+            y: whole(c.1),
+        }) {
             self.outside_plan();
             return;
         }
-        let Some(furniture) = self.floor(floor).and_then(|f| f.furniture.last()).map(|f| f.id) else { return };
-        self.im.run(Command::SetFurnitureSize { furniture, width_cm, depth_cm });
-        let angle = degrees(el.attr("Hoek").and_then(|h| h.trim().parse::<f64>().ok()).unwrap_or(0.0));
-        self.im.run(Command::MoveFurniture { furniture, x: whole(c.0), y: whole(c.1), angle });
+        let Some(furniture) = self
+            .floor(floor)
+            .and_then(|f| f.furniture.last())
+            .map(|f| f.id)
+        else {
+            return;
+        };
+        self.im.run(Command::SetFurnitureSize {
+            furniture,
+            width_cm,
+            depth_cm,
+        });
+        let angle = degrees(
+            el.attr("Hoek")
+                .and_then(|h| h.trim().parse::<f64>().ok())
+                .unwrap_or(0.0),
+        );
+        self.im.run(Command::MoveFurniture {
+            furniture,
+            x: whole(c.0),
+            y: whole(c.1),
+            angle,
+        });
         self.im.note("furniture", About::Nothing);
     }
 
     /// The symbol of a node of the installation, or the name of a room.
     fn symbol(&mut self, floor: Id, n: &El) {
-        let Some(id) = n.text_of("NodeId") else { return };
-        let Some(at) = self.pt(n.child("Position")) else { return };
+        let Some(id) = n.text_of("NodeId") else {
+            return;
+        };
+        let Some(at) = self.pt(n.child("Position")) else {
+            return;
+        };
         let (x, y) = (whole(at.0), whole(at.1));
-        let angle = degrees(n.text_of("Rotation").and_then(|r| r.replace(',', ".").parse::<f64>().ok()).unwrap_or(0.0).to_degrees());
+        let angle = degrees(
+            n.text_of("Rotation")
+                .and_then(|r| r.replace(',', ".").parse::<f64>().ok())
+                .unwrap_or(0.0)
+                .to_degrees(),
+        );
         if let Some(what) = self.im.placed.get(id).copied() {
-            if !self.im.run(Command::Place { floor, what, x, y, angle }) {
+            if !self.im.run(Command::Place {
+                floor,
+                what,
+                x,
+                y,
+                angle,
+            }) {
                 self.im.note("plan_symbol", About::Nothing);
             }
             return;
@@ -382,7 +566,13 @@ impl Reader<'_> {
             }
             "VerdeelbordGrondplan" => {
                 let board = self.im.doc.main_board();
-                if !self.im.run(Command::Place { floor, what: Placed::Board { board }, x, y, angle }) {
+                if !self.im.run(Command::Place {
+                    floor,
+                    what: Placed::Board { board },
+                    x,
+                    y,
+                    angle,
+                }) {
                     self.im.note("plan_symbol", About::Nothing);
                 }
             }

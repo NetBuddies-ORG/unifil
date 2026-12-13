@@ -10,17 +10,17 @@ use std::collections::BTreeMap;
 use crate::catalog::{self, Device, Kind, Laying};
 use crate::dossier::{self, Sheet, Texts};
 use crate::file;
-use crate::pdf;
-use crate::picture::{self, Pictures};
-use crate::rules::REFERENCE;
-use crate::symbols;
-use crate::templates;
-use crate::thumbnail;
 use crate::labels::{self, Labels};
 use crate::layout::{self, Scene};
 use crate::listing::{self, Row};
 use crate::model::{Document, Id};
+use crate::pdf;
+use crate::picture::{self, Pictures};
+use crate::rules::REFERENCE;
 use crate::rules::{self, Finding};
+use crate::symbols;
+use crate::templates;
+use crate::thumbnail;
 
 /// What the person responsible for the work writes in every title block, kept by the shell
 /// ("Mes informations") and given to each new project.
@@ -64,7 +64,9 @@ pub enum Screen {
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum Request {
     Get,
-    Apply { command: Command },
+    Apply {
+        command: Command,
+    },
     Undo,
     Redo,
     /// Start from a document kept by the shell (browser storage): checked, no history. It still counts
@@ -79,12 +81,22 @@ pub enum Request {
     },
     /// Puts a picture (JPEG or PNG, in base64) under a level to trace over, as an undoable step
     /// (`docs/adr/0018-fond-de-plan.md`). The picture is checked and kept beside the document.
-    Background { floor: Id, data: String },
+    Background {
+        floor: Id,
+        data: String,
+    },
     /// Lay a JPEG picture given in base64 on a level, centred on (x, y), printed (format 20). The interface turns
     /// any picture into a JPEG first: the dossier writes no other kind.
-    Image { floor: Id, data: String, x: i32, y: i32 },
+    Image {
+        floor: Id,
+        data: String,
+        x: i32,
+        y: i32,
+    },
     /// Answer a picture kept beside the document as a `data:` address in `Reply::file`. Changes nothing.
-    Picture { key: String },
+    Picture {
+        key: String,
+    },
     /// Start a project. `date` comes from the shell (the core has no clock). Clears the history.
     /// `template`: a key of `templates::TEMPLATES` or `templates::EXAMPLE`; `template_file`: a personal template
     /// kept by the shell (`file::read_template`), never both; `profile`: the title block of the person
@@ -100,24 +112,37 @@ pub enum Request {
     },
     /// Switch to a copy of a `.unifil` file: `mode` "version" (next version of the same dossier) or
     /// "client" (same installation drawing, title block emptied for another client). Clears the history.
-    Duplicate { file: String, mode: String, date: String },
+    Duplicate {
+        file: String,
+        mode: String,
+        date: String,
+    },
     /// Answer a small picture of the diagram in `Reply::file` (`thumbnail::svg`). Changes nothing.
     Thumbnail,
     /// Switch to the project read from a `.unifil` file. Clears the history: undoing must never bring
     /// back the content of another file into this one.
-    Open { file: String },
+    Open {
+        file: String,
+    },
     /// Replace the current content with a `.unifil` file, as an undoable step (web: one project at a time).
-    Import { file: String },
+    Import {
+        file: String,
+    },
     /// Start a new project from a Trikker file (`.trik`, `trikker_read::read`, `docs/adr/0030-import-trikker.md`):
     /// never in place of the open one. Clears the history; what was approached is in `Reply::report`. The project
     /// counts as unsaved (`dirty`): nothing of it is in a `.unifil` file yet. `date` comes from the shell.
-    OpenTrikker { file: String, date: String },
+    OpenTrikker {
+        file: String,
+        date: String,
+    },
     /// Answer the `.unifil` content of the document in `Reply::file`. Changes nothing.
     Save,
     /// The shell has written the file: the document is no longer `dirty`.
     Saved,
     /// The interface's translations, by key, used to write the printed dossier. Not part of the document.
-    Texts { texts: Texts },
+    Texts {
+        texts: Texts,
+    },
     /// The screen the interface shows, and on the plan the level it shows (`None` or unknown: the first one).
     /// The view only carries what that screen draws (`docs/adr/0015-vue-par-ecran.md`). Not part of the
     /// document: no step, nothing to save.
@@ -131,7 +156,10 @@ pub enum Request {
     /// Answer the installation as a Trikker file (`.trik`, XML) in `Reply::file`, and what was approached in
     /// `Reply::report` (`trikker::export`, `docs/adr/0029-export-trikker.md`). `date` (ISO date and time) and `lang`
     /// come from the shell. Changes nothing.
-    Trikker { date: String, lang: String },
+    Trikker {
+        date: String,
+        lang: String,
+    },
     /// Answer the templates with their pictures in `Reply::templates`: the built-in ones, then the personal
     /// ones the shell keeps (`personal`), each read and checked. Changes nothing.
     Templates {
@@ -140,9 +168,14 @@ pub enum Request {
     },
     /// Answer in `Reply::file` a personal template made from the current installation (`file::write_template`).
     /// Changes nothing.
-    SaveTemplate { name: String },
+    SaveTemplate {
+        name: String,
+    },
     /// Answer in `Reply::file` the same personal template under another name. Changes nothing.
-    RenameTemplate { file: String, name: String },
+    RenameTemplate {
+        file: String,
+        name: String,
+    },
 }
 
 /// Everything a view needs to draw itself; derived data is computed here, never in the UI.
@@ -263,8 +296,14 @@ impl Engine {
         };
         let plans = match self.screen {
             Screen::Plan => {
-                let shown = self.floor.and_then(|id| self.doc.floors.iter().find(|f| f.id == id));
-                shown.or(self.doc.floors.first()).map(|f| crate::plan::scene(&self.doc, &labels, f)).into_iter().collect()
+                let shown = self
+                    .floor
+                    .and_then(|id| self.doc.floors.iter().find(|f| f.id == id));
+                shown
+                    .or(self.doc.floors.first())
+                    .map(|f| crate::plan::scene(&self.doc, &labels, f))
+                    .into_iter()
+                    .collect()
             }
             _ => Vec::new(),
         };
@@ -275,7 +314,11 @@ impl Engine {
             sheets,
             symbols: symbols::for_document(&self.doc),
             plans,
-            boards: if self.screen == Screen::Board { crate::board_view::faces(&self.doc, &labels) } else { Vec::new() },
+            boards: if self.screen == Screen::Board {
+                crate::board_view::faces(&self.doc, &labels)
+            } else {
+                Vec::new()
+            },
             pages,
             rows,
             catalog: catalog::KINDS,
@@ -299,7 +342,12 @@ impl Engine {
             Request::Apply { command } => self.apply(&command)?,
             Request::Background { floor, data } => {
                 let (key, p) = picture::check(&data)?;
-                let command = Command::SetBackground { floor, picture: key.clone(), width_px: p.width, height_px: p.height };
+                let command = Command::SetBackground {
+                    floor,
+                    picture: key.clone(),
+                    width_px: p.width,
+                    height_px: p.height,
+                };
                 self.keep_picture(&key, p, &command)?;
             }
             Request::Image { floor, data, x, y } => {
@@ -307,10 +355,23 @@ impl Engine {
                 if p.mime != "image/jpeg" {
                     return Err(CoreError::PictureNotSupported);
                 }
-                let command = Command::AddImage { floor, picture: key.clone(), width_px: p.width, height_px: p.height, x, y };
+                let command = Command::AddImage {
+                    floor,
+                    picture: key.clone(),
+                    width_px: p.width,
+                    height_px: p.height,
+                    x,
+                    y,
+                };
                 self.keep_picture(&key, p, &command)?;
             }
-            Request::Picture { key } => return self.pictures.get(&key).map(|p| Some(p.data_url())).ok_or(CoreError::UnknownPlanItem),
+            Request::Picture { key } => {
+                return self
+                    .pictures
+                    .get(&key)
+                    .map(|p| Some(p.data_url()))
+                    .ok_or(CoreError::UnknownPlanItem)
+            }
             Request::Undo => {
                 if let Some(prev) = self.undo.pop() {
                     self.redo.push(std::mem::replace(&mut self.doc, prev));
@@ -324,13 +385,24 @@ impl Engine {
             Request::Load { document, pictures } => {
                 let mut document = file::from_value(document)?;
                 // Picture by picture: a damaged one costs only the background of its level.
-                let pictures: Pictures = pictures.into_iter().filter_map(|(k, d)| file::picture_ok(&k, &d).map(|p| (k, p))).collect();
-                let lost = |key: &str, w: u32, h: u32| pictures.get(key).is_none_or(|p| (p.width, p.height) != (w, h));
+                let pictures: Pictures = pictures
+                    .into_iter()
+                    .filter_map(|(k, d)| file::picture_ok(&k, &d).map(|p| (k, p)))
+                    .collect();
+                let lost = |key: &str, w: u32, h: u32| {
+                    pictures
+                        .get(key)
+                        .is_none_or(|p| (p.width, p.height) != (w, h))
+                };
                 for f in &mut document.floors {
-                    if f.background.as_ref().is_some_and(|b| lost(&b.picture, b.width_px, b.height_px)) {
+                    if f.background
+                        .as_ref()
+                        .is_some_and(|b| lost(&b.picture, b.width_px, b.height_px))
+                    {
                         f.background = None;
                     }
-                    f.images.retain(|i| !lost(&i.picture, i.width_px, i.height_px));
+                    f.images
+                        .retain(|i| !lost(&i.picture, i.width_px, i.height_px));
                 }
                 file::validate(&document)?;
                 self.undo.clear();
@@ -338,7 +410,12 @@ impl Engine {
                 self.doc = document;
                 self.pictures = pictures;
             }
-            Request::New { date, template, template_file, profile } => {
+            Request::New {
+                date,
+                template,
+                template_file,
+                profile,
+            } => {
                 let mut doc = match (&template, template_file) {
                     (Some(_), Some(_)) => return Err(CoreError::InvalidValue),
                     // Read and checked like a file; its title block is already empty.
@@ -371,7 +448,10 @@ impl Engine {
                         }
                     }
                     "client" => {
-                        for field in crate::model::ADDRESS_FIELDS.iter().chain(&crate::model::CLIENT_ADDRESS_FIELDS) {
+                        for field in crate::model::ADDRESS_FIELDS
+                            .iter()
+                            .chain(&crate::model::CLIENT_ADDRESS_FIELDS)
+                        {
                             if let Some(v) = doc.meta.field_mut(field) {
                                 v.clear();
                             }
@@ -397,7 +477,9 @@ impl Engine {
             }
             Request::Thumbnail => return Ok(Some(thumbnail::svg(&self.doc))),
             Request::Templates { .. } => return Ok(None),
-            Request::SaveTemplate { name } => return file::write_template(&self.doc, &name).map(Some),
+            Request::SaveTemplate { name } => {
+                return file::write_template(&self.doc, &name).map(Some)
+            }
             Request::RenameTemplate { file, name } => {
                 let (_, doc) = file::read_template(&file)?;
                 return file::write_template(&doc, &name).map(Some);
@@ -418,7 +500,10 @@ impl Engine {
             Request::Import { file } => {
                 let (doc, pictures) = file::read_project(&file)?;
                 // A picture of the file never takes the place of another one kept under the same key.
-                if pictures.iter().any(|(k, p)| self.pictures.get(k).is_some_and(|kept| kept.data != p.data)) {
+                if pictures
+                    .iter()
+                    .any(|(k, p)| self.pictures.get(k).is_some_and(|kept| kept.data != p.data))
+                {
                     return Err(CoreError::FileDamaged);
                 }
                 // Added to those already kept: undoing the import brings back a document that names them.
@@ -430,7 +515,11 @@ impl Engine {
             Request::Save => {
                 // Never a file that the application would then refuse to open.
                 let text = file::write_project(&self.doc, &self.pictures);
-                return if text.len() > file::MAX_FILE_BYTES { Err(CoreError::FileTooLarge) } else { Ok(Some(text)) };
+                return if text.len() > file::MAX_FILE_BYTES {
+                    Err(CoreError::FileTooLarge)
+                } else {
+                    Ok(Some(text))
+                };
             }
             Request::Saved => self.saved = self.doc.clone(),
             Request::Texts { texts } => self.texts = texts,
@@ -443,10 +532,18 @@ impl Engine {
                 let pages = layout::printed(&self.doc, &labels);
                 let rows = listing::rows(&self.doc, &labels);
                 let sheets = dossier::sheets(&self.doc, &pages, &rows, &self.texts);
-                return Ok(Some(pdf::document(&sheets, &pages, &self.texts, self.doc.meta.a3, &self.doc.meta.address_line(), &self.pictures)));
+                return Ok(Some(pdf::document(
+                    &sheets,
+                    &pages,
+                    &self.texts,
+                    self.doc.meta.a3,
+                    &self.doc.meta.address_line(),
+                    &self.pictures,
+                )));
             }
             Request::Trikker { date, lang } => {
-                let (text, notes) = crate::trikker::export(&self.doc, &self.pictures, &self.texts, &date, &lang);
+                let (text, notes) =
+                    crate::trikker::export(&self.doc, &self.pictures, &self.texts, &date, &lang);
                 self.report = Some(notes);
                 return Ok(Some(text));
             }
@@ -468,9 +565,18 @@ impl Engine {
     }
 
     /// Keeps a checked picture and applies the command that shows it.
-    fn keep_picture(&mut self, key: &str, p: picture::Picture, command: &Command) -> Result<(), CoreError> {
+    fn keep_picture(
+        &mut self,
+        key: &str,
+        p: picture::Picture,
+        command: &Command,
+    ) -> Result<(), CoreError> {
         // Two different pictures with the same key (FNV is no proof): refused, never mixed up.
-        if self.pictures.get(key).is_some_and(|kept| kept.data != p.data) {
+        if self
+            .pictures
+            .get(key)
+            .is_some_and(|kept| kept.data != p.data)
+        {
             return Err(CoreError::PictureNotSupported);
         }
         let total: usize = self.pictures.values().map(|p| p.data.len()).sum();
@@ -491,7 +597,11 @@ impl Engine {
         let shown: std::collections::HashSet<&str> = std::iter::once(&self.doc)
             .chain(&self.undo)
             .chain(&self.redo)
-            .flat_map(|d| d.floors.iter().flat_map(|f| f.pictures().into_iter().map(|(k, _, _)| k)))
+            .flat_map(|d| {
+                d.floors
+                    .iter()
+                    .flat_map(|f| f.pictures().into_iter().map(|(k, _, _)| k))
+            })
             .collect();
         let keep: std::collections::HashSet<String> = shown.into_iter().map(String::from).collect();
         self.pictures.retain(|k, _| keep.contains(k));
@@ -536,7 +646,14 @@ impl Engine {
             Err(_) => (Some(CoreError::BadRequest), None, None),
         };
         let report = self.report.take();
-        let reply = Reply { ok: error.is_none(), error, view: self.view(), file, templates, report };
+        let reply = Reply {
+            ok: error.is_none(),
+            error,
+            view: self.view(),
+            file,
+            templates,
+            report,
+        };
         serde_json::to_string(&reply).unwrap_or_else(|_| String::from("{\"ok\":false}"))
     }
 }
@@ -551,21 +668,37 @@ mod tests {
     }
 
     fn show(e: &mut Engine, screen: Screen) {
-        e.handle(Request::Show { screen, floor: None }).unwrap();
+        e.handle(Request::Show {
+            screen,
+            floor: None,
+        })
+        .unwrap();
     }
 
     /// Findings about the installation, leaving aside the title block (a new document has none filled in).
     fn findings(e: &Engine) -> Vec<crate::rules::Finding> {
-        e.view().findings.into_iter().filter(|f| !crate::rules::of_the_dossier(f.code)).collect()
+        e.view()
+            .findings
+            .into_iter()
+            .filter(|f| !crate::rules::of_the_dossier(f.code))
+            .collect()
     }
 
     fn child(e: &Engine) -> Id {
-        e.document().differentials.iter().find(|d| d.parent.is_some()).unwrap().id
+        e.document()
+            .differentials
+            .iter()
+            .find(|d| d.parent.is_some())
+            .unwrap()
+            .id
     }
 
     fn add_circuit(e: &mut Engine) -> Id {
         let d = child(e);
-        e.handle(Request::Apply { command: Command::AddCircuit { differential: d } }).unwrap();
+        e.handle(Request::Apply {
+            command: Command::AddCircuit { differential: d },
+        })
+        .unwrap();
         e.document().circuits.last().unwrap().id
     }
 
@@ -581,7 +714,11 @@ mod tests {
         }
 
         fn below(&mut self, n: usize) -> usize {
-            if n == 0 { 0 } else { (self.next() % n as u64) as usize }
+            if n == 0 {
+                0
+            } else {
+                (self.next() % n as u64) as usize
+            }
         }
 
         fn pick<T: Copy>(&mut self, from: &[T]) -> Option<T> {
@@ -592,10 +729,22 @@ mod tests {
     /// A command on the branches of `doc`, often valid, sometimes not: identifiers taken from the document or made up.
     fn random_command(doc: &Document, rng: &mut Rng) -> Command {
         let circuits: Vec<Id> = doc.circuits.iter().map(|c| c.id).collect();
-        let branches: Vec<Id> = doc.circuits.iter().flat_map(|c| c.branches.iter().map(|b| b.id)).collect();
-        let points: Vec<Id> = doc.circuits.iter().flat_map(|c| c.items().map(|p| p.id)).collect();
+        let branches: Vec<Id> = doc
+            .circuits
+            .iter()
+            .flat_map(|c| c.branches.iter().map(|b| b.id))
+            .collect();
+        let points: Vec<Id> = doc
+            .circuits
+            .iter()
+            .flat_map(|c| c.items().map(|p| p.id))
+            .collect();
         let kinds: Vec<&str> = catalog::KINDS.iter().map(|k| k.key).collect();
-        let switches: Vec<&str> = catalog::KINDS.iter().filter(|k| k.switch).map(|k| k.key).collect();
+        let switches: Vec<&str> = catalog::KINDS
+            .iter()
+            .filter(|k| k.switch)
+            .map(|k| k.key)
+            .collect();
         let circuit = rng.pick(&circuits).unwrap_or(9_999);
         let branch = rng.pick(&branches).unwrap_or(9_999);
         let point = rng.pick(&points).unwrap_or(9_999);
@@ -609,33 +758,88 @@ mod tests {
         });
         let floor = doc.floors[0].id;
         // A control, more often than not, for the commands that move a group.
-        let controls: Vec<Id> = doc.circuits.iter().flat_map(|c| c.items().filter(|p| p.is_control()).map(|p| p.id)).collect();
-        let control = if rng.below(4) == 0 { point } else { rng.pick(&controls).unwrap_or(point) };
+        let controls: Vec<Id> = doc
+            .circuits
+            .iter()
+            .flat_map(|c| c.items().filter(|p| p.is_control()).map(|p| p.id))
+            .collect();
+        let control = if rng.below(4) == 0 {
+            point
+        } else {
+            rng.pick(&controls).unwrap_or(point)
+        };
         let notes = ["", "salon", "  lave-linge  ", "x\ny", "é", "<b>"];
         let note = String::from(rng.pick(&notes).unwrap_or(""));
         match rng.below(27) {
-            0 => Command::AddCircuit { differential: doc.differentials[1].id },
+            0 => Command::AddCircuit {
+                differential: doc.differentials[1].id,
+            },
             1 => Command::AddBranch { circuit, kind },
             2 => Command::InsertBranch { circuit, kind, at },
             3 | 4 => Command::AddItem { branch, kind },
             5 => Command::InsertItem { branch, kind, at },
-            6 => Command::MoveBranch { branch, circuit, at },
+            6 => Command::MoveBranch {
+                branch,
+                circuit,
+                at,
+            },
             7 | 8 => Command::MoveItem { point, branch, at },
             9 => Command::DetachItem { point, circuit, at },
             10 => Command::DuplicateBranch { branch },
             11 => Command::RemoveBranch { branch },
             12 => Command::RemoveItem { point },
             13 => Command::SetSwitchKind { point, kind },
-            14 => Command::SetIntermediates { point, intermediates: rng.below(6) as u8 },
-            15 => Command::SetSplit { point, split: rng.below(4) as u8 },
-            16 => Command::SetQuantity { point, quantity: rng.below(4) as u32 },
-            17 => Command::SetDevice { branch, device: rng.pick(&[None, Some("teleswitch"), Some("timer"), Some("contactor")]).flatten().map(String::from) },
-            22 => Command::SetButtons { branch, buttons: rng.below(12) as u8 },
+            14 => Command::SetIntermediates {
+                point,
+                intermediates: rng.below(6) as u8,
+            },
+            15 => Command::SetSplit {
+                point,
+                split: rng.below(4) as u8,
+            },
+            16 => Command::SetQuantity {
+                point,
+                quantity: rng.below(4) as u32,
+            },
+            17 => Command::SetDevice {
+                branch,
+                device: rng
+                    .pick(&[None, Some("teleswitch"), Some("timer"), Some("contactor")])
+                    .flatten()
+                    .map(String::from),
+            },
+            22 => Command::SetButtons {
+                branch,
+                buttons: rng.below(12) as u8,
+            },
             23 | 24 => Command::SetNote { point, note },
-            25 => Command::SetTransformer { point, volts_in: [0, 230, 1_001][rng.below(3)], volts_out: [12, 24, 0][rng.below(3)], power_w: [60, 20_001, 150][rng.below(3)] },
-            19 | 20 => Command::MoveGroup { point: control, branch, at },
-            21 => Command::DetachGroup { point: control, circuit, at },
-            18 => Command::Place { floor, what: match rng.below(4) { 0 => Placed::Intermediate { point }, 1 => Placed::Button { branch }, _ => Placed::Point { point } }, x: 100 + at as i32 * 50, y: 100, angle: 0 },
+            25 => Command::SetTransformer {
+                point,
+                volts_in: [0, 230, 1_001][rng.below(3)],
+                volts_out: [12, 24, 0][rng.below(3)],
+                power_w: [60, 20_001, 150][rng.below(3)],
+            },
+            19 | 20 => Command::MoveGroup {
+                point: control,
+                branch,
+                at,
+            },
+            21 => Command::DetachGroup {
+                point: control,
+                circuit,
+                at,
+            },
+            18 => Command::Place {
+                floor,
+                what: match rng.below(4) {
+                    0 => Placed::Intermediate { point },
+                    1 => Placed::Button { branch },
+                    _ => Placed::Point { point },
+                },
+                x: 100 + at as i32 * 50,
+                y: 100,
+                angle: 0,
+            },
             _ => Command::DuplicateCircuit { circuit },
         }
     }
@@ -650,23 +854,46 @@ mod tests {
             for step in 0..80 {
                 let before = e.document().clone();
                 let command = random_command(&before, &mut rng);
-                let applied = e.handle(Request::Apply { command: command.clone() });
+                let applied = e.handle(Request::Apply {
+                    command: command.clone(),
+                });
                 let after = e.document().clone();
                 if applied.is_err() {
-                    assert_eq!(after, before, "seed {seed}, step {step}: a refused {command:?} changes nothing");
+                    assert_eq!(
+                        after, before,
+                        "seed {seed}, step {step}: a refused {command:?} changes nothing"
+                    );
                     continue;
                 }
                 // Every invariant holds, nothing is lost through the file, no branch is ever empty.
-                file::validate(&after).unwrap_or_else(|err| panic!("seed {seed}, step {step}: {command:?} broke an invariant: {err:?}"));
-                assert_eq!(file::read(&file::write(&after)).unwrap(), after, "seed {seed}, step {step}");
-                assert!(after.circuits.iter().flat_map(|c| &c.branches).all(|b| !b.items.is_empty()));
+                file::validate(&after).unwrap_or_else(|err| {
+                    panic!("seed {seed}, step {step}: {command:?} broke an invariant: {err:?}")
+                });
+                assert_eq!(
+                    file::read(&file::write(&after)).unwrap(),
+                    after,
+                    "seed {seed}, step {step}"
+                );
+                assert!(after
+                    .circuits
+                    .iter()
+                    .flat_map(|c| &c.branches)
+                    .all(|b| !b.items.is_empty()));
                 done += 1;
                 // Undone, then done again: exactly the two documents.
                 if after != before {
                     e.handle(Request::Undo).unwrap();
-                    assert_eq!(e.document(), &before, "seed {seed}, step {step}: undo of {command:?}");
+                    assert_eq!(
+                        e.document(),
+                        &before,
+                        "seed {seed}, step {step}: undo of {command:?}"
+                    );
                     e.handle(Request::Redo).unwrap();
-                    assert_eq!(e.document(), &after, "seed {seed}, step {step}: redo of {command:?}");
+                    assert_eq!(
+                        e.document(),
+                        &after,
+                        "seed {seed}, step {step}: redo of {command:?}"
+                    );
                 }
             }
         }
@@ -677,12 +904,24 @@ mod tests {
     #[test]
     fn the_browser_s_copy_of_format_15_opens_like_the_file() {
         let fixture = include_str!("../tests/fixtures/format15_switches.unifil");
-        let stored = serde_json::from_str::<serde_json::Value>(fixture).unwrap()["document"].clone();
+        let stored =
+            serde_json::from_str::<serde_json::Value>(fixture).unwrap()["document"].clone();
         let mut e = engine();
-        e.handle(Request::Load { document: stored, pictures: BTreeMap::new() }).unwrap();
+        e.handle(Request::Load {
+            document: stored,
+            pictures: BTreeMap::new(),
+        })
+        .unwrap();
         assert_eq!(e.document(), &file::read(fixture).unwrap());
         // Something that is no document at all.
-        assert_eq!(e.handle(Request::Load { document: serde_json::json!({ "format": "x" }), pictures: BTreeMap::new() }).unwrap_err(), CoreError::FileDamaged);
+        assert_eq!(
+            e.handle(Request::Load {
+                document: serde_json::json!({ "format": "x" }),
+                pictures: BTreeMap::new()
+            })
+            .unwrap_err(),
+            CoreError::FileDamaged
+        );
     }
 
     #[test]
@@ -690,20 +929,58 @@ mod tests {
         let mut e = engine();
         show(&mut e, Screen::Plan);
         let c = add_circuit(&mut e);
-        e.handle(Request::Apply { command: Command::AddBranch { circuit: c, kind: "socket".into() } }).unwrap();
-        let (floor, point) = (e.document().floors[0].id, e.document().circuits[0].points()[0].id);
+        e.handle(Request::Apply {
+            command: Command::AddBranch {
+                circuit: c,
+                kind: "socket".into(),
+            },
+        })
+        .unwrap();
+        let (floor, point) = (
+            e.document().floors[0].id,
+            e.document().circuits[0].points()[0].id,
+        );
         assert_eq!(e.view().plans[0].remaining, 2, "the socket and the board");
-        e.handle(Request::Apply { command: Command::Place { floor, what: Placed::Point { point }, x: 120, y: 80, angle: 0 } }).unwrap();
+        e.handle(Request::Apply {
+            command: Command::Place {
+                floor,
+                what: Placed::Point { point },
+                x: 120,
+                y: 80,
+                angle: 0,
+            },
+        })
+        .unwrap();
         let plan = &e.view().plans[0];
-        assert_eq!((plan.items.len(), plan.items[0].label.as_str(), plan.items[0].drawing.as_str(), plan.remaining), (1, "A", "socket", 1));
+        assert_eq!(
+            (
+                plan.items.len(),
+                plan.items[0].label.as_str(),
+                plan.items[0].drawing.as_str(),
+                plan.remaining
+            ),
+            (1, "A", "socket", 1)
+        );
         // The plan request travels as JSON like any other command.
         let board = e.document().main_board();
         let reply = e.dispatch(&format!(r#"{{"op":"apply","command":{{"type":"place","floor":{floor},"what":{{"t":"board","board":{board}}},"x":300,"y":80}}}}"#));
-        assert!(reply.contains("\"ok\":true") && e.view().plans[0].remaining == 0, "{floor}");
-        e.handle(Request::Apply { command: Command::RemoveItem { point } }).unwrap();
+        assert!(
+            reply.contains("\"ok\":true") && e.view().plans[0].remaining == 0,
+            "{floor}"
+        );
+        e.handle(Request::Apply {
+            command: Command::RemoveItem { point },
+        })
+        .unwrap();
         assert_eq!(e.view().plans[0].items.len(), 1, "only the board is left");
         e.handle(Request::Undo).unwrap();
-        assert_eq!((e.document().circuits[0].points().len(), e.view().plans[0].items.len()), (1, 2));
+        assert_eq!(
+            (
+                e.document().circuits[0].points().len(),
+                e.view().plans[0].items.len()
+            ),
+            (1, 2)
+        );
     }
 
     #[test]
@@ -711,49 +988,129 @@ mod tests {
         let mut e = engine();
         show(&mut e, Screen::Plan);
         let c = add_circuit(&mut e);
-        e.handle(Request::Apply { command: Command::AddBranch { circuit: c, kind: "socket".into() } }).unwrap();
+        e.handle(Request::Apply {
+            command: Command::AddBranch {
+                circuit: c,
+                kind: "socket".into(),
+            },
+        })
+        .unwrap();
         let floor = e.document().floors[0].id;
         let before = e.document().clone();
-        let socket = Command::AddPointOnPlan { circuit: c, kind: "socket".into(), floor, x: 200, y: 100, angle: 90 };
+        let socket = Command::AddPointOnPlan {
+            circuit: c,
+            kind: "socket".into(),
+            floor,
+            x: 200,
+            y: 100,
+            angle: 90,
+        };
         e.handle(Request::Apply { command: socket }).unwrap();
         let point = e.document().circuits[0].points()[1].id;
-        assert_eq!(e.document().circuits[0].points()[1].kind, "socket", "at the end of its circuit");
+        assert_eq!(
+            e.document().circuits[0].points()[1].kind,
+            "socket",
+            "at the end of its circuit"
+        );
         let plan = &e.view().plans[0];
-        assert_eq!((plan.items.len(), plan.items[0].what, plan.items[0].angle), (1, Placed::Point { point }, 90));
-        assert_eq!((plan.items[0].label.as_str(), e.view().labels.points[&point].as_str()), ("A2", "A2"), "the same label in both views");
-        assert!(!plan.to_place.iter().any(|t| t.what == Placed::Point { point }), "nothing left to place for it");
+        assert_eq!(
+            (plan.items.len(), plan.items[0].what, plan.items[0].angle),
+            (1, Placed::Point { point }, 90)
+        );
+        assert_eq!(
+            (
+                plan.items[0].label.as_str(),
+                e.view().labels.points[&point].as_str()
+            ),
+            ("A2", "A2"),
+            "the same label in both views"
+        );
+        assert!(
+            !plan
+                .to_place
+                .iter()
+                .any(|t| t.what == Placed::Point { point }),
+            "nothing left to place for it"
+        );
         // What hangs on a wall says so before the point exists; a ceiling light does not.
         assert_eq!(plan.kind_mounts.get("socket"), plan.items[0].mount.as_ref());
         assert!(!plan.kind_mounts.contains_key("light"));
         e.handle(Request::Undo).unwrap();
-        assert_eq!(e.document(), &before, "one step: the point and its symbol go together");
+        assert_eq!(
+            e.document(),
+            &before,
+            "one step: the point and its symbol go together"
+        );
 
         // A light comes with its switch before it on a new branch; the switch is left to place.
-        let light = Command::AddPointOnPlan { circuit: c, kind: "light".into(), floor, x: 300, y: 300, angle: 0 };
+        let light = Command::AddPointOnPlan {
+            circuit: c,
+            kind: "light".into(),
+            floor,
+            x: 300,
+            y: 300,
+            angle: 0,
+        };
         e.handle(Request::Apply { command: light }).unwrap();
         let branch = e.document().circuits[0].branches.last().unwrap().clone();
         let [switch, lamp] = [branch.items[0].id, branch.items[1].id];
         assert_eq!(branch.items[0].kind, "control_switch");
-        assert_eq!(e.view().plans[0].items.last().map(|i| i.what), Some(Placed::Point { point: lamp }), "the light is put down");
-        assert!(e.view().plans[0].to_place.iter().any(|t| t.what == Placed::Point { point: switch }));
+        assert_eq!(
+            e.view().plans[0].items.last().map(|i| i.what),
+            Some(Placed::Point { point: lamp }),
+            "the light is put down"
+        );
+        assert!(e.view().plans[0]
+            .to_place
+            .iter()
+            .any(|t| t.what == Placed::Point { point: switch }));
 
         // Refused, nothing changes: outside the plan, a bad angle, an unknown kind, level or circuit, the feed of a sub-board.
         let after = e.document().clone();
-        let refused = |circuit: Id, kind: &str, floor: Id, x: i32, angle: u16| Command::AddPointOnPlan { circuit, kind: kind.into(), floor, x, y: 100, angle };
+        let refused =
+            |circuit: Id, kind: &str, floor: Id, x: i32, angle: u16| Command::AddPointOnPlan {
+                circuit,
+                kind: kind.into(),
+                floor,
+                x,
+                y: 100,
+                angle,
+            };
         for (cmd, code) in [
             (refused(c, "socket", floor, -1, 0), CoreError::InvalidValue),
-            (refused(c, "socket", floor, 100, 360), CoreError::InvalidValue),
+            (
+                refused(c, "socket", floor, 100, 360),
+                CoreError::InvalidValue,
+            ),
             (refused(c, "nothing", floor, 100, 0), CoreError::UnknownKind),
-            (refused(c, "socket", 9_999, 100, 0), CoreError::UnknownPlanItem),
-            (refused(9_999, "socket", floor, 100, 0), CoreError::UnknownCircuit),
+            (
+                refused(c, "socket", 9_999, 100, 0),
+                CoreError::UnknownPlanItem,
+            ),
+            (
+                refused(9_999, "socket", floor, 100, 0),
+                CoreError::UnknownCircuit,
+            ),
         ] {
             assert_eq!(e.handle(Request::Apply { command: cmd }).unwrap_err(), code);
             assert_eq!(e.document(), &after);
         }
         let feed = add_circuit(&mut e);
-        e.handle(Request::Apply { command: Command::AddBoard { circuit: feed, name: "Garage".into() } }).unwrap();
+        e.handle(Request::Apply {
+            command: Command::AddBoard {
+                circuit: feed,
+                name: "Garage".into(),
+            },
+        })
+        .unwrap();
         let fed = e.document().clone();
-        assert_eq!(e.handle(Request::Apply { command: refused(feed, "socket", floor, 100, 0) }).unwrap_err(), CoreError::BoardInUse);
+        assert_eq!(
+            e.handle(Request::Apply {
+                command: refused(feed, "socket", floor, 100, 0)
+            })
+            .unwrap_err(),
+            CoreError::BoardInUse
+        );
         assert_eq!(e.document(), &fed);
         // The request travels as JSON like any other command.
         let reply = e.dispatch(&format!(r#"{{"op":"apply","command":{{"type":"add_point_on_plan","circuit":{c},"kind":"wall_light","floor":{floor},"x":50,"y":50}}}}"#));
@@ -764,10 +1121,22 @@ mod tests {
     fn a_single_point_takes_the_letter_alone() {
         let mut e = engine();
         let c = add_circuit(&mut e);
-        e.handle(Request::Apply { command: Command::AddBranch { circuit: c, kind: "cooker".into() } }).unwrap();
+        e.handle(Request::Apply {
+            command: Command::AddBranch {
+                circuit: c,
+                kind: "cooker".into(),
+            },
+        })
+        .unwrap();
         let p = e.document().circuits[0].points()[0].id;
         assert_eq!(e.view().labels.points[&p], "A");
-        e.handle(Request::Apply { command: Command::AddBranch { circuit: c, kind: "socket".into() } }).unwrap();
+        e.handle(Request::Apply {
+            command: Command::AddBranch {
+                circuit: c,
+                kind: "socket".into(),
+            },
+        })
+        .unwrap();
         assert_eq!(e.view().labels.points[&p], "A1");
     }
 
@@ -776,15 +1145,40 @@ mod tests {
         let mut e = engine();
         let c = add_circuit(&mut e);
         for kind in ["socket", "socket"] {
-            e.handle(Request::Apply { command: Command::AddBranch { circuit: c, kind: kind.into() } }).unwrap();
+            e.handle(Request::Apply {
+                command: Command::AddBranch {
+                    circuit: c,
+                    kind: kind.into(),
+                },
+            })
+            .unwrap();
         }
         let second = e.document().circuits[0].points()[1].id;
-        e.handle(Request::Apply { command: Command::InsertBranch { circuit: c, kind: "light".into(), at: 1 } }).unwrap();
-        let kinds: Vec<&str> = e.document().circuits[0].points().into_iter().map(|p| p.kind.as_str()).collect();
+        e.handle(Request::Apply {
+            command: Command::InsertBranch {
+                circuit: c,
+                kind: "light".into(),
+                at: 1,
+            },
+        })
+        .unwrap();
+        let kinds: Vec<&str> = e.document().circuits[0]
+            .points()
+            .into_iter()
+            .map(|p| p.kind.as_str())
+            .collect();
         assert_eq!(kinds, ["socket", "light", "socket"]);
         assert_eq!(e.view().labels.points[&second], "A3");
         // Past the end: refused, nothing changes.
-        let err = e.handle(Request::Apply { command: Command::InsertBranch { circuit: c, kind: "socket".into(), at: 4 } }).unwrap_err();
+        let err = e
+            .handle(Request::Apply {
+                command: Command::InsertBranch {
+                    circuit: c,
+                    kind: "socket".into(),
+                    at: 4,
+                },
+            })
+            .unwrap_err();
         assert_eq!(err, CoreError::InvalidValue);
         e.handle(Request::Undo).unwrap();
         assert_eq!(e.view().labels.points[&second], "A2");
@@ -806,24 +1200,40 @@ mod tests {
     fn breaker_above_table_4_11_is_reported() {
         let mut e = engine();
         let c = add_circuit(&mut e);
-        e.handle(Request::Apply { command: Command::SetBreaker { circuit: c, amps: 32 } }).unwrap();
+        e.handle(Request::Apply {
+            command: Command::SetBreaker {
+                circuit: c,
+                amps: 32,
+            },
+        })
+        .unwrap();
         let f = findings(&e);
         assert_eq!(f.len(), 1);
-        assert_eq!((f[0].code, f[0].value, f[0].limit), ("breaker_too_high", 32, 20));
+        assert_eq!(
+            (f[0].code, f[0].value, f[0].limit),
+            ("breaker_too_high", 32, 20)
+        );
     }
 
     fn sheet_texts(e: &Engine) -> Vec<String> {
-        e.view().sheets.iter().flat_map(|s| s.items.iter()).filter_map(|i| match i {
-            dossier::Item::Text { text, .. } => Some(text.clone()),
-            _ => None,
-        }).collect()
+        e.view()
+            .sheets
+            .iter()
+            .flat_map(|s| s.items.iter())
+            .filter_map(|i| match i {
+                dossier::Item::Text { text, .. } => Some(text.clone()),
+                _ => None,
+            })
+            .collect()
     }
 
     #[test]
     fn dispatch_speaks_json_and_survives_garbage() {
         let mut e = engine();
         let d = child(&e);
-        let reply = e.dispatch(&format!("{{\"op\":\"apply\",\"command\":{{\"type\":\"add_circuit\",\"differential\":{d}}}}}"));
+        let reply = e.dispatch(&format!(
+            "{{\"op\":\"apply\",\"command\":{{\"type\":\"add_circuit\",\"differential\":{d}}}}}"
+        ));
         assert!(reply.contains("\"ok\":true"));
         let bad = e.dispatch("not json");
         assert!(bad.contains("\"ok\":false") && bad.contains("bad_request"));
@@ -834,7 +1244,14 @@ mod tests {
     fn an_unknown_kind_is_refused_and_changes_nothing() {
         let mut e = engine();
         let c = add_circuit(&mut e);
-        let err = e.handle(Request::Apply { command: Command::AddBranch { circuit: c, kind: "toaster".into() } }).unwrap_err();
+        let err = e
+            .handle(Request::Apply {
+                command: Command::AddBranch {
+                    circuit: c,
+                    kind: "toaster".into(),
+                },
+            })
+            .unwrap_err();
         assert_eq!(err, CoreError::UnknownKind);
         assert!(e.document().circuits[0].is_empty());
     }
@@ -843,26 +1260,79 @@ mod tests {
     fn a_washing_machine_sharing_its_circuit_is_reported() {
         let mut e = engine();
         let c = add_circuit(&mut e);
-        e.handle(Request::Apply { command: Command::AddBranch { circuit: c, kind: "washing_machine".into() } }).unwrap();
+        e.handle(Request::Apply {
+            command: Command::AddBranch {
+                circuit: c,
+                kind: "washing_machine".into(),
+            },
+        })
+        .unwrap();
         assert!(findings(&e).is_empty());
-        e.handle(Request::Apply { command: Command::AddBranch { circuit: c, kind: "socket".into() } }).unwrap();
-        assert!(e.view().findings.iter().any(|f| f.code == "dedicated_not_alone"));
+        e.handle(Request::Apply {
+            command: Command::AddBranch {
+                circuit: c,
+                kind: "socket".into(),
+            },
+        })
+        .unwrap();
+        assert!(e
+            .view()
+            .findings
+            .iter()
+            .any(|f| f.code == "dedicated_not_alone"));
     }
 
     #[test]
     fn a_teleswitch_brings_its_push_buttons_to_place_and_undoes_in_one_step() {
         let mut e = engine();
         let c = add_circuit(&mut e);
-        e.handle(Request::Apply { command: Command::AddBranch { circuit: c, kind: "light".into() } }).unwrap();
+        e.handle(Request::Apply {
+            command: Command::AddBranch {
+                circuit: c,
+                kind: "light".into(),
+            },
+        })
+        .unwrap();
         let branch = e.document().circuits[0].branches[0].id;
         let before = e.document().clone();
-        e.handle(Request::Apply { command: Command::SetDevice { branch, device: Some("teleswitch".into()) } }).unwrap();
-        assert_eq!(e.document().circuits[0].branches[0].buttons, 2, "a corridor with two entrances");
+        e.handle(Request::Apply {
+            command: Command::SetDevice {
+                branch,
+                device: Some("teleswitch".into()),
+            },
+        })
+        .unwrap();
+        assert_eq!(
+            e.document().circuits[0].branches[0].buttons,
+            2,
+            "a corridor with two entrances"
+        );
         show(&mut e, Screen::Plan);
-        let to_place = e.view().plans[0].to_place.iter().find(|t| t.what == Placed::Button { branch }).cloned().unwrap();
-        assert_eq!((to_place.remaining, to_place.label.as_str(), to_place.drawing.as_str()), (2, "A", "control_pushbutton"));
-        e.handle(Request::Apply { command: Command::SetButtons { branch, buttons: 3 } }).unwrap();
-        assert!(!e.view().findings.iter().any(|x| x.code == "device_needs_pushbuttons"), "the advice is gone");
+        let to_place = e.view().plans[0]
+            .to_place
+            .iter()
+            .find(|t| t.what == Placed::Button { branch })
+            .cloned()
+            .unwrap();
+        assert_eq!(
+            (
+                to_place.remaining,
+                to_place.label.as_str(),
+                to_place.drawing.as_str()
+            ),
+            (2, "A", "control_pushbutton")
+        );
+        e.handle(Request::Apply {
+            command: Command::SetButtons { branch, buttons: 3 },
+        })
+        .unwrap();
+        assert!(
+            !e.view()
+                .findings
+                .iter()
+                .any(|x| x.code == "device_needs_pushbuttons"),
+            "the advice is gone"
+        );
         e.handle(Request::Undo).unwrap();
         e.handle(Request::Undo).unwrap();
         assert_eq!(e.document(), &before);
@@ -872,9 +1342,22 @@ mod tests {
     fn a_teleswitch_on_a_socket_is_refused() {
         let mut e = engine();
         let c = add_circuit(&mut e);
-        e.handle(Request::Apply { command: Command::AddBranch { circuit: c, kind: "socket".into() } }).unwrap();
+        e.handle(Request::Apply {
+            command: Command::AddBranch {
+                circuit: c,
+                kind: "socket".into(),
+            },
+        })
+        .unwrap();
         let branch = e.document().circuits[0].branches[0].id;
-        let err = e.handle(Request::Apply { command: Command::SetDevice { branch, device: Some("teleswitch".into()) } }).unwrap_err();
+        let err = e
+            .handle(Request::Apply {
+                command: Command::SetDevice {
+                    branch,
+                    device: Some("teleswitch".into()),
+                },
+            })
+            .unwrap_err();
         assert_eq!(err, CoreError::InvalidValue);
     }
 
@@ -882,28 +1365,71 @@ mod tests {
     fn the_cable_name_follows_type_and_section() {
         let mut e = engine();
         let c = add_circuit(&mut e);
-        e.handle(Request::Apply { command: Command::SetCable { circuit: c, cable: "VOB".into() } }).unwrap();
+        e.handle(Request::Apply {
+            command: Command::SetCable {
+                circuit: c,
+                cable: "VOB".into(),
+            },
+        })
+        .unwrap();
         assert!(e.view().scene.texts.iter().any(|t| t.text == "VOB 3G2,5"));
-        assert!(e.view().findings.iter().any(|f| f.code == "wires_need_conduit"));
-        e.handle(Request::Apply { command: Command::SetInConduit { circuit: c, on: true } }).unwrap();
+        assert!(e
+            .view()
+            .findings
+            .iter()
+            .any(|f| f.code == "wires_need_conduit"));
+        e.handle(Request::Apply {
+            command: Command::SetInConduit {
+                circuit: c,
+                on: true,
+            },
+        })
+        .unwrap();
         assert!(findings(&e).is_empty());
     }
 
     #[test]
     fn the_title_block_fields_are_required_and_set_by_command() {
         let mut e = engine();
-        assert!(e.view().findings.iter().any(|f| f.code == "missing_address" && f.reference == "3.1.2.1 a"));
-        let set = |e: &mut Engine, field: &str, value: &str| e.handle(Request::Apply { command: Command::SetMeta { field: field.into(), value: value.into() } }).map(|_| ());
+        assert!(e
+            .view()
+            .findings
+            .iter()
+            .any(|f| f.code == "missing_address" && f.reference == "3.1.2.1 a"));
+        let set = |e: &mut Engine, field: &str, value: &str| {
+            e.handle(Request::Apply {
+                command: Command::SetMeta {
+                    field: field.into(),
+                    value: value.into(),
+                },
+            })
+            .map(|_| ())
+        };
         set(&mut e, "street", "  Rue de l'Exemple  ").unwrap();
         assert_eq!(e.document().meta.street, "Rue de l'Exemple");
         set(&mut e, "postcode", "4000").unwrap();
-        assert!(e.view().findings.iter().any(|f| f.code == "missing_address"), "the locality is still missing");
+        assert!(
+            e.view()
+                .findings
+                .iter()
+                .any(|f| f.code == "missing_address"),
+            "the locality is still missing"
+        );
         set(&mut e, "city", "Liège").unwrap();
-        assert!(!e.view().findings.iter().any(|f| f.code == "missing_address"), "neither the number nor the country is required");
+        assert!(
+            !e.view()
+                .findings
+                .iter()
+                .any(|f| f.code == "missing_address"),
+            "neither the number nor the country is required"
+        );
         assert_eq!(e.view().address, "Rue de l'Exemple, 4000 Liège");
         set(&mut e, "house", "12").unwrap();
         set(&mut e, "country", "Belgique").unwrap();
-        assert_eq!(e.view().address, "Rue de l'Exemple 12, 4000 Liège, Belgique");
+        assert_eq!(
+            e.view().address,
+            "Rue de l'Exemple 12, 4000 Liège, Belgique"
+        );
         e.handle(Request::Undo).unwrap();
         assert_eq!(e.view().address, "Rue de l'Exemple 12, 4000 Liège");
         // The addresses of the client and of the person responsible are optional: no finding, and they print on
@@ -911,23 +1437,56 @@ mod tests {
         // The sheets are only composed on the dossier screen (docs/adr/0015-vue-par-ecran.md).
         show(&mut e, Screen::Dossier);
         let before = e.view().findings.len();
-        let printed = |e: &Engine, text: &str| !e.view().sheets.is_empty() && e.view().sheets.iter().all(|s| format!("{s:?}").contains(text));
-        for (field, value) in [("client_street", "Rue de l'Exemple"), ("client_house", "12"), ("client_postcode", "4000"), ("client_city", "Liège")] {
+        let printed = |e: &Engine, text: &str| {
+            !e.view().sheets.is_empty()
+                && e.view()
+                    .sheets
+                    .iter()
+                    .all(|s| format!("{s:?}").contains(text))
+        };
+        for (field, value) in [
+            ("client_street", "Rue de l'Exemple"),
+            ("client_house", "12"),
+            ("client_postcode", "4000"),
+            ("client_city", "Liège"),
+        ] {
             set(&mut e, field, value).unwrap();
         }
-        assert!(!printed(&e, "Rue de l'Exemple 12, 4000 Liège"), "same address: not printed twice");
+        assert!(
+            !printed(&e, "Rue de l'Exemple 12, 4000 Liège"),
+            "same address: not printed twice"
+        );
         set(&mut e, "client_city", "Herstal").unwrap();
         set(&mut e, "responsible_street", "Rue du Métier").unwrap();
         set(&mut e, "responsible_city", "Namur").unwrap();
-        assert!(printed(&e, "Rue de l'Exemple 12, 4000 Herstal") && printed(&e, "Rue du Métier, Namur"));
+        assert!(
+            printed(&e, "Rue de l'Exemple 12, 4000 Herstal") && printed(&e, "Rue du Métier, Namur")
+        );
         assert_eq!(e.view().findings.len(), before);
-        e.handle(Request::Apply { command: Command::ClearClientAddress }).unwrap();
+        e.handle(Request::Apply {
+            command: Command::ClearClientAddress,
+        })
+        .unwrap();
         assert_eq!(e.document().meta.client_address_line(), "");
         e.handle(Request::Undo).unwrap();
-        assert_eq!(e.document().meta.client_city, "Herstal", "emptied and brought back in one step");
+        assert_eq!(
+            e.document().meta.client_city,
+            "Herstal",
+            "emptied and brought back in one step"
+        );
         // The one-line address of the older formats is no field any more.
-        assert_eq!(set(&mut e, "address", "Rue A 1").unwrap_err(), CoreError::InvalidValue);
-        let err = e.handle(Request::Apply { command: Command::SetMeta { field: "password".into(), value: "x".into() } }).unwrap_err();
+        assert_eq!(
+            set(&mut e, "address", "Rue A 1").unwrap_err(),
+            CoreError::InvalidValue
+        );
+        let err = e
+            .handle(Request::Apply {
+                command: Command::SetMeta {
+                    field: "password".into(),
+                    value: "x".into(),
+                },
+            })
+            .unwrap_err();
         assert_eq!(err, CoreError::InvalidValue);
     }
 
@@ -936,12 +1495,27 @@ mod tests {
         let mut e = engine();
         let c = add_circuit(&mut e);
         for _ in 0..2 {
-            e.handle(Request::Apply { command: Command::AddBranch { circuit: c, kind: "socket".into() } }).unwrap();
+            e.handle(Request::Apply {
+                command: Command::AddBranch {
+                    circuit: c,
+                    kind: "socket".into(),
+                },
+            })
+            .unwrap();
         }
         let p = e.document().circuits[0].points()[0].id;
-        e.handle(Request::Apply { command: Command::SetQuantity { point: p, quantity: 3 } }).unwrap();
+        e.handle(Request::Apply {
+            command: Command::SetQuantity {
+                point: p,
+                quantity: 3,
+            },
+        })
+        .unwrap();
         let row = &e.view().rows[0];
-        assert_eq!((row.letter.as_str(), row.cable.as_str(), row.poles), ("A", "XVB 3G2,5", 2));
+        assert_eq!(
+            (row.letter.as_str(), row.cable.as_str(), row.poles),
+            ("A", "XVB 3G2,5", 2)
+        );
         assert_eq!(row.content, vec![(String::from("socket"), 4)]);
     }
 
@@ -951,12 +1525,21 @@ mod tests {
         add_circuit(&mut e);
         assert!(e.view().dirty);
         let file = e.handle(Request::Save).unwrap().unwrap();
-        assert!(e.view().dirty, "Save alone does not know whether the shell managed to write");
+        assert!(
+            e.view().dirty,
+            "Save alone does not know whether the shell managed to write"
+        );
         e.handle(Request::Saved).unwrap();
         assert!(!e.view().dirty);
         let saved = e.document().clone();
 
-        e.handle(Request::New { date: "2026-11-11".into(), template: None, template_file: None, profile: None }).unwrap();
+        e.handle(Request::New {
+            date: "2026-11-11".into(),
+            template: None,
+            template_file: None,
+            profile: None,
+        })
+        .unwrap();
         assert_eq!(e.document().meta.date, "2026-11-11");
         assert!(!e.view().dirty && !e.view().can_undo);
 
@@ -965,7 +1548,10 @@ mod tests {
         assert!(!e.view().dirty && !e.view().can_undo);
         add_circuit(&mut e);
         e.handle(Request::Undo).unwrap();
-        assert!(!e.view().dirty, "undoing back to the saved state is clean again");
+        assert!(
+            !e.view().dirty,
+            "undoing back to the saved state is clean again"
+        );
     }
 
     /// The demonstration project of the web (docs/adr/0036-projet-de-demonstration.md): shipped with the interface,
@@ -974,17 +1560,34 @@ mod tests {
     fn the_web_demonstration_project_opens_and_names_no_one() {
         let file = include_str!("../../../ui/src/lib/demo/demo.unifil");
         let mut e = engine();
-        let reply: serde_json::Value = serde_json::from_str(&e.dispatch(&serde_json::json!({ "op": "open", "file": file }).to_string())).unwrap();
+        let reply: serde_json::Value = serde_json::from_str(
+            &e.dispatch(&serde_json::json!({ "op": "open", "file": file }).to_string()),
+        )
+        .unwrap();
         assert_eq!(reply["ok"], true, "{}", reply["error"]);
         let doc = e.document();
         assert_eq!(doc.floors.len(), 2);
         assert!(doc.circuits.len() >= 10);
         assert!(doc.floors.iter().map(|f| f.placements.len()).sum::<usize>() >= 150);
         let m = &doc.meta;
-        assert_eq!((m.client.as_str(), m.street.as_str(), m.city.as_str()), ("Famille Démo", "Rue de la Démo", "Bruxelles"));
-        assert!(m.responsible.is_empty() && m.organism.is_empty() && m.client_street.is_empty() && m.responsible_street.is_empty());
+        assert_eq!(
+            (m.client.as_str(), m.street.as_str(), m.city.as_str()),
+            ("Famille Démo", "Rue de la Démo", "Bruxelles")
+        );
+        assert!(
+            m.responsible.is_empty()
+                && m.organism.is_empty()
+                && m.client_street.is_empty()
+                && m.responsible_street.is_empty()
+        );
         let lower = file.to_lowercase();
-        for word in ["institut", "enseignement", "promotion sociale", "examen", "communauté"] {
+        for word in [
+            "institut",
+            "enseignement",
+            "promotion sociale",
+            "examen",
+            "communauté",
+        ] {
             assert!(!lower.contains(word), "{word}");
         }
     }
@@ -994,9 +1597,17 @@ mod tests {
         let mut e = engine();
         add_circuit(&mut e);
         let file = crate::trikker_read::tests::SAMPLE.to_string();
-        let reply: serde_json::Value = serde_json::from_str(&e.dispatch(&serde_json::json!({ "op": "open_trikker", "file": file, "date": "2026-12-13" }).to_string())).unwrap();
+        let reply: serde_json::Value = serde_json::from_str(
+            &e.dispatch(
+                &serde_json::json!({ "op": "open_trikker", "file": file, "date": "2026-12-13" })
+                    .to_string(),
+            ),
+        )
+        .unwrap();
         assert_eq!(reply["ok"], true);
-        assert!(reply["report"].as_array().is_some_and(|r| r.iter().any(|n| n["code"] == "network")));
+        assert!(reply["report"]
+            .as_array()
+            .is_some_and(|r| r.iter().any(|n| n["code"] == "network")));
         assert_eq!(e.document().meta.date, "2026-12-13");
         assert_eq!(e.document().circuits.len(), 3);
         let v = e.view();
@@ -1004,7 +1615,9 @@ mod tests {
         assert!(!v.can_undo, "undoing never brings back the project before");
         // A file that is not one leaves the project as it was.
         let before = e.document().clone();
-        let reply: serde_json::Value = serde_json::from_str(&e.dispatch(r#"{"op":"open_trikker","file":"<x/>","date":"d"}"#)).unwrap();
+        let reply: serde_json::Value =
+            serde_json::from_str(&e.dispatch(r#"{"op":"open_trikker","file":"<x/>","date":"d"}"#))
+                .unwrap();
         assert_eq!(reply["error"]["code"], "not_a_trikker_file");
         assert_eq!(e.document(), &before);
     }
@@ -1014,7 +1627,9 @@ mod tests {
         let mut e = engine();
         add_circuit(&mut e);
         let before = e.document().clone();
-        let reply = e.dispatch(r#"{"op":"open","file":"{\"app\":\"unifil\",\"format\":99,\"document\":{}}"}"#);
+        let reply = e.dispatch(
+            r#"{"op":"open","file":"{\"app\":\"unifil\",\"format\":99,\"document\":{}}"}"#,
+        );
         assert!(reply.contains("file_too_new"));
         assert_eq!(e.document(), &before);
         assert!(e.view().can_undo);
@@ -1037,28 +1652,59 @@ mod tests {
         let mut e = engine();
         let mut bad = Document::new();
         bad.differentials.clear();
-        assert_eq!(e.handle(Request::Load { document: serde_json::to_value(&bad).unwrap(), pictures: BTreeMap::new() }).unwrap_err(), CoreError::FileDamaged);
+        assert_eq!(
+            e.handle(Request::Load {
+                document: serde_json::to_value(&bad).unwrap(),
+                pictures: BTreeMap::new()
+            })
+            .unwrap_err(),
+            CoreError::FileDamaged
+        );
         assert!(!e.view().can_undo);
         let mut kept = Document::new();
         kept.meta.street = "Rue de l'Exemple".into();
-        e.handle(Request::Load { document: serde_json::to_value(&kept).unwrap(), pictures: BTreeMap::new() }).unwrap();
+        e.handle(Request::Load {
+            document: serde_json::to_value(&kept).unwrap(),
+            pictures: BTreeMap::new(),
+        })
+        .unwrap();
         assert_eq!(e.document(), &kept);
-        assert!(!e.view().can_undo && e.view().dirty, "restored, not yet in a file");
+        assert!(
+            !e.view().can_undo && e.view().dirty,
+            "restored, not yet in a file"
+        );
         // What the browser kept before format 11: the address on one line, shared out when it is taken back.
         let mut old = Document::new();
         old.format = 10;
         old.meta.address = "Rue de l'Exemple 12, 4000 Liège".into();
-        e.handle(Request::Load { document: serde_json::to_value(&old).unwrap(), pictures: BTreeMap::new() }).unwrap();
+        e.handle(Request::Load {
+            document: serde_json::to_value(&old).unwrap(),
+            pictures: BTreeMap::new(),
+        })
+        .unwrap();
         let m = &e.document().meta;
-        assert_eq!((m.address.as_str(), m.street.as_str(), m.house.as_str(), m.postcode.as_str(), m.city.as_str()), ("", "Rue de l'Exemple", "12", "4000", "Liège"));
+        assert_eq!(
+            (
+                m.address.as_str(),
+                m.street.as_str(),
+                m.house.as_str(),
+                m.postcode.as_str(),
+                m.city.as_str()
+            ),
+            ("", "Rue de l'Exemple", "12", "4000", "Liège")
+        );
     }
 
     #[test]
     fn only_the_save_reply_carries_the_file() {
         let mut e = engine();
         assert!(!e.dispatch(r#"{"op":"get"}"#).contains("\"file\""));
-        let reply: serde_json::Value = serde_json::from_str(&e.dispatch(r#"{"op":"save"}"#)).unwrap();
-        assert!(reply["file"].as_str().unwrap().contains("\"app\": \"unifil\""));
+        let reply: serde_json::Value =
+            serde_json::from_str(&e.dispatch(r#"{"op":"save"}"#)).unwrap();
+        assert!(reply["file"]
+            .as_str()
+            .unwrap()
+            .contains("\"app\": \"unifil\""));
     }
 
     #[test]
@@ -1066,43 +1712,128 @@ mod tests {
         let mut e = engine();
         show(&mut e, Screen::Dossier);
         let texts = r#"{"op":"texts","texts":{"dossier.diagram":"Eendraadsschema"}}"#;
-        assert!(e.dispatch(texts).contains("Eendraadsschema"), "the preview sheets are translated");
+        assert!(
+            e.dispatch(texts).contains("Eendraadsschema"),
+            "the preview sheets are translated"
+        );
         let before = e.document().clone();
         let pdf = e.handle(Request::Pdf).unwrap().unwrap();
         assert!(pdf.starts_with("%PDF-") && pdf.contains("(Eendraadsschema)"));
         assert_eq!(e.document(), &before);
-        assert!(!e.view().can_undo, "neither texts nor the PDF are steps of the document");
+        assert!(
+            !e.view().can_undo,
+            "neither texts nor the PDF are steps of the document"
+        );
     }
 
     #[test]
     fn a_new_project_starts_from_a_template_and_the_profile_without_being_dirty() {
         let mut e = engine();
-        let profile = Profile { responsible: "Jean Électricien".into(), quality: "Installateur".into(), vat: "BE0123456789".into(), street: "Rue du Métier".into(), house: "7".into(), postcode: "5000".into(), city: "Namur".into(), country: String::new() };
-        e.handle(Request::New { date: "2026-11-11".into(), template: Some("house".into()), template_file: None, profile: Some(profile) }).unwrap();
+        let profile = Profile {
+            responsible: "Jean Électricien".into(),
+            quality: "Installateur".into(),
+            vat: "BE0123456789".into(),
+            street: "Rue du Métier".into(),
+            house: "7".into(),
+            postcode: "5000".into(),
+            city: "Namur".into(),
+            country: String::new(),
+        };
+        e.handle(Request::New {
+            date: "2026-11-11".into(),
+            template: Some("house".into()),
+            template_file: None,
+            profile: Some(profile),
+        })
+        .unwrap();
         assert_eq!(e.document().meta.responsible, "Jean Électricien");
-        assert_eq!(e.document().meta.responsible_address_line(), "Rue du Métier 7, 5000 Namur");
+        assert_eq!(
+            e.document().meta.responsible_address_line(),
+            "Rue du Métier 7, 5000 Namur"
+        );
         // A profile kept before the address existed still reads, its address empty.
-        let old: Profile = serde_json::from_str(r#"{"responsible":"Jean","quality":"Installateur","vat":""}"#).unwrap();
-        assert_eq!((old.responsible.as_str(), old.street.as_str(), old.city.as_str()), ("Jean", "", ""));
+        let old: Profile =
+            serde_json::from_str(r#"{"responsible":"Jean","quality":"Installateur","vat":""}"#)
+                .unwrap();
+        assert_eq!(
+            (
+                old.responsible.as_str(),
+                old.street.as_str(),
+                old.city.as_str()
+            ),
+            ("Jean", "", "")
+        );
         assert!(!e.document().circuits.is_empty());
         assert!(!e.view().dirty && !e.view().can_undo);
-        let err = e.handle(Request::New { date: "x".into(), template: Some("castle".into()), template_file: None, profile: None }).unwrap_err();
+        let err = e
+            .handle(Request::New {
+                date: "x".into(),
+                template: Some("castle".into()),
+                template_file: None,
+                profile: None,
+            })
+            .unwrap_err();
         assert_eq!(err, CoreError::InvalidValue);
     }
 
     #[test]
     fn a_duplicate_is_the_next_version_or_a_blank_title_block() {
         let mut e = engine();
-        for (field, value) in [("street", "Rue A"), ("house", "1"), ("postcode", "1000"), ("city", "Bruxelles"), ("country", "Belgique"), ("client_street", "Rue B"), ("client_city", "Gand"), ("responsible_city", "Namur")] {
-            e.handle(Request::Apply { command: Command::SetMeta { field: field.into(), value: value.into() } }).unwrap();
+        for (field, value) in [
+            ("street", "Rue A"),
+            ("house", "1"),
+            ("postcode", "1000"),
+            ("city", "Bruxelles"),
+            ("country", "Belgique"),
+            ("client_street", "Rue B"),
+            ("client_city", "Gand"),
+            ("responsible_city", "Namur"),
+        ] {
+            e.handle(Request::Apply {
+                command: Command::SetMeta {
+                    field: field.into(),
+                    value: value.into(),
+                },
+            })
+            .unwrap();
         }
         add_circuit(&mut e);
         let file = e.handle(Request::Save).unwrap().unwrap();
-        e.handle(Request::Duplicate { file: file.clone(), mode: "version".into(), date: "2026-12-01".into() }).unwrap();
-        assert_eq!((e.document().meta.version.as_str(), e.document().meta.address_line().as_str(), e.document().meta.date.as_str()), ("2", "Rue A 1, 1000 Bruxelles, Belgique", "2026-12-01"));
-        e.handle(Request::Duplicate { file, mode: "client".into(), date: "2026-12-01".into() }).unwrap();
-        assert_eq!((e.document().meta.version.as_str(), e.document().meta.address_line().as_str()), ("1", ""));
-        assert_eq!((e.document().meta.client_address_line().as_str(), e.document().meta.responsible_address_line().as_str()), ("", "Namur"), "the client's address goes, the installer's stays");
+        e.handle(Request::Duplicate {
+            file: file.clone(),
+            mode: "version".into(),
+            date: "2026-12-01".into(),
+        })
+        .unwrap();
+        assert_eq!(
+            (
+                e.document().meta.version.as_str(),
+                e.document().meta.address_line().as_str(),
+                e.document().meta.date.as_str()
+            ),
+            ("2", "Rue A 1, 1000 Bruxelles, Belgique", "2026-12-01")
+        );
+        e.handle(Request::Duplicate {
+            file,
+            mode: "client".into(),
+            date: "2026-12-01".into(),
+        })
+        .unwrap();
+        assert_eq!(
+            (
+                e.document().meta.version.as_str(),
+                e.document().meta.address_line().as_str()
+            ),
+            ("1", "")
+        );
+        assert_eq!(
+            (
+                e.document().meta.client_address_line().as_str(),
+                e.document().meta.responsible_address_line().as_str()
+            ),
+            ("", "Namur"),
+            "the client's address goes, the installer's stays"
+        );
         assert_eq!(e.document().circuits.len(), 1, "the drawing is kept");
     }
 
@@ -1110,35 +1841,83 @@ mod tests {
     fn templates_and_thumbnails_come_only_when_asked() {
         let mut e = engine();
         assert!(!e.dispatch(r#"{"op":"get"}"#).contains("\"templates\""));
-        let reply: serde_json::Value = serde_json::from_str(&e.dispatch(r#"{"op":"templates"}"#)).unwrap();
+        let reply: serde_json::Value =
+            serde_json::from_str(&e.dispatch(r#"{"op":"templates"}"#)).unwrap();
         assert!(reply["templates"].as_array().is_some_and(|t| !t.is_empty()));
-        let thumb: serde_json::Value = serde_json::from_str(&e.dispatch(r#"{"op":"thumbnail"}"#)).unwrap();
+        let thumb: serde_json::Value =
+            serde_json::from_str(&e.dispatch(r#"{"op":"thumbnail"}"#)).unwrap();
         assert!(thumb["file"].as_str().unwrap().starts_with("<svg"));
     }
 
     /// A personal template saved from a project of the house template, its title block filled in.
     fn saved_template(e: &mut Engine, name: &str) -> String {
-        e.handle(Request::New { date: "2026-11-11".into(), template: Some("example".into()), template_file: None, profile: None }).unwrap();
-        e.handle(Request::Apply { command: Command::SetMeta { field: "client".into(), value: "M. Dupont".into() } }).unwrap();
-        e.handle(Request::SaveTemplate { name: name.into() }).unwrap().unwrap()
+        e.handle(Request::New {
+            date: "2026-11-11".into(),
+            template: Some("example".into()),
+            template_file: None,
+            profile: None,
+        })
+        .unwrap();
+        e.handle(Request::Apply {
+            command: Command::SetMeta {
+                field: "client".into(),
+                value: "M. Dupont".into(),
+            },
+        })
+        .unwrap();
+        e.handle(Request::SaveTemplate { name: name.into() })
+            .unwrap()
+            .unwrap()
     }
 
     #[test]
     fn a_project_saved_as_a_template_starts_a_new_project_without_its_title_block() {
         let mut e = engine();
         let template = saved_template(&mut e, "Maison type");
-        assert!(e.view().dirty && e.view().can_undo, "saving a template changes nothing in the project");
+        assert!(
+            e.view().dirty && e.view().can_undo,
+            "saving a template changes nothing in the project"
+        );
         let circuits = e.document().circuits.clone();
-        let profile = Profile { responsible: "Jean Électricien".into(), quality: "Installateur".into(), vat: String::new(), ..Profile::default() };
-        let new = Request::New { date: "2026-12-01".into(), template: None, template_file: Some(template.clone()), profile: Some(profile) };
+        let profile = Profile {
+            responsible: "Jean Électricien".into(),
+            quality: "Installateur".into(),
+            vat: String::new(),
+            ..Profile::default()
+        };
+        let new = Request::New {
+            date: "2026-12-01".into(),
+            template: None,
+            template_file: Some(template.clone()),
+            profile: Some(profile),
+        };
         e.handle(new).unwrap();
         let doc = e.document();
         assert_eq!(doc.circuits, circuits);
-        assert_eq!((doc.meta.client.as_str(), doc.meta.address_line().as_str(), doc.meta.number.as_str()), ("", "", ""));
-        assert_eq!((doc.meta.responsible.as_str(), doc.meta.date.as_str(), doc.meta.version.as_str()), ("Jean Électricien", "2026-12-01", "1"));
+        assert_eq!(
+            (
+                doc.meta.client.as_str(),
+                doc.meta.address_line().as_str(),
+                doc.meta.number.as_str()
+            ),
+            ("", "", "")
+        );
+        assert_eq!(
+            (
+                doc.meta.responsible.as_str(),
+                doc.meta.date.as_str(),
+                doc.meta.version.as_str()
+            ),
+            ("Jean Électricien", "2026-12-01", "1")
+        );
         assert!(!e.view().dirty && !e.view().can_undo);
         // Not both kinds of template at once.
-        let both = Request::New { date: "x".into(), template: Some("house".into()), template_file: Some(template), profile: None };
+        let both = Request::New {
+            date: "x".into(),
+            template: Some("house".into()),
+            template_file: Some(template),
+            profile: None,
+        };
         assert_eq!(e.handle(both).unwrap_err(), CoreError::InvalidValue);
     }
 
@@ -1146,13 +1925,32 @@ mod tests {
     fn a_personal_template_is_renamed_and_listed_with_its_thumbnail() {
         let mut e = engine();
         let template = saved_template(&mut e, "Maison type");
-        let renamed = e.handle(Request::RenameTemplate { file: template, name: "Maison 4 façades".into() }).unwrap().unwrap();
-        let request = serde_json::json!({ "op": "templates", "personal": [{ "id": "t1", "file": renamed }] }).to_string();
+        let renamed = e
+            .handle(Request::RenameTemplate {
+                file: template,
+                name: "Maison 4 façades".into(),
+            })
+            .unwrap()
+            .unwrap();
+        let request =
+            serde_json::json!({ "op": "templates", "personal": [{ "id": "t1", "file": renamed }] })
+                .to_string();
         let reply: serde_json::Value = serde_json::from_str(&e.dispatch(&request)).unwrap();
-        let mine = reply["templates"].as_array().unwrap().iter().find(|t| t["key"] == "t1").unwrap().clone();
+        let mine = reply["templates"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["key"] == "t1")
+            .unwrap()
+            .clone();
         assert_eq!(mine["personal"]["name"], "Maison 4 façades");
         assert!(mine["thumbnail"].as_str().unwrap().starts_with("<svg"));
-        let err = e.handle(Request::RenameTemplate { file: String::from("{}"), name: "x".into() }).unwrap_err();
+        let err = e
+            .handle(Request::RenameTemplate {
+                file: String::from("{}"),
+                name: "x".into(),
+            })
+            .unwrap_err();
         assert_eq!(err, CoreError::NotAProject);
     }
 
@@ -1162,54 +1960,132 @@ mod tests {
         let house = saved_template(&mut free, "Maison type");
         let circuits = free.document().circuits.len();
         // A former shell may still send how many templates it keeps: ignored.
-        assert!(free.dispatch(r#"{"op":"save_template","name":"Encore","stored":99}"#).contains("\"ok\":true"));
-        free.handle(Request::New { date: "x".into(), template: None, template_file: Some(house), profile: None }).unwrap();
+        assert!(free
+            .dispatch(r#"{"op":"save_template","name":"Encore","stored":99}"#)
+            .contains("\"ok\":true"));
+        free.handle(Request::New {
+            date: "x".into(),
+            template: None,
+            template_file: Some(house),
+            profile: None,
+        })
+        .unwrap();
         assert_eq!(free.document().circuits.len(), circuits);
-        free.handle(Request::New { date: "x".into(), template: Some("house".into()), template_file: None, profile: None }).unwrap();
+        free.handle(Request::New {
+            date: "x".into(),
+            template: Some("house".into()),
+            template_file: None,
+            profile: None,
+        })
+        .unwrap();
     }
 
     #[test]
     fn an_empty_project_is_no_template() {
         let mut e = engine();
-        assert_eq!(e.handle(Request::SaveTemplate { name: "Vide".into() }).unwrap_err(), CoreError::EmptyTemplate);
+        assert_eq!(
+            e.handle(Request::SaveTemplate {
+                name: "Vide".into()
+            })
+            .unwrap_err(),
+            CoreError::EmptyTemplate
+        );
     }
 
     #[test]
     fn socket_options_are_set_by_command_and_only_on_sockets() {
         let mut e = engine();
         let c = add_circuit(&mut e);
-        e.handle(Request::Apply { command: Command::AddBranch { circuit: c, kind: "socket".into() } }).unwrap();
-        e.handle(Request::Apply { command: Command::AddBranch { circuit: c, kind: "fridge".into() } }).unwrap();
-        let (socket, fridge) = (e.document().circuits[0].points()[0].id, e.document().circuits[0].points()[1].id);
+        e.handle(Request::Apply {
+            command: Command::AddBranch {
+                circuit: c,
+                kind: "socket".into(),
+            },
+        })
+        .unwrap();
+        e.handle(Request::Apply {
+            command: Command::AddBranch {
+                circuit: c,
+                kind: "fridge".into(),
+            },
+        })
+        .unwrap();
+        let (socket, fridge) = (
+            e.document().circuits[0].points()[0].id,
+            e.document().circuits[0].points()[1].id,
+        );
         // A new socket is drawn as before: earth contact and child protection.
         assert_eq!(e.document().circuits[0].points()[0].socket_flags(), "ec");
-        let plain = e.view().scene.symbols.iter().find(|s| s.kind == "socket").unwrap().opts.clone();
+        let plain = e
+            .view()
+            .scene
+            .symbols
+            .iter()
+            .find(|s| s.kind == "socket")
+            .unwrap()
+            .opts
+            .clone();
         assert_eq!(plain, "ec");
 
-        let set = |option: &str, on: bool| Request::Apply { command: Command::SetSocketOption { point: socket, option: option.into(), on } };
+        let set = |option: &str, on: bool| Request::Apply {
+            command: Command::SetSocketOption {
+                point: socket,
+                option: option.into(),
+                on,
+            },
+        };
         e.handle(set("waterproof", true)).unwrap();
         e.handle(set("earth", false)).unwrap();
         assert_eq!(e.document().circuits[0].points()[0].socket_flags(), "cw");
         let view = e.view();
-        assert_eq!(view.scene.symbols.iter().find(|s| s.kind == "socket").unwrap().opts, "cw");
-        assert!(view.symbols.contains_key("inline:socket/1:cw"), "the drawing of the variant is sent");
+        assert_eq!(
+            view.scene
+                .symbols
+                .iter()
+                .find(|s| s.kind == "socket")
+                .unwrap()
+                .opts,
+            "cw"
+        );
+        assert!(
+            view.symbols.contains_key("inline:socket/1:cw"),
+            "the drawing of the variant is sent"
+        );
         e.handle(Request::Undo).unwrap();
         assert_eq!(e.document().circuits[0].points()[0].socket_flags(), "ecw");
         e.handle(Request::Redo).unwrap();
         assert_eq!(e.document().circuits[0].points()[0].socket_flags(), "cw");
 
         let before = e.document().clone();
-        let on_fridge = Request::Apply { command: Command::SetSocketOption { point: fridge, option: "waterproof".into(), on: true } };
+        let on_fridge = Request::Apply {
+            command: Command::SetSocketOption {
+                point: fridge,
+                option: "waterproof".into(),
+                on: true,
+            },
+        };
         assert_eq!(e.handle(on_fridge).unwrap_err(), CoreError::InvalidValue);
-        assert_eq!(e.handle(set("gold_plated", true)).unwrap_err(), CoreError::InvalidValue);
-        let unknown = Request::Apply { command: Command::SetSocketOption { point: 9999, option: "earth".into(), on: true } };
+        assert_eq!(
+            e.handle(set("gold_plated", true)).unwrap_err(),
+            CoreError::InvalidValue
+        );
+        let unknown = Request::Apply {
+            command: Command::SetSocketOption {
+                point: 9999,
+                option: "earth".into(),
+                on: true,
+            },
+        };
         assert_eq!(e.handle(unknown).unwrap_err(), CoreError::UnknownPoint);
         assert_eq!(e.document(), &before);
 
         // The file keeps the options, and the PDF draws the same variant.
         let file = e.handle(Request::Save).unwrap().unwrap();
         let pdf = e.handle(Request::Pdf).unwrap().unwrap();
-        assert!(pdf.contains("(h) Tj"), "the watertight letter is in the PDF");
+        assert!(
+            pdf.contains("(h) Tj"),
+            "the watertight letter is in the PDF"
+        );
         e.handle(Request::Open { file }).unwrap();
         assert_eq!(e.document(), &before);
     }
@@ -1218,32 +2094,71 @@ mod tests {
     fn nine_sockets_on_a_circuit_are_reported() {
         let mut e = engine();
         let c = add_circuit(&mut e);
-        e.handle(Request::Apply { command: Command::AddBranch { circuit: c, kind: "socket".into() } }).unwrap();
-        e.handle(Request::Apply { command: Command::AddBranch { circuit: c, kind: "socket".into() } }).unwrap();
+        e.handle(Request::Apply {
+            command: Command::AddBranch {
+                circuit: c,
+                kind: "socket".into(),
+            },
+        })
+        .unwrap();
+        e.handle(Request::Apply {
+            command: Command::AddBranch {
+                circuit: c,
+                kind: "socket".into(),
+            },
+        })
+        .unwrap();
         let p = e.document().circuits[0].points()[0].id;
-        e.handle(Request::Apply { command: Command::SetQuantity { point: p, quantity: 8 } }).unwrap();
-        assert!(e.view().findings.iter().any(|f| f.code == "too_many_sockets" && f.value == 9));
+        e.handle(Request::Apply {
+            command: Command::SetQuantity {
+                point: p,
+                quantity: 8,
+            },
+        })
+        .unwrap();
+        assert!(e
+            .view()
+            .findings
+            .iter()
+            .any(|f| f.code == "too_many_sockets" && f.value == 9));
     }
 
     #[test]
     fn the_view_carries_the_boards_only_on_the_board_screen() {
         let mut e = engine();
-        e.handle(Request::New { date: "2026-11-12".into(), template: Some("house".into()), template_file: None, profile: None }).unwrap();
+        e.handle(Request::New {
+            date: "2026-11-12".into(),
+            template: Some("house".into()),
+            template_file: None,
+            profile: None,
+        })
+        .unwrap();
         show(&mut e, Screen::Installation);
         assert!(e.view().boards.is_empty());
         let reply = e.dispatch(r#"{"op":"show","screen":"board"}"#);
         assert!(reply.contains("\"boards\":[{"), "the board view is sent");
         assert!(!e.view().can_undo && !e.view().dirty);
         let view = e.view();
-        assert_eq!(view.boards, crate::board_view::faces(e.document(), &view.labels));
+        assert_eq!(
+            view.boards,
+            crate::board_view::faces(e.document(), &view.labels)
+        );
         assert_eq!(view.boards.len(), e.document().boards.len());
         // A change on the board screen answers the boards up to date.
         let before = view.boards[0].used;
         let under = e.document().differentials[1].id;
-        e.handle(Request::Apply { command: Command::AddCircuit { differential: under } }).unwrap();
+        e.handle(Request::Apply {
+            command: Command::AddCircuit {
+                differential: under,
+            },
+        })
+        .unwrap();
         let after: u32 = e.view().boards.iter().map(|b| b.used).sum();
         let total: u32 = view.boards.iter().map(|b| b.used).sum();
-        assert!(after > total && e.view().boards[0].used >= before, "the new breaker takes room");
+        assert!(
+            after > total && e.view().boards[0].used >= before,
+            "the new breaker takes room"
+        );
         show(&mut e, Screen::Plan);
         assert!(e.view().boards.is_empty());
     }
@@ -1251,10 +2166,24 @@ mod tests {
     #[test]
     fn the_view_carries_the_dossier_only_on_the_dossier_screen() {
         let mut e = engine();
-        e.handle(Request::New { date: "2026-11-12".into(), template: Some("house".into()), template_file: None, profile: None }).unwrap();
+        e.handle(Request::New {
+            date: "2026-11-12".into(),
+            template: Some("house".into()),
+            template_file: None,
+            profile: None,
+        })
+        .unwrap();
         let reply = e.dispatch(r#"{"op":"show","screen":"installation"}"#);
-        assert!(reply.contains("\"sheets\":[]") && reply.contains("\"pages\":[]") && reply.contains("\"plans\":[]"), "nothing printed, no plan");
-        assert!(!e.view().can_undo && !e.view().dirty, "showing a screen is no step and nothing to save");
+        assert!(
+            reply.contains("\"sheets\":[]")
+                && reply.contains("\"pages\":[]")
+                && reply.contains("\"plans\":[]"),
+            "nothing printed, no plan"
+        );
+        assert!(
+            !e.view().can_undo && !e.view().dirty,
+            "showing a screen is no step and nothing to save"
+        );
         show(&mut e, Screen::Dossier);
         let labels = labels::compute(e.document());
         let pages = layout::printed(e.document(), &labels);
@@ -1262,27 +2191,53 @@ mod tests {
         let expected = dossier::sheets(e.document(), &pages, &rows, &e.texts);
         let view = e.view();
         assert!(!view.sheets.is_empty() && view.pages == pages);
-        assert_eq!(serde_json::to_string(&view.sheets).unwrap(), serde_json::to_string(&expected).unwrap());
+        assert_eq!(
+            serde_json::to_string(&view.sheets).unwrap(),
+            serde_json::to_string(&expected).unwrap()
+        );
         // Each change on the dossier screen answers sheets up to date, undo and redo included.
-        let printed = |e: &Engine| serde_json::to_string(&(e.view().sheets, e.view().pages)).unwrap();
+        let printed =
+            |e: &Engine| serde_json::to_string(&(e.view().sheets, e.view().pages)).unwrap();
         let a4 = printed(&e);
-        e.handle(Request::Apply { command: Command::SetPaper { a3: true } }).unwrap();
+        e.handle(Request::Apply {
+            command: Command::SetPaper { a3: true },
+        })
+        .unwrap();
         let a3 = printed(&e);
         assert_ne!(a3, a4);
         e.handle(Request::Undo).unwrap();
         assert_eq!(printed(&e), a4);
         e.handle(Request::Redo).unwrap();
         assert_eq!(printed(&e), a3);
-        e.handle(Request::Apply { command: Command::SetMeta { field: "client".into(), value: "Famille Peeters".into() } }).unwrap();
-        assert!(sheet_texts(&e).iter().any(|t| t.contains("Famille Peeters")));
+        e.handle(Request::Apply {
+            command: Command::SetMeta {
+                field: "client".into(),
+                value: "Famille Peeters".into(),
+            },
+        })
+        .unwrap();
+        assert!(sheet_texts(&e)
+            .iter()
+            .any(|t| t.contains("Famille Peeters")));
     }
 
     #[test]
     fn the_pdf_is_the_same_whatever_the_screen() {
         let mut e = engine();
-        e.handle(Request::New { date: "2026-11-12".into(), template: Some("house".into()), template_file: None, profile: None }).unwrap();
+        e.handle(Request::New {
+            date: "2026-11-12".into(),
+            template: Some("house".into()),
+            template_file: None,
+            profile: None,
+        })
+        .unwrap();
         let mut pdfs = Vec::new();
-        for screen in [Screen::Home, Screen::Installation, Screen::Plan, Screen::Dossier] {
+        for screen in [
+            Screen::Home,
+            Screen::Installation,
+            Screen::Plan,
+            Screen::Dossier,
+        ] {
             show(&mut e, screen);
             pdfs.push(e.handle(Request::Pdf).unwrap().unwrap());
         }
@@ -1302,21 +2257,56 @@ mod tests {
     fn the_plan_screen_gets_the_level_shown_alone_and_counts_every_level() {
         let mut e = engine();
         let c = add_circuit(&mut e);
-        e.handle(Request::Apply { command: Command::AddBranch { circuit: c, kind: "socket".into() } }).unwrap();
+        e.handle(Request::Apply {
+            command: Command::AddBranch {
+                circuit: c,
+                kind: "socket".into(),
+            },
+        })
+        .unwrap();
         let mut doc = e.document().clone();
         let second = doc.fresh_id();
         doc.floors.push(crate::model::Floor::new(second));
-        e.handle(Request::Load { document: serde_json::to_value(&doc).unwrap(), pictures: BTreeMap::new() }).unwrap();
+        e.handle(Request::Load {
+            document: serde_json::to_value(&doc).unwrap(),
+            pictures: BTreeMap::new(),
+        })
+        .unwrap();
         let first = e.document().floors[0].id;
         let point = e.document().circuits[0].points()[0].id;
-        e.handle(Request::Apply { command: Command::Place { floor: second, what: Placed::Point { point }, x: 120, y: 80, angle: 0 } }).unwrap();
-        e.handle(Request::Show { screen: Screen::Plan, floor: Some(second) }).unwrap();
+        e.handle(Request::Apply {
+            command: Command::Place {
+                floor: second,
+                what: Placed::Point { point },
+                x: 120,
+                y: 80,
+                angle: 0,
+            },
+        })
+        .unwrap();
+        e.handle(Request::Show {
+            screen: Screen::Plan,
+            floor: Some(second),
+        })
+        .unwrap();
         let plans = e.view().plans;
-        assert_eq!((plans.len(), plans[0].items.len()), (1, 1), "the second level, alone");
-        assert_eq!(plans[0].remaining, crate::plan::remaining(e.document()), "what is left counts every level");
+        assert_eq!(
+            (plans.len(), plans[0].items.len()),
+            (1, 1),
+            "the second level, alone"
+        );
+        assert_eq!(
+            plans[0].remaining,
+            crate::plan::remaining(e.document()),
+            "what is left counts every level"
+        );
         // No level, or one that does not exist: the first.
         for floor in [None, Some(9999)] {
-            e.handle(Request::Show { screen: Screen::Plan, floor }).unwrap();
+            e.handle(Request::Show {
+                screen: Screen::Plan,
+                floor,
+            })
+            .unwrap();
             let plans = e.view().plans;
             assert_eq!((plans.len(), plans[0].items.len()), (1, 0), "{first}");
         }
@@ -1328,7 +2318,11 @@ mod tests {
         let floor = e.document().floors[0].id;
         let data = crate::picture::tests::png(2_000, 1_000);
         let pdf_before = e.handle(Request::Pdf).unwrap();
-        e.handle(Request::Background { floor, data: data.clone() }).unwrap();
+        e.handle(Request::Background {
+            floor,
+            data: data.clone(),
+        })
+        .unwrap();
         let b = e.document().floors[0].background.clone().unwrap();
         assert_eq!((b.width_px, b.height_px, b.angle), (2_000, 1_000, 0.0));
         // The view and the document carry the key, never the picture; it is asked for once.
@@ -1336,16 +2330,49 @@ mod tests {
         assert!(!reply.contains(&data[..40]) && reply.contains(&b.picture));
         let url = e.dispatch(&format!(r#"{{"op":"picture","key":"{}"}}"#, b.picture));
         assert!(url.contains("data:image/png;base64,iVBOR"));
-        assert!(e.dispatch(r#"{"op":"picture","key":"nope"}"#).contains("unknown_plan_item"));
+        assert!(e
+            .dispatch(r#"{"op":"picture","key":"nope"}"#)
+            .contains("unknown_plan_item"));
         // Two points 2.10 m apart on the plan are really 4.20 m apart: the picture doubles around the first one.
         let (x1, y1) = (b.x - 100.0, b.y);
-        e.handle(Request::Apply { command: Command::ScaleBackground { floor, x1, y1, x2: x1 + 210.0, y2: y1, length_cm: 420.0 } }).unwrap();
+        e.handle(Request::Apply {
+            command: Command::ScaleBackground {
+                floor,
+                x1,
+                y1,
+                x2: x1 + 210.0,
+                y2: y1,
+                length_cm: 420.0,
+            },
+        })
+        .unwrap();
         let s = e.document().floors[0].background.clone().unwrap();
-        assert!((s.scale - b.scale * 2.0).abs() < 1e-9 && (s.x - (b.x + 100.0)).abs() < 1e-9, "{s:?}");
+        assert!(
+            (s.scale - b.scale * 2.0).abs() < 1e-9 && (s.x - (b.x + 100.0)).abs() < 1e-9,
+            "{s:?}"
+        );
         // Moved, turned a little; refused off the plan.
-        e.handle(Request::Apply { command: Command::PlaceBackground { floor, x: 5_000.0, y: 5_000.0, scale: s.scale, angle: -3.5 } }).unwrap();
-        let off = Command::PlaceBackground { floor, x: -1.0, y: 5_000.0, scale: s.scale, angle: 0.0 };
-        assert_eq!(e.handle(Request::Apply { command: off }).unwrap_err(), CoreError::InvalidValue);
+        e.handle(Request::Apply {
+            command: Command::PlaceBackground {
+                floor,
+                x: 5_000.0,
+                y: 5_000.0,
+                scale: s.scale,
+                angle: -3.5,
+            },
+        })
+        .unwrap();
+        let off = Command::PlaceBackground {
+            floor,
+            x: -1.0,
+            y: 5_000.0,
+            scale: s.scale,
+            angle: 0.0,
+        };
+        assert_eq!(
+            e.handle(Request::Apply { command: off }).unwrap_err(),
+            CoreError::InvalidValue
+        );
         // The printed dossier never shows it.
         assert_eq!(e.handle(Request::Pdf).unwrap(), pdf_before);
         // Written in the file with its picture, read back the same; a picture missing or swapped is a damaged file.
@@ -1356,7 +2383,9 @@ mod tests {
         assert_eq!(file::read(&swapped).unwrap_err(), CoreError::FileDamaged);
         let mut other = engine();
         other.handle(Request::Open { file: text.clone() }).unwrap();
-        assert!(other.dispatch(&format!(r#"{{"op":"picture","key":"{}"}}"#, b.picture)).contains("data:image/png"));
+        assert!(other
+            .dispatch(&format!(r#"{{"op":"picture","key":"{}"}}"#, b.picture))
+            .contains("data:image/png"));
         // Undone step by step down to no picture; redone, the picture is still there.
         for _ in 0..3 {
             e.handle(Request::Undo).unwrap();
@@ -1365,10 +2394,26 @@ mod tests {
         e.handle(Request::Redo).unwrap();
         assert!(e.handle(Request::Save).unwrap().unwrap().contains(&data));
         // A template keeps none; a level that copies the walls of another does not get its picture.
-        e.handle(Request::Apply { command: Command::AddFloor { name: "Étage".into(), after: None, walls_from: Some(floor) } }).unwrap();
+        e.handle(Request::Apply {
+            command: Command::AddFloor {
+                name: "Étage".into(),
+                after: None,
+                walls_from: Some(floor),
+            },
+        })
+        .unwrap();
         assert!(e.document().floors[1].background.is_none());
-        e.handle(Request::Apply { command: Command::RemoveBackground { floor } }).unwrap();
-        assert!(!e.handle(Request::Save).unwrap().unwrap().contains("pictures"), "only the pictures a level shows are written");
+        e.handle(Request::Apply {
+            command: Command::RemoveBackground { floor },
+        })
+        .unwrap();
+        assert!(
+            !e.handle(Request::Save)
+                .unwrap()
+                .unwrap()
+                .contains("pictures"),
+            "only the pictures a level shows are written"
+        );
     }
 
     #[test]
@@ -1376,36 +2421,85 @@ mod tests {
         let mut e = engine();
         let floor = e.document().floors[0].id;
         let data = crate::picture::tests::png(1_200, 900);
-        e.handle(Request::Background { floor, data: data.clone() }).unwrap();
+        e.handle(Request::Background {
+            floor,
+            data: data.clone(),
+        })
+        .unwrap();
         let doc = e.document().clone();
         let key = doc.floors[0].background.as_ref().unwrap().picture.clone();
         let mut web = engine();
-        web.handle(Request::Load { document: serde_json::to_value(&doc).unwrap(), pictures: BTreeMap::from([(key.clone(), data)]) }).unwrap();
+        web.handle(Request::Load {
+            document: serde_json::to_value(&doc).unwrap(),
+            pictures: BTreeMap::from([(key.clone(), data)]),
+        })
+        .unwrap();
         assert_eq!(web.document(), &doc);
         let mut lost = engine();
-        lost.handle(Request::Load { document: serde_json::to_value(&doc).unwrap(), pictures: BTreeMap::new() }).unwrap();
+        lost.handle(Request::Load {
+            document: serde_json::to_value(&doc).unwrap(),
+            pictures: BTreeMap::new(),
+        })
+        .unwrap();
         assert!(lost.document().floors[0].background.is_none());
         // Not a picture, or a level that does not exist: nothing changes.
-        assert_eq!(e.handle(Request::Background { floor, data: "PHN2Zz4=".into() }).unwrap_err(), CoreError::PictureNotSupported);
+        assert_eq!(
+            e.handle(Request::Background {
+                floor,
+                data: "PHN2Zz4=".into()
+            })
+            .unwrap_err(),
+            CoreError::PictureNotSupported
+        );
         let png = crate::picture::tests::png(100, 100);
-        assert_eq!(e.handle(Request::Background { floor: 9_999, data: png.clone() }).unwrap_err(), CoreError::UnknownPlanItem);
+        assert_eq!(
+            e.handle(Request::Background {
+                floor: 9_999,
+                data: png.clone()
+            })
+            .unwrap_err(),
+            CoreError::UnknownPlanItem
+        );
         let saved = e.handle(Request::Save).unwrap().unwrap();
         assert!(!saved.contains(&png));
         assert!(e.dispatch(r#"{"op":"apply","command":{"type":"set_background","floor":1,"picture":"x","width_px":10,"height_px":10}}"#).contains("bad_request"), "only the engine puts a picture");
     }
-
 
     #[test]
     fn a_picture_put_near_the_edge_of_the_plan_still_gives_a_file_that_opens() {
         let mut e = engine();
         let floor = e.document().floors[0].id;
         // A wall on the edge of the plan, its door opening past it: the drawing's area reaches below 0.
-        e.handle(Request::Apply { command: Command::AddWall { floor, x1: 0, y1: 0, x2: 0, y2: 300, kind: crate::model::WallKind::Partition } }).unwrap();
+        e.handle(Request::Apply {
+            command: Command::AddWall {
+                floor,
+                x1: 0,
+                y1: 0,
+                x2: 0,
+                y2: 300,
+                kind: crate::model::WallKind::Partition,
+            },
+        })
+        .unwrap();
         let wall = e.document().floors[0].walls[0].id;
-        e.handle(Request::Apply { command: Command::AddOpening { wall, kind: OpeningKind::Door, at: 100 } }).unwrap();
+        e.handle(Request::Apply {
+            command: Command::AddOpening {
+                wall,
+                kind: OpeningKind::Door,
+                at: 100,
+            },
+        })
+        .unwrap();
         let area = crate::plan::bounds(&e.document().floors[0]);
-        assert!(area.x + area.w / 2 < 0, "the middle of the drawing's area is off the plan: {area:?}");
-        e.handle(Request::Background { floor, data: crate::picture::tests::png(400, 300) }).unwrap();
+        assert!(
+            area.x + area.w / 2 < 0,
+            "the middle of the drawing's area is off the plan: {area:?}"
+        );
+        e.handle(Request::Background {
+            floor,
+            data: crate::picture::tests::png(400, 300),
+        })
+        .unwrap();
         let b = e.document().floors[0].background.clone().unwrap();
         assert!(b.x >= 0.0 && b.y >= 0.0, "{b:?}");
         let text = e.handle(Request::Save).unwrap().unwrap();
@@ -1419,33 +2513,122 @@ mod tests {
         let jpeg = crate::picture::tests::jpeg(400, 200);
         // Only a JPEG: the interface converts any other picture first.
         let png = crate::picture::tests::png(400, 200);
-        assert_eq!(e.handle(Request::Image { floor, data: png, x: 500, y: 500 }).unwrap_err(), CoreError::PictureNotSupported);
-        e.handle(Request::Image { floor, data: jpeg, x: 500, y: 500 }).unwrap();
+        assert_eq!(
+            e.handle(Request::Image {
+                floor,
+                data: png,
+                x: 500,
+                y: 500
+            })
+            .unwrap_err(),
+            CoreError::PictureNotSupported
+        );
+        e.handle(Request::Image {
+            floor,
+            data: jpeg,
+            x: 500,
+            y: 500,
+        })
+        .unwrap();
         let image = e.document().floors[0].images[0].clone();
         assert_eq!((image.width_cm, image.height_cm()), (200, 100));
-        e.handle(Request::Apply { command: Command::SetImage { image: image.id, width_cm: 300, mirror: true } }).unwrap();
-        e.handle(Request::Apply { command: Command::MoveImage { image: image.id, x: 600, y: 400, angle: 90 } }).unwrap();
-        assert_eq!(e.handle(Request::Apply { command: Command::SetImage { image: image.id, width_cm: 5, mirror: false } }).unwrap_err(), CoreError::InvalidValue);
-        e.handle(Request::Apply { command: Command::AddZone { floor, x: 300, y: 300 } }).unwrap();
+        e.handle(Request::Apply {
+            command: Command::SetImage {
+                image: image.id,
+                width_cm: 300,
+                mirror: true,
+            },
+        })
+        .unwrap();
+        e.handle(Request::Apply {
+            command: Command::MoveImage {
+                image: image.id,
+                x: 600,
+                y: 400,
+                angle: 90,
+            },
+        })
+        .unwrap();
+        assert_eq!(
+            e.handle(Request::Apply {
+                command: Command::SetImage {
+                    image: image.id,
+                    width_cm: 5,
+                    mirror: false
+                }
+            })
+            .unwrap_err(),
+            CoreError::InvalidValue
+        );
+        e.handle(Request::Apply {
+            command: Command::AddZone {
+                floor,
+                x: 300,
+                y: 300,
+            },
+        })
+        .unwrap();
         let zone = e.document().floors[0].zones[0].id;
-        e.handle(Request::Apply { command: Command::SetZone { zone, width_cm: 250, depth_cm: 120, color: "blue".into() } }).unwrap();
-        assert_eq!(e.handle(Request::Apply { command: Command::SetZone { zone, width_cm: 250, depth_cm: 120, color: "pink".into() } }).unwrap_err(), CoreError::InvalidValue);
+        e.handle(Request::Apply {
+            command: Command::SetZone {
+                zone,
+                width_cm: 250,
+                depth_cm: 120,
+                color: "blue".into(),
+            },
+        })
+        .unwrap();
+        assert_eq!(
+            e.handle(Request::Apply {
+                command: Command::SetZone {
+                    zone,
+                    width_cm: 250,
+                    depth_cm: 120,
+                    color: "pink".into()
+                }
+            })
+            .unwrap_err(),
+            CoreError::InvalidValue
+        );
         // A level is printed once something is placed on it.
         let board = e.document().boards[0].id;
-        e.handle(Request::Apply { command: Command::Place { floor, what: Placed::Board { board }, x: 100, y: 100, angle: 0 } }).unwrap();
-        e.handle(Request::Show { screen: Screen::Plan, floor: Some(floor) }).unwrap();
+        e.handle(Request::Apply {
+            command: Command::Place {
+                floor,
+                what: Placed::Board { board },
+                x: 100,
+                y: 100,
+                angle: 0,
+            },
+        })
+        .unwrap();
+        e.handle(Request::Show {
+            screen: Screen::Plan,
+            floor: Some(floor),
+        })
+        .unwrap();
         let plan = &e.view().plans[0];
-        assert_eq!((plan.images.len(), plan.zones.len(), plan.zones[0].fill), (1, 1, "#7fb0e6"));
+        assert_eq!(
+            (plan.images.len(), plan.zones.len(), plan.zones[0].fill),
+            (1, 1, "#7fb0e6")
+        );
         // Printed: the JPEG once, as an image; the zone half-transparent.
         let pdf = e.handle(Request::Pdf).unwrap().unwrap();
-        assert!(pdf.contains("/Subtype /Image") && pdf.contains("/Filter [/ASCIIHexDecode /DCTDecode]") && pdf.contains("/Im1 Do"));
+        assert!(
+            pdf.contains("/Subtype /Image")
+                && pdf.contains("/Filter [/ASCIIHexDecode /DCTDecode]")
+                && pdf.contains("/Im1 Do")
+        );
         assert!(pdf.contains("/ca 0.5") && pdf.contains("/GZ gs"));
         // Saved with its picture, read back the same.
         let file = e.handle(Request::Save).unwrap().unwrap();
         let (back, pictures) = file::read_project(&file).unwrap();
         assert_eq!((back.floors[0].images.len(), pictures.len()), (1, 1));
         // Undone, then removed: the picture goes once no step shows it.
-        e.handle(Request::Apply { command: Command::RemoveImage { image: image.id } }).unwrap();
+        e.handle(Request::Apply {
+            command: Command::RemoveImage { image: image.id },
+        })
+        .unwrap();
         assert!(e.document().floors[0].images.is_empty());
         e.handle(Request::Undo).unwrap();
         assert_eq!(e.document().floors[0].images.len(), 1);
@@ -1457,19 +2640,42 @@ mod tests {
     fn a_copy_for_another_client_keeps_no_background_and_a_key_never_names_two_pictures() {
         let mut e = engine();
         let floor = e.document().floors[0].id;
-        e.handle(Request::Background { floor, data: crate::picture::tests::png(400, 300) }).unwrap();
+        e.handle(Request::Background {
+            floor,
+            data: crate::picture::tests::png(400, 300),
+        })
+        .unwrap();
         let text = e.handle(Request::Save).unwrap().unwrap();
-        e.handle(Request::Duplicate { file: text.clone(), mode: "client".into(), date: "2026-11-12".into() }).unwrap();
+        e.handle(Request::Duplicate {
+            file: text.clone(),
+            mode: "client".into(),
+            date: "2026-11-12".into(),
+        })
+        .unwrap();
         assert!(e.document().floors[0].background.is_none());
-        assert!(!e.handle(Request::Save).unwrap().unwrap().contains("pictures"));
-        e.handle(Request::Duplicate { file: text, mode: "version".into(), date: "2026-11-12".into() }).unwrap();
-        assert!(e.document().floors[0].background.is_some(), "the next version of the same dossier keeps it");
+        assert!(!e
+            .handle(Request::Save)
+            .unwrap()
+            .unwrap()
+            .contains("pictures"));
+        e.handle(Request::Duplicate {
+            file: text,
+            mode: "version".into(),
+            date: "2026-11-12".into(),
+        })
+        .unwrap();
+        assert!(
+            e.document().floors[0].background.is_some(),
+            "the next version of the same dossier keeps it"
+        );
         // Another picture kept under the key of the one being imported: refused, nothing mixed up.
         let data = crate::picture::tests::png(500, 300);
         let (key, _) = crate::picture::check(&data).unwrap();
         let (_, other) = crate::picture::check(&crate::picture::tests::png(600, 300)).unwrap();
         e.pictures.insert(key, other);
-        assert_eq!(e.handle(Request::Background { floor, data }).unwrap_err(), CoreError::PictureNotSupported);
+        assert_eq!(
+            e.handle(Request::Background { floor, data }).unwrap_err(),
+            CoreError::PictureNotSupported
+        );
     }
-
 }

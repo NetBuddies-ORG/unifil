@@ -201,7 +201,18 @@ pub struct StreetCable {
 
 impl Default for Supply {
     fn default() -> Self {
-        Supply { cable: default_cable(), section_x10: 100, laying: default_laying(), in_conduit: false, meter_a: None, conductors: None, fire_class: None, street: None, meter_breaking_ka_x10: None, earth_ohm_x10: None }
+        Supply {
+            cable: default_cable(),
+            section_x10: 100,
+            laying: default_laying(),
+            in_conduit: false,
+            meter_a: None,
+            conductors: None,
+            fire_class: None,
+            street: None,
+            meter_breaking_ka_x10: None,
+            earth_ohm_x10: None,
+        }
     }
 }
 
@@ -300,13 +311,36 @@ pub const DEFAULT_POWER_W: u32 = 60;
 
 /// The values of a transformer as a command sets them and as a file must hold them.
 pub fn transformer_ok(volts_in: u16, volts_out: u16, power_w: u32) -> bool {
-    (1..=MAX_VOLTS).contains(&volts_in) && (1..=MAX_VOLTS).contains(&volts_out) && (1..=MAX_POWER_W).contains(&power_w)
+    (1..=MAX_VOLTS).contains(&volts_in)
+        && (1..=MAX_VOLTS).contains(&volts_out)
+        && (1..=MAX_POWER_W).contains(&power_w)
 }
 
 impl Point {
     pub fn new(id: Id, kind: &str) -> Self {
-        let (volts_in, volts_out, power_w) = if kind == "transformer" { (DEFAULT_VOLTS_IN, DEFAULT_VOLTS_OUT, DEFAULT_POWER_W) } else { (0, 0, 0) };
-        Point { id, kind: kind.to_string(), quantity: 1, side_by_side: false, per_box: 1, intermediates: 0, split: 1, earth: true, child_safe: true, waterproof: false, switched: false, controlled: false, volts_in, volts_out, power_w, note: String::new() }
+        let (volts_in, volts_out, power_w) = if kind == "transformer" {
+            (DEFAULT_VOLTS_IN, DEFAULT_VOLTS_OUT, DEFAULT_POWER_W)
+        } else {
+            (0, 0, 0)
+        };
+        Point {
+            id,
+            kind: kind.to_string(),
+            quantity: 1,
+            side_by_side: false,
+            per_box: 1,
+            intermediates: 0,
+            split: 1,
+            earth: true,
+            child_safe: true,
+            waterproof: false,
+            switched: false,
+            controlled: false,
+            volts_in,
+            volts_out,
+            power_w,
+            note: String::new(),
+        }
     }
 
     pub fn is_transformer(&self) -> bool {
@@ -315,13 +349,27 @@ impl Point {
 
     /// What is written under the symbol of a transformer: "230/12 V · 60 W". Not a translatable sentence.
     pub fn transformer_text(&self) -> Option<String> {
-        self.is_transformer().then(|| format!("{}/{} V · {} W", self.volts_in, self.volts_out, self.power_w))
+        self.is_transformer().then(|| {
+            format!(
+                "{}/{} V · {} W",
+                self.volts_in, self.volts_out, self.power_w
+            )
+        })
     }
 
     /// The socket options that are on, as letters in a fixed order: `e` earth, `c` child protection,
     /// `w` waterproof, `s` switch. A new socket is "ec". Names the drawing of the socket (`symbols::name`).
     pub fn socket_flags(&self) -> String {
-        [(self.earth, 'e'), (self.child_safe, 'c'), (self.waterproof, 'w'), (self.switched, 's')].iter().filter(|(on, _)| *on).map(|(_, l)| *l).collect()
+        [
+            (self.earth, 'e'),
+            (self.child_safe, 'c'),
+            (self.waterproof, 'w'),
+            (self.switched, 's'),
+        ]
+        .iter()
+        .filter(|(on, _)| *on)
+        .map(|(_, l)| *l)
+        .collect()
     }
 
     /// True while the socket options are those of a new point.
@@ -421,7 +469,13 @@ pub const DEFAULT_TIMER_BUTTONS: u8 = 1;
 
 impl Branch {
     pub fn new(id: Id, items: Vec<Point>) -> Self {
-        Branch { id, items, segment: None, device: None, buttons: 0 }
+        Branch {
+            id,
+            items,
+            segment: None,
+            device: None,
+            buttons: 0,
+        }
     }
 
     /// Whether its board device is a teleswitch, which always has push-buttons.
@@ -454,7 +508,10 @@ impl Branch {
     /// What its board device (a teleswitch, a timer) drives: everything on it that a switch could switch, in order.
     pub fn driven(&self) -> Vec<Id> {
         let roles = self.roles();
-        (0..self.items.len()).filter(|&i| self.switchable(roles[i], i)).map(|i| self.items[i].id).collect()
+        (0..self.items.len())
+            .filter(|&i| self.switchable(roles[i], i))
+            .map(|i| self.items[i].id)
+            .collect()
     }
 
     /// The role of each element, in order.
@@ -467,8 +524,14 @@ impl Branch {
                 Role::Control
             } else if behind {
                 Role::Behind
-            } else if i > 0 && k.is_some_and(|k| !k.socket && !k.light && !k.passive) && out[i - 1] == Role::Load && self.items[i - 1].kind == "socket" {
-                Role::Plugged { socket: self.items[i - 1].id }
+            } else if i > 0
+                && k.is_some_and(|k| !k.socket && !k.light && !k.passive)
+                && out[i - 1] == Role::Load
+                && self.items[i - 1].kind == "socket"
+            {
+                Role::Plugged {
+                    socket: self.items[i - 1].id,
+                }
             } else {
                 Role::Load
             };
@@ -489,13 +552,18 @@ impl Branch {
     }
 
     fn switchable(&self, role: Role, i: usize) -> bool {
-        role.numbered() && catalog::kind(&self.items[i].kind).is_some_and(|k| k.light || !(k.socket || k.passive || k.switch || k.source))
+        role.numbered()
+            && catalog::kind(&self.items[i].kind)
+                .is_some_and(|k| k.light || !(k.socket || k.passive || k.switch || k.source))
     }
 
     /// Whether the element at `i` joins the group of the controls before it: what `switchable` says, and a socket
     /// marked `controlled` (format 19). A board device (teleswitch, timer) still drives only what is `switchable`.
     fn controllable(&self, role: Role, i: usize) -> bool {
-        self.switchable(role, i) || role == Role::Load && self.items[i].controlled && catalog::kind(&self.items[i].kind).is_some_and(|k| k.socket)
+        self.switchable(role, i)
+            || role == Role::Load
+                && self.items[i].controlled
+                && catalog::kind(&self.items[i].kind).is_some_and(|k| k.socket)
     }
 
     /// Where each group stands on the branch, in order. A control followed by nothing it can switch makes a group
@@ -518,7 +586,11 @@ impl Branch {
             while i < n && self.controllable(roles[i], i) {
                 i += 1;
             }
-            out.push(Span { start, controls_end, end: i });
+            out.push(Span {
+                start,
+                controls_end,
+                end: i,
+            });
         }
         out
     }
@@ -529,26 +601,40 @@ impl Branch {
             .into_iter()
             .map(|sp| {
                 let controls = &self.items[sp.start..sp.controls_end];
-                let mut served: Vec<Id> = self.items[sp.controls_end..sp.end].iter().map(|p| p.id).collect();
-                let split = controls.iter().find(|p| p.kind == "control_double").map(|p| p.split.max(1) as usize);
+                let mut served: Vec<Id> = self.items[sp.controls_end..sp.end]
+                    .iter()
+                    .map(|p| p.id)
+                    .collect();
+                let split = controls
+                    .iter()
+                    .find(|p| p.kind == "control_double")
+                    .map(|p| p.split.max(1) as usize);
                 let out2 = match split {
                     Some(k) if k < served.len() => served.split_off(k),
                     _ => vec![],
                 };
-                Group { controls: controls.iter().map(|p| p.id).collect(), out1: served, out2 }
+                Group {
+                    controls: controls.iter().map(|p| p.id).collect(),
+                    out1: served,
+                    out2,
+                }
             })
             .collect()
     }
 
     /// The group whose controls or switched elements include `point`.
     pub fn group_of(&self, point: Id) -> Option<Group> {
-        self.groups().into_iter().find(|g| g.controls.contains(&point) || g.served().any(|l| *l == point))
+        self.groups()
+            .into_iter()
+            .find(|g| g.controls.contains(&point) || g.served().any(|l| *l == point))
     }
 
     /// The span of the group led by the control `point`: its controls in series and what they switch.
     pub fn span_of_control(&self, point: Id) -> Option<Span> {
         let i = self.items.iter().position(|p| p.id == point)?;
-        self.spans().into_iter().find(|sp| (sp.start..sp.controls_end).contains(&i))
+        self.spans()
+            .into_iter()
+            .find(|sp| (sp.start..sp.controls_end).contains(&i))
     }
 
     /// What a switch put at position `at` would switch (the elements of this branch, in order), without changing it:
@@ -565,7 +651,11 @@ impl Branch {
         }
         let mut out = Vec::new();
         while j < n {
-            let role = if j == at && matches!(roles[j], Role::Plugged { .. }) { Role::Load } else { roles[j] };
+            let role = if j == at && matches!(roles[j], Role::Plugged { .. }) {
+                Role::Load
+            } else {
+                roles[j]
+            };
             if !self.controllable(role, j) {
                 break;
             }
@@ -577,12 +667,20 @@ impl Branch {
 
     /// The elements that take a number, in order: their rank is their number (3.1.2.1 a).
     pub fn loads(&self) -> impl Iterator<Item = &Point> {
-        self.items.iter().zip(self.roles()).filter(|(_, r)| r.numbered()).map(|(p, _)| p)
+        self.items
+            .iter()
+            .zip(self.roles())
+            .filter(|(_, r)| r.numbered())
+            .map(|(p, _)| p)
     }
 
     /// The numbered elements that the rules count as points: `loads` without what stands behind a transformer.
     pub fn counted(&self) -> impl Iterator<Item = &Point> {
-        self.items.iter().zip(self.roles()).filter(|(_, r)| *r == Role::Load).map(|(p, _)| p)
+        self.items
+            .iter()
+            .zip(self.roles())
+            .filter(|(_, r)| *r == Role::Load)
+            .map(|(p, _)| p)
     }
 }
 
@@ -666,7 +764,11 @@ impl Circuit {
 
     /// The smallest cross-section on the way to any point: the breaker protects the whole run (4.4.1.4).
     pub fn smallest_section(&self) -> u32 {
-        self.branches.iter().filter_map(|b| b.segment.as_ref()).map(|s| s.section_x10).fold(self.section_x10, u32::min)
+        self.branches
+            .iter()
+            .filter_map(|b| b.segment.as_ref())
+            .map(|s| s.section_x10)
+            .fold(self.section_x10, u32::min)
     }
 
     /// Every element of every branch, in drawing order.
@@ -676,12 +778,16 @@ impl Circuit {
 
     /// The elements that take a number (`Role::numbered`), in order: their rank is their number (3.1.2.1 a).
     pub fn loads(&self) -> impl Iterator<Item = &Point> {
-        self.branches.iter().flat_map(|b| b.loads().collect::<Vec<_>>())
+        self.branches
+            .iter()
+            .flat_map(|b| b.loads().collect::<Vec<_>>())
     }
 
     /// The numbered elements that the rules count as points (`Branch::counted`).
     pub fn counted(&self) -> impl Iterator<Item = &Point> {
-        self.branches.iter().flat_map(|b| b.counted().collect::<Vec<_>>())
+        self.branches
+            .iter()
+            .flat_map(|b| b.counted().collect::<Vec<_>>())
     }
 
     /// The elements of an appliance plugged into a socket (`Role::Plugged`), with their socket.
@@ -703,7 +809,9 @@ impl Circuit {
 
     /// The branch holding `point`.
     pub fn branch_of(&self, point: Id) -> Option<&Branch> {
-        self.branches.iter().find(|b| b.items.iter().any(|p| p.id == point))
+        self.branches
+            .iter()
+            .find(|b| b.items.iter().any(|p| p.id == point))
     }
 
     /// The residual current function of its own breaker, at 30 mA or less.
@@ -771,20 +879,52 @@ pub struct Meta {
 }
 
 pub const META_FIELDS: [&str; 23] = [
-    "street", "house", "postcode", "city", "country",
-    "client", "client_street", "client_house", "client_postcode", "client_city", "client_country",
-    "responsible", "quality", "vat", "responsible_street", "responsible_house", "responsible_postcode", "responsible_city", "responsible_country",
-    "organism", "number", "version", "date",
+    "street",
+    "house",
+    "postcode",
+    "city",
+    "country",
+    "client",
+    "client_street",
+    "client_house",
+    "client_postcode",
+    "client_city",
+    "client_country",
+    "responsible",
+    "quality",
+    "vat",
+    "responsible_street",
+    "responsible_house",
+    "responsible_postcode",
+    "responsible_city",
+    "responsible_country",
+    "organism",
+    "number",
+    "version",
+    "date",
 ];
 
 /// The parts of the address of the installation, among `META_FIELDS`.
 pub const ADDRESS_FIELDS: [&str; 5] = ["street", "house", "postcode", "city", "country"];
 /// The parts of the address of the client.
-pub const CLIENT_ADDRESS_FIELDS: [&str; 5] = ["client_street", "client_house", "client_postcode", "client_city", "client_country"];
+pub const CLIENT_ADDRESS_FIELDS: [&str; 5] = [
+    "client_street",
+    "client_house",
+    "client_postcode",
+    "client_city",
+    "client_country",
+];
 
 /// An address on one line: "Rue de l'Exemple 12, 4000 Liège", then the country if it is given.
 pub fn one_line(street: &str, house: &str, postcode: &str, city: &str, country: &str) -> String {
-    join(&[join(&[street, house], " ").as_str(), join(&[postcode, city], " ").as_str(), country], ", ")
+    join(
+        &[
+            join(&[street, house], " ").as_str(),
+            join(&[postcode, city], " ").as_str(),
+            country,
+        ],
+        ", ",
+    )
 }
 
 impl Meta {
@@ -795,24 +935,49 @@ impl Meta {
 
     /// Second line: "4000 Liège", then the country if it is given.
     pub fn city_line(&self) -> String {
-        join(&[join(&[self.postcode.as_str(), self.city.as_str()], " ").as_str(), self.country.as_str()], ", ")
+        join(
+            &[
+                join(&[self.postcode.as_str(), self.city.as_str()], " ").as_str(),
+                self.country.as_str(),
+            ],
+            ", ",
+        )
     }
 
     /// The whole address on one line, to name a project (file name, PDF title, recent projects). Computed,
     /// never stored.
     pub fn address_line(&self) -> String {
-        join(&[self.street_line().as_str(), self.city_line().as_str()], ", ")
+        join(
+            &[self.street_line().as_str(), self.city_line().as_str()],
+            ", ",
+        )
     }
 
     /// The address of the client on one line; empty when it is where the installation is.
     pub fn client_address_line(&self) -> String {
-        let line = one_line(&self.client_street, &self.client_house, &self.client_postcode, &self.client_city, &self.client_country);
-        if line == self.address_line() { String::new() } else { line }
+        let line = one_line(
+            &self.client_street,
+            &self.client_house,
+            &self.client_postcode,
+            &self.client_city,
+            &self.client_country,
+        );
+        if line == self.address_line() {
+            String::new()
+        } else {
+            line
+        }
     }
 
     /// The address of the person responsible for the work on one line.
     pub fn responsible_address_line(&self) -> String {
-        one_line(&self.responsible_street, &self.responsible_house, &self.responsible_postcode, &self.responsible_city, &self.responsible_country)
+        one_line(
+            &self.responsible_street,
+            &self.responsible_house,
+            &self.responsible_postcode,
+            &self.responsible_city,
+            &self.responsible_country,
+        )
     }
 
     /// Shares out an address written on one line (formats 4 to 10). When it reads as "street number, postcode
@@ -825,7 +990,10 @@ impl Meta {
         let is_postcode = |w: &str| w.len() == 4 && w.bytes().all(|b| b.is_ascii_digit());
         let has_word = |ws: &[&str]| ws.iter().any(|w| *w != ",");
         // The last four-digit word with a street before it and a locality after it.
-        let Some(at) = (0..words.len()).rev().find(|&i| is_postcode(words[i]) && has_word(&words[..i]) && has_word(&words[i + 1..])) else {
+        let Some(at) = (0..words.len())
+            .rev()
+            .find(|&i| is_postcode(words[i]) && has_word(&words[..i]) && has_word(&words[i + 1..]))
+        else {
             self.street = line.split_whitespace().collect::<Vec<_>>().join(" ");
             return;
         };
@@ -833,7 +1001,10 @@ impl Meta {
         // The number is the last word of the street part when it begins with a digit; "12 bte 3" is one number.
         // "Rue du 11 Novembre" has none.
         let digit = |w: &str| w.starts_with(|c: char| c.is_ascii_digit());
-        let boxed = |w: &str| ["bte", "bte.", "boîte", "boite", "bus", "box", "b"].contains(&w.to_lowercase().as_str());
+        let boxed = |w: &str| {
+            ["bte", "bte.", "boîte", "boite", "bus", "box", "b"]
+                .contains(&w.to_lowercase().as_str())
+        };
         let mut start = left.len();
         if left.len() > 1 && digit(left[left.len() - 1]) {
             start = left.len() - 1;
@@ -845,10 +1016,19 @@ impl Meta {
         self.house = left[start..].join(" ");
         self.postcode = words[at].to_string();
         // The locality runs to the next comma; what follows is the country.
-        let right: Vec<&str> = words[at + 1..].iter().copied().skip_while(|w| *w == ",").collect();
+        let right: Vec<&str> = words[at + 1..]
+            .iter()
+            .copied()
+            .skip_while(|w| *w == ",")
+            .collect();
         let end = right.iter().position(|w| *w == ",").unwrap_or(right.len());
         self.city = right[..end].join(" ");
-        self.country = right[end..].iter().copied().filter(|w| *w != ",").collect::<Vec<_>>().join(" ");
+        self.country = right[end..]
+            .iter()
+            .copied()
+            .filter(|w| *w != ",")
+            .collect::<Vec<_>>()
+            .join(" ");
     }
 
     pub fn field_mut(&mut self, name: &str) -> Option<&mut String> {
@@ -883,7 +1063,12 @@ impl Meta {
 
 /// The parts that are not empty, joined by `sep`.
 fn join(parts: &[&str], sep: &str) -> String {
-    parts.iter().map(|p| p.trim()).filter(|p| !p.is_empty()).collect::<Vec<_>>().join(sep)
+    parts
+        .iter()
+        .map(|p| p.trim())
+        .filter(|p| !p.is_empty())
+        .collect::<Vec<_>>()
+        .join(sep)
 }
 
 /// The position plan measures in whole centimetres, from 0 to this bound (100 m) on both axes.
@@ -1132,11 +1317,31 @@ impl Floor {
     /// Every picture the level shows, with the size it was imported at: its background, then the pictures laid
     /// on it (format 20).
     pub fn pictures(&self) -> Vec<(&str, u32, u32)> {
-        self.background.iter().map(|b| (b.picture.as_str(), b.width_px, b.height_px)).chain(self.images.iter().map(|i| (i.picture.as_str(), i.width_px, i.height_px))).collect()
+        self.background
+            .iter()
+            .map(|b| (b.picture.as_str(), b.width_px, b.height_px))
+            .chain(
+                self.images
+                    .iter()
+                    .map(|i| (i.picture.as_str(), i.width_px, i.height_px)),
+            )
+            .collect()
     }
 
     pub fn new(id: Id) -> Self {
-        Floor { id, name: String::new(), walls: vec![], rooms: vec![], placements: vec![], openings: vec![], stairs: vec![], furniture: vec![], background: None, images: vec![], zones: vec![] }
+        Floor {
+            id,
+            name: String::new(),
+            walls: vec![],
+            rooms: vec![],
+            placements: vec![],
+            openings: vec![],
+            stairs: vec![],
+            furniture: vec![],
+            background: None,
+            images: vec![],
+            zones: vec![],
+        }
     }
 }
 
@@ -1230,7 +1435,10 @@ impl Document {
         let mut doc = Document {
             format: FORMAT_VERSION,
             next_id: 1,
-            meta: Meta { version: String::from("1"), ..Meta::default() },
+            meta: Meta {
+                version: String::from("1"),
+                ..Meta::default()
+            },
             network: Network::Tri400N,
             supply: Supply::default(),
             surge: false,
@@ -1240,11 +1448,31 @@ impl Document {
             floors: vec![],
         };
         let main = doc.fresh_id();
-        doc.boards.push(Board { id: main, name: String::new(), feed: None });
+        doc.boards.push(Board {
+            id: main,
+            name: String::new(),
+            feed: None,
+        });
         let head = doc.fresh_id();
-        doc.differentials.push(Differential { id: head, sensitivity_ma: 300, kind: DifferentialType::A, rating_a: 40, parent: None, board: main, name: String::new() });
+        doc.differentials.push(Differential {
+            id: head,
+            sensitivity_ma: 300,
+            kind: DifferentialType::A,
+            rating_a: 40,
+            parent: None,
+            board: main,
+            name: String::new(),
+        });
         let child = doc.fresh_id();
-        doc.differentials.push(Differential { id: child, sensitivity_ma: 30, kind: DifferentialType::A, rating_a: 40, parent: Some(head), board: main, name: String::new() });
+        doc.differentials.push(Differential {
+            id: child,
+            sensitivity_ma: 30,
+            kind: DifferentialType::A,
+            rating_a: 40,
+            parent: Some(head),
+            board: main,
+            name: String::new(),
+        });
         let floor = doc.fresh_id();
         doc.floors.push(Floor::new(floor));
         doc
@@ -1283,24 +1511,39 @@ impl Document {
     }
 
     pub fn point(&self, id: Id) -> Option<&Point> {
-        self.circuits.iter().flat_map(|c| c.items()).find(|p| p.id == id)
+        self.circuits
+            .iter()
+            .flat_map(|c| c.items())
+            .find(|p| p.id == id)
     }
 
     pub fn point_mut(&mut self, id: Id) -> Option<&mut Point> {
-        self.circuits.iter_mut().flat_map(|c| c.branches.iter_mut()).flat_map(|b| b.items.iter_mut()).find(|p| p.id == id)
+        self.circuits
+            .iter_mut()
+            .flat_map(|c| c.branches.iter_mut())
+            .flat_map(|b| b.items.iter_mut())
+            .find(|p| p.id == id)
     }
 
     pub fn branch(&self, id: Id) -> Option<&Branch> {
-        self.circuits.iter().flat_map(|c| c.branches.iter()).find(|b| b.id == id)
+        self.circuits
+            .iter()
+            .flat_map(|c| c.branches.iter())
+            .find(|b| b.id == id)
     }
 
     pub fn branch_mut(&mut self, id: Id) -> Option<&mut Branch> {
-        self.circuits.iter_mut().flat_map(|c| c.branches.iter_mut()).find(|b| b.id == id)
+        self.circuits
+            .iter_mut()
+            .flat_map(|c| c.branches.iter_mut())
+            .find(|b| b.id == id)
     }
 
     /// The circuit holding the branch `id`.
     pub fn circuit_of_branch(&self, id: Id) -> Option<&Circuit> {
-        self.circuits.iter().find(|c| c.branches.iter().any(|b| b.id == id))
+        self.circuits
+            .iter()
+            .find(|c| c.branches.iter().any(|b| b.id == id))
     }
 
     /// The branch holding the point `id`.
@@ -1310,7 +1553,13 @@ impl Document {
 
     /// What a circuit hangs on: a differential, or a sub-board.
     pub fn holder(&self, id: Id) -> Option<Upstream<'_>> {
-        self.differential(id).map(Upstream::Differential).or_else(|| self.board(id).filter(|b| b.feed.is_some()).map(Upstream::Board))
+        self.differential(id)
+            .map(Upstream::Differential)
+            .or_else(|| {
+                self.board(id)
+                    .filter(|b| b.feed.is_some())
+                    .map(Upstream::Board)
+            })
     }
 
     /// The board a circuit sits in.
@@ -1337,10 +1586,16 @@ impl Document {
                     out.push(d);
                     match d.parent {
                         Some(p) => Some(p),
-                        None => self.board(d.board).and_then(|b| b.feed).and_then(|f| self.circuit(f)).map(|f| f.differential),
+                        None => self
+                            .board(d.board)
+                            .and_then(|b| b.feed)
+                            .and_then(|f| self.circuit(f))
+                            .map(|f| f.differential),
                     }
                 }
-                Some(Upstream::Board(b)) => b.feed.and_then(|f| self.circuit(f)).map(|f| f.differential),
+                Some(Upstream::Board(b)) => {
+                    b.feed.and_then(|f| self.circuit(f)).map(|f| f.differential)
+                }
                 None => None,
             };
         }
@@ -1352,7 +1607,9 @@ impl Document {
         let mut depth = 0;
         let mut at = self.board(board);
         while let Some(b) = at {
-            let Some(feed) = b.feed.and_then(|f| self.circuit(f)) else { break };
+            let Some(feed) = b.feed.and_then(|f| self.circuit(f)) else {
+                break;
+            };
             depth += 1;
             if depth > 64 {
                 break;
@@ -1387,10 +1644,22 @@ impl Document {
     /// The circuits of one board in drawing order: those right on a sub-board's feed, then for each head
     /// differential its own circuits and those of its children.
     pub fn board_circuits(&self, board: Id) -> Vec<&Circuit> {
-        let mut out: Vec<&Circuit> = self.circuits.iter().filter(|c| c.differential == board).collect();
-        for head in self.differentials.iter().filter(|d| d.parent.is_none() && d.board == board) {
+        let mut out: Vec<&Circuit> = self
+            .circuits
+            .iter()
+            .filter(|c| c.differential == board)
+            .collect();
+        for head in self
+            .differentials
+            .iter()
+            .filter(|d| d.parent.is_none() && d.board == board)
+        {
             out.extend(self.circuits.iter().filter(|c| c.differential == head.id));
-            for child in self.differentials.iter().filter(|d| d.parent == Some(head.id)) {
+            for child in self
+                .differentials
+                .iter()
+                .filter(|d| d.parent == Some(head.id))
+            {
                 out.extend(self.circuits.iter().filter(|c| c.differential == child.id));
             }
         }
@@ -1399,7 +1668,10 @@ impl Document {
 
     /// Circuits in drawing order, board after board (`ordered_boards`). Feeds of sub-boards included.
     pub fn ordered_circuits(&self) -> Vec<&Circuit> {
-        self.ordered_boards().into_iter().flat_map(|b| self.board_circuits(b.id)).collect()
+        self.ordered_boards()
+            .into_iter()
+            .flat_map(|b| self.board_circuits(b.id))
+            .collect()
     }
 }
 
@@ -1431,18 +1703,44 @@ mod tests {
     fn a_switch_controls_a_hood_but_never_a_source_of_energy() {
         // Advice of the RGIE expert (20 November 2026): panels and an inverter are isolated (5.3.3.1 a.2), not switched.
         let served = |kinds: &[&str]| {
-            let b = Branch::new(100, kinds.iter().enumerate().map(|(i, k)| Point::new(i as Id + 1, k)).collect());
-            b.groups().into_iter().flat_map(|g| g.served().copied().collect::<Vec<_>>()).collect::<Vec<Id>>()
+            let b = Branch::new(
+                100,
+                kinds
+                    .iter()
+                    .enumerate()
+                    .map(|(i, k)| Point::new(i as Id + 1, k))
+                    .collect(),
+            );
+            b.groups()
+                .into_iter()
+                .flat_map(|g| g.served().copied().collect::<Vec<_>>())
+                .collect::<Vec<Id>>()
         };
         assert_eq!(served(&["control_switch", "light", "hood"]), [2, 3]);
-        assert_eq!(served(&["control_switch", "solar_panels"]), Vec::<Id>::new());
-        assert_eq!(served(&["control_switch", "light", "inverter", "hood"]), [2], "a source ends the group");
+        assert_eq!(
+            served(&["control_switch", "solar_panels"]),
+            Vec::<Id>::new()
+        );
+        assert_eq!(
+            served(&["control_switch", "light", "inverter", "hood"]),
+            [2],
+            "a source ends the group"
+        );
     }
 
     #[test]
     fn what_a_switch_would_control_is_what_it_controls_once_inserted() {
         // Every branch of up to four elements of these kinds, every place on it.
-        let kinds = ["control_switch", "control_double", "light", "hood", "socket", "oven", "junction_box", "transformer"];
+        let kinds = [
+            "control_switch",
+            "control_double",
+            "light",
+            "hood",
+            "socket",
+            "oven",
+            "junction_box",
+            "transformer",
+        ];
         let mut checked = 0;
         for len in 0..=4u32 {
             for code in 0..kinds.len().pow(len) {
@@ -1458,8 +1756,16 @@ mod tests {
                 for at in 0..=b.items.len() {
                     let mut inserted = b.clone();
                     inserted.items.insert(at, Point::new(0, "control_switch"));
-                    let expected: Vec<Id> = inserted.group_of(0).map(|g| g.served().copied().collect()).unwrap_or_default();
-                    assert_eq!(b.would_control(at), expected, "{:?} at {at}", b.items.iter().map(|p| p.kind.as_str()).collect::<Vec<_>>());
+                    let expected: Vec<Id> = inserted
+                        .group_of(0)
+                        .map(|g| g.served().copied().collect())
+                        .unwrap_or_default();
+                    assert_eq!(
+                        b.would_control(at),
+                        expected,
+                        "{:?} at {at}",
+                        b.items.iter().map(|p| p.kind.as_str()).collect::<Vec<_>>()
+                    );
                     checked += 1;
                 }
             }

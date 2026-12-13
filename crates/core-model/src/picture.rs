@@ -55,15 +55,29 @@ pub fn check(data: &str) -> Result<(String, Picture), CoreError> {
         return Err(CoreError::PictureNotSupported);
     };
     let side = SIDE_PX.0..=SIDE_PX.1;
-    if !side.contains(&width) || !side.contains(&height) || width as u64 * height as u64 > MAX_PIXELS {
+    if !side.contains(&width)
+        || !side.contains(&height)
+        || width as u64 * height as u64 > MAX_PIXELS
+    {
         return Err(CoreError::PictureTooLarge);
     }
-    Ok((key(&bytes), Picture { mime: mime.to_string(), data: data.to_string(), width, height }))
+    Ok((
+        key(&bytes),
+        Picture {
+            mime: mime.to_string(),
+            data: data.to_string(),
+            width,
+            height,
+        },
+    ))
 }
 
 /// What a key looks like: 16 hexadecimal digits.
 pub fn is_key(key: &str) -> bool {
-    key.len() == 16 && key.bytes().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+    key.len() == 16
+        && key
+            .bytes()
+            .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
 }
 
 /// The key of a picture: FNV-1a over its bytes, in hexadecimal. The same picture imported twice is kept once.
@@ -174,9 +188,15 @@ pub(crate) mod tests {
         const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
         let mut s = String::new();
         for c in bytes.chunks(3) {
-            let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+            let n = (c[0] as u32) << 16
+                | (*c.get(1).unwrap_or(&0) as u32) << 8
+                | *c.get(2).unwrap_or(&0) as u32;
             for j in 0..4 {
-                s.push(if j <= c.len() { A[(n >> (18 - 6 * j)) as usize & 63] as char } else { '=' });
+                s.push(if j <= c.len() {
+                    A[(n >> (18 - 6 * j)) as usize & 63] as char
+                } else {
+                    '='
+                });
             }
         }
         s
@@ -184,7 +204,9 @@ pub(crate) mod tests {
 
     /// The header of a PNG file of `w` x `h` pixels, in base64: enough for the core, which reads no pixel.
     pub(crate) fn png(w: u32, h: u32) -> String {
-        let mut b = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, b'I', b'H', b'D', b'R'];
+        let mut b = vec![
+            0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, b'I', b'H', b'D', b'R',
+        ];
         b.extend_from_slice(&w.to_be_bytes());
         b.extend_from_slice(&h.to_be_bytes());
         b.extend_from_slice(&[8, 2, 0, 0, 0]);
@@ -202,10 +224,16 @@ pub(crate) mod tests {
     #[test]
     fn a_png_or_a_jpeg_is_recognised_by_its_bytes_and_sized_by_its_header() {
         let (key, p) = check(&png(1200, 800)).unwrap();
-        assert_eq!((p.mime.as_str(), p.width, p.height, key.len()), ("image/png", 1200, 800, 16));
+        assert_eq!(
+            (p.mime.as_str(), p.width, p.height, key.len()),
+            ("image/png", 1200, 800, 16)
+        );
         assert!(p.data_url().starts_with("data:image/png;base64,iVBOR"));
         let (_, j) = check(&jpeg(2500, 1700)).unwrap();
-        assert_eq!((j.mime.as_str(), j.width, j.height), ("image/jpeg", 2500, 1700));
+        assert_eq!(
+            (j.mime.as_str(), j.width, j.height),
+            ("image/jpeg", 2500, 1700)
+        );
         // The same picture twice has the same key; another one, another key.
         assert_eq!(check(&png(1200, 800)).unwrap().0, key);
         assert_ne!(check(&png(1200, 801)).unwrap().0, key);
@@ -213,14 +241,33 @@ pub(crate) mod tests {
 
     #[test]
     fn anything_else_is_refused() {
-        let svg = encode(b"<svg xmlns=\"http://www.w3.org/2000/svg\"><script>alert(1)</script></svg>");
+        let svg =
+            encode(b"<svg xmlns=\"http://www.w3.org/2000/svg\"><script>alert(1)</script></svg>");
         let gif = encode(b"GIF89a\x10\x00\x10\x00\x00\x00\x00");
-        for bad in [svg.as_str(), gif.as_str(), "", "not base64!", "QUJD\nREVG", "QQ==QUJD"] {
-            assert_eq!(check(bad).unwrap_err(), CoreError::PictureNotSupported, "{bad:?}");
+        for bad in [
+            svg.as_str(),
+            gif.as_str(),
+            "",
+            "not base64!",
+            "QUJD\nREVG",
+            "QQ==QUJD",
+        ] {
+            assert_eq!(
+                check(bad).unwrap_err(),
+                CoreError::PictureNotSupported,
+                "{bad:?}"
+            );
         }
         for (w, h) in [(8, 800), (9_000, 100), (4_001, 100), (3_500, 3_500)] {
-            assert_eq!(check(&png(w, h)).unwrap_err(), CoreError::PictureTooLarge, "{w} x {h}");
+            assert_eq!(
+                check(&png(w, h)).unwrap_err(),
+                CoreError::PictureTooLarge,
+                "{w} x {h}"
+            );
         }
-        assert_eq!(check(&"A".repeat(MAX_PICTURE_B64 + 4)).unwrap_err(), CoreError::PictureTooLarge);
+        assert_eq!(
+            check(&"A".repeat(MAX_PICTURE_B64 + 4)).unwrap_err(),
+            CoreError::PictureTooLarge
+        );
     }
 }
