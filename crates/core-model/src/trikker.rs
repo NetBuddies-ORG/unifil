@@ -409,7 +409,6 @@ impl Ex<'_> {
     // ------------------------------------------------------------ single-line diagram
 
     #[allow(clippy::too_many_arguments)]
-    #[allow(clippy::too_many_arguments)]
     fn cable(
         &mut self,
         role: Part,

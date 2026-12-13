@@ -69,12 +69,13 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Check the UI types
-        run: pnpm check:ui
-
       # Règle 8 de AGENTS.md : le cœur doit compiler en WebAssembly.
       - name: Build the web target
         run: pnpm build:web
+
+      # Après le build : `ui/src/lib/core-wasm/`, importé par l'interface, est généré par `pnpm wasm`.
+      - name: Check the UI types
+        run: pnpm check:ui
 
       - name: Test the reference-project performance budgets
         run: cargo test --release --locked -p unifil-perf --test budgets
