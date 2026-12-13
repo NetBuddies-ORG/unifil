@@ -53,7 +53,7 @@ Décisions qui reviennent au porteur du projet :
 |---|---|---|
 | 1 | Nom du produit et extension de fichier | Présents dans le code, les installeurs, le format |
 | 2 | ~~Modèle économique~~ Tranché le 26 novembre 2026 : gratuit pour tous, sans licence (`docs/adr/0027-gratuit-sans-licence.md`), après deux offres décidées le 11 novembre (`docs/adr/0008-licence.md`, remplacée). Reste ouvert : le financement du projet | Détermine le système de licence et le positionnement face à l'abonnement de Trikker |
-| 3 | Code source ouvert ou fermé | Choix de licences des dépendances, stratégie communautaire |
+| 3 | ~~Code source ouvert ou fermé~~ Tranché le 13 décembre 2026 : code original sous double licence MIT ou Apache-2.0 (`docs/adr/0037-licence-code-source.md`). Les dépendances et la police gardent leurs propres licences ; les figures officielles de référence ne sont pas incluses. | Le dépôt publie le code sans rendre les ressources tierces disponibles sous cette licence |
 | 4 | Cible prioritaire : électriciens ou particuliers | Arbitre entre rapidité pour l'expert et guidage pour le novice |
 | 5 | Périmètre géographique : Belgique seule, ou Pays-Bas / France / Luxembourg ensuite | Le moteur de règles et les symboles doivent alors être conçus par pays dès le départ |
 | 6 | Non-domestique (petits commerces, communs d'immeubles) | Règles et documents différents |
