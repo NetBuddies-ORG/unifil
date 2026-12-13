@@ -20,7 +20,11 @@ export async function launch({ width = 1280, height = 800 } = {}) {
   const bin = CANDIDATES.find((p) => existsSync(p));
   if (!bin) throw new Error('aucun Chrome ou Chromium installé (variable CHROME pour le désigner)');
   const profile = mkdtempSync(join(tmpdir(), 'unifil-perf-chrome-'));
+  // Ubuntu 24.04 (GitHub runners) blocks Chrome's sandbox through AppArmor: Chrome exits before opening its port.
+  // Only on Linux CI, where the page is our own build.
+  const ciLinux = process.platform === 'linux' && !!process.env.CI;
   const proc = spawn(bin, [
+    ...(ciLinux ? ['--no-sandbox', '--disable-dev-shm-usage'] : []),
     '--headless=new',
     '--remote-debugging-port=0',
     `--user-data-dir=${profile}`,
@@ -35,7 +39,11 @@ export async function launch({ width = 1280, height = 800 } = {}) {
     'about:blank',
   ], { stdio: 'ignore' });
   const portFile = join(profile, 'DevToolsActivePort');
-  for (let i = 0; i < 200 && !existsSync(portFile); i++) await sleep(50);
+  for (let i = 0; i < 400 && !existsSync(portFile); i++) await sleep(50);
+  if (!existsSync(portFile)) {
+    proc.kill();
+    throw new Error(`${bin} did not open its DevTools port within 20 s`);
+  }
   const [port, path] = readFileSync(portFile, 'utf8').trim().split('\n');
   const version = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json();
   const conn = await connect(`ws://127.0.0.1:${port}${path}`);

@@ -105,3 +105,5 @@ Un changement d'interface se vérifie aussi à l'écran (`pnpm dev:web`, `pnpm d
 ## Pièges connus
 
 - **pnpm 11 ignore les scripts d'installation** : garder `allowBuilds: wasm-pack: true` dans `pnpm-workspace.yaml`. Sinon `wasm-pack` n'est pas téléchargé et `pnpm wasm` échoue (vu à l'installation, 10 novembre 2026).
+- **Chrome ne démarre pas sur les runners Ubuntu 24.04** : AppArmor bloque son bac à sable, Chrome quitte sans écrire `DevToolsActivePort` et `pnpm e2e` échoue. `perf/web/cdp.mjs` ajoute `--no-sandbox` seulement sous Linux avec `CI` défini (vu à la première CI du parcours, 13 décembre 2026).
+- **Clippy local plus ancien que celui de la CI** : la CI prend le Rust `stable` du jour ; un Rust local en retard laisse passer des avertissements que la CI refuse (`clippy::duplicated_attributes`, 13 décembre 2026). Mettre à jour (`rustup update stable`) avant de conclure que Clippy est vert.
