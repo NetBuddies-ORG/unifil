@@ -19,6 +19,11 @@
   import BoardView from './lib/BoardView.svelte';
   import CircuitTable from './lib/CircuitTable.svelte';
   import AddSlots, { type Mark } from './lib/AddSlots.svelte';
+  import WebReminder from './lib/WebReminder.svelte';
+  import ContextMenu from './lib/ContextMenu.svelte';
+  import ProjectHeader from './lib/ProjectHeader.svelte';
+  import { STEPS, type ProjectStep } from './lib/steps';
+  import { fitCamera, scenePoint, zoomCameraAt } from './lib/camera';
   import { MAX_DIFFERENTIAL_NAME, MAX_NOTE_CHARS } from './lib/types';
   import type { Branch, Circuit, Command, Curve, Differential, DifferentialType, Kind, Network, Placed, Point, Reply, Scene, Segment, Supply, Target, View, SocketOption, TrikkerNote } from './lib/types';
   import { floorsOf } from './lib/cross';
@@ -86,10 +91,9 @@
   const CATEGORIES = ['sockets', 'lighting', 'kitchen', 'heating', 'energy', 'signal', 'other'];
   const SOCKET_OPTIONS: SocketOption[] = ['earth', 'child_safe', 'waterproof', 'switched'];
   // Lettres des options dans le nom d'un dessin de prise, dans l'ordre du cœur (`Point::socket_flags`).
-  const SOCKET_LETTER: Record<SocketOption, string> = { earth: 'e', child_safe: 'c', waterproof: 'w', switched: 's' };
+  const SOCKET_LETTER: Record<SocketOption, string> = { earth: 'e', child_safe: 'c', waterproof: 'w', switched: 's', controlled: '' };
 
-  const STEPS = ['project', 'installation', 'plan', 'dossier'] as const;
-  let step = $state<(typeof STEPS)[number]>('installation');
+  let step = $state<ProjectStep>('installation');
   // Au lancement, l'accueil : on choisit son projet avant de travailler.
   let screen = $state<'home' | 'project'>('home');
   let recents = $state<Recent[]>([]);
@@ -132,25 +136,6 @@
   // Vue du schéma : position et zoom, comme dans les outils de dessin.
   let cam = $state<{ x: number; y: number; k: number } | null>(null);
   let viewport = $state<HTMLElement | null>(null);
-  // Le fil des étapes : une pastille « sous tension » glisse jusqu'à l'étape en cours, et le trait noir la suit.
-  // Sa place se mesure sur le bouton actif (libellés traduits, taille du texte réglable).
-  let stepsEl = $state<HTMLElement | null>(null);
-  let thumb = $state({ x: 0, w: 0 });
-  // La pastille ne glisse qu'une fois posée : à l'ouverture d'un projet, elle apparaît à sa place, sans traverser la barre.
-  let thumbReady = $state(false);
-  function placeThumb() {
-    const b = stepsEl?.querySelector<HTMLElement>('button.on');
-    if (b && (b.offsetLeft !== thumb.x || b.offsetWidth !== thumb.w)) thumb = { x: b.offsetLeft, w: b.offsetWidth };
-    if (b && !thumbReady) setTimeout(() => (thumbReady = true), 80);
-  }
-  $effect(() => { void step; void screen; if (stepsEl) tick().then(placeThumb); });
-  $effect(() => {
-    if (!stepsEl) { thumbReady = false; return; }
-    const watch = new ResizeObserver(placeThumb);
-    watch.observe(stepsEl);
-    for (const b of stepsEl.querySelectorAll('button')) watch.observe(b);
-    return () => watch.disconnect();
-  });
   let pan: { x: number; y: number; cx: number; cy: number; moved: boolean } | null = null;
   let spaceHeld = false;
   let swallowClick = false;
@@ -1139,10 +1124,8 @@
     if (!viewport || !view) return;
     const { width: w, height: h } = view.scene;
     const W = roomW(), H = viewport.clientHeight;
-    const k = Math.max(0.25, Math.min(FIT_MAX, (W - 2 * FIT_PAD) / w, (H - 2 * FIT_PAD) / h));
     autoFit = true;
-    // Un peu au-dessus du centre : l'œil place le milieu d'une page plus haut que son milieu exact.
-    moveTo({ k, x: Math.max(FIT_PAD / 2, (W - w * k) / 2), y: Math.max(FIT_PAD / 2, (H - h * k) * 0.45) }, animate);
+    moveTo(fitCamera({ width: w, height: h }, { width: W, height: H }, FIT_MAX, FIT_PAD), animate);
   }
   function zoomAt(factor: number, cx?: number, cy?: number, animate = false) {
     if (!viewport || !cam) return;
@@ -1150,8 +1133,7 @@
     takeView();
     const r = viewport.getBoundingClientRect();
     const px = (cx ?? r.left + roomW() / 2) - r.left, py = (cy ?? r.top + r.height / 2) - r.top;
-    const k = Math.max(0.25, Math.min(3, base.k * factor));
-    moveTo({ k, x: px - (px - base.x) * k / base.k, y: py - (py - base.y) * k / base.k }, animate);
+    moveTo(zoomCameraAt(base, factor, px, py), animate);
   }
   /** Amène un élément dans la partie visible (hors du volet de réglages), sans changer le zoom. */
   function ensureVisible(target: Target) {
@@ -1236,7 +1218,7 @@
 
   // --- glisser : où tombe un élément ou une dérivation, où se range un circuit. Seulement le choix du repère le plus
   // proche parmi ceux que le cœur a placés ; aucune position n'est calculée ici.
-  const toScene = (cx: number, cy: number) => (cam && vpRect ? { x: (cx - vpRect.left - cam.x) / cam.k, y: (cy - vpRect.top - cam.y) / cam.k } : null);
+  const toScene = (cx: number, cy: number) => (cam && vpRect ? scenePoint(cx, cy, vpRect, cam) : null);
   /** Une place dans les circuits : entre deux éléments d'une dérivation (`item`), ou entre deux dérivations (`line`). */
   type Place = { t: 'item'; branch: number; at: number } | { t: 'line'; circuit: number; at: number };
   /** Le repère le plus proche du pointeur : sur la dérivation survolée (ou celle de l'élément survolé), dans le circuit
@@ -1627,55 +1609,34 @@
 {/snippet}
 
 {#if screen === 'project'}
-<header class="bar glass">
-  <div class="left">
-    <button class="quiet back" title={t('home.back')} aria-label={t('home.back')} onclick={() => goHome()}><svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" /><path d="M16 4.6V10.3M20.6 16H26.2M9.4 10.3L16 21.6V27.5" /><circle cx="9.4" cy="10.3" r="2.6" /></svg><span class="lbl">{t('home.back')}</span></button>
-    <span class="sepv" aria-hidden="true"></span>
-    <button class="quiet file" title="{fileName ?? (view?.address || t('home.untitled'))} · {fileStatus} — {t('file.show')}" onclick={async () => { step = 'project'; await tick(); document.getElementById('project-file')?.scrollIntoView({ block: 'start' }); }}>
-      <span class="fname">{fileName ?? (view?.address || t('home.untitled'))}</span>
-      <span class="fstate" class:failed={saveFailed || notKept} class:busy={!saveFailed && !notKept && (bridge?.target === 'web' || saving || !!view?.dirty)}><i></i><span>{fileStatus}</span></span>
-    </button>
-  </div>
-  <nav class="steps" class:ready={thumbReady} bind:this={stepsEl}>
-    <span class="thumb" style:left="{thumb.x}px" style:width="{thumb.w}px"></span>
-    {#each STEPS as name, i}
-      <button class:on={step === name} class:done={i < STEPS.indexOf(step)} aria-current={step === name ? 'step' : undefined} title={t('step.' + name)} aria-label={t('step.' + name)} onclick={() => openStep(name)}>
-        <span class="node"></span><span class="lbl">{t('step.' + name)}</span>{#if name === 'installation' && started && (toFix || toCheck)}<span class="badge" class:warn={!toFix} title={findingsText}>{toFix || toCheck}</span>{/if}
-      </button>
-    {/each}
-  </nav>
-  <div class="right">
-    <!-- Deux flèches sans texte : exception à « jamais une icône seule », décidée par l'utilisateur le 13 novembre 2026
-         (docs/adr/0022-barre-du-projet.md). Le nom et le raccourci sont dans l'infobulle et pour le lecteur d'écran. -->
-    <div class="history">
-      <button class="quiet icon" disabled={!view?.can_undo} title={t('action.undoTip')} aria-label={t('action.undo')} onclick={() => send({ op: 'undo' })}>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6.5 4.5 11 9 15.5M5 11h9.5a4.5 4.5 0 0 1 0 9H11" /></svg>
-      </button>
-      <button class="quiet icon" disabled={!view?.can_redo} title={t('action.redoTip')} aria-label={t('action.redo')} onclick={() => send({ op: 'redo' })}>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6.5 19.5 11 15 15.5M19 11H9.5a4.5 4.5 0 0 0 0 9H13" /></svg>
-      </button>
-    </div>
-    <span class="sepv" aria-hidden="true"></span>
-    {#if !demo}<button class="save" class:done={savedFlash} title={t(bridge?.target === 'web' ? 'file.downloadTip' : 'file.saveTip')} onclick={saveNow}>
-      <svg viewBox="0 0 24 24" aria-hidden="true">
-        {#if savedFlash}<path d="M5 12.5l4.5 4.5L19 7.5" />
-        {:else if bridge?.target === 'web'}<path d="M12 4.5V15M7.5 10.5 12 15l4.5-4.5M5 19.5h14" />
-        {:else}<path d="M5.5 4.5h10.5l3.5 3.5v11.5h-14zM8.5 4.5v4.5h6.5V4.5M8.5 19.5v-6h7v6" />{/if}
-      </svg>{t(bridge?.target === 'web' ? 'file.downloadProject' : 'file.save')}
-    </button>{/if}
-    <span class="sr" role="status">{savedFlash ? t(bridge?.target === 'web' ? 'file.downloaded' : 'file.saved') : ''}</span>
-  </div>
-</header>
+  <ProjectHeader
+    step={step}
+    fileName={fileName}
+    address={view?.address ?? ''}
+    fileStatus={fileStatus}
+    saveFailed={saveFailed}
+    notKept={notKept}
+    saving={saving}
+    dirty={!!view?.dirty}
+    web={bridge?.target === 'web'}
+    demo={demo}
+    savedFlash={savedFlash}
+    canUndo={!!view?.can_undo}
+    canRedo={!!view?.can_redo}
+    started={started}
+    toFix={toFix}
+    toCheck={toCheck}
+    findingsText={findingsText}
+    onhome={() => goHome()}
+    onfile={async () => { step = 'project'; await tick(); document.getElementById('project-file')?.scrollIntoView({ block: 'start' }); }}
+    onstep={openStep}
+    onundo={() => send({ op: 'undo' })}
+    onredo={() => send({ op: 'redo' })}
+    onsave={saveNow}
+  />
 {/if}
 
 <!-- Toujours présent (vide le plus souvent) : le rappel du web s'insère sans décaler la page. -->
-{#snippet reminder(style = '')}
-  <div class="remind" role="status" {style}>
-    <span>{t('web.reminder')}</span>
-    <button onclick={(e) => { e.stopPropagation(); saveCopy(); }}>{t('file.download')}</button>
-    <button class="quiet" onclick={(e) => { e.stopPropagation(); remind = false; remindQuietUntil = Date.now() + REMIND_AFTER_MS; }}>{t('web.later')}</button>
-  </div>
-{/snippet}
 <!-- Le câble propre et l'appareil de tableau d'une dérivation : dans sa fiche, et dans celle de chacun de ses éléments. -->
 {#snippet branchSettings(b: Branch, c: Circuit)}
   <label class="chk"><input type="checkbox" checked={b.segment !== null} onchange={(e) => setSegment(b, e.currentTarget.checked ? {} : null, c)} /> {t('point.segment')}</label>
@@ -1768,7 +1729,11 @@
 {/snippet}
 <!-- Posé par-dessus le haut de l'étape, sans rien décaler : il apparaît après une modification, parfois en plein geste.
      À l'étape Installation, il se pose sur le schéma, à gauche du volet de réglages. -->
-<div class="remindwrap">{#if remind && screen === 'project' && step !== 'installation'}{@render reminder()}{/if}</div>
+<div class="remindwrap">
+  {#if remind && screen === 'project' && step !== 'installation'}
+    <WebReminder ondownload={saveCopy} onlater={() => { remind = false; remindQuietUntil = Date.now() + REMIND_AFTER_MS; }} />
+  {/if}
+</div>
 
 {#if importReport && screen === 'project'}
   <!-- Après l'ouverture d'un fichier Trikker : ce que le fichier disait autrement, une fois, jusqu'à « Fermer ». -->
@@ -1884,7 +1849,10 @@
             </div>
           {/if}
           {#if message}<p class="msg" role="alert">{message}</p>{/if}
-          {#if remind && !drag?.active && !move?.active}{@render reminder(`left: calc(50% - ${(panelOpen ? PANEL_W : 0) / 2}px); max-width: min(640px, calc(100% - ${(panelOpen ? PANEL_W : 0) + 32}px))`)}{/if}
+          {#if remind && !drag?.active && !move?.active}
+            <WebReminder style={`left: calc(50% - ${(panelOpen ? PANEL_W : 0) / 2}px); max-width: min(640px, calc(100% - ${(panelOpen ? PANEL_W : 0) + 32}px))`}
+              ondownload={saveCopy} onlater={() => { remind = false; remindQuietUntil = Date.now() + REMIND_AFTER_MS; }} />
+          {/if}
           {#if notice && !drag?.active && !move?.active}
             <div class="toast" role="status" style="left: calc(50% - {(panelOpen ? PANEL_W : 0) / 2}px); bottom: {startDiff ? 160 : 24}px">
               <span>{notice.text}</span>
@@ -2368,21 +2336,20 @@
   {/if}
 
   {#if ctx}
-    {@const c = ctx.target}
-    <div class="ctx" role="menu" tabindex="-1" aria-label={t('ctx.label')} style="left: {ctx.x}px; top: {ctx.y}px" use:focusIn
-      onkeydown={(e) => { const items = [...(e.currentTarget as HTMLElement).querySelectorAll<HTMLButtonElement>('button:not(:disabled)')]; const i = items.indexOf(document.activeElement as HTMLButtonElement); if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]?.focus(); } }}>
-      {#if c.t === 'circuit' && !fedBoard(c.id)}<button role="menuitem" onclick={() => ctxRun((x) => duplicate(x.id))}>{t('circuit.duplicate')}<kbd>Ctrl D</kbd></button>{/if}
-      {#if c.t === 'branch'}<button role="menuitem" onclick={() => ctxRun((x) => duplicateBranch(x.id))}>{t('circuit.duplicate')}<kbd>Ctrl D</kbd></button>{/if}
-      {#if c.t === 'point'}
-        <button role="menuitem" disabled={!nudgeDrop(c, -1)} onclick={() => ctxRun((x) => nudge(x, -1))}>{t('move.before')}<kbd>Alt ←</kbd></button>
-        <button role="menuitem" disabled={!nudgeDrop(c, 1)} onclick={() => ctxRun((x) => nudge(x, 1))}>{t('move.after')}<kbd>Alt →</kbd></button>
-        {#if (findItem(c.id)?.b.items.length ?? 0) > 1}<button role="menuitem" onclick={() => ctxRun((x) => detach(x.id))}>{t('branch.detach')}</button>{/if}
-      {:else}
-        <button role="menuitem" disabled={!nudgeDrop(c, -1)} onclick={() => ctxRun((x) => nudge(x, -1))}>{t('move.up')}<kbd>Alt ↑</kbd></button>
-        <button role="menuitem" disabled={!nudgeDrop(c, 1)} onclick={() => ctxRun((x) => nudge(x, 1))}>{t('move.down')}<kbd>Alt ↓</kbd></button>
-      {/if}
-      <button role="menuitem" class="danger" onclick={() => ctxRun(() => removeSelected())}>{t('action.remove')}<kbd>Suppr</kbd></button>
-    </div>
+    <ContextMenu
+      target={ctx.target}
+      x={ctx.x}
+      y={ctx.y}
+      canDuplicateCircuit={ctx.target.t === 'circuit' && !fedBoard(ctx.target.id)}
+      canDetach={ctx.target.t === 'point' && (findItem(ctx.target.id)?.b.items.length ?? 0) > 1}
+      canMoveUp={!!nudgeDrop(ctx.target, -1)}
+      canMoveDown={!!nudgeDrop(ctx.target, 1)}
+      onDuplicateCircuit={() => ctxRun((target) => duplicate(target.id))}
+      onDuplicateBranch={() => ctxRun((target) => duplicateBranch(target.id))}
+      onNudge={(direction) => ctxRun((target) => nudge(target, direction))}
+      onDetach={() => ctxRun((target) => detach(target.id))}
+      onRemove={() => ctxRun(() => removeSelected())}
+    />
   {/if}
 
   {#if popover && popPos}
@@ -2439,71 +2406,6 @@
   :global(#app) { height: calc(100vh / var(--text-zoom, 1)); display: flex; flex-direction: column; }
   .content { flex: 1; min-height: 0; display: grid; }
   .content.proj { padding: var(--gap); }
-
-  /* Barre du projet : retour et fichier à gauche, étapes au centre, annuler et rétablir à droite. */
-  /* Sur un grand écran, les étapes sont au centre. En dessous, la droite se réduit à ses deux boutons et le nom du
-     projet prend toute la place qui reste : c'est lui qu'on doit lire en entier. */
-  .bar { flex: none; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 24px; height: var(--bar); margin: var(--gap) var(--gap) 0; padding: 0 8px 0 6px; }
-  /* Pas de `flex: none` ici : le nom du projet doit pouvoir céder la place (sinon il passe sous les étapes). */
-  .bar :global(button) { min-height: 36px; padding: 0 12px; font-size: 14px; white-space: nowrap; }
-  .bar :global(button.quiet) { color: var(--text-2); }
-  @media (max-width: 1500px) { .bar { grid-template-columns: minmax(0, 1fr) auto auto; } }
-  .left, .right { display: flex; align-items: center; gap: 4px; min-width: 0; }
-  .right { justify-content: flex-end; gap: 8px; }
-  .right svg { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-  /* Annuler, rétablir : deux flèches seules, sur une cible de 40 px. */
-  .history { display: flex; gap: 2px; }
-  .right .icon { width: 40px; min-height: 40px; padding: 0; display: grid; place-items: center; color: var(--text); }
-  .right .icon svg { width: 20px; height: 20px; }
-  /* Enregistrer : un bouton à filet, jamais plein (une seule action pleine par écran). La coche verte confirme. */
-  .right .save { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 14px 0 12px; background: transparent; }
-  .right .save.done svg { stroke: var(--ok); }
-  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  .back { flex: none; display: inline-flex; align-items: center; gap: 10px; padding-left: 6px !important; }
-  .back .logo { width: 26px; height: 26px; margin: 0; }
-  .back .logo rect { fill: var(--accent); stroke: none; }
-  .back .logo path { fill: none; stroke: #fff; stroke-width: 2.4; }
-  .back .logo circle { fill: var(--volt); stroke: none; }
-  .sepv { flex: none; width: 1px; height: 20px; margin: 0 4px; background: var(--line); }
-  /* Quatre étapes au centre : sur une fenêtre étroite, le nom et l'état du fichier se coupent au lieu de passer dessous. */
-  .file { flex: 0 1 auto; display: flex; align-items: center; gap: 10px; min-width: 0; overflow: hidden; }
-  .fname { font-size: 15px; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  /* Le nom du projet passe avant l'état : faute de place, l'état cède d'abord et se réduit à son point (son texte
-     passe à la ligne, hors de vue, plutôt que d'être coupé au milieu d'un mot) ; il reste dans l'infobulle. */
-  /* Un poids énorme : l'état cède tout avant que le nom ne perde une fraction de pixel, qui suffirait à le couper. */
-  .fstate { flex: 0 1000000 auto; min-width: 6px; height: 20px; display: inline-flex; flex-wrap: wrap; column-gap: 6px; color: var(--muted); line-height: 20px; white-space: nowrap; overflow: hidden; }
-  .fstate span { flex: none; }
-  .fstate i { flex: none; width: 6px; height: 6px; margin: 7px 0; border-radius: 50%; background: var(--ok); }
-  .fstate.busy i { background: #9aa3af; }
-  /* Un enregistrement raté ne se réduit jamais à un point : c'est alors le nom qui cède. */
-  .fstate.failed { flex-shrink: 0; color: var(--err); font-weight: 600; }
-  .fstate.failed i { background: var(--err); }
-  /* Le fil : les étapes sont des nœuds sur un conducteur. Le trait noir va jusqu'à l'étape en cours, seule
-     « sous tension » (docs/adr/0023-le-fil.md). */
-  /* Pas de trait entre les étapes : essayé en continu puis en petits bouts, il se lisait comme un tiret perdu
-     (retiré à la demande de l'utilisateur, 13 novembre 2026). Les nœuds pleins disent ce qui est fait. */
-  .steps { position: relative; display: flex; align-items: center; gap: 4px; height: 36px; }
-  /* La pastille glisse d'une étape à l'autre, sans ressort. Les boutons gardent la même graisse et le même fond dans
-     tous les états : leur largeur ne bouge pas pendant le glissement (sinon la pastille visait une cible mouvante,
-     13 novembre 2026). */
-  /* Pastille bleu pâle, texte à l'encre : sur le bleu vif, le texte noir et le compteur rouge se lisaient mal
-     (demande de l'utilisateur, 17 novembre 2026). Le rond de l'étape en cours garde le bleu vif. */
-  .steps .thumb { position: absolute; top: 0; height: 36px; border-radius: 18px; background: var(--accent-bg); }
-  .steps.ready .thumb { transition: left .26s var(--ease), width .26s var(--ease); }
-  .steps button { position: relative; display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 14px; border: 0; border-radius: 18px; background: transparent; color: var(--muted); font-size: 14px; font-weight: 560; transition: color .2s ease; }
-  .steps button:hover { background: transparent; color: var(--text); }
-  .steps button.done, .steps button.on { color: var(--text); }
-  .steps .node { flex: none; width: 9px; height: 9px; border-radius: 50%; border: 2px solid currentColor; background: #fff; transition: background-color .2s ease; }
-  .steps button.done .node, .steps button.on .node { background: var(--accent); border-color: var(--accent); }
-  .steps button.on .node { background: var(--volt); border-color: var(--volt); }
-  /* Fenêtre étroite ou écran vertical : « Mes projets » se réduit au logo, puis seule l'étape en cours garde son nom
-     (les autres restent des nœuds sur le fil, avec leur nom au survol et pour le lecteur d'écran). */
-  @media (max-width: 1180px) { .steps button { gap: 6px; padding: 0 9px; } .right .save { padding: 0 10px 0 8px; } .right { gap: 4px; } .bar { gap: 12px; } .back .lbl { display: none; } .back { padding: 0 6px !important; } }
-  @media (max-width: 940px) { .steps button:not(.on) .lbl { display: none; } .steps button:not(.on) { padding: 0 8px; } }
-  .steps .badge { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; font-weight: 600; color: var(--err); font-variant-numeric: tabular-nums; }
-  .steps .badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--err); }
-  .steps .badge.warn { color: var(--warn); }
-  .steps .badge.warn::before { background: #d97706; }
   .remindwrap { position: relative; z-index: 25; height: 0; }
   .import { position: fixed; z-index: 30; top: calc(var(--bar) + 2 * var(--gap)); left: 50%; transform: translateX(-50%); width: min(560px, calc(100vw - 32px)); max-height: 60vh; overflow: auto; padding: 12px 16px 16px; border-radius: var(--radius-lg); }
   .import .ihead { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
@@ -2513,18 +2415,9 @@
   .import .items { color: var(--muted); }
   .import .link { min-height: 0; padding: 0; border: 0; background: transparent; color: var(--accent); font-size: 13px; font-weight: 600; }
   .import .link:hover { background: transparent; text-decoration: underline; }
-  .remind { position: absolute; z-index: 7; top: 8px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; padding: 4px 4px 4px 14px; border: 1px solid #ecd9a8; border-radius: var(--radius); background: #fdf6e3; color: #5c3d00; font-size: 13px; width: max-content; max-width: min(640px, calc(100vw - 32px)); animation: remind-in .2s ease-out; }
-  @keyframes remind-in { from { opacity: 0; transform: translate(-50%, -6px); } }
-  @media (prefers-reduced-motion: reduce) { .remind { animation: none; } }
-  /* Étroit (bibliothèque et fiche ouvertes) : le texte garde sa largeur de lecture et les boutons passent dessous, au
-     lieu d'un mot par ligne (vu le 18 novembre 2026). */
-  .remind { flex-wrap: wrap; row-gap: 4px; }
-  .remind span { flex: 1 1 16em; min-width: 0; }
-  .remind button { flex: none; min-height: 28px; padding: 0 10px; font-size: 13px; }
-  .remind button.quiet { color: #5c3d00; }
   .dropzone { position: fixed; inset: 8px; z-index: 70; display: grid; place-items: center; border: 2px dashed var(--accent); border-radius: 8px; background: rgba(231, 238, 252, .88); pointer-events: none; }
   .dropzone span { font-size: 18px; font-weight: 600; color: var(--accent); }
-  @media print { .bar { display: none; } :global(#app), .content { display: block; height: auto; } :global(body) { background: #fff; } }
+  @media print { :global(#app), .content { display: block; height: auto; } :global(body) { background: #fff; } }
   .muted { margin: 4px 0; font-size: 13px; color: var(--muted); }
   .loading { padding: 24px; color: var(--muted); }
 
@@ -2656,12 +2549,6 @@
   .toast { position: absolute; z-index: 6; display: flex; align-items: center; gap: 12px; max-width: min(560px, calc(100% - 32px)); padding: 6px 6px 6px 16px; transform: translateX(-50%); border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--panel); color: var(--text); font-size: 14px; animation: appear-up .16s ease-out; }
   .toast button { flex: none; min-height: 32px; padding: 0 12px; font-weight: 600; color: var(--accent); }
   @media (prefers-reduced-motion: reduce) { .toast { animation: none; } }
-  /* Menu du clic droit : une courte liste, chaque action avec son raccourci. */
-  .ctx { position: fixed; z-index: 40; width: 220px; padding: 4px; border: 0; border-radius: var(--radius-lg); background: rgba(255, 255, 255, .86); backdrop-filter: blur(24px) saturate(1.7); -webkit-backdrop-filter: blur(24px) saturate(1.7); box-shadow: var(--glass-shadow); outline: none; }
-  .ctx button { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 36px; margin: 0; padding: 0 10px; border: 0; background: transparent; font-size: 14px; font-weight: 500; text-align: left; color: var(--text); }
-  .ctx button:hover:not(:disabled), .ctx button:focus-visible { background: var(--hover); }
-  .ctx button.danger { color: var(--err); }
-  .ctx kbd { font: inherit; font-size: 12px; font-weight: 400; color: var(--muted); }
   /* Ce qu'on déplace, sous le pointeur : son repère. */
   .tag { position: fixed; z-index: 30; margin: 14px 0 0 14px; padding: 4px 10px; border: 1.5px solid var(--accent); border-radius: var(--radius); background: #fff; font-size: 13px; font-weight: 600; white-space: nowrap; pointer-events: none; }
   /* Vérification : une liste, un point de couleur par ligne, pas de bloc coloré. */
