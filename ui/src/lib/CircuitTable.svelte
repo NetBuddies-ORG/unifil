@@ -3,7 +3,8 @@
   // la liste imprimée du dossier), réglables case par case. Chaque changement est une commande du cœur ; rien n'est
   // calculé ici, sauf le regroupement des lignes qui se suivent sous le même tableau et le même différentiel.
   import { tick } from 'svelte';
-  import { t } from './i18n';
+  import { reference, t } from './i18n';
+  import { articleOf, quickFix, solutionKey } from './findings';
   import type { Circuit, Command, Finding, Row, Target, View } from './types';
 
   interface Props {
@@ -17,11 +18,20 @@
     /** Le titre d'un groupe : le différentiel, ou « sur l'arrivée » d'un sous-tableau. */
     holderLabel: (holder: number) => string;
     run: (command: Command) => unknown;
+    onfix: (command: Command, action: string) => unknown;
+    openSource: (url: string) => Promise<void>;
     onselect: (circuit: number) => void;
     onmore: (circuit: number) => void;
     onschema: () => void;
   }
-  let { view, selected, breakers, sections, section, boardName, holderLabel, run, onselect, onmore, onschema }: Props = $props();
+  let { view, selected, breakers, sections, section, boardName, holderLabel, run, onfix, openSource, onselect, onmore, onschema }: Props = $props();
+  let sourceFailed = $state<string | null>(null);
+  function followSource(e: MouseEvent, url: string) {
+    e.preventDefault();
+    e.stopPropagation();
+    sourceFailed = null;
+    openSource(url).catch(() => (sourceFailed = url));
+  }
 
   const COLS = 8;
   type Line = { row: Row; c: Circuit; n: number; findings: Finding[]; board: string | null; holder: string | null };
@@ -131,18 +141,34 @@
           </tr>
         {/if}
         {#each findings as f}
+          {@const fix = quickFix(f, view.document)}
+          {@const art = articleOf(f, view.reference)}
           <tr class="note" class:warn={f.severity === 'warning'} class:on={current === c.id}>
             <td></td>
             <td colspan={COLS - 1}>
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4 2.5 20h19L12 4Zm0 6v5m0 2.5v.5" /></svg>
-              <b>{t(f.severity === 'warning' ? 'list.toCheck' : 'list.toFix')}</b>
-              {t('finding.' + f.code, { letter: row.letter, value: f.value, limit: f.limit })}
+              <div class="note-msg">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4 2.5 20h19L12 4Zm0 6v5m0 2.5v.5" /></svg>
+                <b>{t(f.severity === 'warning' ? 'list.toCheck' : 'list.toFix')}</b>
+                {t('finding.' + f.code, { letter: row.letter, value: f.value, limit: f.limit })}
+              </div>
+              <div class="note-help">
+                <span class="note-sol">{t(solutionKey(f), { value: f.value, limit: f.limit })}</span>
+                {#if fix}
+                  {@const label = t(fix.labelKey, fix.params)}
+                  <button class="note-act" onclick={(e) => { e.stopPropagation(); onfix(fix.command, label); }}>{label}</button>
+                {/if}
+                {#if art}
+                  <a class="note-ref" href={art.url} target="_blank" rel="noopener noreferrer" onclick={(e) => followSource(e, art.url)}
+                    aria-label={t('rgie.readArticleLabel', { ref: reference(f.reference), page: art.page })}>{t('findings.reference', { ref: reference(f.reference) })} · {t('rgie.readArticle', { page: art.page })} ↗</a>
+                {/if}
+              </div>
             </td>
           </tr>
         {/each}
       {/each}
     </tbody>
   </table>
+  {#if sourceFailed}<p class="failed" role="alert">{t('rgie.openFailed')} <span class="url">{sourceFailed}</span></p>{/if}
 {/if}
 
 <style>
@@ -180,10 +206,18 @@
   tr.usernotes td { padding: 0 10px 8px; border-right: 0; font-size: 13px; line-height: 1.4; color: var(--text-2); }
   tr.usernotes.on td { background: var(--accent-bg); }
   tr.usernotes b { font-weight: 600; }
-  tr.note td { padding: 0 10px 8px; border-right: 0; font-size: 13px; line-height: 1.4; color: var(--err); }
+  tr.note td { padding: 0 10px 10px; border-right: 0; font-size: 13px; line-height: 1.4; color: var(--err); }
   tr.note.warn td { color: var(--warn); }
   tr.note svg { width: 16px; height: 16px; margin-right: 4px; vertical-align: -3px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   tr.note b { margin-right: 6px; font-weight: 600; }
+  .note-help { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 4px; padding-left: 20px; color: var(--text-2); }
+  .note-sol { flex: 1 1 280px; }
+  .note-act { min-height: 28px; padding: 0 10px; font-size: 12px; font-weight: 600; color: var(--text); background: var(--panel); border-color: var(--line-strong); white-space: nowrap; }
+  .note-act:hover { background: var(--hover); }
+  .note-ref { font-size: 12px; color: var(--accent); white-space: nowrap; text-decoration: none; }
+  .note-ref:hover { text-decoration: underline; }
+  .failed { margin: 8px 10px; font-size: 13px; color: var(--warn); }
+  .url { user-select: all; word-break: break-all; }
 
   .none { max-width: 440px; margin: 72px auto 0; padding: 0 24px; text-align: center; }
   .none b { font-size: 18px; font-weight: 650; }

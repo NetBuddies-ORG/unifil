@@ -80,17 +80,21 @@
 
   /** Rayon d'approche en pixels : au-delà, le nœud reste petit ; à 14 px, il est grandi. */
   const NEAR = 64;
-  const at = (x: number, y: number) => ({ x: cam.x + x * cam.k, y: cam.y + y * cam.k });
+  const NEAR2 = NEAR * NEAR;
   /** Le seul « + » qui grandit à l'approche : le plus proche de la souris parmi ceux qui peuvent se montrer. */
   const nearest = $derived.by(() => {
     if (!pointer || moving) return { i: -1, g: 0 };
-    let best = -1, d = Infinity;
-    scene.plus.forEach((p, i) => {
-      if (!shown(p.target, i) && !rail(p.target)) return;
-      const q = at(p.x, p.y), e = Math.hypot(q.x - pointer!.x, q.y - pointer!.y);
-      if (e < d) { d = e; best = i; }
-    });
-    const g = Math.max(0, Math.min(1, 1 - (d - 14) / (NEAR - 14)));
+    let best = -1, d2 = NEAR2;
+    const px = pointer.x, py = pointer.y;
+    for (let i = 0; i < scene.plus.length; i++) {
+      const p = scene.plus[i];
+      if (!shown(p.target, i) && !rail(p.target)) continue;
+      const dx = cam.x + p.x * cam.k - px, dy = cam.y + p.y * cam.k - py;
+      const e2 = dx * dx + dy * dy;
+      if (e2 < d2) { d2 = e2; best = i; }
+    }
+    if (best < 0) return { i: -1, g: 0 };
+    const g = Math.max(0, Math.min(1, 1 - (Math.sqrt(d2) - 14) / (NEAR - 14)));
     return g > 0 ? { i: best, g } : { i: -1, g: 0 };
   });
   /** De 0 (nœud) à 1 (« + » entier). */
@@ -99,7 +103,11 @@
   /** Un repère « Insérer ici » ne prend le pointeur que si la souris est dessus (9 px de son centre) : posé entre deux
    * symboles serrés, il prenait le clic destiné au symbole voisin (docs/04-ux.md : deux zones cliquables ne se
    * chevauchent jamais). Le clavier les atteint tous. */
-  const onMark = (x: number, y: number) => !!pointer && Math.hypot(cam.x + x * cam.k - pointer.x, cam.y + y * cam.k - pointer.y) <= 9;
+  const onMark = (x: number, y: number) => {
+    if (!pointer) return false;
+    const dx = cam.x + x * cam.k - pointer.x, dy = cam.y + y * cam.k - pointer.y;
+    return dx * dx + dy * dy <= 81;
+  };
   /** Entre deux éléments d'une dérivation, l'écart à l'écran : sous 6 px, aucun repère (le schéma est trop réduit pour
    * viser entre deux symboles ; on insère en glissant depuis la bibliothèque, ou en zoomant). */
   const roomBetweenItems = $derived(8 * cam.k >= 6);
@@ -129,7 +137,7 @@
       {#if shown(p.target, i) || same(active, p.target) || same(over, p.target) || nearest.i === i}
       {@const g = grow(p, i)}
       <button class="slot {shape(p.target)}" class:quiet={nearest.i !== i && hot !== i} class:left={toLeft(p)} class:hot={hot === i || same(over, p.target) || same(active, p.target)}
-        style="left: {cam.x + p.x * cam.k}px; top: {cam.y + p.y * cam.k}px; --g: {g}" data-t={p.target.t} data-id={p.target.id} data-branch="{p.target.t}:{p.target.id}"
+        style="transform: translate3d({cam.x + p.x * cam.k}px, {cam.y + p.y * cam.k}px, 0); --g: {g}" data-t={p.target.t} data-id={p.target.id} data-branch="{p.target.t}:{p.target.id}"
         aria-label={label(p.target)} aria-haspopup="dialog" aria-expanded={same(active, p.target)}
         onpointerenter={() => (hot = i)} onpointerleave={() => { if (hot === i) hot = -1; }}
         onfocus={(e) => { if (e.currentTarget.matches(':focus-visible')) hot = i; }} onblur={() => { if (hot === i) hot = -1; }}
@@ -148,7 +156,7 @@
   {#each scene.inserts as m (m.circuit + ':' + m.at)}
     {@const mark = lineMark(m)}
     {#if mark !== 'hidden'}
-      <button class="ins" class:active={mark === 'target'} class:quiet={mark !== 'target' && !onMark(m.x, m.y)} style="left: {cam.x + m.x * cam.k}px; top: {cam.y + m.y * cam.k}px; height: {insH}px; margin-top: {-insH / 2}px"
+      <button class="ins" class:active={mark === 'target'} class:quiet={mark !== 'target' && !onMark(m.x, m.y)} style="transform: translate3d({cam.x + m.x * cam.k}px, {cam.y + m.y * cam.k}px, 0); height: {insH}px; margin-top: {-insH / 2}px"
         data-t="circuit" data-id={m.circuit} data-branch="circuit:{m.circuit}" aria-label={insertLabel(m.circuit, m.at)} aria-haspopup="dialog" aria-expanded={mark === 'target' && !moving}
         tabindex={moving ? -1 : 0} onclick={(e) => { e.stopPropagation(); onadd({ t: 'circuit', id: m.circuit }, e.currentTarget.getBoundingClientRect(), m.at); }}>
         <span class="mark" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M8 4.5v7M4.5 8h7" /></svg></span>
@@ -156,14 +164,14 @@
       </button>
       {#if moving && mark === 'target'}
         <!-- Entre deux rangées : une barre en travers du fil, là où la dérivation viendra. -->
-        <span class="dropbar" style="left: {cam.x + (m.x - 16) * cam.k}px; top: {cam.y + m.y * cam.k - 1.5}px; width: {112 * cam.k}px; height: 3px" aria-hidden="true"></span>
+        <span class="dropbar" style="transform: translate3d({cam.x + (m.x - 16) * cam.k}px, {cam.y + m.y * cam.k - 1.5}px, 0); width: {112 * cam.k}px; height: 3px" aria-hidden="true"></span>
       {/if}
     {/if}
   {/each}
   {#each scene.item_inserts as m (m.branch + ':' + m.at)}
     {@const mark = itemMark(m)}
     {#if mark === 'target' || (mark !== 'hidden' && (roomBetweenItems || moving))}
-      <button class="ins item" class:active={mark === 'target'} class:quiet={mark !== 'target' && !onMark(m.x, m.y)} style="left: {cam.x + m.x * cam.k}px; top: {cam.y + m.y * cam.k}px; height: {insH}px; margin-top: {-insH / 2}px"
+      <button class="ins item" class:active={mark === 'target'} class:quiet={mark !== 'target' && !onMark(m.x, m.y)} style="transform: translate3d({cam.x + m.x * cam.k}px, {cam.y + m.y * cam.k}px, 0); height: {insH}px; margin-top: {-insH / 2}px"
         data-t="branch" data-id={m.branch} data-branch="branch:{m.branch}" aria-label={itemInsertLabel(m.branch, m.at)} aria-haspopup="dialog" aria-expanded={mark === 'target' && !moving}
         tabindex={moving ? -1 : 0} onclick={(e) => { e.stopPropagation(); onadd({ t: 'branch', id: m.branch }, e.currentTarget.getBoundingClientRect(), m.at); }}>
         <span class="mark" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M8 4.5v7M4.5 8h7" /></svg></span>
@@ -171,14 +179,14 @@
       </button>
       {#if moving && mark === 'target'}
         <!-- Entre deux éléments : une barre qui coupe le fil, là où l'élément viendra. -->
-        <span class="dropbar" style="left: {cam.x + m.x * cam.k - 1.5}px; top: {cam.y + m.y * cam.k - 20 * cam.k}px; width: 3px; height: {40 * cam.k}px" aria-hidden="true"></span>
+        <span class="dropbar" style="transform: translate3d({cam.x + m.x * cam.k - 1.5}px, {cam.y + m.y * cam.k - 20 * cam.k}px, 0); width: 3px; height: {40 * cam.k}px" aria-hidden="true"></span>
       {/if}
     {/if}
   {/each}
   {#each scene.circuit_inserts as m (m.holder + ':' + m.at)}
     {@const mark = circuitMark(m)}
     {#if mark !== 'hidden'}
-      <button class="ins bay" class:active={mark === 'target'} style="left: {cam.x + m.x * cam.k}px; top: {cam.y + m.y * cam.k}px; height: 32px; margin-top: -16px"
+      <button class="ins bay" class:active={mark === 'target'} style="transform: translate3d({cam.x + m.x * cam.k}px, {cam.y + m.y * cam.k}px, 0); height: 32px; margin-top: -16px"
         data-branch="{holderBranch(m.holder).t}:{m.holder}" aria-label={circuitInsertLabel(m.holder, m.at)} tabindex={moving ? -1 : 0}
         onclick={(e) => { e.stopPropagation(); oninsertcircuit(m.holder, m.at); }}>
         <span class="mark" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M8 4.5v7M4.5 8h7" /></svg></span>
@@ -186,21 +194,21 @@
       </button>
       {#if moving && mark === 'target'}
         <!-- Entre deux circuits : une barre qui descend du rail, là où le circuit viendra. -->
-        <span class="dropbar" style="left: {cam.x + m.x * cam.k - 1.5}px; top: {cam.y + (m.y - 8) * cam.k}px; width: 3px; height: {128 * cam.k}px" aria-hidden="true"></span>
+        <span class="dropbar" style="transform: translate3d({cam.x + m.x * cam.k - 1.5}px, {cam.y + (m.y - 8) * cam.k}px, 0); width: 3px; height: {128 * cam.k}px" aria-hidden="true"></span>
       {/if}
     {/if}
   {/each}
   {#each scene.differential_inserts as m (m.board + ':' + (m.parent ?? 'head') + ':' + m.at)}
     {@const mark = diffMark(m)}
     {#if mark !== 'hidden'}
-      <button class="ins bay" class:active={mark === 'target'} style="left: {cam.x + m.x * cam.k}px; top: {cam.y + m.y * cam.k}px; height: 32px; margin-top: -16px"
+      <button class="ins bay" class:active={mark === 'target'} style="transform: translate3d({cam.x + m.x * cam.k}px, {cam.y + m.y * cam.k}px, 0); height: 32px; margin-top: -16px"
         data-branch="{diffBranch(m).t}:{diffBranch(m).id}" aria-label={t('add.insertDifferential')} tabindex={moving ? -1 : 0}
         onclick={(e) => { e.stopPropagation(); oninsertdiff(m); }}>
         <span class="mark" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M8 4.5v7M4.5 8h7" /></svg></span>
         <span class="label" aria-hidden="true">{moving ? t('move.dropHere') : t('add.insertDifferential')}</span>
       </button>
       {#if moving && mark === 'target'}
-        <span class="dropbar" style="left: {cam.x + m.x * cam.k - 1.5}px; top: {cam.y + (m.y - 8) * cam.k}px; width: 3px; height: {64 * cam.k}px" aria-hidden="true"></span>
+        <span class="dropbar" style="transform: translate3d({cam.x + m.x * cam.k - 1.5}px, {cam.y + (m.y - 8) * cam.k}px, 0); width: 3px; height: {64 * cam.k}px" aria-hidden="true"></span>
       {/if}
     {/if}
   {/each}
@@ -209,7 +217,7 @@
 <style>
   .slots { position: absolute; inset: 0; z-index: 0; pointer-events: none; }
   /* Le centre du nœud tombe sur le point donné par le cœur. La cible reste de 40 px, invisible. */
-  .slot { position: absolute; display: grid; place-items: center; width: 40px; min-height: 40px; height: 40px; margin: -20px 0 0 -20px; padding: 0; border: 0; border-radius: 50%; background: transparent; pointer-events: auto; color: var(--text); }
+  .slot { position: absolute; left: 0; top: 0; display: grid; place-items: center; width: 40px; min-height: 40px; height: 40px; margin: -20px 0 0 -20px; padding: 0; border: 0; border-radius: 50%; background: transparent; pointer-events: auto; color: var(--text); }
   /* Seul le nœud grandi (le plus proche) prend le pointeur : deux zones cliquables ne se chevauchent jamais
      (docs/04-ux.md), même quand le schéma, réduit, serre les nœuds. Le clavier les atteint tous. */
   .slot.quiet { pointer-events: none; }
@@ -238,7 +246,7 @@
   .ghosts line { stroke: #7b8492; stroke-width: 1.6; stroke-dasharray: 3 4; stroke-linecap: round; animation: bar-in .12s ease-out; }
 
   /* Repère d'insertion : un rond posé sur le fil (point) ou sur le rail (circuit) ; « Insérer ici » au survol. */
-  .ins { position: absolute; display: flex; align-items: center; min-height: 0; margin-left: -20px; padding: 0 0 0 11px; border: 0; border-radius: 20px; background: transparent; pointer-events: auto; white-space: nowrap; color: var(--accent); }
+  .ins { position: absolute; left: 0; top: 0; display: flex; align-items: center; min-height: 0; margin-left: -20px; padding: 0 0 0 11px; border: 0; border-radius: 20px; background: transparent; pointer-events: auto; white-space: nowrap; color: var(--accent); }
   .ins:hover { background: transparent; }
   .ins.quiet { pointer-events: none; }
   .mark { flex: none; display: grid; place-items: center; width: 18px; height: 18px; border: 1.5px solid #b4bcc7; border-radius: 50%; background: #b4bcc7; transform: scale(.45); transition: background-color .15s var(--ease), color .15s var(--ease), transform .15s var(--ease); }
@@ -262,7 +270,7 @@
      ceux qu'un interrupteur déposé là commanderait et qui s'éclairent (20 novembre 2026). */
   .moving .ins.item.active .label { position: absolute; left: 0; bottom: 100%; margin: 0 0 2px; }
   /* L'endroit où tombera l'élément glissé : une barre bleue, sous le repère. */
-  .dropbar { position: absolute; z-index: -1; border-radius: 2px; background: var(--accent); pointer-events: none; animation: bar-in .12s ease-out; }
+  .dropbar { position: absolute; left: 0; top: 0; z-index: -1; border-radius: 2px; background: var(--accent); pointer-events: none; animation: bar-in .12s ease-out; }
   @keyframes bar-in { from { opacity: 0; } }
   @media (prefers-reduced-motion: reduce) { .node, .rest, .live, .plus, .tip, .label, .mark, .mark svg { transition: none; } .dropbar, .ghosts line { animation: none; } }
 </style>

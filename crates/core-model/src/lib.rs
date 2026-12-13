@@ -4,6 +4,7 @@
 //! It therefore never touches the file system, the network, threads or the system clock:
 //! the shell that embeds it provides those services. See `docs/adr/0002-cible-web.md`.
 
+pub mod ai;
 pub mod board_view;
 pub mod catalog;
 pub mod command;

@@ -1622,7 +1622,9 @@ mod tests {
         assert!(r["file"].as_str().unwrap().contains("Taal=\"nl\""));
         assert!(r["report"].is_array());
         assert_eq!(e.document(), &before);
-        assert_eq!(r["view"]["can_undo"], false);
-        assert_eq!(r["view"]["dirty"], false);
+        assert!(r.get("view").is_none());
+        let view = e.view();
+        assert!(!view.can_undo);
+        assert!(!view.dirty);
     }
 }

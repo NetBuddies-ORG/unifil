@@ -228,7 +228,27 @@ pub fn sheets(doc: &Document, pages: &[Scene], rows: &[Row], texts: &Texts) -> V
         .filter(|f| !f.placements.is_empty())
         .map(|f| (f, plan::scene(doc, &labels, f)))
         .collect();
-    let total = pages.len() + lists.len() + plans.len();
+    let faces = if doc.meta.dossier_boards || doc.meta.dossier_labels {
+        crate::board_view::faces(doc, &labels)
+    } else {
+        Vec::new()
+    };
+    let board_sheets = if doc.meta.dossier_boards {
+        faces.len()
+    } else {
+        0
+    };
+    let label_strips = if doc.meta.dossier_labels {
+        build_label_strips(&faces, texts)
+    } else {
+        Vec::new()
+    };
+    let label_pages: Vec<&[LabelStrip]> = if label_strips.is_empty() {
+        Vec::new()
+    } else {
+        label_strips.chunks(LABELS_PER_PAGE).collect()
+    };
+    let total = pages.len() + lists.len() + plans.len() + board_sheets + label_pages.len();
     let mut out = Vec::with_capacity(total);
 
     for (i, scene) in pages.iter().enumerate() {
@@ -352,6 +372,42 @@ pub fn sheets(doc: &Document, pages: &[Scene], rows: &[Row], texts: &Texts) -> V
             items: p.items,
         });
     }
+
+    if doc.meta.dossier_boards {
+        let offset = pages.len() + lists.len() + plans.len();
+        for (i, face) in faces.iter().enumerate() {
+            let mut p = Page {
+                items: Vec::new(),
+                texts,
+            };
+            board_sheet(&mut p, face);
+            title_block(&mut p, doc, offset + i + 1, total);
+            out.push(Sheet {
+                width: W,
+                height: H,
+                diagram: None,
+                items: p.items,
+            });
+        }
+    }
+
+    if !label_pages.is_empty() {
+        let offset = pages.len() + lists.len() + plans.len() + board_sheets;
+        for (i, strips) in label_pages.iter().enumerate() {
+            let mut p = Page {
+                items: Vec::new(),
+                texts,
+            };
+            labels_sheet(&mut p, strips, doc.meta.a3, i + 1, label_pages.len());
+            title_block(&mut p, doc, offset + i + 1, total);
+            out.push(Sheet {
+                width: W,
+                height: H,
+                diagram: None,
+                items: p.items,
+            });
+        }
+    }
     out
 }
 
@@ -383,8 +439,11 @@ fn legend_block(p: &mut Page, legend: &[Vec<(String, String, f32)>]) -> f32 {
 /// Scales a plan may be printed at: the largest drawing that fits is chosen, so the sheet can state its scale
 /// (a plan is drawn "à l'échelle", chapter 2.12; the text fixes none).
 const SCALES: [u32; 12] = [20, 25, 50, 75, 100, 125, 150, 200, 250, 300, 400, 500];
-/// A symbol keeps a readable size on paper, whatever the scale: between these two, in sheet units.
+/// A symbol keeps a readable size on paper, whatever the scale: between these two, in sheet units, at the usual
+/// size; both follow the size chosen for the project (`Meta::symbol_size`), or a step would change nothing on paper.
 const PLAN_SYMBOL: (f32, f32) = (20.0, 34.0);
+/// Size of a label written by a symbol, in points; larger symbols get a slightly larger label.
+const PLAN_LABEL: f32 = 9.5;
 const PLAN_MARGIN_CM: i32 = 40;
 
 /// The walls, the room names, the symbols and their labels of one level, centred in the space between the
@@ -396,7 +455,7 @@ fn plan_drawing(
     a3: bool,
     area_h: f32,
 ) {
-    let b = plan::bounds_with(floor, PLAN_MARGIN_CM);
+    let b = plan::bounds_with(floor, PLAN_MARGIN_CM, scene.symbol_cm);
     let (bw, bh) = (b.w as f32, b.h as f32);
     // Sheet units per centimetre of paper: the sheet is 29.7 cm wide on A4, 42 cm on A3.
     let per_cm = W / if a3 { 42.0 } else { 29.7 };
@@ -521,7 +580,14 @@ fn plan_drawing(
             rotate: 0.0,
         });
     }
-    let size = (scene.symbol_cm as f32 * k).clamp(PLAN_SYMBOL.0, PLAN_SYMBOL.1);
+    let ratio = scene.symbol_cm as f32 / plan::SYMBOL_CM as f32;
+    let size = (scene.symbol_cm as f32 * k).clamp(PLAN_SYMBOL.0 * ratio, PLAN_SYMBOL.1 * ratio);
+    // (size, distance from the label's line to its baseline)
+    let (label_pt, label_dy) = if ratio > 1.0 {
+        (PLAN_LABEL * 1.15, 3.3 * 1.15)
+    } else {
+        (PLAN_LABEL, 3.3)
+    };
     for item in &scene.items {
         let (x, y) = at(item.x, item.y);
         p.items.push(Item::Symbol {
@@ -535,9 +601,9 @@ fn plan_drawing(
             let [lx, ly] = item.label_at;
             p.items.push(Item::Text {
                 x: x + size * lx,
-                y: y + size * ly + 3.3,
+                y: y + size * ly + label_dy,
                 text: item.label.clone(),
-                size: 9.5,
+                size: label_pt,
                 bold: true,
                 anchor: item.label_anchor,
                 color: INK,
@@ -549,7 +615,7 @@ fn plan_drawing(
             let [lx, ly] = item.label_at;
             p.items.push(Item::Text {
                 x: x + size * lx,
-                y: y + size * ly + 3.3 + 9.5,
+                y: y + size * ly + label_dy + label_pt,
                 text: item.note.clone(),
                 size: 8.5,
                 bold: false,
@@ -610,9 +676,19 @@ fn cells(row: &Row, texts: &Texts) -> Vec<String> {
         })
         .collect::<Vec<_>>()
         .join(", ");
+    let name = if row.old_part {
+        let tag = tr(texts, "diagram.old_part", &[]);
+        if row.name.is_empty() {
+            tag
+        } else {
+            format!("{} ({tag})", row.name)
+        }
+    } else {
+        row.name.clone()
+    };
     vec![
         row.letter.clone(),
-        row.name.clone(),
+        name,
         format!("{} mA · {:?}", row.sensitivity_ma, row.differential_type),
         format!(
             "{:?}{} · {}P{}",
@@ -727,7 +803,24 @@ fn title_block(p: &mut Page, doc: &Document, n: usize, total: usize) {
             .into_iter()
             .filter(|l| !l.is_empty()),
     );
-    cell(p, 310.0, 290.0, responsible, who);
+    if let Some(logo) = &meta.logo {
+        cell_narrow(p, 310.0, 290.0, 206.0, responsible, who);
+        let (box_w, box_h) = (72.0_f32, 68.0_f32);
+        let scale = (box_w / logo.width_px as f32).min(box_h / logo.height_px as f32);
+        let lw = logo.width_px as f32 * scale;
+        let lh = logo.height_px as f32 * scale;
+        p.items.push(Item::Image {
+            x: 310.0 + 290.0 - 8.0 - box_w / 2.0,
+            y: CY + 18.0 + box_h / 2.0,
+            w: lw,
+            h: lh,
+            rotate: 0.0,
+            mirror: false,
+            picture: logo.picture.clone(),
+        });
+    } else {
+        cell(p, 310.0, 290.0, responsible, who);
+    }
     sign(p, 310.0, 290.0);
     let version = format!("{} {}", p.t("meta.version", &[]), meta.version);
     let dated = format!("{} : {date}", p.t("meta.date", &[]));
@@ -756,8 +849,12 @@ fn network_key(doc: &Document) -> &'static str {
 }
 
 fn cell(p: &mut Page, x: f32, w: f32, head: String, lines: Vec<String>) {
+    cell_narrow(p, x, w, w, head, lines);
+}
+
+fn cell_narrow(p: &mut Page, x: f32, w: f32, text_w: f32, head: String, lines: Vec<String>) {
     p.rect((x, CY, w, 114.0), Some(INK), None, 1.0);
-    let head = fit(&head.to_uppercase(), 9.5, Style::Regular, w - 16.0);
+    let head = fit(&head.to_uppercase(), 9.5, Style::Regular, text_w - 16.0);
     p.text(x + 8.0, CY + 16.0, head, 9.5, false, CAPTION);
     for (i, line) in lines.into_iter().enumerate() {
         let (size, style) = if i == 0 {
@@ -765,7 +862,7 @@ fn cell(p: &mut Page, x: f32, w: f32, head: String, lines: Vec<String>) {
         } else {
             (11.5, Style::Regular)
         };
-        let line = fit(&line, size, style, w - 16.0);
+        let line = fit(&line, size, style, text_w - 16.0);
         p.text(
             x + 8.0,
             CY + 36.0 + i as f32 * 17.0,
@@ -774,6 +871,276 @@ fn cell(p: &mut Page, x: f32, w: f32, head: String, lines: Vec<String>) {
             i == 0,
             INK,
         );
+    }
+}
+
+/// One printed DIN board front sheet (`board_view::BoardFace`).
+fn board_sheet(p: &mut Page, face: &crate::board_view::BoardFace) {
+    let board_name = if face.name.is_empty() {
+        p.t("board.main", &[])
+    } else {
+        face.name.clone()
+    };
+    let title = format!("{} · {board_name}", p.t("dossier.board", &[]));
+    p.text(34.0, 46.0, title, 17.0, true, INK);
+    let summary = p.t(
+        "dossier.boardSummary",
+        &[
+            ("rows", face.rows.to_string()),
+            ("per", face.row_modules.to_string()),
+            ("used", face.used.to_string()),
+            ("free", face.free.to_string()),
+            ("pct", face.free_percent.to_string()),
+        ],
+    );
+    p.text(34.0, 66.0, summary, 11.0, false, CAPTION);
+
+    let area_top = 84.0_f32;
+    let area_h = CY - area_top - 16.0;
+    let rows = face.rows.max(1) as f32;
+    let row_gap = 16.0_f32;
+    let row_h = ((area_h - (rows - 1.0) * row_gap) / rows).clamp(72.0, 128.0);
+    let rail_pad = 12.0_f32;
+    let mod_w = ((AREA_W - 2.0 * rail_pad) / face.row_modules.max(1) as f32).min(66.0);
+    let rail_w = mod_w * face.row_modules.max(1) as f32;
+    let x0 = 30.0 + (AREA_W - rail_w) / 2.0;
+
+    for r in 0..face.rows {
+        let ry = area_top + r as f32 * (row_h + row_gap);
+        // Rail frame
+        p.rect((x0, ry, rail_w, row_h), Some(INK), Some("#f7f8fa"), 1.0);
+        // DIN rail horizontal bar behind modules
+        p.line(
+            x0,
+            ry + row_h * 0.45,
+            x0 + rail_w,
+            ry + row_h * 0.45,
+            ROW_LINE,
+        );
+        // Row number
+        p.text(
+            x0 - 20.0,
+            ry + row_h * 0.5,
+            format!("{}", r + 1),
+            10.5,
+            true,
+            CAPTION,
+        );
+    }
+
+    for slot in &face.slots {
+        let sx = x0 + slot.start as f32 * mod_w;
+        let sy = area_top + slot.row as f32 * (row_h + row_gap) + 6.0;
+        let sw = slot.modules as f32 * mod_w;
+        let sh = row_h - 12.0;
+        let fill = match slot.kind {
+            crate::board_view::SlotKind::Differential => "#eef4ff",
+            crate::board_view::SlotKind::Surge => "#fff4e6",
+            _ => PAPER,
+        };
+        p.rect((sx + 1.0, sy, sw - 2.0, sh), Some(INK), Some(fill), 1.0);
+        // Top header: circuit letter or differential number
+        let head = if !slot.letter.is_empty() {
+            slot.letter.clone()
+        } else if slot.number > 0 {
+            format!("D{}", slot.number)
+        } else {
+            String::new()
+        };
+        if !head.is_empty() {
+            p.items.push(Item::Text {
+                x: sx + sw / 2.0,
+                y: sy + 14.0,
+                text: fit(&head, 11.0, Style::Bold, sw - 6.0),
+                size: 11.0,
+                bold: true,
+                anchor: "middle",
+                color: INK,
+                rotate: 0.0,
+            });
+        }
+        // Device lines (rating / sensitivity)
+        for (idx, line) in slot.lines.iter().take(2).enumerate() {
+            p.items.push(Item::Text {
+                x: sx + sw / 2.0,
+                y: sy + 30.0 + idx as f32 * 13.0,
+                text: fit(line, 9.0, Style::Regular, sw - 6.0),
+                size: 9.0,
+                bold: false,
+                anchor: "middle",
+                color: INK,
+                rotate: 0.0,
+            });
+        }
+        // Circuit / differential name at bottom
+        if !slot.name.is_empty() {
+            p.items.push(Item::Text {
+                x: sx + sw / 2.0,
+                y: sy + sh - 8.0,
+                text: fit(&slot.name, 8.5, Style::Regular, sw - 6.0),
+                size: 8.5,
+                bold: false,
+                anchor: "middle",
+                color: CAPTION,
+                rotate: 0.0,
+            });
+        }
+    }
+}
+
+/// One row of 1:1 DIN rail labels to print and cut out.
+struct LabelStrip {
+    board: String,
+    row: u32,
+    row_modules: u32,
+    cells: Vec<LabelCell>,
+}
+
+struct LabelCell {
+    start: u32,
+    modules: u32,
+    head: String,
+    sub: String,
+    detail: String,
+}
+
+const LABELS_PER_PAGE: usize = 6;
+
+fn build_label_strips(faces: &[crate::board_view::BoardFace], texts: &Texts) -> Vec<LabelStrip> {
+    let mut strips = Vec::new();
+    for face in faces {
+        let board_name = if face.name.is_empty() {
+            tr(texts, "board.main", &[])
+        } else {
+            face.name.clone()
+        };
+        for r in 0..face.rows {
+            let cells: Vec<LabelCell> = face
+                .slots
+                .iter()
+                .filter(|s| s.row == r)
+                .map(|s| {
+                    let head = if !s.letter.is_empty() {
+                        s.letter.clone()
+                    } else if s.number > 0 {
+                        format!("D{}", s.number)
+                    } else if !s.device.is_empty() {
+                        tr(texts, &format!("device.{}", s.device), &[])
+                    } else {
+                        String::new()
+                    };
+                    let detail = s.lines.first().cloned().unwrap_or_default();
+                    LabelCell {
+                        start: s.start,
+                        modules: s.modules,
+                        head,
+                        sub: s.name.clone(),
+                        detail,
+                    }
+                })
+                .collect();
+            if !cells.is_empty() {
+                strips.push(LabelStrip {
+                    board: board_name.clone(),
+                    row: r + 1,
+                    row_modules: face.row_modules,
+                    cells,
+                });
+            }
+        }
+    }
+    strips
+}
+
+/// 1:1 DIN rail label strip sheet: 1 module = 17.5 mm exact when printed at 100 % scale.
+fn labels_sheet(p: &mut Page, strips: &[LabelStrip], a3: bool, page_n: usize, page_total: usize) {
+    let title = if page_total > 1 {
+        p.t(
+            "dossier.labelsN",
+            &[("n", page_n.to_string()), ("total", page_total.to_string())],
+        )
+    } else {
+        p.t("dossier.labels", &[])
+    };
+    p.text(34.0, 46.0, title, 17.0, true, INK);
+    p.text(
+        34.0,
+        66.0,
+        p.t("dossier.labelsHint", &[]),
+        10.5,
+        false,
+        CAPTION,
+    );
+
+    // Exact scale: 1 mm in sheet units (A4 landscape = 297 mm, A3 landscape = 420 mm).
+    let mm = W / if a3 { 420.0 } else { 297.0 };
+    let mod_w = 17.5 * mm;
+    let strip_h = 15.0 * mm; // 15 mm tall strip (fits standard DIN rail label holders)
+    let pitch = strip_h + 30.0;
+    let x0 = 40.0_f32;
+    let y0 = 92.0_f32;
+
+    for (idx, strip) in strips.iter().enumerate() {
+        let sy = y0 + idx as f32 * pitch;
+        let strip_w = (strip.row_modules as f32 * mod_w).min(W - 80.0);
+        let caption = format!(
+            "{} — {} {}",
+            strip.board,
+            p.t("dossier.row", &[]),
+            strip.row
+        );
+        p.text(x0, sy - 6.0, caption, 10.0, true, CAPTION);
+        // Outer cut border
+        p.rect((x0, sy, strip_w, strip_h), Some(INK), Some(PAPER), 0.8);
+        // Crop marks at corners
+        for cx in [x0, x0 + strip_w] {
+            p.line(cx, sy - 5.0, cx, sy, SIGN_LINE);
+            p.line(cx, sy + strip_h, cx, sy + strip_h + 5.0, SIGN_LINE);
+        }
+        for cell in &strip.cells {
+            let cx = x0 + cell.start as f32 * mod_w;
+            let cw = cell.modules as f32 * mod_w;
+            if cx + cw > x0 + strip_w + 0.5 {
+                continue;
+            }
+            p.rect((cx, sy, cw, strip_h), Some(INK), None, 0.6);
+            if !cell.head.is_empty() {
+                p.items.push(Item::Text {
+                    x: cx + cw / 2.0,
+                    y: sy + 15.0,
+                    text: fit(&cell.head, 11.0, Style::Bold, cw - 6.0),
+                    size: 11.0,
+                    bold: true,
+                    anchor: "middle",
+                    color: INK,
+                    rotate: 0.0,
+                });
+            }
+            if !cell.sub.is_empty() {
+                p.items.push(Item::Text {
+                    x: cx + cw / 2.0,
+                    y: sy + 30.0,
+                    text: fit(&cell.sub, 8.5, Style::Regular, cw - 6.0),
+                    size: 8.5,
+                    bold: false,
+                    anchor: "middle",
+                    color: INK,
+                    rotate: 0.0,
+                });
+            }
+            if !cell.detail.is_empty() {
+                p.items.push(Item::Text {
+                    x: cx + cw / 2.0,
+                    y: sy + strip_h - 6.0,
+                    text: fit(&cell.detail, 8.0, Style::Regular, cw - 6.0),
+                    size: 8.0,
+                    bold: false,
+                    anchor: "middle",
+                    color: CAPTION,
+                    rotate: 0.0,
+                });
+            }
+        }
     }
 }
 
@@ -1336,5 +1703,78 @@ mod tests {
                 "Plan de position · Rez-de-chaussée"
             ]
         );
+    }
+
+    #[test]
+    fn board_and_label_sheets_and_old_part_and_presets_render_to_pdf() {
+        use crate::command::{apply, CircuitPreset, Command};
+        let mut doc = Document::new();
+        let child = doc.differentials[1].id;
+        for (preset, name) in [
+            (CircuitPreset::Sockets20a, "Prises salon"),
+            (CircuitPreset::Lighting16a, "Éclairage hall"),
+            (CircuitPreset::Dedicated20a, "Lave-linge"),
+            (CircuitPreset::Dedicated32a, "Taque"),
+        ] {
+            apply(
+                &mut doc,
+                &Command::AddPresetCircuit {
+                    differential: child,
+                    preset,
+                    name: name.into(),
+                },
+            )
+            .unwrap();
+        }
+        assert_eq!(doc.circuits.len(), 4);
+        assert_eq!(doc.circuits[0].breaker_a, 20);
+        assert_eq!(doc.circuits[1].breaker_a, 16);
+        assert_eq!(doc.circuits[1].section_x10, 15);
+        assert_eq!(doc.circuits[3].breaker_a, 32);
+        assert_eq!(doc.circuits[3].section_x10, 60);
+
+        let first = doc.circuits[0].id;
+        apply(
+            &mut doc,
+            &Command::SetOldPart {
+                circuit: first,
+                on: true,
+            },
+        )
+        .unwrap();
+        apply(&mut doc, &Command::SetDossierBoards { on: true }).unwrap();
+        apply(&mut doc, &Command::SetDossierLabels { on: true }).unwrap();
+
+        let labels = crate::labels::compute(&doc);
+        let pages = crate::layout::printed(&doc, &labels);
+        assert!(pages[0]
+            .texts
+            .iter()
+            .any(|t| t.key == Some("diagram.old_part")));
+        let rows = crate::listing::rows(&doc, &labels);
+        assert!(rows[0].old_part);
+
+        let texts: Texts = [
+            ("dossier.board", "Tableau DIN"),
+            ("dossier.labels", "Étiquettes 1:1"),
+            ("diagram.old_part", "Partie ancienne"),
+            ("board.main", "Tableau principal"),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect();
+        let all = sheets(&doc, &pages, &rows, &texts);
+        // 1 diagram + 1 list + 1 board sheet + 1 labels sheet = 4 sheets
+        assert_eq!(all.len(), 4);
+        let pdf_out = crate::pdf::document(
+            &all,
+            &pages,
+            &texts,
+            false,
+            "Test",
+            &crate::picture::Pictures::new(),
+        );
+        assert!(pdf_out.starts_with("%PDF-1.4"));
+        assert!(pdf_out.contains("/Count 4"));
     }
 }

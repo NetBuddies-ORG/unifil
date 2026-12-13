@@ -97,6 +97,11 @@ pub enum Request {
         x: i32,
         y: i32,
     },
+    /// Set or clear the company logo in the title block (JPEG in base64; `None` clears it).
+    Logo {
+        #[cfg_attr(test, ts(optional = nullable))]
+        data: Option<String>,
+    },
     /// Answer a picture kept beside the document as a `data:` address in `Reply::file`. Changes nothing.
     Picture {
         key: String,
@@ -162,6 +167,26 @@ pub enum Request {
     },
     /// Answer the dossier as a PDF file (ASCII text) in `Reply::file`. Changes nothing.
     Pdf,
+    /// Answer in `Reply::file` the installation as a text to paste into an AI, without any data of the title block
+    /// (`ai::export_for`, `docs/adr/0038-echange-avec-une-ia.md`), with what the user looks for: `goal` is one of
+    /// `ai::GOALS`, `question` their own words. Changes nothing.
+    ForAi {
+        #[serde(default)]
+        goal: String,
+        #[serde(default)]
+        question: String,
+    },
+    /// Read the answer pasted from an AI and answer in `Reply::ai` what each change would do, against the document as
+    /// it is now (`ai::run`). Changes nothing.
+    ReadAi {
+        text: String,
+    },
+    /// Apply the changes of that answer whose index is in `accepted`, in order, as one undoable step; the others are
+    /// skipped. What became of each is in `Reply::ai`.
+    ApplyAi {
+        text: String,
+        accepted: Vec<u32>,
+    },
     /// Answer the installation as a Trikker file (`.trik`, XML) in `Reply::file`, and what was approached in
     /// `Reply::report` (`trikker::export`, `docs/adr/0029-export-trikker.md`). `date` (ISO date and time) and `lang`
     /// come from the shell. Changes nothing.
@@ -232,7 +257,11 @@ pub struct View {
 pub struct Reply {
     pub ok: bool,
     pub error: Option<CoreError>,
-    pub view: View,
+    /// Omitted on requests that only answer a file, picture or template list (`Save`, `Thumbnail`, `Picture`,
+    /// `Pdf`, `ForAi`, `Trikker`, `Templates`, `SaveTemplate`, `RenameTemplate`).
+    #[cfg_attr(test, ts(optional))]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub view: Option<View>,
     /// The `.unifil` content in the reply to `Save`, the PDF to `Pdf`, the picture to `Thumbnail`.
     #[cfg_attr(test, ts(optional))]
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -245,6 +274,28 @@ pub struct Reply {
     #[cfg_attr(test, ts(optional))]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub report: Option<Vec<crate::trikker::Note>>,
+    /// Only in the reply to `ReadAi` and `ApplyAi`: each change of the answer and what became of it.
+    #[cfg_attr(test, ts(optional))]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ai: Option<Vec<crate::ai::Proposal>>,
+}
+
+/// Requests that only produce a file, picture or template list do not need the full `View` to be recomputed
+/// and serialized.
+fn needs_view(request: &Request) -> bool {
+    !matches!(
+        request,
+        Request::Save
+            | Request::Thumbnail
+            | Request::Picture { .. }
+            | Request::Pdf
+            | Request::ForAi { .. }
+            | Request::ReadAi { .. }
+            | Request::Trikker { .. }
+            | Request::Templates { .. }
+            | Request::SaveTemplate { .. }
+            | Request::RenameTemplate { .. }
+    )
 }
 
 const UNDO_DEPTH: usize = 100;
@@ -269,6 +320,8 @@ pub struct Engine {
     pictures: Pictures,
     /// What the last `Trikker` or `OpenTrikker` request approached, handed to its reply.
     report: Option<Vec<crate::trikker::Note>>,
+    /// What the last `ReadAi` or `ApplyAi` request found, handed to its reply.
+    pub(crate) ai: Option<Vec<crate::ai::Proposal>>,
 }
 
 impl Default for Engine {
@@ -289,6 +342,7 @@ impl Engine {
             floor: None,
             pictures: Pictures::new(),
             report: None,
+            ai: None,
         }
     }
 
@@ -298,15 +352,24 @@ impl Engine {
 
     pub fn view(&self) -> View {
         let labels = labels::compute(&self.doc);
-        let rows = listing::rows(&self.doc, &labels);
-        // The dossier and the plan cost most of the view (`docs/performance/rapport-2026-11-12.md`): only the
-        // screen that draws them gets them.
+        // The dossier, plan, board and single-line scene are only computed for the screens that draw them
+        // (`docs/adr/0015-vue-par-ecran.md`).
+        let rows = if matches!(self.screen, Screen::Installation | Screen::Dossier) {
+            listing::rows(&self.doc, &labels)
+        } else {
+            Vec::new()
+        };
         let (pages, sheets) = if self.screen == Screen::Dossier {
             let pages = layout::printed(&self.doc, &labels);
             let sheets = dossier::sheets(&self.doc, &pages, &rows, &self.texts);
             (pages, sheets)
         } else {
             (Vec::new(), Vec::new())
+        };
+        let scene = if matches!(self.screen, Screen::Plan | Screen::Board | Screen::Dossier) {
+            Scene::default()
+        } else {
+            layout::unifilaire(&self.doc, &labels)
         };
         let plans = match self.screen {
             Screen::Plan => {
@@ -324,7 +387,7 @@ impl Engine {
         View {
             document: self.doc.clone(),
             address: self.doc.meta.address_line(),
-            scene: layout::unifilaire(&self.doc, &labels),
+            scene,
             sheets,
             symbols: symbols::for_document(&self.doc),
             plans,
@@ -379,6 +442,26 @@ impl Engine {
                 };
                 self.keep_picture(&key, p, &command)?;
             }
+            Request::Logo { data } => match data {
+                Some(raw) => {
+                    let (key, p) = picture::check(&raw)?;
+                    if p.mime != "image/jpeg" {
+                        return Err(CoreError::PictureNotSupported);
+                    }
+                    let command = Command::SetLogo {
+                        logo: Some(crate::model::Logo {
+                            picture: key.clone(),
+                            width_px: p.width,
+                            height_px: p.height,
+                        }),
+                    };
+                    self.keep_picture(&key, p, &command)?;
+                }
+                None => {
+                    self.apply(&Command::SetLogo { logo: None })?;
+                    self.prune_pictures();
+                }
+            },
             Request::Picture { key } => {
                 return self
                     .pictures
@@ -417,6 +500,14 @@ impl Engine {
                     }
                     f.images
                         .retain(|i| !lost(&i.picture, i.width_px, i.height_px));
+                }
+                if document
+                    .meta
+                    .logo
+                    .as_ref()
+                    .is_some_and(|l| lost(&l.picture, l.width_px, l.height_px))
+                {
+                    document.meta.logo = None;
                 }
                 file::validate(&document)?;
                 self.undo.clear();
@@ -555,6 +646,25 @@ impl Engine {
                     &self.pictures,
                 )));
             }
+            Request::ForAi { goal, question } => {
+                let ask = crate::ai::Ask { goal, question };
+                return Ok(Some(crate::ai::export_for(&self.doc, &self.texts, &ask)));
+            }
+            Request::ReadAi { text } => {
+                let (_, proposals) = crate::ai::run(&self.doc, &text, None, &self.texts)?;
+                self.ai = Some(proposals);
+            }
+            Request::ApplyAi { text, accepted } => {
+                let accepted: std::collections::BTreeSet<u32> = accepted.into_iter().collect();
+                let (next, proposals) =
+                    crate::ai::run(&self.doc, &text, Some(&accepted), &self.texts)?;
+                if next != self.doc {
+                    self.push_undo();
+                    self.doc = next;
+                    self.redo.clear();
+                }
+                self.ai = Some(proposals);
+            }
             Request::Trikker { date, lang } => {
                 let (text, notes) =
                     crate::trikker::export(&self.doc, &self.pictures, &self.texts, &date, &lang);
@@ -611,11 +721,7 @@ impl Engine {
         let shown: std::collections::HashSet<&str> = std::iter::once(&self.doc)
             .chain(&self.undo)
             .chain(&self.redo)
-            .flat_map(|d| {
-                d.floors
-                    .iter()
-                    .flat_map(|f| f.pictures().into_iter().map(|(k, _, _)| k))
-            })
+            .flat_map(|d| d.pictures().into_iter().map(|(k, _, _)| k))
             .collect();
         let keep: std::collections::HashSet<String> = shown.into_iter().map(String::from).collect();
         self.pictures.retain(|k, _| keep.contains(k));
@@ -646,27 +752,36 @@ impl Engine {
 
     /// JSON in, JSON out. Never panics on bad input: it answers `bad_request`.
     pub fn dispatch(&mut self, request_json: &str) -> String {
-        let (error, file, templates) = match serde_json::from_str::<Request>(request_json) {
-            Ok(request) => {
-                let personal = match &request {
-                    Request::Templates { personal } => Some(personal.clone()),
-                    _ => None,
-                };
-                match self.handle(request) {
-                    Ok(file) => (None, file, personal.map(|p| templates::infos(&p))),
-                    Err(e) => (Some(e), None, None),
+        let (error, file, templates, with_view) =
+            match serde_json::from_str::<Request>(request_json) {
+                Ok(request) => {
+                    let with_view = needs_view(&request);
+                    let personal = match &request {
+                        Request::Templates { personal } => Some(personal.clone()),
+                        _ => None,
+                    };
+                    match self.handle(request) {
+                        Ok(file) => (
+                            None,
+                            file,
+                            personal.map(|p| templates::infos(&p)),
+                            with_view,
+                        ),
+                        Err(e) => (Some(e), None, None, with_view),
+                    }
                 }
-            }
-            Err(_) => (Some(CoreError::BadRequest), None, None),
-        };
+                Err(_) => (Some(CoreError::BadRequest), None, None, true),
+            };
         let report = self.report.take();
+        let ai = self.ai.take();
         let reply = Reply {
             ok: error.is_none(),
             error,
-            view: self.view(),
+            view: with_view.then(|| self.view()),
             file,
             templates,
             report,
+            ai,
         };
         serde_json::to_string(&reply).unwrap_or_else(|_| String::from("{\"ok\":false}"))
     }
@@ -1525,6 +1640,7 @@ mod tests {
             },
         })
         .unwrap();
+        show(&mut e, Screen::Installation);
         let row = &e.view().rows[0];
         assert_eq!(
             (row.letter.as_str(), row.cable.as_str(), row.poles),
@@ -1588,12 +1704,14 @@ mod tests {
             (m.client.as_str(), m.street.as_str(), m.city.as_str()),
             ("Famille Démo", "Rue de la Démo", "Bruxelles")
         );
+        // The owner is the fictitious client himself; nobody else is named.
+        assert_eq!(m.responsible, m.client);
         assert!(
-            m.responsible.is_empty()
-                && m.organism.is_empty()
-                && m.client_street.is_empty()
-                && m.responsible_street.is_empty()
+            m.organism.is_empty() && m.client_street.is_empty() && m.responsible_street.is_empty()
         );
+        // The example shows an installation that passes every check.
+        let findings = crate::rules::check(doc);
+        assert!(findings.is_empty(), "{findings:?}");
         let lower = file.to_lowercase();
         for word in [
             "institut",
@@ -2691,5 +2809,61 @@ mod tests {
             e.handle(Request::Background { floor, data }).unwrap_err(),
             CoreError::PictureNotSupported
         );
+    }
+
+    #[test]
+    fn file_and_export_requests_omit_the_view() {
+        let mut e = engine();
+        e.handle(Request::New {
+            date: "2026-12-13".into(),
+            template: Some("house".into()),
+            template_file: None,
+            profile: None,
+        })
+        .unwrap();
+        for req in [
+            r#"{"op":"save"}"#,
+            r#"{"op":"thumbnail"}"#,
+            r#"{"op":"pdf"}"#,
+            r#"{"op":"templates","personal":[]}"#,
+            r#"{"op":"save_template","name":"Mon modèle"}"#,
+        ] {
+            let reply: serde_json::Value = serde_json::from_str(&e.dispatch(req)).unwrap();
+            assert_eq!(reply["ok"], true, "{req}");
+            assert!(
+                reply.get("view").is_none(),
+                "{req} should not serialize the full view"
+            );
+        }
+        let get: serde_json::Value = serde_json::from_str(&e.dispatch(r#"{"op":"get"}"#)).unwrap();
+        assert!(get["view"].is_object());
+    }
+
+    #[test]
+    fn the_view_omits_scene_and_rows_off_screen() {
+        let mut e = engine();
+        e.handle(Request::New {
+            date: "2026-12-13".into(),
+            template: Some("house".into()),
+            template_file: None,
+            profile: None,
+        })
+        .unwrap();
+        show(&mut e, Screen::Installation);
+        let inst = e.view();
+        assert!(inst.scene.width > 0.0 && !inst.rows.is_empty());
+
+        for screen in [Screen::Plan, Screen::Board] {
+            show(&mut e, screen);
+            let v = e.view();
+            assert_eq!(v.scene.width, 0.0);
+            assert!(v.scene.hits.is_empty());
+            assert!(v.rows.is_empty());
+        }
+
+        show(&mut e, Screen::Dossier);
+        let dos = e.view();
+        assert_eq!(dos.scene.width, 0.0);
+        assert!(!dos.rows.is_empty() && !dos.sheets.is_empty());
     }
 }

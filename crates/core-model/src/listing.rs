@@ -35,6 +35,8 @@ pub struct Row {
     pub notes: Vec<RowNote>,
     /// Name of the sub-board this circuit feeds; empty for a final circuit.
     pub feeds: String,
+    /// Built before 1/10/1981 ("partie ancienne", RGIE 3.1.2.1 a).
+    pub old_part: bool,
 }
 
 #[cfg_attr(test, derive(ts_rs::TS))]
@@ -99,6 +101,7 @@ pub fn rows(doc: &Document, labels: &Labels) -> Vec<Row> {
                 feeds: doc
                     .fed_board(c.id)
                     .map_or(String::new(), |b| b.name.clone()),
+                old_part: c.old_part,
             }
         })
         .collect()

@@ -4,6 +4,7 @@
 //! Ported from `maquette/symbols.js` through `ui/src/lib/symbols.ts`.
 
 use std::collections::BTreeMap;
+use std::sync::OnceLock;
 
 use crate::catalog;
 
@@ -420,8 +421,18 @@ pub fn name(kind: &str, inline: bool, per_box: u8, opts: &str) -> String {
     }
 }
 
+/// Every drawing the interface needs whatever the document, built once and cached for the whole process.
+fn base() -> &'static BTreeMap<String, String> {
+    static BASE: OnceLock<BTreeMap<String, String>> = OnceLock::new();
+    BASE.get_or_init(build_all)
+}
+
 /// Every drawing the interface needs whatever the document, by `name`; plus `icon:laying` (laying buttons).
 pub fn all() -> BTreeMap<String, String> {
+    base().clone()
+}
+
+fn build_all() -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
     let mut keys: Vec<String> = [
         "meter",
@@ -477,7 +488,7 @@ pub fn all() -> BTreeMap<String, String> {
 /// `all`, plus the sockets of this document whose options are not the default ones: the table stays small,
 /// whatever the number of possible combinations.
 pub fn for_document(doc: &crate::model::Document) -> BTreeMap<String, String> {
-    let mut out = all();
+    let mut out = base().clone();
     for p in doc
         .circuits
         .iter()

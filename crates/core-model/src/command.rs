@@ -22,6 +22,21 @@ use tree::{
     differential_slot, move_run, renew_ids, take_item,
 };
 
+/// Ready-made circuit templates for fast entry on site.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum CircuitPreset {
+    /// 20 A · 2.5 mm² · XVB · 1 socket outlet.
+    Sockets20a,
+    /// 16 A · 1.5 mm² · XVB · 1 switch + 1 light point.
+    Lighting16a,
+    /// 20 A · 2.5 mm² · XVB (dedicated appliance).
+    Dedicated20a,
+    /// 32 A · 6 mm² · XVB (hob / cooker / charger).
+    Dedicated32a,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -74,6 +89,18 @@ pub enum Command {
     /// `differential`: a differential, or a sub-board to hang the circuit right on its feed.
     AddCircuit {
         differential: Id,
+    },
+    /// Adds a pre-configured circuit under `differential` in one undoable step.
+    AddPresetCircuit {
+        differential: Id,
+        preset: CircuitPreset,
+        #[serde(default)]
+        name: String,
+    },
+    /// Marks a circuit as built before 1/10/1981 ("partie ancienne", RGIE 3.1.2.1 a, format 22).
+    SetOldPart {
+        circuit: Id,
+        on: bool,
     },
     /// Like `AddCircuit`, but the new circuit takes position `at` among those of `differential` (0 = first;
     /// `at` = their number = last).
@@ -336,6 +363,24 @@ pub enum Command {
     /// Sensitivities written in milliamperes rather than amperes (format 21).
     SetMilliamps {
         on: bool,
+    },
+    /// Company logo printed in the title block (format 22); set via `Request::Logo`.
+    SetLogo {
+        #[cfg_attr(test, ts(optional = nullable))]
+        logo: Option<Logo>,
+    },
+    /// Include DIN board front sheets in the printed dossier (format 22).
+    SetDossierBoards {
+        on: bool,
+    },
+    /// Include 1:1 DIN rail label strips in the printed dossier (format 22).
+    SetDossierLabels {
+        on: bool,
+    },
+    /// Size of the symbols on the position plan (format 23). What hangs on a wall moves with it, in the same step,
+    /// so that it keeps touching its wall.
+    SetSymbolSize {
+        size: SymbolSize,
     },
     // Position plan. Coordinates are whole centimetres, from 0 to `PLAN_MAX_CM`.
     /// A wall from (`x1`, `y1`) to (`x2`, `y2`), on its axis; an outside wall or a partition (the default).
@@ -659,6 +704,10 @@ pub enum CoreError {
     TooManyFloors,
     /// A dwelling keeps at least one level.
     LastFloor,
+    /// The answer pasted from an AI holds no readable block of changes (`ai::read`).
+    AiAnswerUnreadable,
+    /// The answer pasted from an AI was written for a newer format of the exchange.
+    AiAnswerTooNew,
 }
 
 /// Applies `cmd` to `doc`. On error the caller must discard `doc` (the engine works on a copy).
@@ -763,6 +812,49 @@ pub fn apply(doc: &mut Document, cmd: &Command) -> Result<(), CoreError> {
                 .ok_or(CoreError::UnknownDifferential)?;
             let id = doc.fresh_id();
             doc.circuits.push(Circuit::new(id, *differential));
+        }
+        Command::AddPresetCircuit {
+            differential,
+            preset,
+            name,
+        } => {
+            doc.holder(*differential)
+                .ok_or(CoreError::UnknownDifferential)?;
+            let id = doc.fresh_id();
+            let mut c = Circuit::new(id, *differential);
+            c.name = name.trim().chars().take(60).collect();
+            match preset {
+                CircuitPreset::Sockets20a => {
+                    c.breaker_a = 20;
+                    c.section_x10 = 25;
+                    let (b, p) = (doc.fresh_id(), doc.fresh_id());
+                    c.branches
+                        .push(Branch::new(b, vec![Point::new(p, "socket")]));
+                }
+                CircuitPreset::Lighting16a => {
+                    c.breaker_a = 16;
+                    c.section_x10 = 15;
+                    let (b, sw, l) = (doc.fresh_id(), doc.fresh_id(), doc.fresh_id());
+                    c.branches.push(Branch::new(
+                        b,
+                        vec![Point::new(sw, "control_single"), Point::new(l, "light")],
+                    ));
+                }
+                CircuitPreset::Dedicated20a => {
+                    c.breaker_a = 20;
+                    c.section_x10 = 25;
+                }
+                CircuitPreset::Dedicated32a => {
+                    c.breaker_a = 32;
+                    c.section_x10 = 60;
+                }
+            }
+            doc.circuits.push(c);
+        }
+        Command::SetOldPart { circuit, on } => {
+            doc.circuit_mut(*circuit)
+                .ok_or(CoreError::UnknownCircuit)?
+                .old_part = *on;
         }
         Command::InsertCircuit { differential, at } => {
             doc.holder(*differential)
@@ -1288,6 +1380,46 @@ pub fn apply(doc: &mut Document, cmd: &Command) -> Result<(), CoreError> {
         }
         Command::SetPaper { a3 } => doc.meta.a3 = *a3,
         Command::SetMilliamps { on } => doc.meta.milliamps = *on,
+        Command::SetLogo { logo } => {
+            if let Some(l) = logo {
+                if l.picture.is_empty() || l.width_px == 0 || l.height_px == 0 {
+                    return Err(CoreError::InvalidValue);
+                }
+            }
+            doc.meta.logo = logo.clone();
+        }
+        Command::SetDossierBoards { on } => doc.meta.dossier_boards = *on,
+        Command::SetDossierLabels { on } => doc.meta.dossier_labels = *on,
+        Command::SetSymbolSize { size } => {
+            let (old, new) = (doc.meta.symbol_size.cm(), size.cm());
+            let moves: Vec<(usize, usize, i32, i32)> = doc
+                .floors
+                .iter()
+                .enumerate()
+                .flat_map(|(fi, f)| {
+                    f.placements
+                        .iter()
+                        .enumerate()
+                        .map(move |(pi, p)| (fi, pi, p))
+                })
+                .filter_map(|(fi, pi, p)| {
+                    let before = plan::mount_sized(doc, p.what, old)?;
+                    let after = plan::mount_sized(doc, p.what, new)?;
+                    let d = (after.offset_cm - before.offset_cm) as f64;
+                    // Away from the wall: the symbol turns its back to it (`plan::mount`, `label_place`).
+                    let a = (((p.angle as i32 - before.turn as i32).rem_euclid(360)) as f64)
+                        .to_radians();
+                    let x = (p.x as f64 - a.sin() * d).round() as i32;
+                    let y = (p.y as f64 + a.cos() * d).round() as i32;
+                    Some((fi, pi, x.clamp(0, PLAN_MAX_CM), y.clamp(0, PLAN_MAX_CM)))
+                })
+                .collect();
+            for (fi, pi, x, y) in moves {
+                let p = &mut doc.floors[fi].placements[pi];
+                (p.x, p.y) = (x, y);
+            }
+            doc.meta.symbol_size = *size;
+        }
         Command::AddWall {
             floor,
             x1,

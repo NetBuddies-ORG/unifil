@@ -1,7 +1,7 @@
 //! Starting points for a new project ("Commencer à partir d'un modèle"): typical installations whose
-//! circuits pass every rule of `rules.rs`. Each is built through the same commands as the interface,
-//! so a template can never produce a document the commands would refuse.
-//! Circuit names are text keys (`template.circuit.*`), translated with the interface's texts.
+//! circuits pass every rule of `rules.rs`, each with an example position plan. Each is built through the
+//! same commands as the interface, so a template can never produce a document the commands would refuse.
+//! Circuit and room names are text keys (`template.circuit.*`, `template.room.*`), translated with the interface's texts.
 //! Contents reviewed against `docs/01-domaine-rgie.md` (see `docs/adr/0005-accueil.md`).
 //! Personal templates ("Mes modèles") are saved by the user from a project and kept by the shell; the core
 //! only reads them back through `file::read_template` (`docs/adr/0007-modeles-personnels.md`).
@@ -12,6 +12,9 @@ use crate::catalog;
 use crate::command::{apply, Command, CoreError};
 use crate::dossier::{tr, Texts};
 use crate::model::{DifferentialType, Document, Network};
+
+#[path = "templates/plan.rs"]
+mod plan;
 
 /// Differentials of a template, built from those of a new document (300 mA head, 30 mA below it).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -327,7 +330,7 @@ fn template(key: &str) -> Option<&'static Template> {
     TEMPLATES.iter().find(|t| t.key == key)
 }
 
-/// Fills a new document with a template's circuits (and, for the example, its title block).
+/// Fills a new document with a template's circuits and example position plan (and, for the example, its title block).
 pub fn build(doc: &mut Document, key: &str, texts: &Texts) -> Result<(), CoreError> {
     let t = template(key).ok_or(CoreError::InvalidValue)?;
     let run = |doc: &mut Document, cmd: Command| apply(doc, &cmd);
@@ -475,6 +478,7 @@ pub fn build(doc: &mut Document, key: &str, texts: &Texts) -> Result<(), CoreErr
             }
         }
     }
+    plan::build(doc, t.key, texts)?;
     if key == EXAMPLE {
         for field in [
             "street",
@@ -576,7 +580,122 @@ mod tests {
                 .filter(|f| !crate::rules::of_the_dossier(f.code))
                 .collect();
             assert!(findings.is_empty(), "{t}: {findings:?}");
+            assert!(
+                !check(&doc).iter().any(|f| f.code == "points_to_place"),
+                "{t}: every symbol should be placed on the example plan"
+            );
+            assert_eq!(crate::plan::remaining(&doc), 0, "{t}");
             assert!(crate::file::validate(&doc).is_ok(), "{t}");
+        }
+    }
+
+    #[test]
+    fn every_template_has_a_readable_example_plan_and_prints_in_the_dossier() {
+        let mut texts = Texts::new();
+        for (k, v) in [
+            ("floor.default", "Rez-de-chaussée"),
+            ("floor.preset.upstairs", "Étage"),
+            ("template.room.living", "Séjour"),
+            ("template.room.kitchen", "Cuisine"),
+            ("template.room.hall", "Hall"),
+            ("template.room.utility", "Buanderie"),
+            ("template.room.garage", "Garage"),
+            ("template.room.landing", "Palier"),
+            ("template.room.bathroom", "Salle de bain"),
+            ("template.room.bedroom1", "Chambre 1"),
+            ("template.room.bedroom2", "Chambre 2"),
+            ("template.room.bedroom3", "Chambre 3"),
+            ("template.room.technical", "Local technique"),
+            ("template.room.roof", "Toiture"),
+            ("dossier.plan", "Plan de position"),
+            ("dossier.scale", "Échelle 1 : {n}"),
+        ] {
+            texts.insert(k.into(), v.into());
+        }
+        for key in TEMPLATES.iter().map(|t| t.key).chain([EXAMPLE]) {
+            let mut doc = Document::new();
+            doc.meta.date = String::from("2026-12-13");
+            build(&mut doc, key, &texts).unwrap_or_else(|e| panic!("{key}: {e:?}"));
+            let expected_floors = if matches!(key, "house" | EXAMPLE) {
+                2
+            } else {
+                1
+            };
+            assert_eq!(doc.floors.len(), expected_floors, "{key}");
+            for floor in &doc.floors {
+                assert!(!floor.walls.is_empty(), "{key}: walls");
+                assert!(!floor.rooms.is_empty(), "{key}: rooms");
+                assert!(!floor.openings.is_empty(), "{key}: openings");
+                assert!(!floor.placements.is_empty(), "{key}: placements");
+                for r in &floor.rooms {
+                    assert!(
+                        !r.name.starts_with("template.room."),
+                        "{key}: untranslated room key {}",
+                        r.name
+                    );
+                }
+                // Every piece of furniture stays inside the level's wall outline.
+                let wx0 = floor.walls.iter().flat_map(|w| [w.x1, w.x2]).min().unwrap() as f32;
+                let wx1 = floor.walls.iter().flat_map(|w| [w.x1, w.x2]).max().unwrap() as f32;
+                let wy0 = floor.walls.iter().flat_map(|w| [w.y1, w.y2]).min().unwrap() as f32;
+                let wy1 = floor.walls.iter().flat_map(|w| [w.y1, w.y2]).max().unwrap() as f32;
+                for m in crate::plan::furniture_views(floor) {
+                    for [x, y] in m.outline {
+                        assert!(
+                            x >= wx0 && x <= wx1 && y >= wy0 && y <= wy1,
+                            "{key} floor '{}': furniture {} corner ({x:.1},{y:.1}) outside walls ({wx0}..{wx1}, {wy0}..{wy1})",
+                            floor.name,
+                            m.kind
+                        );
+                    }
+                }
+                // Keep symbols clearly separated so labels never pile up on screen or on paper.
+                for (i, a) in floor.placements.iter().enumerate() {
+                    for b in &floor.placements[i + 1..] {
+                        let d = ((a.x - b.x) as f64).hypot((a.y - b.y) as f64);
+                        assert!(
+                            d >= 45.0,
+                            "{key} floor '{}': placements {:?} at ({},{}) and {:?} at ({},{}) overlap ({d:.1} cm)",
+                            floor.name,
+                            a.what,
+                            a.x,
+                            a.y,
+                            b.what,
+                            b.x,
+                            b.y
+                        );
+                    }
+                }
+            }
+            if expected_floors == 2 {
+                assert_eq!(doc.floors[1].name, "Étage");
+            }
+            // The dossier includes one plan sheet per level and writes a valid PDF.
+            let labels = crate::labels::compute(&doc);
+            let pages = crate::layout::printed(&doc, &labels);
+            let rows = crate::listing::rows(&doc, &labels);
+            let sheets = crate::dossier::sheets(&doc, &pages, &rows, &texts);
+            let plan_sheets = sheets
+                .iter()
+                .filter(|s| {
+                    s.items.iter().any(|i| {
+                        matches!(i, crate::dossier::Item::Text { text, .. } if text.starts_with("Plan de position"))
+                    })
+                })
+                .count();
+            assert_eq!(
+                plan_sheets, expected_floors,
+                "{key}: plan sheets in dossier"
+            );
+            let pdf = crate::pdf::document(
+                &sheets,
+                &pages,
+                &texts,
+                false,
+                key,
+                &std::collections::BTreeMap::new(),
+            );
+            assert!(pdf.starts_with("%PDF-1.4"), "{key}: pdf");
         }
     }
 

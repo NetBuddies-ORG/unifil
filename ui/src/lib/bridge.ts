@@ -200,9 +200,11 @@ function store<T>(name: string, mode: IDBTransactionMode, run: (store: IDBObject
 const pictures = <T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest<T>) => store(PICTURE_STORE, mode, run);
 const readDocument = () => store<unknown>(DOCUMENT_STORE, 'readonly', (s) => s.get(DOCUMENT_KEY)).then((v) => (typeof v === 'string' ? v : null));
 const writeDocument = (text: string) => store(DOCUMENT_STORE, 'readwrite', (s) => s.put(text, DOCUMENT_KEY));
-/** Les clés des images que montrent les niveaux du document. */
-// Le fond de chaque niveau et les images posées sur son plan (format 20).
-const shownPictures = (doc: Document) => doc.floors.flatMap((f) => [...(f.background ? [f.background.picture] : []), ...(f.images ?? []).map((i) => i.picture)]);
+/** Les clés des images que montre le document (fonds de plan, images posées et logo du cartouche). */
+const shownPictures = (doc: Document) => [
+  ...doc.floors.flatMap((f) => [...(f.background ? [f.background.picture] : []), ...(f.images ?? []).map((i) => i.picture)]),
+  ...(doc.meta.logo ? [doc.meta.logo.picture] : []),
+];
 
 export async function createBridge(): Promise<CoreBridge> {
   if ('__TAURI_INTERNALS__' in window) return desktop();
@@ -288,7 +290,7 @@ async function web(): Promise<CoreBridge> {
   // Sur le web, le travail est gardé dans le navigateur ; le fichier `.unifil` se télécharge et s'ouvre à la demande.
   // On ne réécrit le stockage qu'après une requête qui change le document : une lecture, les traductions ou le PDF
   // ne doivent jamais écraser le projet gardé (ils arrivent parfois avant sa reprise).
-  const CHANGES: Request['op'][] = ['apply', 'undo', 'redo', 'new', 'import', 'open_trikker', 'background', 'image'];
+  const CHANGES: Request['op'][] = ['apply', 'apply_ai', 'undo', 'redo', 'new', 'import', 'open_trikker', 'background', 'image', 'logo'];
 
   // Le navigateur garde-t-il le projet ? Faux quand IndexedDB et `localStorage` ont tous deux refusé : l'interface
   // le dit tant que dure le problème (rien ne se perd en silence).
@@ -300,16 +302,17 @@ async function web(): Promise<CoreBridge> {
     onKept?.(ok);
   };
   // Écritures du document, l'une après l'autre : seul le dernier état attend, une ancienne version ne passe jamais
-  // après une plus récente, et un clic n'attend pas l'écriture.
-  let waiting: string | null = null;
+  // après une plus récente, et un clic n'attend ni la sérialisation JSON ni l'écriture.
+  let waiting: Document | null = null;
   let writer: Promise<void> | null = null;
   const keepDocument = (doc: Document) => {
-    waiting = JSON.stringify(doc);
+    waiting = doc;
     writer ??= (async () => {
+      await new Promise<void>((r) => setTimeout(r, 0));
       while (waiting !== null) {
-        const text = waiting;
+        const next = waiting;
         waiting = null;
-        setKept(await storeDocument(text));
+        setKept(await storeDocument(JSON.stringify(next)));
       }
       writer = null;
     })();
@@ -341,11 +344,11 @@ async function web(): Promise<CoreBridge> {
   const send = async (request: Request) => {
     const reply = call(request);
     if (demo) return reply;
-    if (reply.ok && (request.op === 'new' || request.op === 'import' || request.op === 'open_trikker')) {
+    if (reply.ok && reply.view && (request.op === 'new' || request.op === 'import' || request.op === 'open_trikker')) {
       // Une image restée là n'est qu'une copie de trop : on ne bloque pas le projet pour elle.
       await forgetPictures(reply.view.document).catch(() => undefined);
     }
-    if (reply.ok && CHANGES.includes(request.op)) {
+    if (reply.ok && reply.view && CHANGES.includes(request.op)) {
       keepDocument(reply.view.document);
       try {
         await keepPictures(reply.view.document);
@@ -426,7 +429,7 @@ async function web(): Promise<CoreBridge> {
       }
       // Plus d'annulation possible après un rechargement : les images qu'aucun niveau ne montre partent, même si le
       // document a été refusé. Une image restée là n'est qu'une copie de trop : on ne bloque pas le démarrage.
-      await forgetPictures(loaded ? loaded.view.document : ({ floors: [] } as unknown as Document)).catch(() => undefined);
+      await forgetPictures(loaded?.view ? loaded.view.document : ({ floors: [] } as unknown as Document)).catch(() => undefined);
       if (loaded) {
         // Passage dans IndexedDB : le texte tel qu'il était, effacé de `localStorage` seulement une fois relu à
         // l'identique. Sinon il y reste, et sera repris au prochain démarrage.
@@ -463,7 +466,7 @@ async function web(): Promise<CoreBridge> {
       let n = Date.now();
       while (kept.some((x) => x.id === String(n).padStart(16, '0'))) n++;
       const entry: WebTrashed = {
-        id: String(n).padStart(16, '0'), name: '', folder: '', address: current.view.address ?? '', client: current.view.document.meta.client ?? '',
+        id: String(n).padStart(16, '0'), name: '', folder: '', address: current.view?.address ?? '', client: current.view?.document.meta.client ?? '',
         deleted: Math.floor(Date.now() / 1000), thumbnail: call({ op: 'thumbnail' }).file ?? null, file,
       };
       try {

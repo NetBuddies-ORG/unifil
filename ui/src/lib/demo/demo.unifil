@@ -3,7 +3,7 @@
   "format": 21,
   "document": {
     "format": 21,
-    "next_id": 542,
+    "next_id": 558,
     "meta": {
       "street": "Rue de la Démo",
       "house": "2",
@@ -16,9 +16,9 @@
       "client_postcode": "",
       "client_city": "",
       "client_country": "",
-      "responsible": "",
-      "quality": "",
-      "vat": "",
+      "responsible": "Famille Démo",
+      "quality": "Propriétaire",
+      "vat": "Non applicable",
       "responsible_street": "",
       "responsible_house": "",
       "responsible_postcode": "",
@@ -26,7 +26,7 @@
       "responsible_country": "",
       "organism": "",
       "number": "DEMO-001",
-      "version": "",
+      "version": "1",
       "date": "2026-12-13",
       "a3": false
     },
@@ -36,7 +36,7 @@
       "section_x10": 100,
       "laying": "surface",
       "in_conduit": true,
-      "meter_a": null,
+      "meter_a": 40,
       "conductors": 4,
       "fire_class": "Cca",
       "street": {
@@ -46,8 +46,8 @@
         "laying": "buried",
         "in_conduit": true
       },
-      "meter_breaking_ka_x10": null,
-      "earth_ohm_x10": null
+      "meter_breaking_ka_x10": 60,
+      "earth_ohm_x10": 180
     },
     "surge": false,
     "boards": [
@@ -81,7 +81,8 @@
         "kind": "A",
         "rating_a": 40,
         "parent": 5,
-        "board": 1
+        "board": 1,
+        "name": "Étage"
       },
       {
         "id": 218,
@@ -89,7 +90,8 @@
         "kind": "A",
         "rating_a": 40,
         "parent": 5,
-        "board": 1
+        "board": 1,
+        "name": "Salle de bain"
       },
       {
         "id": 234,
@@ -97,13 +99,14 @@
         "kind": "A",
         "rating_a": 40,
         "parent": 5,
-        "board": 1
+        "board": 1,
+        "name": "Extérieur et garage"
       }
     ],
     "circuits": [
       {
         "id": 6,
-        "name": "Taque electrique",
+        "name": "Taque électrique",
         "differential": 5,
         "breaker_a": 32,
         "section_x10": 60,
@@ -135,8 +138,8 @@
                 "switched": false
               },
               {
-                "id": 9,
-                "kind": "cooker",
+                "id": 542,
+                "kind": "hob",
                 "quantity": 1,
                 "side_by_side": false,
                 "per_box": 1,
@@ -209,7 +212,7 @@
       },
       {
         "id": 14,
-        "name": "Chauffe eau",
+        "name": "Chauffe-eau",
         "differential": 5,
         "breaker_a": 20,
         "section_x10": 25,
@@ -227,19 +230,6 @@
           {
             "id": 16,
             "items": [
-              {
-                "id": 15,
-                "kind": "socket",
-                "quantity": 1,
-                "side_by_side": false,
-                "per_box": 1,
-                "intermediates": 0,
-                "split": 1,
-                "earth": true,
-                "child_safe": true,
-                "waterproof": false,
-                "switched": false
-              },
               {
                 "id": 17,
                 "kind": "boiler",
@@ -262,7 +252,7 @@
       },
       {
         "id": 18,
-        "name": "Salon 1",
+        "name": "Chauffage salon",
         "differential": 5,
         "breaker_a": 20,
         "section_x10": 25,
@@ -281,19 +271,6 @@
             "id": 20,
             "items": [
               {
-                "id": 19,
-                "kind": "socket",
-                "quantity": 1,
-                "side_by_side": false,
-                "per_box": 1,
-                "intermediates": 0,
-                "split": 1,
-                "earth": true,
-                "child_safe": true,
-                "waterproof": false,
-                "switched": false
-              },
-              {
                 "id": 21,
                 "kind": "heater",
                 "quantity": 1,
@@ -306,19 +283,6 @@
                 "waterproof": false,
                 "switched": false,
                 "note": "Salon 2"
-              },
-              {
-                "id": 22,
-                "kind": "socket",
-                "quantity": 1,
-                "side_by_side": false,
-                "per_box": 1,
-                "intermediates": 0,
-                "split": 1,
-                "earth": true,
-                "child_safe": true,
-                "waterproof": false,
-                "switched": false
               },
               {
                 "id": 23,
@@ -343,7 +307,7 @@
       },
       {
         "id": 24,
-        "name": "Salle à manger 1",
+        "name": "Chauffage salle à manger 1",
         "differential": 5,
         "breaker_a": 20,
         "section_x10": 25,
@@ -362,19 +326,6 @@
             "id": 26,
             "items": [
               {
-                "id": 25,
-                "kind": "socket",
-                "quantity": 1,
-                "side_by_side": false,
-                "per_box": 1,
-                "intermediates": 0,
-                "split": 1,
-                "earth": true,
-                "child_safe": true,
-                "waterproof": false,
-                "switched": false
-              },
-              {
                 "id": 27,
                 "kind": "heater",
                 "quantity": 1,
@@ -387,19 +338,6 @@
                 "waterproof": false,
                 "switched": false,
                 "note": "Salle à manger 1.2"
-              },
-              {
-                "id": 28,
-                "kind": "socket",
-                "quantity": 1,
-                "side_by_side": false,
-                "per_box": 1,
-                "intermediates": 0,
-                "split": 1,
-                "earth": true,
-                "child_safe": true,
-                "waterproof": false,
-                "switched": false
               },
               {
                 "id": 29,
@@ -424,7 +362,7 @@
       },
       {
         "id": 30,
-        "name": "Salle à manger 2",
+        "name": "Chauffage salle à manger 2",
         "differential": 5,
         "breaker_a": 20,
         "section_x10": 25,
@@ -444,19 +382,6 @@
             "id": 32,
             "items": [
               {
-                "id": 31,
-                "kind": "socket",
-                "quantity": 1,
-                "side_by_side": false,
-                "per_box": 1,
-                "intermediates": 0,
-                "split": 1,
-                "earth": true,
-                "child_safe": true,
-                "waterproof": false,
-                "switched": false
-              },
-              {
                 "id": 33,
                 "kind": "heater",
                 "quantity": 1,
@@ -469,19 +394,6 @@
                 "waterproof": false,
                 "switched": false,
                 "note": "Salle à manger 2.2"
-              },
-              {
-                "id": 34,
-                "kind": "socket",
-                "quantity": 1,
-                "side_by_side": false,
-                "per_box": 1,
-                "intermediates": 0,
-                "split": 1,
-                "earth": true,
-                "child_safe": true,
-                "waterproof": false,
-                "switched": false
               },
               {
                 "id": 35,
@@ -506,7 +418,7 @@
       },
       {
         "id": 36,
-        "name": "Escalier",
+        "name": "Chauffage escalier",
         "differential": 5,
         "breaker_a": 20,
         "section_x10": 25,
@@ -525,19 +437,6 @@
             "id": 38,
             "items": [
               {
-                "id": 37,
-                "kind": "socket",
-                "quantity": 1,
-                "side_by_side": false,
-                "per_box": 1,
-                "intermediates": 0,
-                "split": 1,
-                "earth": true,
-                "child_safe": true,
-                "waterproof": false,
-                "switched": false
-              },
-              {
                 "id": 39,
                 "kind": "heater",
                 "quantity": 1,
@@ -550,19 +449,6 @@
                 "waterproof": false,
                 "switched": false,
                 "note": "Escalier 2"
-              },
-              {
-                "id": 40,
-                "kind": "socket",
-                "quantity": 1,
-                "side_by_side": false,
-                "per_box": 1,
-                "intermediates": 0,
-                "split": 1,
-                "earth": true,
-                "child_safe": true,
-                "waterproof": false,
-                "switched": false
               },
               {
                 "id": 41,
@@ -586,62 +472,8 @@
         ]
       },
       {
-        "id": 42,
-        "name": "Salle de bain",
-        "differential": 5,
-        "breaker_a": 20,
-        "section_x10": 25,
-        "three_phase": false,
-        "cable": "XVB",
-        "laying": "embedded",
-        "curve": "C",
-        "breaking_ka_x10": 30,
-        "rcd": null,
-        "conductors": null,
-        "protective": true,
-        "fire_class": "Cca",
-        "length_m": null,
-        "branches": [
-          {
-            "id": 44,
-            "items": [
-              {
-                "id": 43,
-                "kind": "socket",
-                "quantity": 1,
-                "side_by_side": false,
-                "per_box": 1,
-                "intermediates": 0,
-                "split": 1,
-                "earth": true,
-                "child_safe": true,
-                "waterproof": true,
-                "switched": false
-              },
-              {
-                "id": 45,
-                "kind": "heater",
-                "quantity": 1,
-                "side_by_side": false,
-                "per_box": 1,
-                "intermediates": 0,
-                "split": 1,
-                "earth": true,
-                "child_safe": true,
-                "waterproof": false,
-                "switched": false,
-                "note": "Salle de bain"
-              }
-            ],
-            "segment": null,
-            "device": null,
-            "buttons": 0
-          }
-        ]
-      },
-      {
         "id": 46,
-        "name": "Chambre 1",
+        "name": "Chauffage chambre 1",
         "differential": 5,
         "breaker_a": 20,
         "section_x10": 25,
@@ -660,19 +492,6 @@
             "id": 48,
             "items": [
               {
-                "id": 47,
-                "kind": "socket",
-                "quantity": 1,
-                "side_by_side": false,
-                "per_box": 1,
-                "intermediates": 0,
-                "split": 1,
-                "earth": true,
-                "child_safe": true,
-                "waterproof": false,
-                "switched": false
-              },
-              {
                 "id": 49,
                 "kind": "heater",
                 "quantity": 1,
@@ -685,19 +504,6 @@
                 "waterproof": false,
                 "switched": false,
                 "note": "Chambre 1.2"
-              },
-              {
-                "id": 50,
-                "kind": "socket",
-                "quantity": 1,
-                "side_by_side": false,
-                "per_box": 1,
-                "intermediates": 0,
-                "split": 1,
-                "earth": true,
-                "child_safe": true,
-                "waterproof": false,
-                "switched": false
               },
               {
                 "id": 51,
@@ -722,7 +528,7 @@
       },
       {
         "id": 52,
-        "name": "Chambre 2",
+        "name": "Chauffage chambre 2",
         "differential": 5,
         "breaker_a": 20,
         "section_x10": 25,
@@ -741,19 +547,6 @@
             "id": 54,
             "items": [
               {
-                "id": 53,
-                "kind": "socket",
-                "quantity": 1,
-                "side_by_side": false,
-                "per_box": 1,
-                "intermediates": 0,
-                "split": 1,
-                "earth": true,
-                "child_safe": true,
-                "waterproof": false,
-                "switched": false
-              },
-              {
                 "id": 55,
                 "kind": "heater",
                 "quantity": 1,
@@ -766,19 +559,6 @@
                 "waterproof": false,
                 "switched": false,
                 "note": "Chambre 2.2"
-              },
-              {
-                "id": 56,
-                "kind": "socket",
-                "quantity": 1,
-                "side_by_side": false,
-                "per_box": 1,
-                "intermediates": 0,
-                "split": 1,
-                "earth": true,
-                "child_safe": true,
-                "waterproof": false,
-                "switched": false
               },
               {
                 "id": 57,
@@ -803,7 +583,7 @@
       },
       {
         "id": 58,
-        "name": "Chambre 3",
+        "name": "Chauffage chambre 3",
         "differential": 5,
         "breaker_a": 20,
         "section_x10": 25,
@@ -822,19 +602,6 @@
             "id": 60,
             "items": [
               {
-                "id": 59,
-                "kind": "socket",
-                "quantity": 1,
-                "side_by_side": false,
-                "per_box": 1,
-                "intermediates": 0,
-                "split": 1,
-                "earth": true,
-                "child_safe": true,
-                "waterproof": false,
-                "switched": false
-              },
-              {
                 "id": 61,
                 "kind": "heater",
                 "quantity": 1,
@@ -847,19 +614,6 @@
                 "waterproof": false,
                 "switched": false,
                 "note": "Chambre 3.2"
-              },
-              {
-                "id": 62,
-                "kind": "socket",
-                "quantity": 1,
-                "side_by_side": false,
-                "per_box": 1,
-                "intermediates": 0,
-                "split": 1,
-                "earth": true,
-                "child_safe": true,
-                "waterproof": false,
-                "switched": false
               },
               {
                 "id": 63,
@@ -884,7 +638,7 @@
       },
       {
         "id": 64,
-        "name": "Dressing",
+        "name": "Chauffage dressing",
         "differential": 5,
         "breaker_a": 20,
         "section_x10": 25,
@@ -903,19 +657,6 @@
             "id": 66,
             "items": [
               {
-                "id": 65,
-                "kind": "socket",
-                "quantity": 1,
-                "side_by_side": false,
-                "per_box": 1,
-                "intermediates": 0,
-                "split": 1,
-                "earth": true,
-                "child_safe": true,
-                "waterproof": false,
-                "switched": false
-              },
-              {
                 "id": 67,
                 "kind": "heater",
                 "quantity": 1,
@@ -928,19 +669,6 @@
                 "waterproof": false,
                 "switched": false,
                 "note": "Dressing 1.2"
-              },
-              {
-                "id": 68,
-                "kind": "socket",
-                "quantity": 1,
-                "side_by_side": false,
-                "per_box": 1,
-                "intermediates": 0,
-                "split": 1,
-                "earth": true,
-                "child_safe": true,
-                "waterproof": false,
-                "switched": false
               },
               {
                 "id": 69,
@@ -965,7 +693,7 @@
       },
       {
         "id": 70,
-        "name": "Salle de jeux",
+        "name": "Chauffage salle de jeux",
         "differential": 5,
         "breaker_a": 20,
         "section_x10": 25,
@@ -984,19 +712,6 @@
             "id": 72,
             "items": [
               {
-                "id": 71,
-                "kind": "socket",
-                "quantity": 1,
-                "side_by_side": false,
-                "per_box": 1,
-                "intermediates": 0,
-                "split": 1,
-                "earth": true,
-                "child_safe": true,
-                "waterproof": false,
-                "switched": false
-              },
-              {
                 "id": 73,
                 "kind": "heater",
                 "quantity": 1,
@@ -1008,20 +723,7 @@
                 "child_safe": true,
                 "waterproof": false,
                 "switched": false,
-                "note": "sdj 1.2"
-              },
-              {
-                "id": 74,
-                "kind": "socket",
-                "quantity": 1,
-                "side_by_side": false,
-                "per_box": 1,
-                "intermediates": 0,
-                "split": 1,
-                "earth": true,
-                "child_safe": true,
-                "waterproof": false,
-                "switched": false
+                "note": "Salle de jeux 2"
               },
               {
                 "id": 75,
@@ -1035,7 +737,7 @@
                 "child_safe": true,
                 "waterproof": false,
                 "switched": false,
-                "note": "sdj 1.1"
+                "note": "Salle de jeux 1"
               }
             ],
             "segment": null,
@@ -1046,7 +748,7 @@
       },
       {
         "id": 77,
-        "name": "Lave vaisselle",
+        "name": "Lave-vaisselle",
         "differential": 76,
         "breaker_a": 20,
         "section_x10": 25,
@@ -1100,7 +802,7 @@
       },
       {
         "id": 81,
-        "name": "Lave linge",
+        "name": "Lave-linge",
         "differential": 76,
         "breaker_a": 20,
         "section_x10": 25,
@@ -1154,7 +856,7 @@
       },
       {
         "id": 85,
-        "name": "Sechoir",
+        "name": "Séchoir",
         "differential": 76,
         "breaker_a": 20,
         "section_x10": 25,
@@ -1715,7 +1417,7 @@
                 "child_safe": true,
                 "waterproof": false,
                 "switched": false,
-                "note": "Prises cuisines"
+                "note": "Prises cuisine"
               },
               {
                 "id": 131,
@@ -1729,7 +1431,7 @@
                 "child_safe": true,
                 "waterproof": false,
                 "switched": false,
-                "note": "Prises cuisines"
+                "note": "Prises cuisine"
               },
               {
                 "id": 132,
@@ -1783,7 +1485,7 @@
                 "child_safe": true,
                 "waterproof": false,
                 "switched": false,
-                "note": "Micro onde"
+                "note": "Micro-ondes"
               }
             ],
             "segment": null,
@@ -1877,7 +1579,7 @@
       },
       {
         "id": 143,
-        "name": "",
+        "name": "Couloir",
         "differential": 142,
         "breaker_a": 20,
         "section_x10": 25,
@@ -1909,7 +1611,7 @@
                 "child_safe": true,
                 "waterproof": false,
                 "switched": false,
-                "note": "Couloir - eclairage"
+                "note": "Couloir - éclairage"
               }
             ],
             "segment": null,
@@ -2002,7 +1704,7 @@
                 "child_safe": true,
                 "waterproof": false,
                 "switched": false,
-                "note": "Chambres 1 - prises"
+                "note": "Chambre 1 - prises"
               }
             ],
             "segment": null,
@@ -2107,7 +1809,7 @@
                 "child_safe": true,
                 "waterproof": false,
                 "switched": false,
-                "note": "Chambre 1 - eclairage"
+                "note": "Chambre 1 - éclairage"
               }
             ],
             "segment": null,
@@ -2290,7 +1992,7 @@
                 "child_safe": true,
                 "waterproof": false,
                 "switched": false,
-                "note": "Chambre 2 - eclairage"
+                "note": "Chambre 2 - éclairage"
               }
             ],
             "segment": null,
@@ -2424,7 +2126,7 @@
                 "child_safe": true,
                 "waterproof": false,
                 "switched": false,
-                "note": "Chambre 3 - eclairage"
+                "note": "Chambre 3 - éclairage"
               }
             ],
             "segment": null,
@@ -2469,7 +2171,7 @@
       },
       {
         "id": 191,
-        "name": "",
+        "name": "Dressing et bureau",
         "differential": 142,
         "breaker_a": 20,
         "section_x10": 25,
@@ -2566,7 +2268,7 @@
                 "child_safe": true,
                 "waterproof": true,
                 "switched": false,
-                "note": "Dressing - led"
+                "note": "Dressing - LED"
               }
             ],
             "segment": null,
@@ -2646,7 +2348,7 @@
       },
       {
         "id": 205,
-        "name": "",
+        "name": "Salle de jeux",
         "differential": 142,
         "breaker_a": 20,
         "section_x10": 25,
@@ -2805,7 +2507,7 @@
                 "child_safe": true,
                 "waterproof": true,
                 "switched": false,
-                "note": "SDJ - led"
+                "note": "SDJ - LED"
               }
             ],
             "segment": null,
@@ -2816,7 +2518,7 @@
       },
       {
         "id": 219,
-        "name": "",
+        "name": "Salle de bain",
         "differential": 218,
         "breaker_a": 20,
         "section_x10": 25,
@@ -2861,7 +2563,7 @@
                 "child_safe": true,
                 "waterproof": true,
                 "switched": false,
-                "note": "Eclairage"
+                "note": "Éclairage"
               }
             ],
             "segment": null,
@@ -2912,7 +2614,7 @@
                 "child_safe": true,
                 "waterproof": true,
                 "switched": false,
-                "note": "Eclairage led"
+                "note": "Éclairage LED"
               }
             ],
             "segment": null,
@@ -2948,7 +2650,7 @@
                 "child_safe": true,
                 "waterproof": true,
                 "switched": false,
-                "note": "SBD - prises"
+                "note": "SDB - prises"
               }
             ],
             "segment": null,
@@ -2959,7 +2661,7 @@
       },
       {
         "id": 230,
-        "name": "",
+        "name": "Bain à remous",
         "differential": 218,
         "breaker_a": 16,
         "section_x10": 25,
@@ -2980,19 +2682,6 @@
             "id": 232,
             "items": [
               {
-                "id": 231,
-                "kind": "socket",
-                "quantity": 1,
-                "side_by_side": false,
-                "per_box": 1,
-                "intermediates": 0,
-                "split": 1,
-                "earth": true,
-                "child_safe": true,
-                "waterproof": true,
-                "switched": false
-              },
-              {
                 "id": 233,
                 "kind": "motor",
                 "quantity": 1,
@@ -3005,6 +2694,47 @@
                 "waterproof": false,
                 "switched": false,
                 "note": "bain à remous"
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          }
+        ]
+      },
+      {
+        "id": 42,
+        "name": "Chauffage salle de bain",
+        "differential": 218,
+        "breaker_a": 20,
+        "section_x10": 25,
+        "three_phase": false,
+        "cable": "XVB",
+        "laying": "embedded",
+        "curve": "C",
+        "breaking_ka_x10": 30,
+        "rcd": null,
+        "conductors": null,
+        "protective": true,
+        "fire_class": "Cca",
+        "length_m": null,
+        "branches": [
+          {
+            "id": 44,
+            "items": [
+              {
+                "id": 45,
+                "kind": "heater",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false,
+                "note": "Salle de bain"
               }
             ],
             "segment": null,
@@ -3131,7 +2861,7 @@
                 "waterproof": true,
                 "switched": false,
                 "controlled": true,
-                "note": "Garage - Exterieur"
+                "note": "Garage - Extérieur"
               }
             ],
             "segment": null,
@@ -3142,7 +2872,7 @@
       },
       {
         "id": 245,
-        "name": "Eclairage exterieur",
+        "name": "Éclairage et prises extérieurs",
         "differential": 234,
         "breaker_a": 20,
         "section_x10": 25,
@@ -3299,6 +3029,19 @@
             "id": 259,
             "items": [
               {
+                "id": 543,
+                "kind": "control_detector",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
+              {
                 "id": 258,
                 "kind": "beacon",
                 "quantity": 8,
@@ -3312,7 +3055,13 @@
                 "switched": false
               }
             ],
-            "segment": null,
+            "segment": {
+              "cable": "EXVB",
+              "section_x10": 25,
+              "laying": "buried",
+              "in_conduit": true,
+              "length_m": null
+            },
             "device": "time_switch",
             "buttons": 0
           },
@@ -3331,10 +3080,16 @@
                 "child_safe": true,
                 "waterproof": true,
                 "switched": false,
-                "note": "Exterieur - prises"
+                "note": "Extérieur - prises"
               }
             ],
-            "segment": null,
+            "segment": {
+              "cable": "EXVB",
+              "section_x10": 25,
+              "laying": "buried",
+              "in_conduit": true,
+              "length_m": null
+            },
             "device": null,
             "buttons": 0
           }
@@ -3551,16 +3306,6 @@
             "x": 313,
             "y": 510,
             "angle": 90
-          },
-          {
-            "id": 308,
-            "what": {
-              "t": "point",
-              "point": 9
-            },
-            "x": 592,
-            "y": 344,
-            "angle": 0
           },
           {
             "id": 309,
@@ -4373,16 +4118,6 @@
             "angle": 0
           },
           {
-            "id": 390,
-            "what": {
-              "t": "point",
-              "point": 15
-            },
-            "x": 322,
-            "y": 439,
-            "angle": 270
-          },
-          {
             "id": 391,
             "what": {
               "t": "point",
@@ -4391,16 +4126,6 @@
             "x": 350,
             "y": 440,
             "angle": 0
-          },
-          {
-            "id": 392,
-            "what": {
-              "t": "point",
-              "point": 19
-            },
-            "x": 970,
-            "y": 452,
-            "angle": 180
           },
           {
             "id": 393,
@@ -4423,26 +4148,6 @@
             "angle": 0
           },
           {
-            "id": 395,
-            "what": {
-              "t": "point",
-              "point": 22
-            },
-            "x": 970,
-            "y": 625,
-            "angle": 180
-          },
-          {
-            "id": 396,
-            "what": {
-              "t": "point",
-              "point": 25
-            },
-            "x": 401,
-            "y": 296,
-            "angle": 270
-          },
-          {
             "id": 397,
             "what": {
               "t": "point",
@@ -4461,26 +4166,6 @@
             "x": 330,
             "y": 100,
             "angle": 0
-          },
-          {
-            "id": 399,
-            "what": {
-              "t": "point",
-              "point": 28
-            },
-            "x": 310,
-            "y": 149,
-            "angle": 0
-          },
-          {
-            "id": 400,
-            "what": {
-              "t": "point",
-              "point": 31
-            },
-            "x": 970,
-            "y": 126,
-            "angle": 180
           },
           {
             "id": 401,
@@ -4503,26 +4188,6 @@
             "angle": 0
           },
           {
-            "id": 403,
-            "what": {
-              "t": "point",
-              "point": 34
-            },
-            "x": 970,
-            "y": 268,
-            "angle": 180
-          },
-          {
-            "id": 404,
-            "what": {
-              "t": "point",
-              "point": 37
-            },
-            "x": 633,
-            "y": 441,
-            "angle": 90
-          },
-          {
             "id": 405,
             "what": {
               "t": "point",
@@ -4533,16 +4198,6 @@
             "angle": 0
           },
           {
-            "id": 406,
-            "what": {
-              "t": "point",
-              "point": 40
-            },
-            "x": 658,
-            "y": 530,
-            "angle": 180
-          },
-          {
             "id": 407,
             "what": {
               "t": "point",
@@ -4551,6 +4206,36 @@
             "x": 650,
             "y": 570,
             "angle": 90
+          },
+          {
+            "id": 544,
+            "what": {
+              "t": "point",
+              "point": 542
+            },
+            "x": 592,
+            "y": 344,
+            "angle": 0
+          },
+          {
+            "id": 545,
+            "what": {
+              "t": "point",
+              "point": 543
+            },
+            "x": 300,
+            "y": 740,
+            "angle": 0
+          },
+          {
+            "id": 546,
+            "what": {
+              "t": "point",
+              "point": 100
+            },
+            "x": 590,
+            "y": 590,
+            "angle": 0
           }
         ],
         "openings": [
@@ -5477,16 +5162,6 @@
             "angle": 0
           },
           {
-            "id": 520,
-            "what": {
-              "t": "point",
-              "point": 43
-            },
-            "x": 840,
-            "y": 492,
-            "angle": 180
-          },
-          {
             "id": 521,
             "what": {
               "t": "point",
@@ -5507,26 +5182,6 @@
             "angle": 0
           },
           {
-            "id": 523,
-            "what": {
-              "t": "point",
-              "point": 50
-            },
-            "x": 958,
-            "y": 310,
-            "angle": 270
-          },
-          {
-            "id": 524,
-            "what": {
-              "t": "point",
-              "point": 47
-            },
-            "x": 851,
-            "y": 184,
-            "angle": 0
-          },
-          {
             "id": 525,
             "what": {
               "t": "point",
@@ -5535,16 +5190,6 @@
             "x": 870,
             "y": 140,
             "angle": 0
-          },
-          {
-            "id": 526,
-            "what": {
-              "t": "point",
-              "point": 53
-            },
-            "x": 471,
-            "y": 770,
-            "angle": 270
           },
           {
             "id": 527,
@@ -5567,26 +5212,6 @@
             "angle": 90
           },
           {
-            "id": 529,
-            "what": {
-              "t": "point",
-              "point": 56
-            },
-            "x": 381,
-            "y": 619,
-            "angle": 0
-          },
-          {
-            "id": 530,
-            "what": {
-              "t": "point",
-              "point": 59
-            },
-            "x": 381,
-            "y": 116,
-            "angle": 0
-          },
-          {
             "id": 531,
             "what": {
               "t": "point",
@@ -5594,16 +5219,6 @@
             },
             "x": 400,
             "y": 160,
-            "angle": 0
-          },
-          {
-            "id": 532,
-            "what": {
-              "t": "point",
-              "point": 62
-            },
-            "x": 381,
-            "y": 297,
             "angle": 0
           },
           {
@@ -5617,16 +5232,6 @@
             "angle": 0
           },
           {
-            "id": 534,
-            "what": {
-              "t": "point",
-              "point": 65
-            },
-            "x": 881,
-            "y": 587,
-            "angle": 0
-          },
-          {
             "id": 535,
             "what": {
               "t": "point",
@@ -5637,16 +5242,6 @@
             "angle": 0
           },
           {
-            "id": 536,
-            "what": {
-              "t": "point",
-              "point": 68
-            },
-            "x": 1100,
-            "y": 562,
-            "angle": 180
-          },
-          {
             "id": 537,
             "what": {
               "t": "point",
@@ -5655,16 +5250,6 @@
             "x": 1080,
             "y": 600,
             "angle": 0
-          },
-          {
-            "id": 538,
-            "what": {
-              "t": "point",
-              "point": 71
-            },
-            "x": 810,
-            "y": 306,
-            "angle": 180
           },
           {
             "id": 539,
@@ -5687,14 +5272,114 @@
             "angle": 0
           },
           {
-            "id": 541,
+            "id": 547,
             "what": {
               "t": "point",
-              "point": 74
+              "point": 197
             },
-            "x": 810,
-            "y": 128,
-            "angle": 180
+            "x": 1080,
+            "y": 500,
+            "angle": 0
+          },
+          {
+            "id": 548,
+            "what": {
+              "t": "point",
+              "point": 216
+            },
+            "x": 665,
+            "y": 190,
+            "angle": 0
+          },
+          {
+            "id": 549,
+            "what": {
+              "t": "point",
+              "point": 220
+            },
+            "x": 735,
+            "y": 418,
+            "angle": 0
+          },
+          {
+            "id": 550,
+            "what": {
+              "t": "point",
+              "point": 222
+            },
+            "x": 775,
+            "y": 480,
+            "angle": 0
+          },
+          {
+            "id": 551,
+            "what": {
+              "t": "point",
+              "point": 222
+            },
+            "x": 775,
+            "y": 550,
+            "angle": 0
+          },
+          {
+            "id": 552,
+            "what": {
+              "t": "point",
+              "point": 223
+            },
+            "x": 815,
+            "y": 418,
+            "angle": 0
+          },
+          {
+            "id": 553,
+            "what": {
+              "t": "point",
+              "point": 225
+            },
+            "x": 775,
+            "y": 414,
+            "angle": 0
+          },
+          {
+            "id": 554,
+            "what": {
+              "t": "point",
+              "point": 226
+            },
+            "x": 705,
+            "y": 485,
+            "angle": 0
+          },
+          {
+            "id": 555,
+            "what": {
+              "t": "point",
+              "point": 227
+            },
+            "x": 710,
+            "y": 428,
+            "angle": 0
+          },
+          {
+            "id": 556,
+            "what": {
+              "t": "point",
+              "point": 229
+            },
+            "x": 846,
+            "y": 525,
+            "angle": 0
+          },
+          {
+            "id": 557,
+            "what": {
+              "t": "point",
+              "point": 233
+            },
+            "x": 775,
+            "y": 624,
+            "angle": 0
           }
         ],
         "openings": [

@@ -99,10 +99,13 @@ pub const REFERENCE: Reference = Reference {
     rules: &[
         Rule { code: "title_block", reference: "3.1.2.1 a", verified: true, since: "2026-11-10", page: 61 },
         Rule { code: "points_to_place", reference: "3.1.2.3 a", verified: true, since: "2026-11-11", page: 65 },
-        Rule { code: "needs_30ma", reference: "4.2.4.3 b", verified: true, since: "2026-11-11", page: 101 },
+        Rule { code: "needs_30ma", reference: "4.2.4.3 b", verified: true, since: "2026-12-13", page: 101 },
         Rule { code: "too_many_circuits", reference: "4.2.4.3 b", verified: true, since: "2026-11-11", page: 101 },
         Rule { code: "too_many_circuits_downstream", reference: "4.2.4.3 b", verified: false, since: "2026-11-11", page: 101 },
+        Rule { code: "earth_above_30_ohm", reference: "4.2.4.3 b", verified: true, since: "2026-12-13", page: 101 },
+        Rule { code: "earth_above_100_ohm", reference: "4.2.4.3 b", verified: false, since: "2026-12-13", page: 101 },
         Rule { code: "breaker_too_high", reference: "4.4.1.4, tableau 4.11", verified: true, since: "2026-11-11", page: 117 },
+        Rule { code: "pv_reinjection_rating", reference: "4.4.1.4", verified: false, since: "2026-12-13", page: 117 },
         Rule { code: "socket_section_too_small", reference: "5.2.1.2", verified: true, since: "2026-11-11", page: 129 },
         Rule { code: "dedicated_not_alone", reference: "5.2.1.2", verified: true, since: "2026-11-11", page: 129 },
         Rule { code: "heating_not_dedicated", reference: "5.2.1.2", verified: true, since: "2026-11-11", page: 129 },
@@ -116,6 +119,7 @@ pub const REFERENCE: Reference = Reference {
         Rule { code: "head_rating_too_low", reference: "5.3.5.3 a", verified: true, since: "2026-11-10", page: 168 },
         Rule { code: "missing_protective_conductor", reference: "5.4.3.6", verified: true, since: "2026-11-11", page: 181 },
         Rule { code: "charger_own_differential", reference: "7.22.4.1 b", verified: true, since: "2026-11-11", page: 250 },
+        Rule { code: "charger_differential_type", reference: "7.22.4.1 b", verified: true, since: "2026-12-13", page: 250 },
     ],
     changes: CHANGES,
 };
@@ -125,6 +129,8 @@ pub const REFERENCE: Reference = Reference {
 /// An entry that was not read in the official text stays `verified: false` and says so on screen; the summaries
 /// (`change.*` texts) only say what was read.
 pub const CHANGES: &[Change] = &[
+    Change { key: "unifil_pro_rgie", kind: "unifil", date: "2026-12-13", in_force: None, reference: "3.1.2.1 a, 4.2.4.3 b, 4.4.1.4, 7.22.4.1 b", source: "Unifil", url: "", verified: true, rule: Some("charger_differential_type") },
+    Change { key: "unifil_appliance_socket", kind: "unifil", date: "2026-12-13", in_force: None, reference: "4.2.4.3 b", source: "Unifil", url: "", verified: true, rule: Some("needs_30ma") },
     Change { key: "unifil_timer_controlled_socket", kind: "unifil", date: "2026-11-30", in_force: None, reference: "3.1.2.1 a, 3.1.2.2 a, 4.2.4.3 b, 5.2.1.2, tableau 2.23 E et G", source: "Unifil", url: "", verified: true, rule: None },
     Change { key: "unifil_transformer_note", kind: "unifil", date: "2026-11-22", in_force: None, reference: "3.1.2.1 a, 3.1.2.2 a, tableau 2.23 H", source: "Unifil", url: "", verified: true, rule: None },
     Change { key: "unifil_teleswitch_buttons", kind: "unifil", date: "2026-11-22", in_force: None, reference: "3.1.2.2 a, 3.1.2.3 a, tableau 2.23 E", source: "Unifil", url: "", verified: true, rule: None },
@@ -225,6 +231,53 @@ fn kinds(c: &Circuit) -> impl Iterator<Item = &'static Kind> + '_ {
     c.items().filter_map(|p| catalog::kind(&p.kind))
 }
 
+/// The kind of the appliance plugged into a single socket at `i` on `b`, if any: a multiple socket still has free
+/// outlets, so it is not reserved for what is plugged into it.
+fn plugged_into_single(b: &Branch, roles: &[Role], i: usize) -> Option<&'static Kind> {
+    let p = &b.items[i];
+    (p.quantity == 1
+        && catalog::kind(&p.kind).is_some_and(|k| k.socket)
+        && matches!(roles.get(i + 1), Some(Role::Plugged { .. })))
+    .then(|| catalog::kind(&b.items[i + 1].kind))
+    .flatten()
+}
+
+/// Whether a socket of the circuit can take something else than a fixed appliance. 4.2.4.3 b asks 30 mA for the
+/// sockets "not intended to supply fixed appliances and machines": a single socket with a fixed appliance plugged
+/// into it (an oven, a hob, a fridge) is intended for it. A multiple socket has free outlets, so it is not.
+/// Reading a plugged appliance as that intention is ours, not confirmed (docs/01).
+fn has_free_socket(c: &Circuit) -> bool {
+    c.branches.iter().any(|b| {
+        let roles = b.roles();
+        b.items.iter().enumerate().any(|(i, p)| {
+            catalog::kind(&p.kind).is_some_and(|k| k.socket)
+                && !plugged_into_single(b, &roles, i).is_some_and(|k| k.fixed)
+        })
+    })
+}
+
+/// Counted loads on `c` that are neither fixed electric heating nor a single socket kept for a heater.
+fn non_heating_loads(c: &Circuit) -> u32 {
+    c.branches
+        .iter()
+        .map(|b| {
+            let roles = b.roles();
+            b.items
+                .iter()
+                .enumerate()
+                .filter(|&(i, p)| {
+                    roles[i] == Role::Load
+                        && catalog::kind(&p.kind).is_some_and(|k| {
+                            !k.passive
+                                && !k.heating
+                                && !plugged_into_single(b, &roles, i).is_some_and(|x| x.heating)
+                        })
+                })
+                .count() as u32
+        })
+        .sum()
+}
+
 /// Points that draw current, one per number: sockets, lights, appliances. Junction boxes and data outlets never
 /// count; neither do controls (a light with its switch is one point), an appliance plugged into a socket (the
 /// socket counts) nor what stands behind a transformer (the transformer counts, `Role::Behind`).
@@ -299,8 +352,10 @@ pub fn check(doc: &Document) -> Vec<Finding> {
         }
         let near = nearest_30ma(doc, c);
         // 4.2.4.3 b: sockets, lighting and water-using machines behind 30 mA at most, in their board or in a
-        // board upstream (a sub-board needs no differential of its own).
-        if kinds(c).any(|k| k.socket || k.light || k.water) && near.is_none() && !c.own_30ma() {
+        // board upstream (a sub-board needs no differential of its own). A socket kept for a fixed appliance is
+        // not one of those sockets (`has_free_socket`).
+        let needs_30ma = has_free_socket(c) || kinds(c).any(|k| k.light || k.water);
+        if needs_30ma && near.is_none() && !c.own_30ma() {
             let nearest = doc.upstream(c).first().map_or(0, |d| d.sensitivity_ma);
             on_circuit("needs_30ma", "4.2.4.3 b", c, nearest, 30);
         }
@@ -312,7 +367,8 @@ pub fn check(doc: &Document) -> Vec<Finding> {
             on_circuit("dedicated_not_alone", "5.2.1.2", c, appliances, 1);
         }
         // Fixed electric heating has one or several circuits of its own, which may carry several heaters.
-        let others = loads(c).filter(|(_, k)| !k.heating).count() as u32;
+        // A single socket with a heater plugged into it is kept for that heater, not another appliance.
+        let others = non_heating_loads(c);
         let heating_broken = others > 0 && kinds(c).any(|k| k.heating);
         if heating_broken {
             on_circuit("heating_not_dedicated", "5.2.1.2", c, others, 0);
@@ -334,18 +390,41 @@ pub fn check(doc: &Document) -> Vec<Finding> {
         // 7.22.4.1 b: a charging point has its own differential of 30 mA at most: the nearest one upstream protects
         // no other final circuit, sub-boards included.
         // Its own combined breaker of 30 mA or less is such a differential.
-        if kinds(c).any(|k| k.charger) && !c.own_30ma() {
-            let shared = near.map_or(0, |d| {
-                doc.circuits.iter().filter(|x| behind(doc, x, d.id)).count() as u32
-            });
-            if near.is_none() || shared > 1 {
-                on_circuit(
-                    "charger_own_differential",
-                    "7.22.4.1 b",
-                    c,
-                    shared.max(1),
-                    1,
-                );
+        if kinds(c).any(|k| k.charger) {
+            if !c.own_30ma() {
+                let shared = near.map_or(0, |d| {
+                    doc.circuits.iter().filter(|x| behind(doc, x, d.id)).count() as u32
+                });
+                if near.is_none() || shared > 1 {
+                    on_circuit(
+                        "charger_own_differential",
+                        "7.22.4.1 b",
+                        c,
+                        shared.max(1),
+                        1,
+                    );
+                }
+            }
+            // 7.22.4.1 b (and Rapport au Roi AR 10/07/2022): DC fault current protection (type B, or type A with
+            // 6 mA DC detection built into the charger). Warn when the 30 mA protection is not type B.
+            let protection_kind = c
+                .rcd
+                .filter(|r| r.sensitivity_ma <= 30)
+                .map(|r| r.kind)
+                .or_else(|| near.map(|d| d.kind));
+            if let Some(kind) = protection_kind {
+                if kind != DifferentialType::B {
+                    warnings.push(Finding {
+                        severity: Severity::Warning,
+                        code: "charger_differential_type",
+                        reference: "7.22.4.1 b",
+                        verified: true,
+                        circuit: Some(c.id),
+                        differential: None,
+                        value: 0,
+                        limit: 0,
+                    });
+                }
             }
         }
     }
@@ -394,6 +473,59 @@ pub fn check(doc: &Document) -> Vec<Finding> {
         // upstream: the head of the main board, not that of a sub-board.
         if d.parent.is_none() && d.board == main && d.rating_a < 40 {
             on_diff("head_rating_too_low", "5.3.5.3 a", d.rating_a, 40);
+        }
+    }
+    // 4.2.4.3 b: earth electrode resistance thresholds (30 Ω verified; 100 Ω commonly applied, not read in Livre 1).
+    if let Some(r) = doc.supply.earth_ohm_x10 {
+        if r > 1000 {
+            out.push(Finding {
+                severity: Severity::Error,
+                code: "earth_above_100_ohm",
+                reference: "4.2.4.3 b",
+                verified: false,
+                circuit: None,
+                differential: None,
+                value: r,
+                limit: 1000,
+            });
+        } else if r > 300 {
+            warnings.push(Finding {
+                severity: Severity::Warning,
+                code: "earth_above_30_ohm",
+                reference: "4.2.4.3 b",
+                verified: true,
+                circuit: None,
+                differential: None,
+                value: r,
+                limit: 300,
+            });
+        }
+    }
+    // 4.4.1.4: when an energy source (PV inverter / battery) feeds into the board alongside the grid supply,
+    // downstream differentials may carry I_meter + I_source unless a reinjection breaker limits the current.
+    let source_a: u32 = doc
+        .circuits
+        .iter()
+        .filter(|c| kinds(c).any(|k| k.source))
+        .map(|c| c.breaker_a)
+        .sum();
+    if source_a > 0 {
+        if let Some(meter_a) = doc.supply.meter_a {
+            let total_a = meter_a.saturating_add(source_a);
+            for d in &doc.differentials {
+                if d.parent.is_some() && d.rating_a < total_a {
+                    warnings.push(Finding {
+                        severity: Severity::Warning,
+                        code: "pv_reinjection_rating",
+                        reference: "4.4.1.4",
+                        verified: false,
+                        circuit: None,
+                        differential: Some(d.id),
+                        value: total_a,
+                        limit: d.rating_a,
+                    });
+                }
+            }
         }
     }
     // 5.3.5.2 b, first paragraph: every socket has an earth contact, except at SELV or behind an individual
@@ -473,7 +605,11 @@ pub fn check(doc: &Document) -> Vec<Finding> {
         }) {
             out.push(warn("device_controls_nothing"));
         }
-        if c.cable == "VOB" && !c.in_conduit {
+        if matches!(
+            c.cable.as_str(),
+            "VOB" | "VOBst" | "H07V-U" | "H07V-R" | "H07V-K"
+        ) && !c.in_conduit
+        {
             out.push(warn("wires_need_conduit"));
         }
         // Table 2.23 E: a double switch switches two circuits separately: something on each of its two outputs.
@@ -814,6 +950,42 @@ mod tests {
         );
     }
 
+    /// A circuit right under the 300 mA head, with one branch of these elements.
+    fn under_the_head(branch: &[(&str, u32)]) -> Document {
+        let mut d = Document::new();
+        let head = d.differentials[0].id;
+        let mut c = Circuit::new(10, head);
+        let mut id = 11;
+        for (kind, quantity) in branch {
+            let mut p = Point::new(id, kind);
+            p.quantity = *quantity;
+            if c.branches.is_empty() {
+                c.push_alone(p);
+            } else {
+                c.branches[0].items.push(p);
+            }
+            id += 1;
+        }
+        d.circuits.push(c);
+        d
+    }
+
+    #[test]
+    fn a_socket_kept_for_a_fixed_appliance_needs_no_30ma() {
+        let needs = |branch: &[(&str, u32)]| found(&under_the_head(branch), "needs_30ma").is_some();
+        for kind in ["oven", "cooker", "hob", "fridge"] {
+            assert!(!needs(&[("socket", 1), (kind, 1)]), "{kind}");
+        }
+        // A free socket, a second outlet, a water-using machine or a light still need it.
+        assert!(needs(&[("socket", 1)]));
+        assert!(needs(&[("socket", 2), ("oven", 1)]));
+        assert!(needs(&[("socket", 1), ("dishwasher", 1)]));
+        assert!(needs(&[("socket", 1), ("oven", 1), ("socket", 1)]));
+        assert!(needs(&[("light", 1), ("socket", 1), ("oven", 1)]));
+        // The appliance has to be plugged into the socket: wired before it, the socket stays free.
+        assert!(needs(&[("oven", 1), ("socket", 1)]));
+    }
+
     #[test]
     fn a_named_machine_is_alone_on_its_circuit() {
         assert_eq!(
@@ -869,6 +1041,46 @@ mod tests {
                 "heating_not_dedicated"
             ),
             None
+        );
+        // A single socket kept for a heater (or several such pairs) stays a heating circuit; a multiple or free
+        // socket, or a socket feeding something else, does not.
+        for kind in ["heater", "storage_heater", "storage_heater_fan"] {
+            assert_eq!(
+                found(
+                    &under_the_head(&[("socket", 1), (kind, 1)]),
+                    "heating_not_dedicated"
+                ),
+                None,
+                "{kind}"
+            );
+        }
+        assert_eq!(
+            found(
+                &under_the_head(&[("socket", 1), ("heater", 1), ("socket", 1), ("heater", 1)]),
+                "heating_not_dedicated"
+            ),
+            None
+        );
+        assert_eq!(
+            found(
+                &under_the_head(&[("socket", 2), ("heater", 1)]),
+                "heating_not_dedicated"
+            ),
+            Some((Severity::Error, 1))
+        );
+        assert_eq!(
+            found(
+                &under_the_head(&[("heater", 1), ("socket", 1)]),
+                "heating_not_dedicated"
+            ),
+            Some((Severity::Error, 1))
+        );
+        assert_eq!(
+            found(
+                &under_the_head(&[("socket", 1), ("heater", 1), ("socket", 1), ("fridge", 1)]),
+                "heating_not_dedicated"
+            ),
+            Some((Severity::Error, 1))
         );
     }
 
@@ -990,5 +1202,67 @@ mod tests {
                 .count(),
             1
         );
+    }
+
+    #[test]
+    fn earth_resistance_thresholds_report_warning_above_30_and_error_above_100() {
+        let mut d = Document::new();
+        d.supply.earth_ohm_x10 = Some(300);
+        assert_eq!(found(&d, "earth_above_30_ohm"), None);
+        assert_eq!(found(&d, "earth_above_100_ohm"), None);
+        d.supply.earth_ohm_x10 = Some(305);
+        assert_eq!(
+            found(&d, "earth_above_30_ohm"),
+            Some((Severity::Warning, 305))
+        );
+        assert_eq!(found(&d, "earth_above_100_ohm"), None);
+        d.supply.earth_ohm_x10 = Some(1005);
+        assert_eq!(found(&d, "earth_above_30_ohm"), None);
+        assert_eq!(
+            found(&d, "earth_above_100_ohm"),
+            Some((Severity::Error, 1005))
+        );
+    }
+
+    #[test]
+    fn charger_warns_when_30ma_protection_is_not_type_b() {
+        let mut d = doc(&[&[("charger", 1)]]);
+        assert_eq!(
+            found(&d, "charger_differential_type"),
+            Some((Severity::Warning, 0))
+        );
+        d.differentials[1].kind = DifferentialType::B;
+        assert_eq!(found(&d, "charger_differential_type"), None);
+    }
+
+    #[test]
+    fn pv_reinjection_warns_when_downstream_differential_rating_is_below_meter_plus_source() {
+        let mut d = Document::new();
+        d.supply.meter_a = Some(40);
+        let head = d.differentials[0].id;
+        let mut c = Circuit::new(10, head);
+        c.breaker_a = 16;
+        c.push_alone(Point::new(11, "inverter"));
+        d.circuits.push(c);
+        // Child differential is 40 A < 40 + 16 = 56 A
+        assert_eq!(
+            found(&d, "pv_reinjection_rating"),
+            Some((Severity::Warning, 56))
+        );
+        d.differentials[1].rating_a = 63;
+        assert_eq!(found(&d, "pv_reinjection_rating"), None);
+    }
+
+    #[test]
+    fn h07v_wires_without_conduit_warn() {
+        let mut d = doc(&[&[("light", 1)]]);
+        d.circuits[0].cable = String::from("H07V-U");
+        d.circuits[0].in_conduit = false;
+        assert_eq!(
+            found(&d, "wires_need_conduit"),
+            Some((Severity::Warning, 0))
+        );
+        d.circuits[0].in_conduit = true;
+        assert_eq!(found(&d, "wires_need_conduit"), None);
     }
 }

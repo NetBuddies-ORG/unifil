@@ -51,94 +51,144 @@
     {/each}
   </div>
 
+  <!-- Une rubrique par ligne : son titre et son explication à gauche, ses réglages à droite ; un filet entre les
+       rubriques, le tout sur une feuille blanche comme la liste des projets (docs/adr/0005-accueil.md, « Réglages »). Quand la page manque de place, les deux colonnes s'empilent. -->
   {#if tab === 'profile'}
-    <section>
-      <p class="sub">{t('settings.profileSub')}</p>
-      <form onsubmit={save} oninput={() => (saved = false)}>
-        <label>{t('meta.responsible')}<input bind:value={profile.responsible} maxlength="120" /></label>
-        <label>{t('meta.quality')}<input bind:value={profile.quality} maxlength="120" /></label>
-        <label>{t('meta.vat')}<input bind:value={profile.vat} maxlength="120" /></label>
-        <fieldset class="address">
-          <legend>{t('meta.myAddress')}</legend>
+    <form class="sheet" onsubmit={save} oninput={() => (saved = false)}>
+      <section>
+        <div class="head">
+          <h2>{t('settings.identity')}</h2>
+          <p class="sub">{t('settings.profileSub')}</p>
+        </div>
+        <div class="fields">
+          <label class="full">{t('meta.responsible')}<input bind:value={profile.responsible} maxlength="120" /></label>
+          <label class="half">{t('meta.quality')}<input bind:value={profile.quality} maxlength="120" /></label>
+          <label class="half">{t('meta.vat')}<input bind:value={profile.vat} maxlength="120" /></label>
+        </div>
+      </section>
+      <section>
+        <div class="head">
+          <h2>{t('meta.myAddress')}</h2>
+          <p class="sub">{t('settings.addressSub')}</p>
+        </div>
+        <div class="fields">
           <label class="wide">{t('meta.street')}<input bind:value={profile.street} maxlength="120" autocomplete="off" /></label>
           <label>{t('meta.house')}<input bind:value={profile.house} maxlength="120" autocomplete="off" /></label>
           <label>{t('meta.postcode')}<input bind:value={profile.postcode} maxlength="120" autocomplete="off" /></label>
           <label class="wide">{t('meta.city')}<input bind:value={profile.city} maxlength="120" autocomplete="off" /></label>
           <label>{t('meta.country')}<input bind:value={profile.country} maxlength="120" autocomplete="off" /></label>
-        </fieldset>
-        <div class="actions">
-          <button class="primary" type="submit">{t('settings.saveProfile')}</button>
-          {#if saved}<span class="ok" role="status">✓ {t('settings.saved')}</span>{/if}
-          {#if error}<span class="err" role="alert">{error}</span>{/if}
         </div>
-      </form>
-    </section>
+      </section>
+      <div class="actions">
+        <button class="primary" type="submit">{t('settings.saveProfile')}</button>
+        {#if saved}<span class="ok" role="status"><span class="dot" aria-hidden="true"></span>{t('settings.saved')}</span>{/if}
+        {#if error}<span class="err" role="alert">{error}</span>{/if}
+      </div>
+    </form>
   {:else if tab === 'display'}
-    <!-- Deux réglages de l'appareil qui s'appliquent tout de suite, séparés par un filet ; aucun n'est une modification du projet. -->
+    <!-- Deux réglages de l'appareil qui s'appliquent tout de suite ; aucun n'est une modification du projet. -->
+    <div class="sheet">
     <section>
-      <h2>{t('settings.language')}</h2>
-      <p class="sub">{t('settings.languageSub')}</p>
-      <div class="seg" role="radiogroup" aria-label={t('settings.language')}>
-        {#each LANGS as code}
-          <button role="radio" lang={code} aria-checked={locale.code === code} class:on={locale.code === code} onclick={() => setLanguage(code)}>{t(code === 'fr' ? 'settings.languageFr' : 'settings.languageNl')}</button>
-        {/each}
+      <div class="head">
+        <h2>{t('settings.language')}</h2>
+        <p class="sub">{t('settings.languageSub')}</p>
       </div>
-      {#if locale.code === 'nl'}<p class="note">{t('settings.languageTest')}</p>{/if}
-    </section>
-    <section>
-      <h2>{t('settings.textSize')}</h2>
-      <p class="sub">{t('settings.textSizeSub')}</p>
-      <div class="seg" role="radiogroup" aria-label={t('settings.textSize')}>
-        {#each TEXT_SIZES as v}
-          <button role="radio" aria-checked={size === v} class:on={size === v} onclick={() => resize(v)}>{v} %</button>
-        {/each}
+      <div class="control">
+        <div class="seg" role="radiogroup" aria-label={t('settings.language')}>
+          {#each LANGS as code}
+            <button role="radio" lang={code} aria-checked={locale.code === code} class:on={locale.code === code} onclick={() => setLanguage(code)}>{t(code === 'fr' ? 'settings.languageFr' : 'settings.languageNl')}</button>
+          {/each}
+        </div>
+        {#if locale.code === 'nl'}<p class="note">{t('settings.languageTest')}</p>{/if}
       </div>
     </section>
+    <section>
+      <div class="head">
+        <h2>{t('settings.textSize')}</h2>
+        <p class="sub">{t('settings.textSizeSub')}</p>
+      </div>
+      <div class="control">
+        <div class="seg" role="radiogroup" aria-label={t('settings.textSize')}>
+          {#each TEXT_SIZES as v}
+            <button role="radio" aria-checked={size === v} class:on={size === v} onclick={() => resize(v)}>{v} %</button>
+          {/each}
+        </div>
+      </div>
+    </section>
+    </div>
   {:else if tab === 'about'}
-    <section>
-      <p>Unifil · {t('home.version', { v: __APP_VERSION__ })} · {t('target.' + bridge.target)}</p>
-      {#if BETA}<p>{t('about.beta')}</p>{/if}
-      <!-- Le site s'ouvre dans le navigateur du système ; l'application n'envoie aucune requête. -->
-      <p>{t('about.author', { name: AUTHOR })} <button type="button" class="link" onclick={() => bridge.openAuthorSite()}>{AUTHOR_SITE_LABEL}</button></p>
-      <p class="sub">{t('rgie.book', { book: reference(view.reference.book), version: view.reference.version, date: view.reference.date.split('-').reverse().join('/') })}</p>
-    </section>
+    <dl class="sheet facts">
+      <div>
+        <dt>{t('settings.version')}</dt>
+        <dd>Unifil {__APP_VERSION__}{#if BETA}<span class="muted"> · {t('about.beta')}</span>{/if}</dd>
+      </div>
+      <div>
+        <dt>{t('settings.edition')}</dt>
+        <dd>{t('target.' + bridge.target)}</dd>
+      </div>
+      <div>
+        <dt>{t('settings.author')}</dt>
+        <!-- Le site s'ouvre dans le navigateur du système ; l'application n'envoie aucune requête. -->
+        <dd>{AUTHOR} <span class="muted">·</span> <button type="button" class="link" onclick={() => bridge.openAuthorSite()}>{AUTHOR_SITE_LABEL}</button></dd>
+      </div>
+      <div>
+        <dt>{t('settings.rules')}</dt>
+        <dd>{t('rgie.book', { book: reference(view.reference.book), version: view.reference.version, date: view.reference.date.split('-').reverse().join('/') })}</dd>
+      </div>
+    </dl>
   {/if}
 </div>
 
 <style>
-  .page { max-width: 960px; padding: 0 32px 40px; }
-  /* Mêmes onglets qu'Apprendre et RGIE. */
-  /* Onglets en bascule (docs/adr/0023-le-fil.md) : l'onglet ouvert est une pastille blanche posée sur le gris. */
-  .tabs { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 3px; border-radius: var(--radius); background: rgba(12, 13, 16, .055); }
-  .tabs button { min-height: 34px !important; padding: 0 14px !important; border: 0 !important; border-radius: 8px !important; background: transparent; color: var(--muted); font-size: 14px !important; font-weight: 540; }
-  .tabs button:hover { background: transparent; color: var(--text); }
-  .tabs button.on { background: #fff !important; color: var(--text) !important; font-weight: 620; box-shadow: 0 0 0 1px var(--line), 0 2px 6px -2px rgba(12, 13, 16, .25); }
-  .tabs button { min-height: 42px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; color: var(--muted); font-size: 15px; padding: 0 14px; margin-bottom: -1px; }
-  .tabs button.on { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
-  /* Pas de carte : des rubriques séparées par un filet, sur une colonne lisible (docs/adr/0005-accueil.md). */
-  section { max-width: 720px; padding: 20px 0; }
+  .page { max-width: 1000px; padding: 0 32px 48px; container-type: inline-size; }
+  /* Onglets en bascule (docs/adr/0023-le-fil.md) : l'onglet ouvert est une pastille blanche posée sur le gris. Les
+     choix de langue et de taille reprennent le même style, seul de l'application (`.seg`). */
+  .tabs, .seg { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 3px; border-radius: var(--radius); background: rgba(12, 13, 16, .055); }
+  .tabs { margin-bottom: 8px; }
+  .tabs button, .seg button { min-height: 34px; padding: 0 14px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font-size: 14px; font-weight: 540; }
+  .tabs button:hover, .seg button:hover { background: transparent; color: var(--text); }
+  .tabs button.on, .seg button.on { background: #fff; color: var(--text); font-weight: 620; box-shadow: 0 0 0 1px var(--line), 0 2px 6px -2px rgba(12, 13, 16, .25); }
+  .seg button { min-width: 64px; white-space: nowrap; }
+
+  /* La feuille : le même panneau blanc que la liste des projets, bordé d'un filet, sans ombre. */
+  .sheet { display: block; margin: 16px 0 0; padding: 0 28px; border-radius: var(--radius-lg); background: var(--panel); box-shadow: 0 0 0 1px var(--line); }
+  section { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 16px 48px; padding: 28px 0; }
   section + section { border-top: 1px solid var(--line); }
-  h2 { font-size: 15px; font-weight: 600; margin: 0; }
-  .sub { color: var(--muted); margin: 4px 0 12px; }
-  section > p { margin: 0; }
-  section > p.sub { margin: 4px 0 12px; }
-  .note { color: var(--muted); font-size: 13px; margin: 12px 0 0 !important; }
-  form { display: grid; gap: 12px; }
-  label { display: grid; gap: 4px; color: var(--muted); font-size: 15px; }
-  label input { color: var(--text); }
-  .address { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px 16px; min-width: 0; margin: 4px 0 0; padding: 0; border: 0; }
-  .address legend { padding: 0 0 8px; font-size: 15px; font-weight: 500; color: var(--text); }
-  .address .wide { grid-column: span 2; }
-  .address label { min-width: 0; }
-  .address input { width: 100%; }
-  @media (max-width: 520px) { .address { grid-template-columns: 1fr; } .address .wide { grid-column: auto; } }
-  .link { min-height: 0; padding: 0; border: 0; background: none; color: var(--accent); font-weight: 500; }
-  .link:hover { text-decoration: underline; }
-  .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 4px; }
-  .ok { color: var(--ok); font-weight: 600; }
-  .err { color: var(--err); font-weight: 600; }
-  .seg { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
-  .seg button { border: 0; border-radius: 0; min-width: 76px; background: var(--panel); }
-  .seg button + button { border-left: 1px solid var(--line); }
-  .seg button.on { background: var(--accent); color: #fff; font-weight: 600; }
+  h2 { margin: 0; font-size: 15px; font-weight: 620; letter-spacing: -0.012em; }
+  .sub { margin: 4px 0 0; color: var(--muted); font-size: 13.5px; line-height: 1.5; }
+  .control { display: grid; align-content: start; justify-items: start; gap: 12px; }
+  .note { max-width: 440px; margin: 0; color: var(--muted); font-size: 13px; }
+
+  form { display: block; }
+  .fields { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 16px; max-width: 560px; }
+  .fields label { grid-column: span 2; display: grid; gap: 6px; min-width: 0; color: var(--text-2); font-size: 13px; font-weight: 540; }
+  .fields .wide { grid-column: span 4; }
+  .fields .half { grid-column: span 3; }
+  .fields .full { grid-column: 1 / -1; }
+  .fields input { width: 100%; color: var(--text); font-size: 15px; font-weight: 400; }
+  /* L'action se pose sous les champs, alignée sur leur colonne. */
+  .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; padding: 20px 0 24px 288px; border-top: 1px solid var(--line); }
+  .ok { display: inline-flex; align-items: center; gap: 8px; color: var(--ok); font-size: 14px; font-weight: 560; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+  .err { color: var(--err); font-size: 14px; font-weight: 560; }
+
+  /* À propos : une liste de faits, une ligne par fait. */
+  .facts { padding-top: 4px; padding-bottom: 4px; }
+  .facts > div { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 4px 48px; padding: 14px 0; }
+  .facts > div + div { border-top: 1px solid var(--line); }
+  dt { color: var(--muted); font-size: 14px; }
+  dd { margin: 0; font-size: 15px; }
+  .muted { color: var(--muted); }
+  .link { min-height: 0; padding: 0; border: 0; background: none; color: var(--accent); font-weight: 500; text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px; }
+  .link:hover { background: none; text-decoration-color: currentColor; }
+
+  /* Selon la place de la page, pas de l'écran : le texte agrandi (jusqu'à 150 %) la réduit autant qu'une fenêtre étroite. */
+  @container (max-width: 700px) {
+    section, .facts > div { grid-template-columns: 1fr; }
+    .actions { padding-left: 0; }
+    .sheet { padding: 0 20px; }
+  }
+  @container (max-width: 480px) {
+    .fields label, .fields .wide, .fields .half { grid-column: 1 / -1; }
+  }
 </style>

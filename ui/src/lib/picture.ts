@@ -60,3 +60,62 @@ export async function shrink(file: File, maxSide = MAX_SIDE): Promise<string> {
   const url = canvas.toDataURL('image/jpeg', 0.85);
   return url.slice(url.indexOf(',') + 1);
 }
+
+/** Indique si le fichier choisi est un PDF d'architecte à convertir en fond de plan. */
+export function isPdf(file: File): boolean {
+  return file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+}
+
+export interface PdfDocument {
+  pages: number;
+  render: (pageNumber: number, maxSide?: number) => Promise<string>;
+  close: () => void;
+}
+
+let pdfWorkerReady = false;
+
+/** Charge un PDF localement (hors-ligne) via `pdfjs-dist` pour rendre une de ses pages en JPEG. */
+export async function openPdf(file: File): Promise<PdfDocument> {
+  if (!isPdf(file)) throw new FileError('picture_not_supported');
+  if (file.size > MAX_SOURCE_BYTES) throw new FileError('picture_too_large');
+  const [pdfjs, workerMod] = await Promise.all([
+    import('pdfjs-dist'),
+    import('pdfjs-dist/build/pdf.worker.min.mjs?url'),
+  ]);
+  if (!pdfWorkerReady) {
+    pdfjs.GlobalWorkerOptions.workerSrc = workerMod.default;
+    pdfWorkerReady = true;
+  }
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const task = pdfjs.getDocument({ data: bytes, useSystemFonts: true });
+  let doc: import('pdfjs-dist').PDFDocumentProxy;
+  try {
+    doc = await task.promise;
+  } catch {
+    throw new FileError('picture_not_supported');
+  }
+  return {
+    pages: doc.numPages,
+    async render(pageNumber: number, maxSide = MAX_SIDE): Promise<string> {
+      const p = Math.min(Math.max(1, pageNumber), doc.numPages);
+      const page = await doc.getPage(p);
+      const base = page.getViewport({ scale: 1 });
+      const scale = Math.min(3, maxSide / Math.max(base.width, base.height));
+      const viewport = page.getViewport({ scale });
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(viewport.width));
+      canvas.height = Math.max(1, Math.round(viewport.height));
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new FileError('picture_not_supported');
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      await page.render({ canvas, canvasContext: ctx, viewport }).promise;
+      page.cleanup();
+      const url = canvas.toDataURL('image/jpeg', 0.85);
+      return url.slice(url.indexOf(',') + 1);
+    },
+    close() {
+      void task.destroy();
+    },
+  };
+}

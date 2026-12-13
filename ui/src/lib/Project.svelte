@@ -1,9 +1,11 @@
 <script lang="ts">
   // Étape « Projet » : les mentions du cadre imprimé en bas de chaque feuille (RGIE 3.1.2.1 a).
   import { t } from './i18n';
+  import { FileError } from './bridge';
+  import { shrink } from './picture';
   import type { Command, Meta } from './types';
 
-  let { meta, address, run, onnext, target, fileName, message, demo = false, onsavecopy, onsavetemplate }: {
+  let { meta, address, run, onnext, target, fileName, message, demo = false, onsavecopy, onsavetemplate, onlogo, picture }: {
     meta: Meta;
     /** L'adresse sur une ligne, composée par le cœur (`View.address`). */
     address: string;
@@ -17,6 +19,9 @@
     onsavecopy: () => void;
     /** Garde l'installation comme modèle personnel ; `text` : le refus traduit, vide si tout va bien. */
     onsavetemplate: (name: string) => Promise<{ ok: boolean; text: string }>;
+    /** Définit ou retire le logo d'entreprise du cartouche (JPEG base64, ou `null` pour retirer). */
+    onlogo: (data: string | null) => Promise<void>;
+    picture: (key: string) => Promise<string>;
   } = $props();
 
   // Nom proposé : celui du fichier, sinon l'adresse, sinon « Mon modèle ». L'utilisateur le change avant d'enregistrer.
@@ -36,7 +41,33 @@
     templateError = result.ok ? '' : result.text;
   }
 
-  type Field = Exclude<keyof Meta, 'a3' | 'milliamps'>;
+  type Field = Exclude<keyof Meta, 'a3' | 'milliamps' | 'logo' | 'dossier_boards' | 'dossier_labels'>;
+  let logoUrl = $state('');
+  let logoError = $state('');
+  let logoBusy = $state(false);
+  let logoInput = $state<HTMLInputElement>();
+  $effect(() => {
+    const key = meta.logo?.picture ?? '';
+    if (!key) { logoUrl = ''; return; }
+    let live = true;
+    picture(key).then((url) => { if (live) logoUrl = url; });
+    return () => { live = false; };
+  });
+  async function pickLogo(e: Event) {
+    const input = e.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    logoError = ''; logoBusy = true;
+    try {
+      const data = await shrink(file, 600);
+      await onlogo(data);
+    } catch (err) {
+      logoError = t('error.' + (err instanceof FileError ? err.code : 'picture_not_supported'));
+    } finally {
+      logoBusy = false;
+    }
+  }
   // Les cases du client restent repliées tant qu'il habite à l'adresse de l'installation : vides = même adresse.
   const CLIENT = ['client_street', 'client_house', 'client_postcode', 'client_city', 'client_country'] as const;
   const clientFilled = $derived(CLIENT.some((f) => meta[f] !== ''));
@@ -87,6 +118,17 @@
       {@render field('vat')}
     </div>
     {@render addressFields('responsible_', 'meta.responsibleAddress')}
+    <div class="logo-row">
+      <span class="logo-lbl">{t('meta.logo')}</span>
+      <div class="logo-acts">
+        {#if logoUrl}<img class="logo-prev" src={logoUrl} alt="" />{/if}
+        <input class="hidden-file" type="file" accept="image/jpeg,image/png" bind:this={logoInput} onchange={pickLogo} />
+        <button type="button" disabled={logoBusy} onclick={() => logoInput?.click()}>{t('meta.logoChoose')}</button>
+        {#if meta.logo}<button type="button" disabled={logoBusy} onclick={() => onlogo(null)}>{t('meta.logoRemove')}</button>{/if}
+      </div>
+      <p class="where">{t('meta.logoHint')}</p>
+      {#if logoError}<p class="msg" role="alert">{logoError}</p>{/if}
+    </div>
 
     <h2>{t('project.document')}</h2>
     <div class="grid">
@@ -156,4 +198,10 @@
   .done { margin: 12px 0 0; color: var(--text-2); }
   .done::before { content: ''; display: inline-block; width: 6px; height: 6px; margin-right: 8px; border-radius: 50%; background: var(--ok); vertical-align: middle; }
   .msg { margin: 12px 0 0; padding: 10px 12px; border-radius: var(--radius); background: var(--err-bg); color: var(--err); }
+  .logo-row { margin: 16px 0 0; }
+  .logo-lbl { display: block; margin-bottom: 8px; font-size: 13px; font-weight: 500; color: var(--muted); }
+  .logo-acts { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .logo-acts button { min-height: 32px; padding: 0 12px; font-size: 13px; }
+  .logo-prev { max-height: 44px; max-width: 120px; border: 1px solid var(--line); border-radius: 6px; padding: 2px; background: #fff; }
+  .hidden-file { position: absolute; width: 0; height: 0; opacity: 0; pointer-events: none; }
 </style>

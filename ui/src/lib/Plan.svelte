@@ -7,32 +7,72 @@
   import { drawings } from './symbols.svelte';
   import { planListOpen, recentKinds, setPlanListOpen } from './prefs';
   import { FileError } from './bridge';
-  import { shrink } from './picture';
+  import { isPdf, openPdf, shrink, type PdfDocument } from './picture';
   import { placedIs, placedKey, placedTarget } from './cross';
-  import type { Command, WallKind, FurnitureChoice, Mount, OpeningKind, Placed, PlanOpening, StairShape, Stroke, Target, ToPlace, View } from './types';
+  import {
+    angleFromCenter,
+    clampOverlay,
+    clampPlan,
+    clampPlanCamera,
+    controlArcPath,
+    DEFAULT_ZONE_CM,
+    DRAG_THRESHOLD_PX,
+    estimatePrintScale,
+    FURNITURE_CM,
+    gridPlan,
+    IMAGE_CM,
+    localToWorld,
+    nearestWall,
+    openingPreviewLines,
+    PLAN_MAX,
+    PLAN_MIN_WALL,
+    planMinZoom,
+    planZoomSpeed,
+    quarterStairHandles,
+    rectCorners,
+    resizeOpeningEnd,
+    resizeQuarterStair,
+    resizeRectCorner,
+    resizeSpiralStair,
+    rotateHandlePos,
+    snapWall,
+    stairPreview,
+    STAIR_FLIGHT_CM,
+    STAIR_WIDTH_CM,
+    straightStairPreview,
+    wallEndAtLength,
+    ZONE_CM,
+    type OpeningSlot,
+    type PlanCamera,
+    type Point2D,
+    type WallSegment,
+    type WallSnap,
+  } from './plan-snap';
+  import PlanMinimap from './PlanMinimap.svelte';
+  import { MAX_NOTE_CHARS } from './types';
+  import type { Branch, Circuit, Command, FurnitureChoice, Kind, Mount, OpeningKind, Placed, PlanOpening, Point, Row, SocketOption, StairShape, Stroke, SymbolSize, Target, ToPlace, View, WallKind } from './types';
 
   // `floorId` : le niveau affiché, lié à `App.svelte`, qui l'annonce au cœur avec l'écran (docs/adr/0015-vue-par-ecran.md).
   // `background` : met une image sous un niveau (requête `background`) ; `picture` : l'adresse `data:` d'une image gardée.
   // Sélection croisée : `selected` est l'élément choisi des deux étapes, tenu par `App.svelte` ; `onselect` le change,
   // `onshow` ouvre le schéma sur lui. `arrive` : ce qu'on prend dans « À placer » en arrivant (`onplaced` une fois pris).
   // `onadded` : un point vient d'être ajouté depuis le plan (« utilisés récemment », partagé avec l'étape Installation).
-  // `image` : pose une image imprimée sur le plan (requête `image`, format 20).
-  let { view, run, message, floorId = $bindable(null), background, image, picture, selected, onselect, onshow, arrive, onplaced, onadded }: {
-    view: View; run: (command: Command) => Promise<boolean>; message: string; floorId?: number | null;
+  // `image` : pose une image imprimée sur le plan (requête `image`, format 20). `onundo` : annuler depuis le toast.
+  let { view, run, message, onundo, floorId = $bindable(null), background, image, picture, selected, onselect, onshow, arrive, onplaced, onadded }: {
+    view: View; run: (command: Command) => Promise<boolean>; message: string; onundo?: () => Promise<boolean>; floorId?: number | null;
     background: (floor: number, data: string) => Promise<boolean>; image: (floor: number, data: string, x: number, y: number) => Promise<boolean>;
     picture: (key: string) => Promise<string>;
     selected: Target | null; onselect: (target: Target | null) => void; onshow: (target: Target) => void;
     arrive: Placed | null; onplaced: () => void; onadded: (kind: string) => void;
   } = $props();
 
-  /** Limites du cœur (`PLAN_MAX_CM`, `MIN_WALL_CM`) et pas de l'aimantation, en centimètres. */
-  const MAX = 10_000, MIN_WALL = 10, GRID = 10;
-  type P = { x: number; y: number };
-  type Tool = 'select' | 'wall' | 'partition' | OpeningKind | 'stair' | 'room' | 'furniture' | 'point' | 'calibrate' | 'adjust';
+  type P = Point2D;
+  type Tool = 'select' | 'wall' | 'partition' | OpeningKind | 'stair' | 'room' | 'furniture' | 'zone' | 'point' | 'calibrate' | 'adjust';
+  type Family = 'place' | 'add' | 'build' | 'furnish';
+  type SelKind = 'item' | 'wall' | 'room' | 'opening' | 'stair' | 'furniture' | 'image' | 'zone';
+  type Sel = { t: SelKind; id: number };
   /** Où un symbole se pose : son centre et son angle (degrés, sens horaire). */
   type Spot = P & { angle: number };
-  /** Un emplacement d'ouverture sur un mur, pour l'aperçu : le cœur le recalcule à la commande. */
-  type Slot = { wall: number; at: number; x1: number; y1: number; x2: number; y2: number };
   /** Largeur d'une nouvelle ouverture, pour l'aperçu seulement (`plan::default_width` décide). */
   const WIDTHS: Record<OpeningKind, number> = { door: 80, window: 120, garage: 240 };
   const isOpening = (name: Tool): name is OpeningKind => name in WIDTHS;
@@ -41,6 +81,35 @@
   const isWall = (name: Tool) => name in WALL_TOOLS;
   /** Épaisseur dessinée de chaque type, pour l'aperçu du mur en cours seulement. */
   const THICKNESS: Record<WallKind, number> = { exterior: 30, partition: 10 };
+  const ROOM_PRESETS = ['kitchen', 'living', 'bedroom', 'bathroom', 'hall', 'wc', 'garage', 'cellar'] as const;
+  const RAIL_FAMILIES: Family[] = ['place', 'add', 'build', 'furnish'];
+  /** Largeur de la fiche flottante à droite, avec son écart (`var(--gap)`). */
+  const CARD_W = 320;
+  const NOTICE_MS = 8000;
+
+  // Toast « Annuler » après un retrait ou une suppression (principe 4 de docs/04-ux.md).
+  let notice = $state<{ text: string; undo: boolean; n: number } | null>(null);
+  let noticeTimer: ReturnType<typeof setTimeout> | undefined;
+  function clearNotice() {
+    clearTimeout(noticeTimer);
+    notice = null;
+  }
+  /** Vrai entre une commande envoyée depuis le plan et la scène qui en résulte (annonce d'échelle). */
+  let edited = false;
+  function say(text: string, undo = true) {
+    clearTimeout(noticeTimer);
+    notice = { text, undo, n: (notice?.n ?? 0) + 1 };
+    noticeTimer = setTimeout(() => (notice = null), NOTICE_MS);
+  }
+  async function exec(command: Command): Promise<boolean> {
+    clearNotice();
+    edited = true;
+    return run(command);
+  }
+  async function undoNotice() {
+    clearNotice();
+    await onundo?.();
+  }
 
   // Le niveau affiché est un état de l'écran, pas du document : en changer n'est pas une commande. La liste va
   // du bas de la maison vers le haut, dans l'ordre des feuilles du dossier (docs/adr/0014-niveaux-du-plan.md).
@@ -56,6 +125,12 @@
   const PRESETS = ['cellar', 'ground', 'upstairs', 'attic', 'garage'];
   /** Ajout, renommage ou suppression en cours, dans la barre des niveaux : jamais de fenêtre par-dessus. */
   let panel = $state<{ t: 'add'; name: string; copy: boolean } | { t: 'rename'; name: string } | { t: 'remove' } | null>(null);
+  /** Menus déroulants de la barre du haut (`bg` : fond de plan, `floor` : actions du niveau) et bulle d'aide `?`. */
+  let barMenu = $state<'bg' | 'floor' | null>(null);
+  let helpOpen = $state(false);
+  /** Menu contextuel (clic droit sur un élément du plan). Jamais nécessaire : tout est dans la fiche. */
+  let ctx = $state<{ sel: Sel; x: number; y: number } | null>(null);
+
   /** Un nom qu'aucun niveau ne porte : « Étage », puis « Étage 2 ». */
   function unique(base: string) {
     const taken = new Set(floors.map((f) => floorName(f).toLocaleLowerCase()));
@@ -66,15 +141,18 @@
   function show(id: number) {
     if (id === floorId) return;
     floorId = id;
-    panel = null; sel = null; wallFrom = null; naming = null; hover = null; ghost = null; aim = null;
+    panel = null; barMenu = null; ctx = null; helpOpen = false;
+    sel = null; wallFrom = null; wallTyped = ''; naming = null; hover = null; wallSnap = null; ghost = null; aim = null; hoveredItem = null;
+    bgAnglePreview = null;
     if (tool === 'calibrate' || tool === 'adjust') choose('select');
+    cancelCamAnim();
     cam = null;
   }
   async function addFloor(e: SubmitEvent) {
     e.preventDefault();
     if (panel?.t !== 'add' || !panel.name.trim() || !floor) return;
     const before = new Set(floors.map((f) => f.id));
-    if (!(await run({ type: 'add_floor', name: panel.name, after: floor.id, walls_from: panel.copy ? floor.id : null }))) return;
+    if (!(await exec({ type: 'add_floor', name: panel.name, after: floor.id, walls_from: panel.copy ? floor.id : null }))) return;
     const added = view.document.floors.find((f) => !before.has(f.id));
     panel = null;
     if (added) show(added.id);
@@ -82,28 +160,79 @@
   async function renameFloor(e: SubmitEvent) {
     e.preventDefault();
     if (panel?.t !== 'rename' || !panel.name.trim() || !floor) return;
-    if (await run({ type: 'rename_floor', floor: floor.id, name: panel.name })) panel = null;
+    if (await exec({ type: 'rename_floor', floor: floor.id, name: panel.name })) panel = null;
   }
-  async function removeFloor() {
-    if (!floor || floors.length < 2) return;
+  async function moveFloor(id: number, up: boolean) {
+    barMenu = null;
+    await exec({ type: 'move_floor', floor: id, up });
+  }
+  async function removeFloor(targetFloor = floor) {
+    if (!targetFloor || floors.length < 2) return;
+    barMenu = null;
     // Un niveau vide part sans question ; sinon la barre dit d'abord ce qui part.
-    if (panel?.t !== 'remove' && (floor.walls.length || floor.placements.length)) { panel = { t: 'remove' }; return; }
-    const next = floors[floorIndex + 1] ?? floors[floorIndex - 1];
-    if (await run({ type: 'remove_floor', floor: floor.id })) { floorId = null; show(next.id); panel = null; }
+    if (panel?.t !== 'remove' && (targetFloor.walls.length || targetFloor.placements.length)) { panel = { t: 'remove' }; return; }
+    const idx = floors.findIndex((f) => f.id === targetFloor.id);
+    const next = floors[idx + 1] ?? floors[idx - 1];
+    const removedName = floorName(targetFloor);
+    if (await exec({ type: 'remove_floor', floor: targetFloor.id })) {
+      floorId = null;
+      if (next) show(next.id);
+      panel = null;
+      say(t('plan.notice.floorRemoved', { name: removedName }));
+    }
   }
   const draw = (name: string) => drawings.map[name] ?? drawings.map.appliance ?? '';
   const same = (a: Placed, b: Placed | null) => !!b && placedKey(a) === placedKey(b);
   const metres = (cm: number) => (cm / 100).toFixed(2).replace('.', ',');
+  const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
   let stage = $state<HTMLDivElement>();
   let w = $state(0), h = $state(0);
   /** Coin haut gauche de la vue, en centimètres, et pixels par centimètre. */
-  let cam = $state<{ x: number; y: number; k: number } | null>(null);
+  let cam = $state<PlanCamera | null>(null);
+  let camGoal: PlanCamera | null = null;
+  let camAnim = 0;
+  function cancelCamAnim() {
+    cancelAnimationFrame(camAnim);
+    camAnim = 0;
+    camGoal = null;
+  }
+  /** Toute l'étendue du modèle (100 m × 100 m) : la caméra s'y promène librement, comme sur une feuille sans bord. */
+  const PLAN_AREA = { x: 0, y: 0, w: PLAN_MAX, h: PLAN_MAX };
+  const currentMinZoom = () => (plan && w && h ? planMinZoom(plan.bounds, roomW(), h) : 0.04);
+  const boundedCam = (c: PlanCamera): PlanCamera => (w && h ? clampPlanCamera(c, PLAN_AREA, roomW(), h, 80, 0) : c);
+  function moveTo(next: PlanCamera, animate = true) {
+    cancelCamAnim();
+    const goal = boundedCam(next);
+    const reduced = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!animate || !cam || reduced) { cam = goal; return; }
+    const from = cam, t0 = performance.now(), duration = 200;
+    camGoal = goal;
+    const frame = (now: number) => {
+      const p = Math.min(1, (now - t0) / duration), e = 1 - (1 - p) ** 3;
+      cam = { x: from.x + (goal.x - from.x) * e, y: from.y + (goal.y - from.y) * e, k: from.k + (goal.k - from.k) * e };
+      if (p < 1) camAnim = requestAnimationFrame(frame); else { camAnim = 0; camGoal = null; }
+    };
+    camAnim = requestAnimationFrame(frame);
+  }
+
   let tool = $state<Tool>('select');
   /** L'élément de la liste que le prochain clic pose sur le plan. */
   let armed = $state<Placed | null>(null);
   /** Le meuble que l'outil « furniture » pose. */
   let furnitureKey = $state<string | null>(null);
+  /** Couleur choisie pour tracer une nouvelle zone de couleur (cliquer-glisser). */
+  let zoneColor = $state('yellow');
+  /** Surbrillance d'un circuit entier sur le plan (null : tout afficher normalement). */
+  let highlightCircuit = $state<number | null>(null);
+  /** Symbole survolé en mode sélection, pour montrer les arcs interrupteur ↔ lampe en direct. */
+  let hoveredItem = $state<number | null>(null);
+  /** Calque fantôme du niveau inférieur (ou adjacent) pour aligner murs et escaliers. */
+  let ghostFloorOn = $state(false);
+  /** Cadre discret de l'emprise imprimée A4/A3 sur le canevas. */
+  let showSheet = $state(true);
+  /** Cote en mètres tapée au clavier pendant le tracé d'un mur (optionnel). */
+  let wallTyped = $state('');
 
   // Ajouter un point depuis le plan : l'outil « point » pose à chaque clic un nouveau point du type `adding`, au bout
   // du circuit choisi (`add_point_on_plan`, une seule étape d'annulation). Une lampe arrive avec son interrupteur :
@@ -112,6 +241,8 @@
   /** Le circuit choisi dans la section ; celui d'un point choisi le remplace (voir l'effet plus bas). */
   let addCircuit = $state<number | null>(null);
   let addQuery = $state('');
+  let placeQuery = $state('');
+  let showPlaced = $state(false);
   let recent = $state(recentKinds());
   const ADD_CATEGORIES = ['sockets', 'lighting', 'switches', 'kitchen', 'heating', 'energy', 'signal', 'other'];
   /** Les circuits qui reçoivent des points, dans l'ordre de leurs lettres : jamais le départ d'un sous-tableau. */
@@ -124,9 +255,264 @@
   });
   const addTarget = $derived(pointCircuits.find((c) => c.id === addCircuit) ?? pointCircuits[0] ?? null);
   const circuitText = (c: { letter: string; name: string }) => (c.name.trim() ? t('plan.add.circuitOption', { letter: c.letter, name: c.name }) : t('plan.add.circuitUnnamed', { letter: c.letter }));
-  const addNorm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
-  const addHits = $derived(addQuery.trim() ? view.catalog.filter((k) => addNorm(t('kind.' + k.key)).includes(addNorm(addQuery.trim()))).map((k) => k.key) : []);
+  function circuitSummary(c: Circuit, row: Row | null): string {
+    if (row) return `${row.curve}${row.breaker_a} · ${row.cable}`;
+    const defaultCond = c.three_phase
+      ? (view.document.network === 'tri400_n' ? 5 : 4)
+      : 3;
+    const n = c.conductors ?? (c.protective ? defaultCond : Math.max(2, defaultCond - 1));
+    const sec = c.section_x10 % 10 === 0 ? String(c.section_x10 / 10) : (c.section_x10 / 10).toFixed(1).replace('.', ',');
+    return `${c.curve}${c.breaker_a} · ${c.cable.toUpperCase()} ${n}${c.protective ? 'G' : '×'}${sec}`;
+  }
+  const addHits = $derived(addQuery.trim() ? view.catalog.filter((k) => norm(t('kind.' + k.key)).includes(norm(addQuery.trim()))).map((k) => k.key) : []);
   const addRecent = $derived(recent.filter((key) => view.catalog.some((k) => k.key === key)));
+
+  // Index des circuits, dérivations, points, lignes de tableau et catalogue : sert au regroupement par circuit,
+  // à la surbrillance, à la fiche enrichie d'un symbole et aux arcs visuels interrupteur ↔ lampe.
+  const circuitLookup = $derived.by(() => {
+    type CircuitMeta = { id: number; letter: string; name: string; order: number };
+    const orderById = new Map<number, number>();
+    const letterOf = (id: number) => view.labels.circuits[String(id)] ?? '';
+    const ordered = [...view.document.circuits]
+      .map((c) => ({ id: c.id, letter: letterOf(c.id), name: c.name }))
+      .sort((a, b) => a.letter.length - b.letter.length || a.letter.localeCompare(b.letter));
+    ordered.forEach((c, i) => orderById.set(c.id, i));
+    const metaByCircuit = new Map<number, CircuitMeta>();
+    const byPoint = new Map<number, { circuit: Circuit; branch: Branch; point: Point; index: number; meta: CircuitMeta }>();
+    const byBranch = new Map<number, { circuit: Circuit; branch: Branch; meta: CircuitMeta }>();
+    for (const c of view.document.circuits) {
+      const meta: CircuitMeta = { id: c.id, letter: letterOf(c.id), name: c.name, order: orderById.get(c.id) ?? 9999 };
+      metaByCircuit.set(c.id, meta);
+      for (const b of c.branches) {
+        byBranch.set(b.id, { circuit: c, branch: b, meta });
+        b.items.forEach((p, index) => byPoint.set(p.id, { circuit: c, branch: b, point: p, index, meta }));
+      }
+    }
+    const rowByCircuit = new Map<number, Row>();
+    for (const r of view.rows) rowByCircuit.set(r.circuit, r);
+    const kindByKey = new Map<string, Kind>();
+    for (const k of view.catalog) kindByKey.set(k.key, k);
+    return { metaByCircuit, byPoint, byBranch, rowByCircuit, kindByKey };
+  });
+
+  function placedCircuitId(what: Placed): number | null {
+    if (what.t === 'board') return null;
+    if (what.t === 'button') return circuitLookup.byBranch.get(what.branch)?.meta.id ?? null;
+    return circuitLookup.byPoint.get(what.point)?.meta.id ?? null;
+  }
+
+  const activeHighlight = $derived(highlightCircuit !== null && circuitLookup.metaByCircuit.has(highlightCircuit) ? highlightCircuit : null);
+  const highlightedMeta = $derived(activeHighlight !== null ? circuitLookup.metaByCircuit.get(activeHighlight) ?? null : null);
+  const highlightedItemIds = $derived.by<Set<number> | null>(() => {
+    if (activeHighlight === null || !plan) return null;
+    const ids = new Set<number>();
+    for (const it of plan.items) {
+      if (placedCircuitId(it.what) === activeHighlight) ids.add(it.id);
+    }
+    return ids;
+  });
+  function toggleHighlight(circuitId: number) {
+    highlightCircuit = activeHighlight === circuitId ? null : circuitId;
+  }
+
+  // Filtre d'affichage par famille (13 décembre 2026, docs/04-ux.md « Écran Plan ») : un choix d'écran, jamais une
+  // commande ni une donnée du document ; il revient sur « Tout » à chaque ouverture de l'écran et ne touche pas le dossier.
+  type ShowFamily = 'lighting' | 'sockets' | 'appliances';
+  const SHOW_FAMILIES: ShowFamily[] = ['lighting', 'sockets', 'appliances'];
+  let family = $state<ShowFamily | null>(null);
+  /** La famille d'un symbole : celle du point, pour ses interrupteurs aussi (on lit l'éclairage avec ses commandes) ;
+   *  un bouton-poussoir commande l'éclairage ; un tableau n'en a pas et reste toujours net, comme repère. */
+  function familyOf(what: Placed): ShowFamily | null {
+    if (what.t === 'board') return null;
+    if (what.t === 'button') return 'lighting';
+    return familyOfKind(circuitLookup.byPoint.get(what.point)?.point.kind);
+  }
+  function familyOfKind(kind: string | null | undefined): ShowFamily | null {
+    if (!kind) return null;
+    const cat = circuitLookup.kindByKey.get(kind)?.category;
+    if (cat === 'lighting' || cat === 'switches') return 'lighting';
+    if (cat === 'sockets' || kind === 'tv_socket') return 'sockets';
+    return 'appliances';
+  }
+  /** Vrai quand le filtre pâlit ce symbole : il n'est alors plus pris à la souris. */
+  const filteredOut = (what: Placed) => { const f = family && familyOf(what); return !!f && f !== family; };
+
+  type ToPlaceGroup = { key: string; circuitId: number | null; title: string; remaining: number; entries: ToPlace[] };
+  /** « À placer » regroupé par circuit (tableaux en tête), avec recherche sans accents. */
+  const toPlaceGroups = $derived.by<ToPlaceGroup[]>(() => {
+    const entries = plan?.to_place ?? [];
+    if (!entries.length) return [];
+    const q = norm(placeQuery.trim());
+    const map = new Map<string, { order: number; circuitId: number | null; title: string; remaining: number; entries: ToPlace[] }>();
+    for (const entry of entries) {
+      let key = 'other', title = '', order = 9999, circuitId: number | null = null;
+      if (entry.what.t === 'board') {
+        key = 'boards'; title = t('plan.boardsGroup'); order = -1;
+      } else {
+        const meta = entry.what.t === 'button'
+          ? circuitLookup.byBranch.get(entry.what.branch)?.meta
+          : circuitLookup.byPoint.get(entry.what.point)?.meta;
+        if (meta) {
+          key = 'c:' + meta.id;
+          circuitId = meta.id;
+          title = circuitText(meta);
+          order = meta.order;
+        }
+      }
+      if (q) {
+        const hay = norm([entry.label, t(entry.name), entry.note, title].filter(Boolean).join(' '));
+        if (!hay.includes(q)) continue;
+      }
+      let g = map.get(key);
+      if (!g) { g = { order, circuitId, title, remaining: 0, entries: [] }; map.set(key, g); }
+      g.remaining += entry.remaining;
+      g.entries.push(entry);
+    }
+    return [...map.entries()]
+      .sort((a, b) => a[1].order - b[1].order)
+      .map(([key, g]) => ({ key, circuitId: g.circuitId, title: g.title, remaining: g.remaining, entries: g.entries }));
+  });
+
+  type PlacedRow = {
+    key: string;
+    floorId: number;
+    floorLabel: string;
+    here: boolean;
+    itemId: number | null;
+    circuitId: number | null;
+    what: Placed;
+    label: string;
+    name: string;
+    note: string;
+    drawing: string;
+    x: number;
+    y: number;
+  };
+  /** Symboles déjà posés (ce niveau d'abord, puis les autres niveaux) pour retrouver un point d'un clic. */
+  const placedRows = $derived.by<PlacedRow[]>(() => {
+    if (!plan || !floor) return [];
+    const q = norm(placeQuery.trim());
+    const rows: PlacedRow[] = [];
+    const currentFloorName = floorName(floor);
+    for (const item of plan.items) {
+      const cid = placedCircuitId(item.what);
+      const cTitle = cid !== null ? circuitText(circuitLookup.metaByCircuit.get(cid)!) : '';
+      if (q) {
+        const hay = norm([item.label, t(item.name), item.note, currentFloorName, cTitle].filter(Boolean).join(' '));
+        if (!hay.includes(q)) continue;
+      }
+      rows.push({
+        key: `here:${item.id}`,
+        floorId: floor.id,
+        floorLabel: currentFloorName,
+        here: true,
+        itemId: item.id,
+        circuitId: cid,
+        what: item.what,
+        label: item.label,
+        name: item.name,
+        note: item.note ?? '',
+        drawing: item.drawing,
+        x: item.x,
+        y: item.y,
+      });
+    }
+    for (const f of floors) {
+      if (f.id === floor.id) continue;
+      const fname = floorName(f);
+      for (const p of f.placements) {
+        let label = '', name = 'kind.appliance', note = '', drawing = 'appliance';
+        if (p.what.t === 'board') {
+          label = view.labels.boards[String(p.what.board)] ?? '';
+          name = 'plan.board';
+          drawing = 'board';
+        } else if (p.what.t === 'button') {
+          label = view.labels.branches[String(p.what.branch)] ?? '';
+          name = 'kind.control_pushbutton';
+          drawing = 'control_pushbutton';
+        } else if (p.what.t === 'intermediate') {
+          label = view.labels.points[String(p.what.point)] ?? '';
+          name = 'kind.control_intermediate';
+          drawing = 'control_intermediate';
+        } else {
+          const pt = circuitLookup.byPoint.get(p.what.point)?.point;
+          label = view.labels.points[String(p.what.point)] ?? '';
+          name = pt ? 'kind.' + pt.kind : 'kind.appliance';
+          note = pt?.note ?? '';
+          drawing = pt?.kind ?? 'appliance';
+        }
+        const cid = placedCircuitId(p.what);
+        const cTitle = cid !== null ? circuitText(circuitLookup.metaByCircuit.get(cid)!) : '';
+        if (q) {
+          const hay = norm([label, t(name), note, fname, cTitle].filter(Boolean).join(' '));
+          if (!hay.includes(q)) continue;
+        }
+        rows.push({
+          key: `other:${f.id}:${p.id}`,
+          floorId: f.id,
+          floorLabel: fname,
+          here: false,
+          itemId: null,
+          circuitId: cid,
+          what: p.what,
+          label,
+          name,
+          note,
+          drawing,
+          x: p.x,
+          y: p.y,
+        });
+      }
+    }
+    return rows;
+  });
+
+  type PlacedGroup = { key: string; circuitId: number | null; title: string; rows: PlacedRow[] };
+  /** « Déjà placés » regroupé par circuit, pour pouvoir surligner un circuit même une fois tout posé. */
+  const placedGroups = $derived.by<PlacedGroup[]>(() => {
+    if (!placedRows.length) return [];
+    const map = new Map<string, { order: number; circuitId: number | null; title: string; rows: PlacedRow[] }>();
+    for (const row of placedRows) {
+      let key = 'other', title = '', order = 9999;
+      if (row.what.t === 'board') {
+        key = 'boards'; title = t('plan.boardsGroup'); order = -1;
+      } else if (row.circuitId !== null) {
+        const meta = circuitLookup.metaByCircuit.get(row.circuitId);
+        if (meta) { key = 'c:' + meta.id; title = circuitText(meta); order = meta.order; }
+      }
+      let g = map.get(key);
+      if (!g) { g = { order, circuitId: row.circuitId, title, rows: [] }; map.set(key, g); }
+      g.rows.push(row);
+    }
+    return [...map.entries()]
+      .sort((a, b) => a[1].order - b[1].order)
+      .map(([key, g]) => ({ key, circuitId: g.circuitId, title: g.title, rows: g.rows }));
+  });
+
+  // Calque fantôme du niveau inférieur (ou du niveau au-dessus quand on est au rez-de-chaussée).
+  const refFloor = $derived(floors.length > 1 ? (floorIndex > 0 ? floors[floorIndex - 1] : floors[1]) : null);
+  const ghostFloor = $derived(ghostFloorOn && refFloor ? refFloor : null);
+  const ghostFloorDraw = $derived.by(() => {
+    if (!ghostFloor) return null;
+    const wallById = new Map(ghostFloor.walls.map((w) => [w.id, w]));
+    const openings: { x1: number; y1: number; x2: number; y2: number; thick: number; solid: Stroke[]; dashed: Stroke[] }[] = [];
+    for (const o of ghostFloor.openings) {
+      const w = wallById.get(o.wall);
+      if (!w) continue;
+      const dx = w.x2 - w.x1, dy = w.y2 - w.y1, len = Math.hypot(dx, dy);
+      if (len < 1) continue;
+      const ux = dx / len, uy = dy / len;
+      const slot: OpeningSlot = {
+        wall: w.id, at: o.at, width: o.width_cm, thick: THICKNESS[w.kind], ux, uy,
+        x1: w.x1 + ux * o.at, y1: w.y1 + uy * o.at,
+        x2: w.x1 + ux * (o.at + o.width_cm), y2: w.y1 + uy * (o.at + o.width_cm),
+      };
+      const lines = openingPreviewLines(slot, o.kind, o.flip);
+      openings.push({ x1: slot.x1, y1: slot.y1, x2: slot.x2, y2: slot.y2, thick: slot.thick, ...lines });
+    }
+    const stairs = ghostFloor.stairs.map((s) => stairPreview(s));
+    return { walls: ghostFloor.walls, openings, stairs };
+  });
 
   // Fond de plan (docs/adr/0018-fond-de-plan.md) : l'image, demandée une fois au cœur par sa clé ; masquée par niveau,
   // pour cette session seulement ; deux points et une longueur pour la mettre à l'échelle.
@@ -144,14 +530,14 @@
     }
   });
   let imageInput = $state<HTMLInputElement>();
-  /** Le centre de ce que l'écran montre, sur la grille : là où se pose une image ou une zone. */
-  const middle = (): P => (cam ? { x: grid(cam.x + w / cam.k / 2), y: grid(cam.y + h / cam.k / 2) } : { x: MAX / 2, y: MAX / 2 });
+  /** Le centre de ce que l'écran montre (hors fiche de droite), sur la grille : là où se pose une image ou une zone. */
+  const middle = (): P => (cam ? { x: gridPlan(cam.x + roomW() / cam.k / 2), y: gridPlan(cam.y + h / cam.k / 2) } : { x: PLAN_MAX / 2, y: PLAN_MAX / 2 });
   async function importImage(e: Event) {
     const input = e.currentTarget as HTMLInputElement;
     const file = input.files?.[0];
     input.value = '';
     if (!file || !plan) return;
-    localError = ''; reading = true;
+    localError = ''; reading = true; clearNotice();
     try {
       // Plus petite qu'un fond : elle est imprimée et voyage dans le PDF.
       const data = await shrink(file, 1600);
@@ -167,72 +553,159 @@
       reading = false;
     }
   }
-  async function addZone() {
-    if (!plan) return;
-    const c = middle();
-    if (await run({ type: 'add_zone', floor: plan.floor, x: c.x, y: c.y })) {
-      const added = current()?.zones.at(-1);
-      choose('select');
-      sel = added ? { t: 'zone', id: added.id } : null;
-    }
-  }
+  /** Couleur hex d'une clé de zone (`plan.zone_colors`). */
+  const zoneFill = (key: string) => plan?.zone_colors.find(([k]) => k === key)?.[1] ?? '#f2d35c';
   let hidden = $state<number[]>([]);
   const bgHidden = $derived(!!floor && hidden.includes(floor.id));
+  /** Visibilité locale du fond (session), pour s'adapter aux scans très pâles ou très chargés. */
+  let bgOpacity = $state(0.35);
+  /** Inclinaison affichée en direct pendant le glisser du curseur, validée au relâchement en une seule commande. */
+  let bgAnglePreview = $state<number | null>(null);
+  let bgDropping = $state(false);
   let gauge = $state<{ a: P; b: P | null; text: string } | null>(null);
   let fileInput = $state<HTMLInputElement>();
   let reading = $state(false);
   let localError = $state('');
-  async function importPicture(e: Event) {
-    const input = e.currentTarget as HTMLInputElement;
-    const file = input.files?.[0];
-    input.value = '';
-    if (!file || !plan) return;
-    localError = ''; reading = true;
+  let pdfPending = $state<{ doc: PdfDocument; page: number } | null>(null);
+  function cancelPdf() {
+    pdfPending?.doc.close();
+    pdfPending = null;
+  }
+  $effect(() => () => {
+    clearTimeout(noticeTimer);
+    cancelCamAnim();
+    pdfPending?.doc.close();
+  });
+
+  async function commitPdf(e: SubmitEvent) {
+    e.preventDefault();
+    if (!pdfPending || !plan) return;
+    const { doc, page } = pdfPending;
+    pdfPending = null;
+    localError = ''; reading = true; clearNotice();
     try {
+      const data = await doc.render(page);
+      if (await background(plan.floor, data)) { hidden = hidden.filter((id) => id !== plan?.floor); choose('calibrate'); }
+    } catch (err) {
+      localError = t('error.' + (err instanceof FileError ? err.code : 'picture_not_supported'));
+    } finally {
+      doc.close();
+      reading = false;
+    }
+  }
+  async function loadBackgroundFile(file: File) {
+    if (!plan) return;
+    cancelPdf();
+    barMenu = null;
+    localError = ''; reading = true; clearNotice();
+    try {
+      if (isPdf(file)) {
+        const doc = await openPdf(file);
+        if (doc.pages > 1) {
+          pdfPending = { doc, page: 1 };
+          return;
+        }
+        try {
+          const data = await doc.render(1);
+          if (await background(plan.floor, data)) { hidden = hidden.filter((id) => id !== plan?.floor); choose('calibrate'); }
+        } finally {
+          doc.close();
+        }
+        return;
+      }
       const data = await shrink(file);
       // Aussitôt posée, l'image se met à l'échelle : c'est ce qui la rend utile.
-      if (await background(plan.floor, data)) { hidden = hidden.filter((id) => id !== plan?.floor); chosen = 'background'; choose('calibrate'); }
+      if (await background(plan.floor, data)) { hidden = hidden.filter((id) => id !== plan?.floor); choose('calibrate'); }
     } catch (err) {
       localError = t('error.' + (err instanceof FileError ? err.code : 'picture_not_supported'));
     } finally {
       reading = false;
     }
   }
+  async function importPicture(e: Event) {
+    const input = e.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (file) await loadBackgroundFile(file);
+  }
+  const isBgMime = (type: string) => type === 'application/pdf' || type === 'image/jpeg' || type === 'image/png';
+  const isBgFile = (file: File) => isPdf(file) || file.type === 'image/jpeg' || file.type === 'image/png' || /\.(png|jpe?g|pdf)$/i.test(file.name);
+  function onWrapDragOver(e: DragEvent) {
+    const dt = e.dataTransfer;
+    if (!dt?.types.includes('Files')) return;
+    const items = [...(dt.items ?? [])];
+    // On n'intercepte que les images et PDF : un fichier .unifil continue jusqu'à App.svelte.
+    if (items.some((it) => it.kind === 'file' && isBgMime(it.type))) {
+      e.preventDefault();
+      e.stopPropagation();
+      bgDropping = true;
+    }
+  }
+  function onWrapDragLeave(e: DragEvent) {
+    if (!e.currentTarget || !(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node | null)) bgDropping = false;
+  }
+  async function onWrapDrop(e: DragEvent) {
+    bgDropping = false;
+    const files = [...(e.dataTransfer?.files ?? [])];
+    if (!files.length || files.some((f) => f.name.toLowerCase().endsWith('.unifil'))) return;
+    const file = files.find(isBgFile);
+    if (!file) return;
+    e.preventDefault();
+    e.stopPropagation();
+    await loadBackgroundFile(file);
+  }
+
   function toggleBackground() {
     if (!floor) return;
+    barMenu = null;
     const id = floor.id;
     hidden = hidden.includes(id) ? hidden.filter((x) => x !== id) : [...hidden, id];
     if (tool === 'calibrate' || tool === 'adjust') choose('select');
+  }
+  async function removeBackground() {
+    if (!plan) return;
+    barMenu = null;
+    choose('select');
+    if (await exec({ type: 'remove_background', floor: plan.floor })) say(t('plan.notice.bgRemoved'));
   }
   async function commitMeasure(e: SubmitEvent) {
     e.preventDefault();
     const m = gauge;
     const cm = m ? centimetres(m.text) : NaN;
     if (!m?.b || !plan || !Number.isFinite(cm) || cm <= 0) return;
-    if (await run({ type: 'scale_background', floor: plan.floor, x1: m.a.x, y1: m.a.y, x2: m.b.x, y2: m.b.y, length_cm: cm })) choose('select');
+    if (await exec({ type: 'scale_background', floor: plan.floor, x1: m.a.x, y1: m.a.y, x2: m.b.x, y2: m.b.y, length_cm: cm })) choose('select');
   }
   /** Redresse ou tourne le fond ; l'angle reste entre -180 et 180 degrés. */
   function setBackgroundAngle(angle: number) {
+    bgAnglePreview = null;
     if (!bg || !plan || !Number.isFinite(angle)) return;
     const a = ((((angle + 180) % 360) + 360) % 360) - 180;
-    run({ type: 'place_background', floor: plan.floor, x: bg.x, y: bg.y, scale: bg.scale, angle: Math.round(a * 10) / 10 });
+    exec({ type: 'place_background', floor: plan.floor, x: bg.x, y: bg.y, scale: bg.scale, angle: Math.round(a * 10) / 10 });
   }
+
   let wallFrom = $state<P | null>(null);
-  /** Le pointeur sur le plan, aimanté. */
+  /** Le pointeur sur le plan, aimanté (pour murs, escaliers, meubles, mise à l'échelle). */
   let hover = $state<P | null>(null);
+  /** Résultat complet de l'aimantation des murs (coin, jonction en T, lignes guides). */
+  let wallSnap = $state<WallSnap | null>(null);
   /** Où le symbole armé se poserait : collé au mur proche, sinon sur la grille. */
   let ghost = $state<Spot | null>(null);
   /** Où l'ouverture de l'outil en cours se poserait. */
-  let aim = $state<Slot | null>(null);
-  let sel = $state<{ t: 'item' | 'wall' | 'room' | 'opening' | 'stair' | 'furniture' | 'image' | 'zone'; id: number } | null>(null);
+  let aim = $state<OpeningSlot | null>(null);
+  let sel = $state<Sel | null>(null);
   let naming = $state<{ x: number; y: number; name: string } | null>(null);
   let space = $state(false);
   type Drag =
     | { t: 'pan'; x0: number; y0: number; cx: number; cy: number }
-    | { t: 'item' | 'room' | 'stair' | 'furniture' | 'image' | 'zone'; id: number; dx: number; dy: number; x: number; y: number; angle: number; moved: boolean }
-    | { t: 'opening'; id: number; width: number; slot: Slot | null; moved: boolean }
-    | { t: 'background'; x0: number; y0: number; bx: number; by: number; x: number; y: number; moved: boolean }
-    | { t: 'corner'; fx: number; fy: number; x: number; y: number; moved: boolean }
+    | { t: 'item' | 'room' | 'stair' | 'furniture' | 'image' | 'zone'; id: number; dx: number; dy: number; x: number; y: number; angle: number; mount?: Mount | null; sx0: number; sy0: number; active: boolean; moved: boolean }
+    | { t: 'opening'; id: number; kind: OpeningKind; flip: number; width: number; slot: OpeningSlot | null; sx0: number; sy0: number; active: boolean; moved: boolean }
+    | { t: 'background'; x0: number; y0: number; bx: number; by: number; x: number; y: number; sx0: number; sy0: number; active: boolean; moved: boolean }
+    | { t: 'corner'; fx: number; fy: number; x: number; y: number; sx0: number; sy0: number; active: boolean; moved: boolean }
+    | { t: 'resizeRect'; kind: 'furniture' | 'zone' | 'image' | 'stairStraight'; id: number; corner: 0 | 1 | 2 | 3; orig: { x: number; y: number; w: number; h: number; angle: number }; x: number; y: number; w: number; h: number; moved: boolean }
+    | { t: 'rotate'; kind: 'item' | 'furniture' | 'zone' | 'image' | 'stair'; id: number; cx: number; cy: number; origAngle: number; angle: number; moved: boolean }
+    | { t: 'resizeOpening'; id: number; wall: WallSegment; kind: OpeningKind; flip: number; side: 'start' | 'end'; origAt: number; origW: number; slot: OpeningSlot; moved: boolean }
+    | { t: 'resizeStair'; id: number; shape: 'quarter' | 'spiral'; handle: 'flight1' | 'flight2' | 'radius'; orig: { x: number; y: number; width_cm: number; length_cm: number; length2_cm: number; angle: number; mirror: boolean }; x: number; y: number; width_cm: number; length_cm: number; length2_cm: number; moved: boolean }
+    | { t: 'drawZone'; x0: number; y0: number; x1: number; y1: number; sx0: number; sy0: number; moved: boolean }
     | { t: 'list'; what: Placed; drawing: string; mount: Mount | null; x0: number; y0: number; sx: number; sy: number; active: boolean };
   let drag = $state<Drag | null>(null);
   /** Le geste est relâché, la commande part : plus rien ne bouge jusqu'à la réponse. */
@@ -248,6 +721,31 @@
   const selImage = $derived(sel?.t === 'image' ? plan?.images.find((i) => i.id === sel!.id) : undefined);
   const selZone = $derived(sel?.t === 'zone' ? plan?.zones.find((i) => i.id === sel!.id) : undefined);
   const armedEntry = $derived(plan?.to_place.find((e) => same(e.what, armed)));
+  const furnChoice = $derived(tool === 'furniture' && furnitureKey ? plan?.furniture_choices.find((c) => c.key === furnitureKey) ?? null : null);
+
+  /** Informations du modèle associées au symbole choisi (circuit, câble, point éditable, tableau). */
+  const selItemInfo = $derived.by(() => {
+    if (!selItem) return null;
+    const what = selItem.what;
+    if (what.t === 'board') {
+      const board = view.document.boards.find((b) => b.id === what.board);
+      if (!board) return null;
+      const diffIds = new Set(view.document.differentials.filter((d) => d.board === board.id).map((d) => d.id));
+      const circuits = view.document.circuits.filter((c) => c.differential === board.id || diffIds.has(c.differential)).length;
+      return { t: 'board' as const, board, circuits };
+    }
+    if (what.t === 'button') {
+      const hit = circuitLookup.byBranch.get(what.branch);
+      if (!hit) return null;
+      const row = circuitLookup.rowByCircuit.get(hit.circuit.id) ?? null;
+      return { t: 'button' as const, circuit: hit.circuit, branch: hit.branch, meta: hit.meta, row };
+    }
+    const hit = circuitLookup.byPoint.get(what.point);
+    if (!hit) return null;
+    const row = circuitLookup.rowByCircuit.get(hit.circuit.id) ?? null;
+    const kind = circuitLookup.kindByKey.get(hit.point.kind) ?? null;
+    return { t: 'point' as const, isIntermediate: what.t === 'intermediate', circuit: hit.circuit, branch: hit.branch, point: hit.point, kind, meta: hit.meta, row };
+  });
 
   // Sélection croisée (docs/adr/0009-plan-de-position.md) : un point, un tableau, et une dérivation à télérupteur, dont
   // les boutons-poussoirs sont sur le plan (docs/adr/0025-telerupteur-et-boutons-poussoirs.md).
@@ -263,6 +761,27 @@
     if (target.t === 'branch') return hasButtons(target.id) ? { name: 'kind.control_pushbutton', label: view.labels.branches[String(target.id)] ?? '' } : null;
     const p = view.document.circuits.flatMap((c) => c.branches.flatMap((b) => b.items)).find((x) => x.id === target.id);
     return p ? { name: 'kind.' + p.kind, label: view.labels.points[String(target.id)] ?? '' } : null;
+  });
+  const targetPlaced = (x: NonNullable<typeof target>): Placed =>
+    x.t === 'branch' ? { t: 'button', branch: x.id } : x.t === 'board' ? { t: 'board', board: x.id } : { t: 'point', point: x.id };
+  /** Choisir une famille rend ce qu'elle pâlirait (le symbole choisi, l'élément pris), au lieu de revenir sur « Tout ». */
+  function pickFamily(f: ShowFamily | null) {
+    family = f;
+    if (!f) return;
+    if ((selItem && filteredOut(selItem.what)) || (target && filteredOut(targetPlaced(target)))) { sel = null; share(null); }
+    if (armed && filteredOut(armed)) armed = null;
+    if (adding && tool === 'point' && (familyOfKind(adding) ?? f) !== f) choose('select');
+  }
+  // Ce qu'on choisit ou prend ailleurs (liste « À placer », schéma, recherche) doit se voir : un filtre qui le pâlirait
+  // repasse sur « Tout ».
+  $effect(() => {
+    if (!family) return;
+    const wanted: Placed[] = [];
+    if (armed) wanted.push(armed);
+    if (selItem) wanted.push(selItem.what);
+    if (target) wanted.push(targetPlaced(target));
+    const addingOut = !!adding && tool === 'point' && (familyOfKind(adding) ?? family) !== family;
+    if (addingOut || wanted.some(filteredOut)) family = null;
   });
   /** Sa ligne dans « À placer » (l'élément lui-même, pas les interrupteurs intermédiaires d'un va-et-vient), s'il n'est posé nulle part. */
   const targetEntry = $derived(target && plan ? plan.to_place.find((e) => e.what.t !== 'intermediate' && placedIs(e.what, target)) : undefined);
@@ -295,28 +814,134 @@
       onplaced();
     });
   });
+
+  /** La fiche de droite est ouverte (réglages d'un élément, ajustement du fond, ou rappel de sélection croisée). */
+  const cardOpen = $derived(
+    !!plan && (
+      (tool === 'adjust' && !!bg)
+      || !!(selItem || selWall || selRoom || selOpening || selStair || selFurniture || selImage || selZone)
+      || (!!target && !!targetInfo && !sel && !armed && tool === 'select')
+    ),
+  );
+  /** Largeur visible du plan : la fiche de droite, qui flotte dessus, en couvre la droite. */
+  const roomW = () => Math.max(120, w - (cardOpen ? CARD_W : 0));
+
   /** Taille d'un symbole : celle du cœur, sans jamais descendre sous 22 px à l'écran. */
-  const size = $derived(plan && cam ? Math.max(plan.symbol_cm, 22 / cam.k) : 60);
+  /** La taille choisie pour le projet (`Meta.symbol_size`, format 23), rapportée à la taille habituelle : le
+   *  plancher à l'écran (22 px) et les repères la suivent, sinon « Petits » et « Grands » ne changeraient rien de loin. */
+  const sizeRatio = $derived(plan ? plan.symbol_cm / 60 : 1);
+  const labelK = $derived(sizeRatio > 1 ? 1.15 : 1);
+  const size = $derived(plan && cam ? Math.max(plan.symbol_cm, (22 * sizeRatio) / cam.k) : 60);
+  const SYMBOL_SIZES: SymbolSize[] = ['small', 'normal', 'large'];
+  const symbolSize = $derived<SymbolSize>(view.document.meta.symbol_size ?? 'normal');
   const px = (n: number) => n / (cam?.k ?? 1);
   const hint = $derived(armedEntry ? t('plan.hint.place', { name: [armedEntry.label, t(armedEntry.name)].filter(Boolean).join(' ') }) + (armedEntry.mount ? ' ' + t('plan.hint.stick') : '')
     : isWall(tool) ? t(wallFrom ? 'plan.hint.wallNext' : 'plan.hint.wall') : tool === 'room' ? t('plan.hint.room')
     : isOpening(tool) ? t('plan.hint.opening', { name: t('plan.opening.' + tool) }) : tool === 'stair' ? t('plan.hint.stair')
+    : tool === 'zone' ? t('plan.hint.zone')
     : tool === 'furniture' && furnitureKey ? t('plan.hint.furniture', { name: t('furniture.' + furnitureKey) })
     : tool === 'point' && adding && addTarget ? t('plan.hint.add', { name: t('kind.' + adding), circuit: addTarget.letter }) + (plan?.kind_mounts[adding] ? ' ' + t('plan.hint.stick') : '')
     : tool === 'calibrate' ? t(!gauge ? 'plan.hint.calibrate1' : !gauge.b ? 'plan.hint.calibrate2' : 'plan.hint.calibrate3')
     : tool === 'adjust' ? t('plan.hint.adjust') : t('plan.hint.select'));
+
+  /** Libellé court de la pilule de mode actif en haut du canevas ; vide en mode sélection. */
+  const modeLabel = $derived.by(() => {
+    if (armedEntry) {
+      const name = [armedEntry.label, t(armedEntry.name)].filter(Boolean).join(' ');
+      const rest = armedEntry.total > 1 ? ' · ' + t('plan.left', { n: armedEntry.remaining, total: armedEntry.total }) : '';
+      return t('plan.mode.place', { name }) + rest;
+    }
+    if (tool === 'point' && adding && addTarget) return t('plan.mode.add', { name: t('kind.' + adding), circuit: circuitText(addTarget) });
+    if (isWall(tool)) return t(wallFrom ? 'plan.mode.wallNext' : 'plan.mode.wallStart', { tool: t('plan.tool.' + tool) });
+    if (isOpening(tool)) return t('plan.mode.opening', { name: t('plan.opening.' + tool) });
+    if (tool === 'stair') return t('plan.mode.place', { name: t('plan.tool.stair') });
+    if (tool === 'room') return t('plan.tool.room');
+    if (tool === 'zone') return t('plan.mode.zone');
+    if (tool === 'furniture' && furnitureKey) return t('plan.mode.place', { name: t('furniture.' + furnitureKey) });
+    if (tool === 'calibrate') return t('plan.bg.calibrate');
+    if (tool === 'adjust') return t('plan.bg.adjust');
+    return '';
+  });
+
   const path = (lines: Stroke[]) => lines.map((l) => 'M' + l.map((p) => p.join(' ')).join('L')).join('');
 
-  function fit() {
+  function fit(animate = false) {
     if (!plan || !w || !h) return;
-    const b = plan.bounds, k = Math.min(w / b.w, h / b.h, 1.2);
-    cam = { k, x: b.x - (w / k - b.w) / 2, y: b.y - (h / k - b.h) / 2 };
+    const b = plan.bounds, W = roomW(), k = Math.min(W / b.w, h / b.h, 1.2);
+    moveTo({ k, x: b.x - (W / k - b.w) / 2, y: b.y - (h / k - b.h) / 2 }, animate);
   }
   // Une seule fois, à l'ouverture : la vue ne bouge jamais sous le pointeur pendant qu'on dessine.
-  $effect(() => { if (w && h && plan && !cam) untrack(fit); });
+  $effect(() => { if (w && h && plan && !cam) untrack(() => fit(false)); });
 
-  const clamp = (v: number) => Math.max(0, Math.min(MAX, v));
-  const grid = (v: number) => clamp(Math.round(v / GRID) * GRID);
+  // Quand la largeur de la zone de travail change (colonne repliée/dépliée, fenêtre), on garde le centre visible.
+  let prevW = 0;
+  $effect(() => {
+    const nw = w;
+    if (prevW && nw && nw !== prevW && cam) {
+      const dw = nw - prevW;
+      untrack(() => {
+        if (!cam) return;
+        cancelCamAnim();
+        cam = boundedCam({ ...cam, x: cam.x - dw / (2 * cam.k) });
+      });
+    }
+    prevW = nw;
+  });
+
+  /** Boîte englobante (en cm) de l'élément choisi, pour qu'il ne reste jamais caché sous la fiche de droite. */
+  function selectionBox(): { x1: number; y1: number; x2: number; y2: number } | null {
+    if (selItem) { const r = size / 2; return { x1: selItem.x - r, y1: selItem.y - r, x2: selItem.x + r, y2: selItem.y + r }; }
+    if (selWall) return { x1: Math.min(selWall.x1, selWall.x2), y1: Math.min(selWall.y1, selWall.y2), x2: Math.max(selWall.x1, selWall.x2), y2: Math.max(selWall.y1, selWall.y2) };
+    if (selOpening) return { x1: Math.min(selOpening.x1, selOpening.x2), y1: Math.min(selOpening.y1, selOpening.y2), x2: Math.max(selOpening.x1, selOpening.x2), y2: Math.max(selOpening.y1, selOpening.y2) };
+    if (selRoom) return { x1: selRoom.x - 60, y1: selRoom.y - 25, x2: selRoom.x + 60, y2: selRoom.y + 25 };
+    const poly = selStair?.outline ?? selFurniture?.outline ?? selImage?.corners ?? selZone?.corners;
+    if (poly?.length) {
+      let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
+      for (const [x, y] of poly) { x1 = Math.min(x1, x); y1 = Math.min(y1, y); x2 = Math.max(x2, x); y2 = Math.max(y2, y); }
+      return { x1, y1, x2, y2 };
+    }
+    return null;
+  }
+
+  /** Ramène l'élément choisi dans la zone visible (à gauche de la fiche), sans changer le zoom. */
+  function ensureSelectedVisible() {
+    if (!cam || !w || !h) return;
+    const box = selectionBox();
+    if (!box) return;
+    const c = camGoal ?? cam, m = 28, W = roomW();
+    const x1 = (box.x1 - c.x) * c.k, x2 = (box.x2 - c.x) * c.k;
+    const y1 = (box.y1 - c.y) * c.k, y2 = (box.y2 - c.y) * c.k;
+    let dx = 0, dy = 0;
+    if (x2 > W - m) dx = (x2 - (W - m)) / c.k;
+    if (x1 - dx * c.k < m) dx = (x1 - m) / c.k;
+    if (y2 > h - m) dy = (y2 - (h - m)) / c.k;
+    if (y1 - dy * c.k < m) dy = (y1 - m) / c.k;
+    if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return;
+    moveTo({ ...c, x: c.x + dx, y: c.y + dy }, true);
+  }
+  $effect(() => {
+    const s = sel;
+    if (s && cardOpen && !drag) untrack(() => ensureSelectedVisible());
+  });
+
+  /** Centre doucement la vue sur un point du plan (hors fiche de droite). */
+  function centerOn(x: number, y: number) {
+    if (!cam || !w || !h) return;
+    const c = camGoal ?? cam;
+    moveTo({ k: c.k, x: x - roomW() / (2 * c.k), y: y - h / (2 * c.k) }, true);
+  }
+  function jumpToPlaced(row: PlacedRow) {
+    choose('select');
+    if (row.here && row.itemId !== null) {
+      sel = { t: 'item', id: row.itemId };
+      share(row.itemId);
+      centerOn(row.x, row.y);
+    } else {
+      onselect(placedTarget(row.what));
+      show(row.floorId);
+    }
+  }
+
   const inside = (e: { clientX: number; clientY: number }) => {
     const r = stage?.getBoundingClientRect();
     return !!r && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
@@ -332,77 +957,72 @@
       seen.set(`${wall.x1},${wall.y1}`, { x: wall.x1, y: wall.y1 });
       seen.set(`${wall.x2},${wall.y2}`, { x: wall.x2, y: wall.y2 });
     }
+    // Calque fantôme actif : on s'aimante aussi sur les coins du niveau de référence pour aligner l'étage.
+    if (ghostFloor) {
+      for (const wall of ghostFloor.walls) {
+        seen.set(`${wall.x1},${wall.y1}`, { x: wall.x1, y: wall.y1 });
+        seen.set(`${wall.x2},${wall.y2}`, { x: wall.x2, y: wall.y2 });
+      }
+    }
     return [...seen.values()];
   });
 
-  /** Aimante un point de mur : sur un coin proche, sinon sur l'horizontale ou la verticale du départ, puis sur la grille. */
-  function snapWall(p: P, from: P | null, free: boolean, skip?: P): { p: P; corner: boolean } {
-    let best: P | null = null, reach = 12 / cam!.k;
-    for (const c of corners) {
-      if (skip && c.x === skip.x && c.y === skip.y) continue;
-      const d = Math.hypot(c.x - p.x, c.y - p.y);
-      if (d < reach) { reach = d; best = c; }
-    }
-    if (best) return { p: best, corner: true };
-    let x = grid(p.x), y = grid(p.y);
-    if (from && !free) {
-      const dx = Math.abs(p.x - from.x), dy = Math.abs(p.y - from.y);
-      if (dx < dy * 0.14) x = from.x; else if (dy < dx * 0.14) y = from.y;
-    }
-    return { p: { x, y }, corner: false };
-  }
-
-  /** Le mur le plus proche du point : où le point s'y projette (`along`, depuis le départ du mur) et de quel côté il est. */
-  function nearest(p: P) {
-    let best: { wall: { id: number; x1: number; y1: number; thickness_cm: number }; ux: number; uy: number; len: number; along: number; d: number; side: number } | null = null;
-    for (const wall of plan?.walls ?? []) {
-      const dx = wall.x2 - wall.x1, dy = wall.y2 - wall.y1, len = Math.hypot(dx, dy);
-      if (!len) continue;
-      const ux = dx / len, uy = dy / len;
-      const along = Math.max(0, Math.min(len, (p.x - wall.x1) * ux + (p.y - wall.y1) * uy));
-      const rx = p.x - wall.x1 - ux * along, ry = p.y - wall.y1 - uy * along, d = Math.hypot(rx, ry);
-      if (!best || d < best.d) best = { wall, ux, uy, len, along, d, side: rx * -uy + ry * ux < 0 ? -1 : 1 };
-    }
-    return best;
-  }
-
   /** Colle un symbole au mur proche, dos au mur, du côté du pointeur ; loin d'un mur (ou avec Maj), il va sur la grille et garde `angle`. */
   function stick(p: P, mount: Mount | null, free: boolean, angle = 0): Spot {
-    const near = mount && !free ? nearest(p) : null;
-    if (!mount || !near || near.d > Math.max(50, 20 / cam!.k)) return { x: grid(p.x), y: grid(p.y), angle };
+    const near = mount && !free ? nearestWall(p, plan?.walls ?? []) : null;
+    if (!mount || !near || near.d > Math.max(50, 20 / cam!.k)) return { x: gridPlan(p.x), y: gridPlan(p.y), angle };
     const along = Math.round(near.along / 5) * 5, nx = -near.uy * near.side, ny = near.ux * near.side;
     const turn = Math.round((Math.atan2(-nx, ny) * 180) / Math.PI) + mount.turn;
     return {
       // `offset_cm` se compte depuis la face du mur, qui est à une demi-épaisseur de son axe.
-      x: clamp(Math.round(near.wall.x1 + near.ux * along + nx * (near.wall.thickness_cm / 2 + mount.offset_cm))),
-      y: clamp(Math.round(near.wall.y1 + near.uy * along + ny * (near.wall.thickness_cm / 2 + mount.offset_cm))),
+      x: clampPlan(Math.round(near.wall.x1 + near.ux * along + nx * (near.wall.thickness_cm / 2 + mount.offset_cm))),
+      y: clampPlan(Math.round(near.wall.y1 + near.uy * along + ny * (near.wall.thickness_cm / 2 + mount.offset_cm))),
       angle: ((turn % 360) + 360) % 360,
     };
   }
 
   /** Où une ouverture de cette largeur se poserait sur le mur proche du pointeur. */
-  function slotAt(p: P, width: number): Slot | null {
-    const near = nearest(p);
+  function slotAt(p: P, width: number): OpeningSlot | null {
+    const near = nearestWall(p, plan?.walls ?? []);
     if (!near || near.d > Math.max(60, 24 / cam!.k) || near.len < 30) return null;
     const len = Math.round(near.len), wide = Math.min(width, len);
-    const at = Math.max(0, Math.min(len - wide, Math.round((near.along - wide / 2) / 5) * 5));
+    const atPos = Math.max(0, Math.min(len - wide, Math.round((near.along - wide / 2) / 5) * 5));
     const { wall, ux, uy } = near;
-    return { wall: wall.id, at, x1: wall.x1 + ux * at, y1: wall.y1 + uy * at, x2: wall.x1 + ux * (at + wide), y2: wall.y1 + uy * (at + wide) };
+    return {
+      wall: wall.id,
+      at: atPos,
+      width: wide,
+      thick: wall.thickness_cm,
+      ux,
+      uy,
+      x1: wall.x1 + ux * atPos,
+      y1: wall.y1 + uy * atPos,
+      x2: wall.x1 + ux * (atPos + wide),
+      y2: wall.y1 + uy * (atPos + wide),
+    };
   }
 
-  function zoom(f: number, cx = w / 2, cy = h / 2) {
+  function zoom(f: number, cx = roomW() / 2, cy = h / 2) {
     if (!cam) return;
-    const k = Math.max(0.04, Math.min(4, cam.k * f));
-    cam = { k, x: cam.x + cx / cam.k - cx / k, y: cam.y + cy / cam.k - cy / k };
+    cancelCamAnim();
+    const minK = currentMinZoom();
+    const k = Math.max(minK, Math.min(4, cam.k * f));
+    cam = boundedCam({ k, x: cam.x + cx / cam.k - cx / k, y: cam.y + cy / cam.k - cy / k });
   }
   // La molette déplace, Ctrl + molette (ou pincer) zoome sous le pointeur, comme à l'étape Installation.
   function wheel(node: HTMLElement) {
     const on = (e: WheelEvent) => {
       if (!cam) return;
       e.preventDefault();
+      ctx = null;
+      cancelCamAnim();
       const r = node.getBoundingClientRect();
-      if (e.ctrlKey || e.metaKey) zoom(Math.exp(-e.deltaY * 0.01), e.clientX - r.left, e.clientY - r.top);
-      else cam = { ...cam, x: cam.x + e.deltaX / cam.k, y: cam.y + e.deltaY / cam.k };
+      if (e.ctrlKey || e.metaKey) {
+        const speed = planZoomSpeed(cam.k, currentMinZoom());
+        zoom(Math.exp(-e.deltaY * 0.008 * speed), e.clientX - r.left, e.clientY - r.top);
+      } else {
+        cam = boundedCam({ ...cam, x: cam.x + e.deltaX / cam.k, y: cam.y + e.deltaY / cam.k });
+      }
     };
     node.addEventListener('wheel', on, { passive: false });
     return { destroy: () => node.removeEventListener('wheel', on) };
@@ -412,7 +1032,7 @@
   async function place(what: Placed, spot: Spot) {
     if (!plan) return;
     const index = plan.to_place.findIndex((e) => same(e.what, what));
-    if (!(await run({ type: 'place', floor: plan.floor, what, x: spot.x, y: spot.y, angle: spot.angle })) || !armed) return;
+    if (!(await exec({ type: 'place', floor: plan.floor, what, x: spot.x, y: spot.y, angle: spot.angle })) || !armed) return;
     const list = current()?.to_place ?? [];
     // L'interrupteur d'une lampe qu'on vient d'ajouter : une fois posé, l'outil revient à la lampe.
     if (tool === 'point') { armed = list.some((e) => same(e.what, what)) ? what : null; return; }
@@ -423,7 +1043,7 @@
   async function addPoint(kind: string, spot: Spot) {
     const circuit = addTarget?.id;
     if (!plan || circuit === undefined) return;
-    if (!(await run({ type: 'add_point_on_plan', circuit, kind, floor: plan.floor, x: spot.x, y: spot.y, angle: spot.angle }))) return;
+    if (!(await exec({ type: 'add_point_on_plan', circuit, kind, floor: plan.floor, x: spot.x, y: spot.y, angle: spot.angle }))) return;
     addCircuit = circuit;
     // « Utilisés récemment » ne se relit qu'à l'ouverture de la section : la liste ne bouge pas sous la main.
     onadded(kind);
@@ -437,51 +1057,63 @@
     if (what && current()?.to_place.some((e) => same(e.what, what))) armed = what;
   }
 
-  const startPan = (e: PointerEvent) => { drag = { t: 'pan', x0: e.clientX, y0: e.clientY, cx: cam!.x, cy: cam!.y }; };
+  const startPan = (e: PointerEvent) => {
+    cancelCamAnim();
+    drag = { t: 'pan', x0: e.clientX, y0: e.clientY, cx: cam!.x, cy: cam!.y };
+  };
 
   async function down(e: PointerEvent) {
     if (!cam || !plan) return;
+    ctx = null; barMenu = null; helpOpen = false;
+    if (naming) await commitName();
     if (e.button === 1 || (e.button === 0 && space)) { e.preventDefault(); startPan(e); return; }
     if (e.button !== 0) return;
     const p = at(e);
     if (armed) { await place(armed, stick(p, armedEntry?.mount ?? null, e.shiftKey)); return; }
     if (isOpening(tool)) {
       const s = slotAt(p, WIDTHS[tool]);
-      if (s) await run({ type: 'add_opening', wall: s.wall, kind: tool, at: s.at });
+      if (s) await exec({ type: 'add_opening', wall: s.wall, kind: tool, at: s.at });
     } else if (tool === 'stair') {
       // L'escalier posé est aussitôt choisi : sa taille et son sens se règlent dans la fiche.
-      if (await run({ type: 'add_stair', floor: plan.floor, x: grid(p.x), y: grid(p.y) })) {
+      if (await exec({ type: 'add_stair', floor: plan.floor, x: gridPlan(p.x), y: gridPlan(p.y) })) {
         const added = current()?.stairs.at(-1);
-        tool = 'select';
+        choose('select');
         sel = added ? { t: 'stair', id: added.id } : null;
       }
     } else if (tool === 'calibrate') {
       // Deux points libres, au centimètre : on vise un trait du fond, pas la grille.
       const q = { x: Math.round(p.x), y: Math.round(p.y) };
       if (!gauge || gauge.b) gauge = { a: q, b: null, text: '' };
-      else if (Math.hypot(q.x - gauge.a.x, q.y - gauge.a.y) >= MIN_WALL) gauge = { ...gauge, b: q };
+      else if (Math.hypot(q.x - gauge.a.x, q.y - gauge.a.y) >= PLAN_MIN_WALL) gauge = { ...gauge, b: q };
     } else if (tool === 'adjust' && bg) {
-      drag = { t: 'background', x0: p.x, y0: p.y, bx: bg.x, by: bg.y, x: bg.x, y: bg.y, moved: false };
+      drag = { t: 'background', x0: p.x, y0: p.y, bx: bg.x, by: bg.y, x: bg.x, y: bg.y, sx0: e.clientX, sy0: e.clientY, active: false, moved: false };
     } else if (tool === 'point' && adding) {
       await addPoint(adding, stick(p, plan.kind_mounts[adding] ?? null, e.shiftKey));
+    } else if (tool === 'zone') {
+      const x0 = e.shiftKey ? clampPlan(Math.round(p.x)) : gridPlan(p.x);
+      const y0 = e.shiftKey ? clampPlan(Math.round(p.y)) : gridPlan(p.y);
+      drag = { t: 'drawZone', x0, y0, x1: x0, y1: y0, sx0: e.clientX, sy0: e.clientY, moved: false };
     } else if (tool === 'furniture' && furnitureKey) {
       // Comme l'escalier : le meuble posé est aussitôt choisi, sa taille et son sens se règlent dans la fiche.
-      if (await run({ type: 'add_furniture', floor: plan.floor, kind: furnitureKey, x: grid(p.x), y: grid(p.y) })) {
+      if (await exec({ type: 'add_furniture', floor: plan.floor, kind: furnitureKey, x: gridPlan(p.x), y: gridPlan(p.y) })) {
         const added = current()?.furniture.at(-1);
         choose('select');
         sel = added ? { t: 'furniture', id: added.id } : null;
       }
     } else if (isWall(tool)) {
-      const s = snapWall(p, wallFrom, e.shiftKey);
+      wallTyped = '';
+      const s = snapWall(p, corners, plan.walls, cam.k, wallFrom, e.shiftKey);
       const from = wallFrom;
-      if (!from) { wallFrom = s.p; hover = s.p; return; }
+      if (!from) { wallFrom = s.p; hover = s.p; wallSnap = s; return; }
       // Un second clic au même endroit arrête la série.
-      if (Math.hypot(s.p.x - from.x, s.p.y - from.y) < MIN_WALL) { wallFrom = null; return; }
-      // Le mur suivant repart d'ici, sauf si celui-ci vient de rejoindre un coin : la pièce est fermée.
-      if (await run({ type: 'add_wall', floor: plan.floor, x1: from.x, y1: from.y, x2: s.p.x, y2: s.p.y, kind: WALL_TOOLS[tool] })) wallFrom = s.corner ? null : s.p;
+      if (Math.hypot(s.p.x - from.x, s.p.y - from.y) < PLAN_MIN_WALL) { wallFrom = null; return; }
+      // Le mur suivant repart d'ici, sauf si celui-ci rejoint un coin ou un mur existant (jonction en T).
+      if (await exec({ type: 'add_wall', floor: plan.floor, x1: from.x, y1: from.y, x2: s.p.x, y2: s.p.y, kind: WALL_TOOLS[tool] })) {
+        wallFrom = s.corner || s.onWall ? null : s.p;
+      }
     } else if (tool === 'room') {
       e.preventDefault();
-      naming = { x: grid(p.x), y: grid(p.y), name: '' };
+      naming = { x: gridPlan(p.x), y: gridPlan(p.y), name: '' };
     } else {
       sel = null;
       share(null);
@@ -489,54 +1121,158 @@
     }
   }
 
-  /** Clic sur un élément du plan : on le choisit et on peut le glisser. Hors de l'outil « Sélectionner », le clic va au plan. */
+  /** Clic sur un élément du plan : on le choisit et on peut le glisser (après le seuil anti-glissement de 6 px). */
   function pick(e: PointerEvent, t: 'item' | 'wall' | 'room' | 'stair' | 'furniture' | 'image' | 'zone', id: number, x = 0, y = 0, angle = 0) {
     if (tool !== 'select' || armed || space || e.button !== 0 || !cam) return;
     e.stopPropagation();
+    ctx = null; barMenu = null; helpOpen = false;
     sel = { t, id };
     share(t === 'item' ? id : null);
     if (t === 'wall') return;
     const p = at(e);
-    drag = { t, id, dx: x - p.x, dy: y - p.y, x, y, angle, moved: false };
+    const mount = t === 'item' ? plan?.items.find((i) => i.id === id)?.mount ?? null : undefined;
+    drag = { t, id, dx: x - p.x, dy: y - p.y, x, y, angle, mount, sx0: e.clientX, sy0: e.clientY, active: false, moved: false };
   }
+  const openingFlip = (id: number) => floor?.openings.find((o) => o.id === id)?.flip ?? 0;
   function pickOpening(e: PointerEvent, o: PlanOpening) {
     if (tool !== 'select' || armed || space || e.button !== 0 || !cam) return;
     e.stopPropagation();
+    ctx = null; barMenu = null; helpOpen = false;
     sel = { t: 'opening', id: o.id };
     share(null);
-    drag = { t: 'opening', id: o.id, width: o.width_cm, slot: null, moved: false };
+    drag = { t: 'opening', id: o.id, kind: o.kind, flip: openingFlip(o.id), width: o.width_cm, slot: null, sx0: e.clientX, sy0: e.clientY, active: false, moved: false };
   }
   function grab(e: PointerEvent, c: P) {
     if (e.button !== 0) return;
     e.stopPropagation();
-    drag = { t: 'corner', fx: c.x, fy: c.y, x: c.x, y: c.y, moved: false };
+    ctx = null;
+    drag = { t: 'corner', fx: c.x, fy: c.y, x: c.x, y: c.y, sx0: e.clientX, sy0: e.clientY, active: false, moved: false };
+  }
+  function grabRectCorner(e: PointerEvent, kind: 'furniture' | 'zone' | 'image' | 'stairStraight', id: number, corner: 0 | 1 | 2 | 3, orig: { x: number; y: number; w: number; h: number; angle: number }) {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    ctx = null;
+    drag = { t: 'resizeRect', kind, id, corner, orig, x: orig.x, y: orig.y, w: orig.w, h: orig.h, moved: false };
+  }
+  function grabRotate(e: PointerEvent, kind: 'item' | 'furniture' | 'zone' | 'image' | 'stair', id: number, cx: number, cy: number, origAngle: number) {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    ctx = null;
+    drag = { t: 'rotate', kind, id, cx, cy, origAngle, angle: origAngle, moved: false };
+  }
+  function grabOpeningEnd(e: PointerEvent, o: PlanOpening, side: 'start' | 'end') {
+    if (e.button !== 0 || !plan) return;
+    const w = plan.walls.find((x) => x.id === o.wall);
+    if (!w) return;
+    e.stopPropagation();
+    ctx = null;
+    const dx = w.x2 - w.x1, dy = w.y2 - w.y1, len = Math.hypot(dx, dy);
+    if (len < 1) return;
+    const ux = dx / len, uy = dy / len;
+    const slot: OpeningSlot = { wall: w.id, at: o.at, width: o.width_cm, thick: o.wall_cm, ux, uy, x1: o.x1, y1: o.y1, x2: o.x2, y2: o.y2 };
+    drag = { t: 'resizeOpening', id: o.id, wall: w, kind: o.kind, flip: openingFlip(o.id), side, origAt: o.at, origW: o.width_cm, slot, moved: false };
+  }
+  function grabStairHandle(e: PointerEvent, s: NonNullable<typeof selStair>, handle: 'flight1' | 'flight2' | 'radius') {
+    if (e.button !== 0 || s.shape === 'straight') return;
+    e.stopPropagation();
+    ctx = null;
+    const orig = { x: s.x, y: s.y, width_cm: s.width_cm, length_cm: s.length_cm, length2_cm: s.length2_cm, angle: s.angle, mirror: s.mirror };
+    drag = { t: 'resizeStair', id: s.id, shape: s.shape, handle, orig, x: s.x, y: s.y, width_cm: s.width_cm, length_cm: s.length_cm, length2_cm: s.length2_cm, moved: false };
+  }
+  function openCtx(e: MouseEvent, kind: SelKind, id: number) {
+    if (tool !== 'select' || armed) return;
+    e.preventDefault();
+    e.stopPropagation();
+    barMenu = null; helpOpen = false;
+    sel = { t: kind, id };
+    share(kind === 'item' ? id : null);
+    const x = Math.min(e.clientX, window.innerWidth - 232);
+    const y = Math.min(e.clientY, window.innerHeight - 200);
+    ctx = { sel: { t: kind, id }, x: Math.max(8, x), y: Math.max(8, y) };
   }
 
   function move(e: PointerEvent) {
     if (!cam || !stage || released) return;
-    if (drag?.t === 'pan') { cam = { ...cam, x: drag.cx - (e.clientX - drag.x0) / cam.k, y: drag.cy - (e.clientY - drag.y0) / cam.k }; return; }
+    if (drag?.t === 'pan') { cam = boundedCam({ ...cam, x: drag.cx - (e.clientX - drag.x0) / cam.k, y: drag.cy - (e.clientY - drag.y0) / cam.k }); return; }
     const p = at(e);
     if (drag?.t === 'list') {
       drag.sx = e.clientX; drag.sy = e.clientY;
-      if (Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) > 6) drag.active = true;
-    } else if (drag?.t === 'item') {
-      const id = drag.id, mount = plan?.items.find((i) => i.id === id)?.mount ?? null;
-      const s = stick({ x: p.x + drag.dx, y: p.y + drag.dy }, mount, e.shiftKey, drag.angle);
-      if (s.x !== drag.x || s.y !== drag.y || s.angle !== drag.angle) { drag.x = s.x; drag.y = s.y; drag.angle = s.angle; drag.moved = true; }
-    } else if (drag?.t === 'room' || drag?.t === 'stair' || drag?.t === 'furniture' || drag?.t === 'image' || drag?.t === 'zone') {
-      const x = grid(p.x + drag.dx), y = grid(p.y + drag.dy);
-      if (x !== drag.x || y !== drag.y) { drag.x = x; drag.y = y; drag.moved = true; }
-    } else if (drag?.t === 'background') {
-      drag.x = Math.round(drag.bx + p.x - drag.x0); drag.y = Math.round(drag.by + p.y - drag.y0); drag.moved = true;
-    } else if (drag?.t === 'opening') {
-      const s = slotAt(p, drag.width);
-      if (s) { drag.slot = s; drag.moved = true; }
-    } else if (drag?.t === 'corner') {
-      const s = snapWall(p, null, true, { x: drag.fx, y: drag.fy }).p;
-      drag.x = s.x; drag.y = s.y; drag.moved = s.x !== drag.fx || s.y !== drag.fy;
+      if (Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) > DRAG_THRESHOLD_PX) drag.active = true;
+    } else if (drag?.t === 'drawZone') {
+      if (!drag.moved && Math.hypot(e.clientX - drag.sx0, e.clientY - drag.sy0) < DRAG_THRESHOLD_PX) return;
+      drag.x1 = e.shiftKey ? clampPlan(Math.round(p.x)) : gridPlan(p.x);
+      drag.y1 = e.shiftKey ? clampPlan(Math.round(p.y)) : gridPlan(p.y);
+      drag.moved = true;
+      return;
+    } else if (drag?.t === 'resizeRect') {
+      const bounds = drag.kind === 'furniture'
+        ? { minW: FURNITURE_CM[0], maxW: FURNITURE_CM[1], minH: FURNITURE_CM[0], maxH: FURNITURE_CM[1] }
+        : drag.kind === 'zone'
+          ? { minW: ZONE_CM[0], maxW: ZONE_CM[1], minH: ZONE_CM[0], maxH: ZONE_CM[1] }
+          : drag.kind === 'image'
+            ? { minW: IMAGE_CM[0], maxW: IMAGE_CM[1], minH: IMAGE_CM[0], maxH: IMAGE_CM[1] }
+            : { minW: STAIR_WIDTH_CM[0], maxW: STAIR_WIDTH_CM[1], minH: STAIR_FLIGHT_CM[0], maxH: STAIR_FLIGHT_CM[1] };
+      const r = resizeRectCorner(drag.orig, drag.corner, p, bounds, drag.kind === 'image', e.shiftKey);
+      drag.x = r.x; drag.y = r.y; drag.w = r.w; drag.h = r.h;
+      drag.moved = r.w !== drag.orig.w || r.h !== drag.orig.h || r.x !== drag.orig.x || r.y !== drag.orig.y;
+      return;
+    } else if (drag?.t === 'rotate') {
+      const a = angleFromCenter(drag.cx, drag.cy, p, e.shiftKey);
+      drag.angle = a;
+      drag.moved = a !== drag.origAngle;
+      return;
+    } else if (drag?.t === 'resizeOpening') {
+      const res = resizeOpeningEnd(drag.wall, { at: drag.origAt, width_cm: drag.origW }, drag.side, p, e.shiftKey);
+      if (res) {
+        drag.slot = res;
+        drag.moved = res.at !== drag.origAt || res.width !== drag.origW;
+      }
+      return;
+    } else if (drag?.t === 'resizeStair') {
+      if (drag.shape === 'spiral') {
+        const d = resizeSpiralStair(drag.orig, p, e.shiftKey);
+        drag.width_cm = d;
+        drag.moved = d !== drag.orig.width_cm;
+      } else if (drag.handle === 'flight1' || drag.handle === 'flight2') {
+        const res = resizeQuarterStair(drag.orig, drag.handle, p, e.shiftKey);
+        drag.x = res.x; drag.y = res.y; drag.length_cm = res.length_cm; drag.length2_cm = res.length2_cm;
+        drag.moved = res.length_cm !== drag.orig.length_cm || res.length2_cm !== drag.orig.length2_cm;
+      }
+      return;
+    } else if (drag) {
+      if (!drag.active) {
+        if (Math.hypot(e.clientX - drag.sx0, e.clientY - drag.sy0) < DRAG_THRESHOLD_PX) return;
+        drag.active = true;
+      }
+      if (drag.t === 'item') {
+        const s = stick({ x: p.x + drag.dx, y: p.y + drag.dy }, drag.mount ?? null, e.shiftKey, drag.angle);
+        if (s.x !== drag.x || s.y !== drag.y || s.angle !== drag.angle) { drag.x = s.x; drag.y = s.y; drag.angle = s.angle; drag.moved = true; }
+      } else if (drag.t === 'room' || drag.t === 'stair' || drag.t === 'furniture' || drag.t === 'image' || drag.t === 'zone') {
+        const x = gridPlan(p.x + drag.dx), y = gridPlan(p.y + drag.dy);
+        if (x !== drag.x || y !== drag.y) { drag.x = x; drag.y = y; drag.moved = true; }
+      } else if (drag.t === 'background') {
+        drag.x = Math.round(drag.bx + p.x - drag.x0); drag.y = Math.round(drag.by + p.y - drag.y0); drag.moved = true;
+      } else if (drag.t === 'opening') {
+        const s = slotAt(p, drag.width);
+        if (s) { drag.slot = s; drag.moved = true; }
+      } else if (drag.t === 'corner') {
+        const s = snapWall(p, corners, plan?.walls ?? [], cam.k, null, e.shiftKey, { x: drag.fx, y: drag.fy });
+        wallSnap = s;
+        drag.x = s.p.x; drag.y = s.p.y; drag.moved = s.p.x !== drag.fx || s.p.y !== drag.fy;
+      }
+      return;
     }
+
     const on = inside(e);
-    hover = !on ? null : isWall(tool) && !armed ? snapWall(p, wallFrom, e.shiftKey).p : { x: grid(p.x), y: grid(p.y) };
+    if (on && isWall(tool) && !armed) {
+      const s = snapWall(p, corners, plan?.walls ?? [], cam.k, wallFrom, e.shiftKey);
+      wallSnap = s;
+      hover = s.p;
+    } else {
+      wallSnap = null;
+      const needsHover = (tool === 'calibrate' && !!gauge) || (!armed && (tool === 'stair' || (tool === 'furniture' && !!furnitureKey)));
+      hover = on && needsHover ? { x: gridPlan(p.x), y: gridPlan(p.y) } : null;
+    }
     ghost = !on ? null : armedEntry ? stick(p, armedEntry.mount, e.shiftKey)
       : tool === 'point' && adding && plan ? stick(p, plan.kind_mounts[adding] ?? null, e.shiftKey) : null;
     aim = on && !armed && isOpening(tool) ? slotAt(p, WIDTHS[tool]) : null;
@@ -547,22 +1283,76 @@
     if (!d || !plan || released) return;
     released = true;
     try {
-      if (d.t === 'item' && d.moved) await run({ type: 'move_placement', placement: d.id, x: d.x, y: d.y, angle: d.angle });
-      else if (d.t === 'room' && d.moved) await run({ type: 'move_room', room: d.id, x: d.x, y: d.y });
-      else if (d.t === 'stair' && d.moved) await run({ type: 'move_stair', stair: d.id, x: d.x, y: d.y });
-      else if (d.t === 'furniture' && d.moved) await run({ type: 'move_furniture', furniture: d.id, x: d.x, y: d.y, angle: d.angle });
-      else if (d.t === 'image' && d.moved) await run({ type: 'move_image', image: d.id, x: d.x, y: d.y, angle: d.angle });
-      else if (d.t === 'zone' && d.moved) await run({ type: 'move_zone', zone: d.id, x: d.x, y: d.y, angle: d.angle });
-      else if (d.t === 'background' && d.moved && bg) await run({ type: 'place_background', floor: plan.floor, x: d.x, y: d.y, scale: bg.scale, angle: bg.angle });
-      else if (d.t === 'opening' && d.moved && d.slot) await run({ type: 'move_opening', opening: d.id, wall: d.slot.wall, at: d.slot.at });
-      else if (d.t === 'corner' && d.moved) await run({ type: 'move_corner', floor: plan.floor, x: d.fx, y: d.fy, to_x: d.x, to_y: d.y });
-      else if (d.t === 'list' && d.active) {
+      if (d.t === 'item' && d.moved) await exec({ type: 'move_placement', placement: d.id, x: d.x, y: d.y, angle: d.angle });
+      else if (d.t === 'room' && d.moved) await exec({ type: 'move_room', room: d.id, x: d.x, y: d.y });
+      else if (d.t === 'stair' && d.moved) await exec({ type: 'move_stair', stair: d.id, x: d.x, y: d.y });
+      else if (d.t === 'furniture' && d.moved) await exec({ type: 'move_furniture', furniture: d.id, x: d.x, y: d.y, angle: d.angle });
+      else if (d.t === 'image' && d.moved) await exec({ type: 'move_image', image: d.id, x: d.x, y: d.y, angle: d.angle });
+      else if (d.t === 'zone' && d.moved) await exec({ type: 'move_zone', zone: d.id, x: d.x, y: d.y, angle: d.angle });
+      else if (d.t === 'background' && d.moved && bg) await exec({ type: 'place_background', floor: plan.floor, x: d.x, y: d.y, scale: bg.scale, angle: bg.angle });
+      else if (d.t === 'opening' && d.moved && d.slot) await exec({ type: 'move_opening', opening: d.id, wall: d.slot.wall, at: d.slot.at });
+      else if (d.t === 'corner' && d.moved) await exec({ type: 'move_corner', floor: plan.floor, x: d.fx, y: d.fy, to_x: d.x, to_y: d.y });
+      else if (d.t === 'resizeRect' && d.moved) {
+        if (d.kind === 'furniture') {
+          await exec({ type: 'set_furniture_size', furniture: d.id, width_cm: d.w, depth_cm: d.h });
+          if (d.x !== d.orig.x || d.y !== d.orig.y) await exec({ type: 'move_furniture', furniture: d.id, x: d.x, y: d.y, angle: d.orig.angle });
+        } else if (d.kind === 'zone') {
+          const z = plan.zones.find((x) => x.id === d.id);
+          if (z) {
+            await exec({ type: 'set_zone', zone: d.id, width_cm: d.w, depth_cm: d.h, color: z.color });
+            if (d.x !== d.orig.x || d.y !== d.orig.y) await exec({ type: 'move_zone', zone: d.id, x: d.x, y: d.y, angle: d.orig.angle });
+          }
+        } else if (d.kind === 'image') {
+          const im = plan.images.find((x) => x.id === d.id);
+          if (im) {
+            await exec({ type: 'set_image', image: d.id, width_cm: d.w, mirror: im.mirror });
+            if (d.x !== d.orig.x || d.y !== d.orig.y) await exec({ type: 'move_image', image: d.id, x: d.x, y: d.y, angle: d.orig.angle });
+          }
+        } else {
+          await exec({ type: 'set_stair', stair: d.id, width_cm: d.w, length_cm: d.h, length2_cm: 0, angle: d.orig.angle, mirror: false });
+          if (d.x !== d.orig.x || d.y !== d.orig.y) await exec({ type: 'move_stair', stair: d.id, x: d.x, y: d.y });
+        }
+      } else if (d.t === 'resizeStair' && d.moved) {
+        await exec({ type: 'set_stair', stair: d.id, width_cm: d.width_cm, length_cm: d.length_cm, length2_cm: d.length2_cm, angle: d.orig.angle, mirror: d.orig.mirror });
+        if (d.x !== d.orig.x || d.y !== d.orig.y) await exec({ type: 'move_stair', stair: d.id, x: d.x, y: d.y });
+      } else if (d.t === 'rotate' && d.moved) {
+        if (d.kind === 'item') await exec({ type: 'move_placement', placement: d.id, x: d.cx, y: d.cy, angle: d.angle });
+        else if (d.kind === 'furniture') await exec({ type: 'move_furniture', furniture: d.id, x: d.cx, y: d.cy, angle: d.angle });
+        else if (d.kind === 'zone') await exec({ type: 'move_zone', zone: d.id, x: d.cx, y: d.cy, angle: d.angle });
+        else if (d.kind === 'image') await exec({ type: 'move_image', image: d.id, x: d.cx, y: d.cy, angle: d.angle });
+        else {
+          const s = plan.stairs.find((x) => x.id === d.id);
+          if (s) await exec({ type: 'set_stair', stair: d.id, width_cm: s.width_cm, length_cm: s.length_cm, length2_cm: s.length2_cm, angle: d.angle, mirror: s.mirror });
+        }
+      } else if (d.t === 'resizeOpening' && d.moved) {
+        if (d.slot.width !== d.origW) await exec({ type: 'set_opening_width', opening: d.id, width_cm: d.slot.width });
+        const after = current()?.openings.find((o) => o.id === d.id);
+        if (after && after.at !== d.slot.at) await exec({ type: 'move_opening', opening: d.id, wall: d.slot.wall, at: d.slot.at });
+      } else if (d.t === 'drawZone') {
+        const rawW = Math.abs(d.x1 - d.x0), rawH = Math.abs(d.y1 - d.y0);
+        const dragged = d.moved && (rawW >= ZONE_CM[0] || rawH >= ZONE_CM[0]);
+        const cx = dragged ? clampPlan(Math.round((d.x0 + d.x1) / 2)) : d.x0;
+        const cy = dragged ? clampPlan(Math.round((d.y0 + d.y1) / 2)) : d.y0;
+        if (await exec({ type: 'add_zone', floor: plan.floor, x: cx, y: cy })) {
+          const added = current()?.zones.at(-1);
+          if (added) {
+            const wCm = dragged ? Math.max(ZONE_CM[0], Math.min(ZONE_CM[1], Math.round(rawW))) : DEFAULT_ZONE_CM[0];
+            const hCm = dragged ? Math.max(ZONE_CM[0], Math.min(ZONE_CM[1], Math.round(rawH))) : DEFAULT_ZONE_CM[1];
+            if (wCm !== added.width_cm || hCm !== added.depth_cm || zoneColor !== added.color) {
+              await exec({ type: 'set_zone', zone: added.id, width_cm: wCm, depth_cm: hCm, color: zoneColor });
+            }
+            choose('select');
+            sel = { t: 'zone', id: added.id };
+          }
+        }
+      } else if (d.t === 'list' && d.active) {
         skipClick = true;
         setTimeout(() => (skipClick = false));
         if (inside(e)) await place(d.what, stick(at(e), d.mount, e.shiftKey));
       }
     } finally {
       drag = null;
+      if (d.t === 'corner') wallSnap = null;
       released = false;
     }
   }
@@ -571,113 +1361,396 @@
     if (skipClick) return;
     if (chosen === null) chosen = open;
     armed = same(entry.what, armed) ? null : entry.what;
-    tool = 'select'; adding = null; wallFrom = null; naming = null; sel = null;
+    tool = 'select'; adding = null; wallFrom = null; wallTyped = ''; naming = null; sel = null; wallSnap = null; ctx = null;
     share(null);
   }
   function choose(next: Tool, key: string | null = null) {
-    // La section ouverte d'office ne change plus sous la main dès qu'on prend un outil (sinon tracer le premier mur
-    // refermait « Murs et pièces » au profit de « À placer »).
+    // La famille ouverte d'office ne change plus sous la main dès qu'on prend un outil.
     if (chosen === null) chosen = open;
-    tool = next; furnitureKey = next === 'furniture' ? key : null; adding = next === 'point' ? key : null; gauge = null; armed = null; wallFrom = null; naming = null; aim = null; ghost = null;
+    tool = next; furnitureKey = next === 'furniture' ? key : null; adding = next === 'point' ? key : null;
+    gauge = null; armed = null; wallFrom = null; wallTyped = ''; naming = null; aim = null; ghost = null; wallSnap = null; hover = null;
+    bgAnglePreview = null; barMenu = null; ctx = null;
     if (next !== 'select') sel = null;
   }
+  function closeCard() {
+    if (tool === 'adjust') choose('select');
+    else { sel = null; share(null); }
+  }
 
-  async function commitName() {
+  async function commitName(forced?: string) {
     const n = naming;
     naming = null;
-    if (n && n.name.trim() && plan) await run({ type: 'add_room', floor: plan.floor, name: n.name, x: n.x, y: n.y });
+    const text = (forced ?? n?.name ?? '').trim();
+    if (n && text && plan) await exec({ type: 'add_room', floor: plan.floor, name: text, x: n.x, y: n.y });
   }
-  async function removeSelected() {
-    const s = sel;
+  const REMOVE_NOTICE: Record<SelKind, string> = {
+    item: 'plan.notice.itemRemoved',
+    wall: 'plan.notice.wallRemoved',
+    opening: 'plan.notice.openingRemoved',
+    stair: 'plan.notice.stairRemoved',
+    furniture: 'plan.notice.furnitureRemoved',
+    image: 'plan.notice.imageRemoved',
+    zone: 'plan.notice.zoneRemoved',
+    room: 'plan.notice.roomRemoved',
+  };
+  async function removeTarget(s: Sel | null = sel) {
     if (!s) return;
+    ctx = null;
     const command: Command = s.t === 'item' ? { type: 'remove_placement', placement: s.id } : s.t === 'wall' ? { type: 'remove_wall', wall: s.id }
       : s.t === 'opening' ? { type: 'remove_opening', opening: s.id } : s.t === 'stair' ? { type: 'remove_stair', stair: s.id }
       : s.t === 'furniture' ? { type: 'remove_furniture', furniture: s.id } : s.t === 'image' ? { type: 'remove_image', image: s.id }
       : s.t === 'zone' ? { type: 'remove_zone', zone: s.id } : { type: 'remove_room', room: s.id };
-    if (await run(command)) { sel = null; if (s.t === 'item') share(null); }
+    if (await exec(command)) {
+      if (sel?.t === s.t && sel.id === s.id) sel = null;
+      if (s.t === 'item') share(null);
+      say(t(REMOVE_NOTICE[s.t]));
+    }
   }
+  const removeSelected = () => removeTarget(sel);
   const centimetres = (text: string) => Math.round(parseFloat(text.replace(',', '.')) * 100);
   function setWidth(opening: number, text: string) {
     const cm = centimetres(text);
-    if (Number.isFinite(cm) && cm > 0) run({ type: 'set_opening_width', opening, width_cm: cm });
+    if (Number.isFinite(cm) && cm > 0) exec({ type: 'set_opening_width', opening, width_cm: cm });
   }
   /** Change une mesure ou le sens de l'escalier choisi ; ce qui n'est pas donné reste. */
-  function setStair(change: { width?: string; length?: string; length2?: string; turn?: boolean; mirror?: boolean }) {
-    const s = selStair;
+  function setStair(change: { width?: string; length?: string; length2?: string; turn?: boolean; mirror?: boolean }, s = selStair) {
     if (!s) return;
     const cm = (text: string | undefined, now: number) => (text === undefined ? now : centimetres(text));
     const width_cm = cm(change.width, s.width_cm), length_cm = cm(change.length, s.length_cm), length2_cm = cm(change.length2, s.length2_cm);
     if ([width_cm, length_cm, length2_cm].every(Number.isFinite)) {
-      run({ type: 'set_stair', stair: s.id, width_cm, length_cm, length2_cm, angle: (s.angle + (change.turn ? 90 : 0)) % 360, mirror: change.mirror ? !s.mirror : s.mirror });
+      exec({ type: 'set_stair', stair: s.id, width_cm, length_cm, length2_cm, angle: (s.angle + (change.turn ? 90 : 0)) % 360, mirror: change.mirror ? !s.mirror : s.mirror });
     }
   }
   const SHAPES: StairShape[] = ['straight', 'quarter', 'spiral'];
-  function setFurniture(change: { width?: string; depth?: string; turn?: boolean }) {
-    const m = selFurniture;
+  function setFurniture(change: { width?: string; depth?: string; turn?: boolean }, m = selFurniture) {
     if (!m) return;
-    if (change.turn) { run({ type: 'move_furniture', furniture: m.id, x: m.x, y: m.y, angle: (m.angle + 90) % 360 }); return; }
+    if (change.turn) { exec({ type: 'move_furniture', furniture: m.id, x: m.x, y: m.y, angle: (m.angle + 90) % 360 }); return; }
     const width_cm = change.width === undefined ? m.width_cm : centimetres(change.width), depth_cm = change.depth === undefined ? m.depth_cm : centimetres(change.depth);
-    if (Number.isFinite(width_cm) && Number.isFinite(depth_cm)) run({ type: 'set_furniture_size', furniture: m.id, width_cm, depth_cm });
+    if (Number.isFinite(width_cm) && Number.isFinite(depth_cm)) exec({ type: 'set_furniture_size', furniture: m.id, width_cm, depth_cm });
   }
   /** Change la largeur, le sens ou l'orientation de l'image choisie ; sa hauteur suit l'image. */
-  function setImage(change: { width?: string; mirror?: boolean; turn?: boolean }) {
-    const i = selImage;
+  function setImage(change: { width?: string; mirror?: boolean; turn?: boolean }, i = selImage) {
     if (!i) return;
-    if (change.turn) { run({ type: 'move_image', image: i.id, x: i.x, y: i.y, angle: (i.angle + 90) % 360 }); return; }
+    if (change.turn) { exec({ type: 'move_image', image: i.id, x: i.x, y: i.y, angle: (i.angle + 90) % 360 }); return; }
     const width_cm = change.width === undefined ? i.width_cm : centimetres(change.width);
-    if (Number.isFinite(width_cm)) run({ type: 'set_image', image: i.id, width_cm, mirror: change.mirror ? !i.mirror : i.mirror });
+    if (Number.isFinite(width_cm)) exec({ type: 'set_image', image: i.id, width_cm, mirror: change.mirror ? !i.mirror : i.mirror });
   }
-  function setZone(change: { width?: string; depth?: string; color?: string; turn?: boolean }) {
-    const z = selZone;
+  function setZone(change: { width?: string; depth?: string; color?: string; turn?: boolean }, z = selZone) {
     if (!z) return;
-    if (change.turn) { run({ type: 'move_zone', zone: z.id, x: z.x, y: z.y, angle: (z.angle + 90) % 360 }); return; }
+    if (change.turn) { exec({ type: 'move_zone', zone: z.id, x: z.x, y: z.y, angle: (z.angle + 90) % 360 }); return; }
     const width_cm = change.width === undefined ? z.width_cm : centimetres(change.width), depth_cm = change.depth === undefined ? z.depth_cm : centimetres(change.depth);
-    if (Number.isFinite(width_cm) && Number.isFinite(depth_cm)) run({ type: 'set_zone', zone: z.id, width_cm, depth_cm, color: change.color ?? z.color });
+    if (Number.isFinite(width_cm) && Number.isFinite(depth_cm)) exec({ type: 'set_zone', zone: z.id, width_cm, depth_cm, color: change.color ?? z.color });
   }
-  function turnItem() {
-    const i = selItem;
-    if (i) run({ type: 'move_placement', placement: i.id, x: i.x, y: i.y, angle: (i.angle + 90) % 360 });
+  function turnItem(i = selItem) {
+    if (i) exec({ type: 'move_placement', placement: i.id, x: i.x, y: i.y, angle: (i.angle + 90) % 360 });
   }
   function setLength(wall: number, text: string) {
     const cm = Math.round(parseFloat(text.replace(',', '.')) * 100);
-    if (Number.isFinite(cm) && cm > 0) run({ type: 'set_wall_length', wall, length_cm: cm });
+    if (Number.isFinite(cm) && cm > 0) exec({ type: 'set_wall_length', wall, length_cm: cm });
+  }
+
+  function rotateSelected(delta: number) {
+    const normAng = (a: number) => (((a + delta) % 360) + 360) % 360;
+    if (selItem) exec({ type: 'move_placement', placement: selItem.id, x: selItem.x, y: selItem.y, angle: normAng(selItem.angle) });
+    else if (selFurniture) exec({ type: 'move_furniture', furniture: selFurniture.id, x: selFurniture.x, y: selFurniture.y, angle: normAng(selFurniture.angle) });
+    else if (selZone) exec({ type: 'move_zone', zone: selZone.id, x: selZone.x, y: selZone.y, angle: normAng(selZone.angle) });
+    else if (selImage) exec({ type: 'move_image', image: selImage.id, x: selImage.x, y: selImage.y, angle: normAng(selImage.angle) });
+    else if (selStair) exec({ type: 'set_stair', stair: selStair.id, width_cm: selStair.width_cm, length_cm: selStair.length_cm, length2_cm: selStair.length2_cm, angle: normAng(selStair.angle), mirror: selStair.mirror });
+    else if (selOpening && selOpening.kind !== 'window') exec({ type: 'flip_opening', opening: selOpening.id, side: true });
+  }
+  function nudgeSelected(dx: number, dy: number) {
+    if (selItem) exec({ type: 'move_placement', placement: selItem.id, x: clampPlan(selItem.x + dx), y: clampPlan(selItem.y + dy), angle: selItem.angle });
+    else if (selRoom) exec({ type: 'move_room', room: selRoom.id, x: clampPlan(selRoom.x + dx), y: clampPlan(selRoom.y + dy) });
+    else if (selStair) exec({ type: 'move_stair', stair: selStair.id, x: clampPlan(selStair.x + dx), y: clampPlan(selStair.y + dy) });
+    else if (selFurniture) exec({ type: 'move_furniture', furniture: selFurniture.id, x: clampPlan(selFurniture.x + dx), y: clampPlan(selFurniture.y + dy), angle: selFurniture.angle });
+    else if (selImage) exec({ type: 'move_image', image: selImage.id, x: clampPlan(selImage.x + dx), y: clampPlan(selImage.y + dy), angle: selImage.angle });
+    else if (selZone) exec({ type: 'move_zone', zone: selZone.id, x: clampPlan(selZone.x + dx), y: clampPlan(selZone.y + dy), angle: selZone.angle });
+    else if (selOpening && plan) {
+      const w = plan.walls.find((x) => x.id === selOpening.wall);
+      if (!w) return;
+      const len = Math.hypot(w.x2 - w.x1, w.y2 - w.y1);
+      if (len < 1) return;
+      const delta = Math.round(((dx * (w.x2 - w.x1) + dy * (w.y2 - w.y1)) / len));
+      if (!delta) return;
+      const maxAt = Math.max(0, Math.round(len) - selOpening.width_cm);
+      const nextAt = Math.max(0, Math.min(maxAt, selOpening.at + delta));
+      if (nextAt !== selOpening.at) exec({ type: 'move_opening', opening: selOpening.id, wall: selOpening.wall, at: nextAt });
+    }
+  }
+  async function commitWallTyped() {
+    if (!plan || !isWall(tool) || !wallFrom || !wallTyped) return;
+    const cm = centimetres(wallTyped);
+    const dir = hover ?? { x: wallFrom.x + 100, y: wallFrom.y };
+    const to = wallEndAtLength(wallFrom, dir, cm);
+    wallTyped = '';
+    if (!to) return;
+    if (await exec({ type: 'add_wall', floor: plan.floor, x1: wallFrom.x, y1: wallFrom.y, x2: to.x, y2: to.y, kind: WALL_TOOLS[tool] })) {
+      wallFrom = to;
+      hover = to;
+    }
   }
 
   const typing = (e: KeyboardEvent) => /^(INPUT|SELECT|TEXTAREA)$/.test((e.target as Element).tagName);
   function key(e: KeyboardEvent) {
     if (typing(e)) return;
-    if (e.code === 'Space') space = true;
+    if (e.code === 'Space') { space = true; e.preventDefault(); }
     else if (e.key === 'Escape') {
-      if (gauge) gauge = null; else if (wallFrom) wallFrom = null; else if (armed) armed = null; else if (tool !== 'select') choose('select'); else { sel = null; share(null); }
+      if (ctx) ctx = null;
+      else if (barMenu || helpOpen) { barMenu = null; helpOpen = false; }
+      else if (panel) panel = null;
+      else if (gauge) gauge = null;
+      else if (wallTyped) wallTyped = '';
+      else if (wallFrom) { wallFrom = null; wallSnap = null; }
+      else if (armed) armed = null;
+      else if (tool !== 'select') choose('select');
+      else if (sel) { sel = null; share(null); }
+      else if (highlightCircuit !== null) highlightCircuit = null;
+    } else if (isWall(tool) && wallFrom && !armed && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      if (/^[0-9]$/.test(e.key) && wallTyped.length < 6) {
+        wallTyped += e.key; e.preventDefault();
+      } else if ((e.key === ',' || e.key === '.') && !wallTyped.includes(',') && wallTyped.length < 5) {
+        wallTyped += wallTyped ? ',' : '0,'; e.preventDefault();
+      } else if (e.key === 'Backspace' && wallTyped) {
+        wallTyped = wallTyped.slice(0, -1); e.preventDefault();
+      } else if (e.key === 'Enter' && wallTyped) {
+        e.preventDefault(); commitWallTyped();
+      }
     } else if ((e.key === 'Delete' || e.key === 'Backspace') && sel) { e.preventDefault(); removeSelected(); }
-    else if (e.shiftKey && e.code === 'Digit1') fit();
+    else if (e.shiftKey && e.code === 'Digit1') fit(true);
+    else if (sel && tool === 'select' && !armed && !drag && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      if (e.key === 'r' || e.key === 'R') { e.preventDefault(); rotateSelected(e.shiftKey ? 270 : 90); }
+      else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+        e.preventDefault();
+        const step = e.shiftKey ? 1 : 10;
+        nudgeSelected(e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0, e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0);
+      }
+    }
+  }
+  function onWindowPointerDown(e: PointerEvent) {
+    const el = e.target as Element | null;
+    if (ctx && !el?.closest('.ctx')) ctx = null;
+    if (barMenu && !el?.closest('.menuwrap')) barMenu = null;
+    if (helpOpen && !el?.closest('.helppin')) helpOpen = false;
   }
 
-  // Ce qui est glissé se dessine où il est tenu, avant que le cœur ne l'enregistre.
-  const held = (t: 'item' | 'room' | 'stair' | 'furniture' | 'image' | 'zone', id: number, x: number, y: number, angle = 0): Spot => (drag && drag.t === t && drag.id === id && drag.moved ? { x: drag.x, y: drag.y, angle: drag.angle } : { x, y, angle });
-  /** L'emplacement montré en aperçu : celui de l'outil, ou celui de l'ouverture qu'on glisse. */
-  const slot = $derived(drag?.t === 'opening' ? (drag.moved ? drag.slot : null) : aim);
+  // Ce qui est glissé, redimensionné ou pivoté se dessine en direct, avant que le cœur ne l'enregistre.
+  const held = (t: 'item' | 'room' | 'stair' | 'furniture' | 'image' | 'zone', id: number, x: number, y: number, angle = 0): Spot => {
+    if (drag && drag.t === t && drag.id === id && drag.moved) return { x: drag.x, y: drag.y, angle: drag.angle };
+    if (drag?.t === 'rotate' && drag.kind === t && drag.id === id && drag.moved) return { x, y, angle: drag.angle };
+    return { x, y, angle };
+  };
+  function furnState(m: { id: number; x: number; y: number; width_cm: number; depth_cm: number; angle: number }) {
+    if (drag?.t === 'resizeRect' && drag.kind === 'furniture' && drag.id === m.id && drag.moved) {
+      return { x: drag.x, y: drag.y, w: drag.w, h: drag.h, angle: m.angle, resized: true };
+    }
+    const p = held('furniture', m.id, m.x, m.y, m.angle);
+    return { x: p.x, y: p.y, w: m.width_cm, h: m.depth_cm, angle: p.angle, resized: false };
+  }
+  function zoneState(z: { id: number; x: number; y: number; width_cm: number; depth_cm: number; angle: number }) {
+    if (drag?.t === 'resizeRect' && drag.kind === 'zone' && drag.id === z.id && drag.moved) {
+      return { x: drag.x, y: drag.y, w: drag.w, h: drag.h, angle: z.angle, custom: true };
+    }
+    if (drag?.t === 'rotate' && drag.kind === 'zone' && drag.id === z.id && drag.moved) {
+      return { x: z.x, y: z.y, w: z.width_cm, h: z.depth_cm, angle: drag.angle, custom: true };
+    }
+    const p = held('zone', z.id, z.x, z.y, z.angle);
+    return { x: p.x, y: p.y, w: z.width_cm, h: z.depth_cm, angle: p.angle, custom: false };
+  }
+  function imageState(im: { id: number; x: number; y: number; width_cm: number; height_cm: number; angle: number }) {
+    if (drag?.t === 'resizeRect' && drag.kind === 'image' && drag.id === im.id && drag.moved) {
+      return { x: drag.x, y: drag.y, w: drag.w, h: drag.h, angle: im.angle };
+    }
+    const p = held('image', im.id, im.x, im.y, im.angle);
+    return { x: p.x, y: p.y, w: im.width_cm, h: im.height_cm, angle: p.angle };
+  }
+  function stairState(s: NonNullable<typeof selStair>) {
+    if (drag?.t === 'resizeRect' && drag.kind === 'stairStraight' && drag.id === s.id && drag.moved) {
+      return { x: drag.x, y: drag.y, width_cm: drag.w, length_cm: drag.h, length2_cm: 0, angle: s.angle, shape: s.shape, mirror: s.mirror, custom: true };
+    }
+    if (drag?.t === 'resizeStair' && drag.id === s.id && drag.moved) {
+      return { x: drag.x, y: drag.y, width_cm: drag.width_cm, length_cm: drag.length_cm, length2_cm: drag.length2_cm, angle: s.angle, shape: s.shape, mirror: s.mirror, custom: true };
+    }
+    if (drag?.t === 'rotate' && drag.kind === 'stair' && drag.id === s.id && drag.moved) {
+      return { x: s.x, y: s.y, width_cm: s.width_cm, length_cm: s.length_cm, length2_cm: s.length2_cm, angle: drag.angle, shape: s.shape, mirror: s.mirror, custom: true };
+    }
+    const p = held('stair', s.id, s.x, s.y, s.angle);
+    return { x: p.x, y: p.y, width_cm: s.width_cm, length_cm: s.length_cm, length2_cm: s.length2_cm, angle: p.angle, shape: s.shape, mirror: s.mirror, custom: false };
+  }
+
+  /** L'emplacement montré en aperçu : celui de l'outil, de l'ouverture qu'on glisse ou qu'on étire. */
+  const slot = $derived(drag?.t === 'opening' ? (drag.moved ? drag.slot : null) : drag?.t === 'resizeOpening' ? (drag.moved ? drag.slot : null) : aim);
+  const slotKind = $derived<OpeningKind | null>(drag?.t === 'opening' || drag?.t === 'resizeOpening' ? drag.kind : isOpening(tool) ? tool : null);
+  const slotFlip = $derived(drag?.t === 'opening' || drag?.t === 'resizeOpening' ? drag.flip : 0);
+  const slotPreview = $derived(slot && slotKind ? openingPreviewLines(slot, slotKind, slotFlip) : null);
   const end = (x: number, y: number): P => (drag?.t === 'corner' && drag.moved && x === drag.fx && y === drag.fy ? { x: drag.x, y: drag.y } : { x, y });
   const focus = (node: HTMLInputElement) => { node.focus(); };
 
-  // Colonne de gauche, comme la bibliothèque de l'étape Installation : des sections repliables, une seule
-  // ouverte à la fois. Un clic sur une ligne prend l'outil ou l'élément ; « Sélectionner » est l'état par défaut.
-  type Group = 'place' | 'add' | 'background' | 'build' | 'openings' | 'furniture' | 'extras';
-  const GROUPS: { key: Exclude<Group, 'place'>; tools: Tool[] }[] = [
-    { key: 'build', tools: ['wall', 'partition', 'stair', 'room'] },
-    { key: 'openings', tools: ['door', 'window', 'garage'] },
-  ];
+  /** Étiquette de cote / angle en direct pendant un redimensionnement, une rotation ou le tracé d'une zone. */
+  const liveTag = $derived.by<{ x: number; y: number; text: string } | null>(() => {
+    if (!drag || !cam) return null;
+    if (drag.t === 'resizeRect' && drag.moved) {
+      return { x: drag.x, y: drag.y - drag.h / 2 - px(22), text: `${metres(drag.w)} × ${metres(drag.h)} m` };
+    }
+    if (drag.t === 'resizeStair' && drag.moved) {
+      const text = drag.shape === 'spiral' ? `Ø ${metres(drag.width_cm)} m` : `${metres(drag.length_cm)} · ${metres(drag.length2_cm)} m`;
+      return { x: drag.x, y: drag.y - px(26), text };
+    }
+    if (drag.t === 'rotate' && drag.moved) {
+      return { x: drag.cx, y: drag.cy - px(28), text: `${drag.angle}°` };
+    }
+    if (drag.t === 'resizeOpening' && drag.moved) {
+      return { x: (drag.slot.x1 + drag.slot.x2) / 2, y: (drag.slot.y1 + drag.slot.y2) / 2 - px(22), text: t('plan.metres', { value: metres(drag.slot.width) }) };
+    }
+    if (drag.t === 'drawZone' && drag.moved) {
+      const zw = Math.abs(drag.x1 - drag.x0), zh = Math.abs(drag.y1 - drag.y0);
+      return { x: (drag.x0 + drag.x1) / 2, y: Math.min(drag.y0, drag.y1) - px(14), text: `${metres(zw)} × ${metres(zh)} m` };
+    }
+    return null;
+  });
+
+  // Arcs visuels interrupteur ↔ lampe(s) à la sélection ou au survol (jamais imprimés).
+  const controlArcs = $derived.by<{ key: string; d: string; a: P; b: P }[]>(() => {
+    if (!plan || tool !== 'select' || armed) return [];
+    const focusIt = hoveredItem !== null ? plan.items.find((i) => i.id === hoveredItem) ?? selItem : selItem;
+    if (!focusIt || focusIt.what.t === 'board') return [];
+    const branch = focusIt.what.t === 'button'
+      ? circuitLookup.byBranch.get(focusIt.what.branch)?.branch
+      : circuitLookup.byPoint.get(focusIt.what.point)?.branch;
+    if (!branch) return [];
+    type Role = { item: (typeof plan.items)[number]; pos: P; control: boolean; idx: number };
+    const members: Role[] = [];
+    for (const item of plan.items) {
+      const w = item.what;
+      if (w.t === 'button' && w.branch === branch.id) {
+        members.push({ item, pos: held('item', item.id, item.x, item.y, item.angle), control: true, idx: -1 });
+      } else if (w.t === 'point' || w.t === 'intermediate') {
+        const hit = circuitLookup.byPoint.get(w.point);
+        if (!hit || hit.branch.id !== branch.id) continue;
+        const kind = circuitLookup.kindByKey.get(hit.point.kind);
+        const isSwitch = w.t === 'intermediate' || !!kind?.switch;
+        if (isSwitch) {
+          members.push({ item, pos: held('item', item.id, item.x, item.y, item.angle), control: true, idx: hit.index });
+        } else if (!kind?.socket || hit.point.controlled || branch.device !== null) {
+          members.push({ item, pos: held('item', item.id, item.x, item.y, item.angle), control: false, idx: hit.index });
+        }
+      }
+    }
+    const me = members.find((m) => m.item.id === focusIt.id);
+    if (!me) return [];
+    const out: { key: string; d: string; a: P; b: P }[] = [];
+    if (me.control) {
+      for (const other of members) {
+        if (other.control || other.idx <= me.idx) continue;
+        const d = controlArcPath(me.pos, other.pos);
+        if (d) out.push({ key: `${me.item.id}-${other.item.id}`, d, a: me.pos, b: other.pos });
+      }
+    } else {
+      for (const other of members) {
+        if (!other.control || other.idx >= me.idx) continue;
+        const d = controlArcPath(other.pos, me.pos);
+        if (d) out.push({ key: `${other.item.id}-${me.item.id}`, d, a: other.pos, b: me.pos });
+      }
+    }
+    return out;
+  });
+
+  // Échelle d'impression estimée sur la feuille A4/A3 (même logique que `dossier::plan_drawing`).
+  const planLegendCount = $derived.by(() => {
+    if (!floor) return 0;
+    const seen = new Set<string>();
+    for (const p of floor.placements) {
+      if (p.what.t !== 'point') continue;
+      const pt = circuitLookup.byPoint.get(p.what.point)?.point;
+      if (!pt) continue;
+      const k = circuitLookup.kindByKey.get(pt.kind);
+      if (k && (k.official === null || (k.light && pt.waterproof))) seen.add(pt.kind + (pt.waterproof ? ':h' : ''));
+    }
+    return seen.size;
+  });
+  const printInfo = $derived(plan ? estimatePrintScale(plan, !!view.document.meta.a3, planLegendCount) : null);
+
+  // Quand un geste sur le plan fait changer l'échelle d'impression, on le dit une fois. Ouvrir un autre projet,
+  // changer de niveau ou de format de papier ne le dit pas : seul un geste passé par `exec` compte.
+  let lastScale: { floor: number; paper: string; scale: number | null } | null = null;
+  $effect(() => {
+    if (!plan || !printInfo) return;
+    const now = { floor: plan.floor, paper: printInfo.paper, scale: printInfo.scale };
+    const before = lastScale, byGesture = edited;
+    lastScale = now;
+    edited = false;
+    if (!byGesture || !before || before.floor !== now.floor || before.paper !== now.paper || before.scale === now.scale) return;
+    if (untrack(() => notice?.undo)) return;
+    const smaller = now.scale === null || (before.scale !== null && now.scale > before.scale);
+    const key = now.scale === null ? 'plan.printScale.changedFit' : smaller ? 'plan.printScale.changedSmaller' : 'plan.printScale.changedLarger';
+    untrack(() => say(t(key, { n: now.scale ?? 0, paper: now.paper }), false));
+  });
+
+  const hasAnyContent = $derived(
+    !!plan && (
+      plan.walls.length > 0 || plan.items.length > 0 || plan.rooms.length > 0
+      || plan.stairs.length > 0 || plan.furniture.length > 0 || plan.images.length > 0
+      || plan.zones.length > 0 || !!(bg && !bgHidden)
+    ),
+  );
+
+  // Mini-carte du plan : affichée dès que le bâtiment déborde de la vue visible.
+  const showMinimap = $derived(
+    !!plan && !!cam && hasAnyContent && !drag && w > 240 && h > 200 && (
+      cam.x > plan.bounds.x + 15
+      || cam.y > plan.bounds.y + 15
+      || cam.x + roomW() / cam.k < plan.bounds.x + plan.bounds.w - 15
+      || cam.y + h / cam.k < plan.bounds.y + plan.bounds.h - 15
+    ),
+  );
+
+  // Position bornée des bulles flottantes (nom de pièce, mise à l'échelle et mini-barre collée à la sélection).
+  const namingPos = $derived(naming && cam ? clampOverlay((naming.x - cam.x) * cam.k - 130, (naming.y - cam.y) * cam.k - 24, 260, 128, roomW(), h) : null);
+  const measurePos = $derived(tool === 'calibrate' && gauge?.b && cam ? clampOverlay((gauge.b.x - cam.x) * cam.k + 12, (gauge.b.y - cam.y) * cam.k + 12, 240, 80, roomW(), h) : null);
+  const selBarPos = $derived.by(() => {
+    if (!sel || tool !== 'select' || armed || drag || ctx || naming || !cam || !w || !h) return null;
+    const box = selectionBox();
+    if (!box) return null;
+    const x1 = (box.x1 - cam.x) * cam.k, x2 = (box.x2 - cam.x) * cam.k;
+    const y1 = (box.y1 - cam.y) * cam.k, y2 = (box.y2 - cam.y) * cam.k;
+    const barW = sel.t === 'zone' ? 278 : sel.t === 'opening' ? 248 : sel.t === 'item' ? 236 : 210;
+    const barH = 38;
+    const hasTopHandle = sel.t === 'item' || sel.t === 'furniture' || sel.t === 'zone' || sel.t === 'image' || sel.t === 'stair';
+    const topSafe = (modeLabel || highlightedMeta) ? 62 : 14;
+    let y = hasTopHandle ? y2 + 16 : y1 - barH - 14;
+    if (hasTopHandle && y + barH > h - 14) y = y1 - barH - 44;
+    else if (!hasTopHandle && y < topSafe) y = y2 + 14;
+    return clampOverlay((x1 + x2) / 2 - barW / 2, y, barW, barH, roomW(), h, 12);
+  });
+
+  // Colonne de gauche à rail de familles (comme Library.svelte, docs/adr/0023-le-fil.md) : une famille toujours ouverte.
   let listOpen = $state(planListOpen());
-  /** La section ouverte ; `null` : celle qui sert d'abord (les murs d'un niveau vide, sinon « À placer »). */
-  let chosen = $state<Group | '' | null>(null);
-  const open = $derived(chosen ?? (floor && !floor.walls.length && !floor.placements.length ? 'build' : 'place'));
-  const toggle = (g: Group) => { chosen = open === g ? '' : g; if (chosen === 'add') recent = recentKinds(); };
+  /** La famille ouverte ; `null` : celle qui sert d'abord (les murs d'un niveau vide, sinon « À placer »). */
+  let chosen = $state<Family | null>(null);
+  const open = $derived<Family>(chosen ?? (floor && !floor.walls.length && !floor.placements.length ? 'build' : 'place'));
+  function selectFamily(f: Family) {
+    chosen = f;
+    if (f === 'add') recent = recentKinds();
+  }
   /** Reprendre l'outil déjà pris revient à « Sélectionner », comme Échap. */
   const pickTool = (name: Tool) => choose(tool === name && !armed ? 'select' : name);
   const pickFurniture = (c: FurnitureChoice) => (tool === 'furniture' && furnitureKey === c.key ? choose('select') : choose('furniture', c.key));
   const pickKind = (key: string) => (tool === 'point' && adding === key && !armed ? choose('select') : choose('point', key));
   const fold = (value: boolean) => { listOpen = value; setPlanListOpen(value); };
+
+  const familyTitle = (f: Family) => (f === 'place' ? t('plan.toPlace') : f === 'add' ? t('plan.group.add') : f === 'build' ? t('plan.rail.build') : t('plan.rail.furnish'));
 </script>
+
+{#snippet eyeIcon()}
+  <svg class="eye" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.8-6.5 10-6.5S22 12 22 12s-3.8 6.5-10 6.5S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></svg>
+{/snippet}
+
+{#snippet layersIcon()}
+  <svg class="layico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4 3 9l9 5 9-5-9-5z" /><path d="M3 14l9 5 9-5" /></svg>
+{/snippet}
+
+{#snippet rotIcon()}
+  <svg class="rotico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6" /><path d="M20 4v5h-5" /></svg>
+{/snippet}
 
 {#snippet bgIcon(name: 'import' | 'calibrate' | 'adjust' | 'hide' | 'remove')}
   <svg viewBox="0 0 40 40" aria-hidden="true"><g class="sy">
@@ -691,6 +1764,20 @@
       <path d="M4 20c5-8 11-11 16-11s11 3 16 11c-5 8-11 11-16 11S9 28 4 20z" /><circle cx="20" cy="20" r="5" />
     {:else}
       <path d="M10 12h20M16 12V8h8v4M12 12l2 20h12l2-20" />
+    {/if}
+  </g></svg>
+{/snippet}
+
+{#snippet railIcon(fam: Family)}
+  <svg viewBox="0 0 40 40" aria-hidden="true"><g class="sy">
+    {#if fam === 'place'}
+      <path d="M20 7v9M13 24a7 7 0 0 1 14 0" /><circle cx="20" cy="28" r="2.5" class="fill" />
+    {:else if fam === 'add'}
+      <circle cx="20" cy="20" r="12" /><path d="M20 13v14M13 20h14" />
+    {:else if fam === 'build'}
+      <path d="M8 31V9h24" stroke-width="3" /><path d="M16 31V18a13 13 0 0 1 13 13" />
+    {:else}
+      <rect x="7" y="13" width="26" height="15" rx="2" /><path d="M12 13v-3h16v3M12 28v3M28 28v3M13 20h14" />
     {/if}
   </g></svg>
 {/snippet}
@@ -716,7 +1803,7 @@
   </g></svg>
 {/snippet}
 
-<svelte:window onkeydown={key} onkeyup={(e) => { if (e.code === 'Space') space = false; }} onpointermove={move} onpointerup={up} />
+<svelte:window onkeydown={key} onkeyup={(e) => { if (e.code === 'Space') space = false; }} onpointermove={move} onpointerup={up} onpointerdown={onWindowPointerDown} />
 
 <!-- Les autres niveaux où l'élément choisi a un symbole : un clic y mène. -->
 {#snippet alsoOn(lead: string)}
@@ -727,7 +1814,7 @@
 
 {#snippet measure(x1: number, y1: number, x2: number, y2: number, strong: boolean, thick: number)}
   {@const len = Math.hypot(x2 - x1, y2 - y1)}
-  {#if len >= MIN_WALL && cam}
+  {#if len >= PLAN_MIN_WALL && cam}
     <!-- La mesure se lit à côté du mur, du côté gauche de son sens de tracé. -->
     {@const off = thick / 2 + px(10) + (Math.abs(y2 - y1) / len) * px(22)}
     {@const mx = (x1 + x2) / 2 + ((y2 - y1) / len) * off}
@@ -736,109 +1823,135 @@
   {/if}
 {/snippet}
 
-<div class="wrap">
-  <!-- Une seule barre, comme la bascule « Schéma / Liste des circuits » de l'étape Installation : les niveaux,
-       du bas de la maison vers le haut (docs/adr/0014-niveaux-du-plan.md), puis les actions sur le niveau affiché. -->
-  <div class="bar">
-    <div class="seg" role="tablist" aria-label={t('floor.levels')}>
-      {#each floors as f (f.id)}
-        <button role="tab" aria-selected={f.id === floor?.id} class:on={f.id === floor?.id} onclick={() => show(f.id)}>{floorName(f)}</button>
-      {/each}
-    </div>
-    <button class="act" aria-expanded={panel?.t === 'add'} onclick={() => (panel = panel?.t === 'add' ? null : { t: 'add', name: unique(t('floor.preset.upstairs')), copy: false })}>+ {t('floor.add')}</button>
-    {#if message || localError}<span class="state err" role="alert"><i></i>{localError || message}</span>{/if}
-    <span class="spacer"></span>
-    {#if floor}
-      <button class="act" aria-expanded={panel?.t === 'rename'} onclick={() => (panel = panel?.t === 'rename' ? null : { t: 'rename', name: floorName(floor) })}>{t('floor.rename')}</button>
-      {#if floors.length > 1}
-        <button class="act" title={t('floor.downTitle')} disabled={floorIndex === 0} onclick={() => run({ type: 'move_floor', floor: floor.id, up: false })}>{t('floor.down')}</button>
-        <button class="act" title={t('floor.upTitle')} disabled={floorIndex === floors.length - 1} onclick={() => run({ type: 'move_floor', floor: floor.id, up: true })}>{t('floor.up')}</button>
-        <button class="act warn" onclick={removeFloor}>{t('floor.remove')}</button>
-      {/if}
-    {/if}
-  </div>
-  {#if panel?.t === 'add' && floor}
-    <form class="panel" onsubmit={addFloor}>
-      <div class="chips">
-        {#each PRESETS as key}
-          <button type="button" onclick={() => { if (panel?.t === 'add') panel.name = unique(t('floor.preset.' + key)); }}>{t('floor.preset.' + key)}</button>
-        {/each}
-      </div>
-      <label>{t('floor.name')} <input bind:value={panel.name} maxlength="60" /></label>
-      {#if floor.walls.length}
-        <label class="check"><input type="checkbox" bind:checked={panel.copy} /> {t('floor.copyWalls', { name: floorName(floor) })}</label>
-      {/if}
-      <button class="primary" type="submit" disabled={!panel.name.trim()}>{t('floor.create')}</button>
-      <button type="button" onclick={() => (panel = null)}>{t('floor.cancel')}</button>
-    </form>
-  {:else if panel?.t === 'rename'}
-    <form class="panel" onsubmit={renameFloor}>
-      <label>{t('floor.name')} <input bind:value={panel.name} maxlength="60" /></label>
-      <button class="primary" type="submit" disabled={!panel.name.trim()}>{t('floor.renameOk')}</button>
-      <button type="button" onclick={() => (panel = null)}>{t('floor.cancel')}</button>
-    </form>
-  {:else if panel?.t === 'remove' && floor && floors.length > 1}
-    <div class="panel" role="alert">
-      <span>{t('floor.removeAsk', { name: floorName(floor), walls: floor.walls.length, symbols: floor.placements.length })}</span>
-      <button class="warn" onclick={removeFloor}>{t('floor.removeOk')}</button>
-      <button onclick={() => (panel = null)}>{t('floor.cancel')}</button>
-    </div>
-  {/if}
+{#snippet toolRow(name: Tool)}
+  <button class="row tool" class:on={tool === name && !armed} aria-pressed={tool === name && !armed} onclick={() => pickTool(name)}>
+    {@render icon(name)}
+    <span class="what">{t('plan.tool.' + name)}</span>
+  </button>
+{/snippet}
 
-  <div class="body">
-    {#if listOpen}
-      <aside class="list">
-        <div class="head">
-          <div class="title">
-            <h2>{t('plan.lib.title')}</h2>
+{#snippet kindRow(key: string)}
+  {@const on = tool === 'point' && adding === key}
+  <button class="row tool" class:on aria-pressed={on} onclick={() => pickKind(key)}>
+    <svg viewBox="0 0 40 40" aria-hidden="true"><g class="sy">{@html draw(key)}</g></svg>
+    <span class="what">{t('kind.' + key)}</span>
+  </button>
+{/snippet}
+
+<!-- Mise en page alignée sur l'étape Installation (« Le fil », docs/adr/0023-le-fil.md) :
+     colonne à rail sur sa propre feuille à gauche (288 px, repliable), zone de travail à droite. -->
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div class="wrap" ondragover={onWrapDragOver} ondragleave={onWrapDragLeave} ondrop={onWrapDrop}>
+  {#if listOpen}
+    <aside class="list">
+      <div class="shell">
+        <nav class="rail" aria-label={t('plan.lib.title')}>
+          {#each RAIL_FAMILIES as fam (fam)}
+            {@const active = open === fam}
+            <button class="fam" class:on={active} aria-pressed={active} title={familyTitle(fam)} aria-label={familyTitle(fam)} onclick={() => selectFamily(fam)}>
+              {@render railIcon(fam)}
+              {#if fam === 'place' && (plan?.remaining ?? 0) > 0}
+                <span class="badge">{plan!.remaining}</span>
+              {/if}
+            </button>
+          {/each}
+        </nav>
+        <div class="col">
+          <div class="head">
+            <h2>{familyTitle(open)}</h2>
             <button class="quiet fold" title={t('plan.lib.hide')} aria-label={t('plan.lib.hide')} onclick={() => fold(false)}>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>
             </button>
           </div>
-          <p class="hint">{t('plan.lib.hint')}</p>
-        </div>
-        <div class="rows">
-          <section>
-            <button class="cat" class:open={open === 'place'} aria-expanded={open === 'place'} onclick={() => toggle('place')}>
-              <svg class="chev" class:open={open === 'place'} viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>{t('plan.toPlace')}<span class="count">{plan?.to_place.length ?? 0}</span>
-            </button>
-            {#if open === 'place' && plan}
-              {#each plan.to_place as entry (placedKey(entry.what))}
-                <button class="row" class:on={same(entry.what, armed)} aria-pressed={same(entry.what, armed)} onclick={() => arm(entry)}
-                  onpointerdown={(e) => { if (e.button === 0) drag = { t: 'list', what: entry.what, drawing: entry.drawing, mount: entry.mount, x0: e.clientX, y0: e.clientY, sx: e.clientX, sy: e.clientY, active: false }; }}>
-                  <svg viewBox="0 0 40 40" aria-hidden="true"><g class="sy">{@html draw(entry.drawing)}</g></svg>
-                  <span class="what">{#if entry.label}<b>{entry.label}</b>{/if}{t(entry.name)}{#if entry.note}<small class="rownote">{entry.note}</small>{/if}</span>
-                  {#if entry.total > 1}<span class="left">{t('plan.left', { n: entry.remaining, total: entry.total })}</span>{/if}
-                </button>
-              {:else}
-                <p class="done"><i></i>{t('plan.allPlaced')}</p>
-              {/each}
-              {#if !view.document.circuits.some((c) => c.branches.length)}<p class="note">{t('plan.nothing')}</p>{/if}
+          {#if open === 'place'}
+            {#if (plan?.to_place.length ?? 0) > 0 || placedRows.length > 0 || placeQuery}
+              <input class="search" type="search" bind:value={placeQuery} placeholder={t('plan.searchToPlace')} aria-label={t('plan.searchToPlace')} />
             {/if}
-          </section>
-          <!-- Ajouter un point : le type, puis un clic sur le plan ; le circuit est choisi d'avance (docs/04-ux.md). -->
-          <section>
-            <button class="cat" class:open={open === 'add'} aria-expanded={open === 'add'} onclick={() => toggle('add')}>
-              <svg class="chev" class:open={open === 'add'} viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>{t('plan.group.add')}
-            </button>
-            {#if open === 'add'}
-              {#if !addTarget}
-                <p class="note">{t('plan.add.noCircuit')}</p>
-              {:else}
+            <div class="rows">
+              {#if plan}
+                {#each toPlaceGroups as group (group.key)}
+                  {#if group.title}
+                    <h3 class="ghead">
+                      <span>{group.title}</span>
+                      <span class="gmeta">
+                        {#if group.circuitId !== null}
+                          {@const cid = group.circuitId}
+                          {@const lit = activeHighlight === cid}
+                          <button class="eyebtn" class:on={lit} aria-pressed={lit}
+                            title={t(lit ? 'plan.highlight.off' : 'plan.highlight.on')}
+                            aria-label={t(lit ? 'plan.highlight.off' : 'plan.highlight.on')}
+                            onclick={() => toggleHighlight(cid)}>{@render eyeIcon()}</button>
+                        {/if}
+                        <span class="gcount">{group.remaining}</span>
+                      </span>
+                    </h3>
+                  {/if}
+                  {#each group.entries as entry (placedKey(entry.what))}
+                    <button class="row" class:on={same(entry.what, armed)} aria-pressed={same(entry.what, armed)} onclick={() => arm(entry)}
+                      onpointerdown={(e) => { if (e.button === 0) drag = { t: 'list', what: entry.what, drawing: entry.drawing, mount: entry.mount, x0: e.clientX, y0: e.clientY, sx: e.clientX, sy: e.clientY, active: false }; }}>
+                      <svg viewBox="0 0 40 40" aria-hidden="true"><g class="sy">{@html draw(entry.drawing)}</g></svg>
+                      <span class="what">{#if entry.label}<b>{entry.label}</b>{/if}{t(entry.name)}{#if entry.note}<small class="rownote">{entry.note}</small>{/if}</span>
+                      {#if entry.total > 1}<span class="left">{t('plan.left', { n: entry.remaining, total: entry.total })}</span>{/if}
+                    </button>
+                  {/each}
+                {:else}
+                  {#if placeQuery.trim()}
+                    <p class="note">{t('library.none')}</p>
+                  {:else}
+                    <p class="done"><i></i>{t('plan.allPlaced')}</p>
+                  {/if}
+                {/each}
+                {#if !view.document.circuits.some((c) => c.branches.length)}<p class="note">{t('plan.nothing')}</p>{/if}
+
+                {#if placedRows.length > 0}
+                  {@const expanded = showPlaced || !!placeQuery.trim()}
+                  <div class="placedbox">
+                    <button class="subtoggle" aria-expanded={expanded} onclick={() => (showPlaced = !showPlaced)}>
+                      <svg class="chev" class:open={expanded} viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
+                      <span>{t('plan.placedSection', { n: placedRows.length })}</span>
+                    </button>
+                    {#if expanded}
+                      {#each placedGroups as pg (pg.key)}
+                        {#if pg.title}
+                          <h3 class="ghead">
+                            <span>{pg.title}</span>
+                            <span class="gmeta">
+                              {#if pg.circuitId !== null}
+                                {@const cid = pg.circuitId}
+                                {@const lit = activeHighlight === cid}
+                                <button class="eyebtn" class:on={lit} aria-pressed={lit}
+                                  title={t(lit ? 'plan.highlight.off' : 'plan.highlight.on')}
+                                  aria-label={t(lit ? 'plan.highlight.off' : 'plan.highlight.on')}
+                                  onclick={() => toggleHighlight(cid)}>{@render eyeIcon()}</button>
+                              {/if}
+                              <span class="gcount">{pg.rows.length}</span>
+                            </span>
+                          </h3>
+                        {/if}
+                        {#each pg.rows as row (row.key)}
+                          <button class="row tool placedrow" class:on={row.here && sel?.t === 'item' && sel.id === row.itemId} onclick={() => jumpToPlaced(row)}>
+                            <svg viewBox="0 0 40 40" aria-hidden="true"><g class="sy">{@html draw(row.drawing)}</g></svg>
+                            <span class="what">{#if row.label}<b>{row.label}</b>{/if}{t(row.name)}{#if row.note}<small class="rownote">{row.note}</small>{/if}{#if !row.here}<small class="rownote">{t('plan.placedOtherFloor', { floor: row.floorLabel })}</small>{/if}</span>
+                          </button>
+                        {/each}
+                      {/each}
+                    {/if}
+                  </div>
+                {/if}
+              {/if}
+            </div>
+          {:else if open === 'add'}
+            {#if !addTarget}
+              <div class="rows"><p class="note">{t('plan.add.noCircuit')}</p></div>
+            {:else}
+              <label class="field">{t('plan.add.circuit')}
+                <select value={addTarget.id} onchange={(e) => (addCircuit = Number(e.currentTarget.value))}>
+                  {#each pointCircuits as c (c.id)}<option value={c.id}>{circuitText(c)}</option>{/each}
+                </select>
+              </label>
+              <input class="search" type="search" bind:value={addQuery} placeholder={t('library.search')} aria-label={t('library.search')} />
+              <div class="rows">
                 <p class="note">{t('plan.add.note')}</p>
-                <label class="field">{t('plan.add.circuit')}
-                  <select value={addTarget.id} onchange={(e) => (addCircuit = Number(e.currentTarget.value))}>
-                    {#each pointCircuits as c (c.id)}<option value={c.id}>{circuitText(c)}</option>{/each}
-                  </select>
-                </label>
-                <input class="field search" type="search" bind:value={addQuery} placeholder={t('library.search')} aria-label={t('library.search')} />
-                {#snippet kindRow(key: string)}
-                  {@const on = tool === 'point' && adding === key}
-                  <button class="row tool" class:on aria-pressed={on} onclick={() => pickKind(key)}>
-                    <svg viewBox="0 0 40 40" aria-hidden="true"><g class="sy">{@html draw(key)}</g></svg>
-                    <span class="what">{t('kind.' + key)}</span>
-                  </button>
-                {/snippet}
                 {#if addQuery.trim()}
                   {#each addHits as key (key)}{@render kindRow(key)}{:else}<p class="note">{t('library.none')}</p>{/each}
                 {:else}
@@ -851,95 +1964,182 @@
                     {#each view.catalog.filter((k) => k.category === cat) as k (k.key)}{@render kindRow(k.key)}{/each}
                   {/each}
                 {/if}
-              {/if}
+              </div>
             {/if}
-          </section>
-          <section>
-            <button class="cat" class:open={open === 'background'} aria-expanded={open === 'background'} onclick={() => toggle('background')}>
-              <svg class="chev" class:open={open === 'background'} viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>{t('plan.group.background')}
-            </button>
-            {#if open === 'background'}
-              <p class="note">{t('plan.bg.note')}</p>
-              {#if !bg}
-                <button class="row tool" disabled={reading} onclick={() => fileInput?.click()}>
-                  {@render bgIcon('import')}<span class="what">{t(reading ? 'plan.bg.reading' : 'plan.bg.import')}</span>
-                </button>
-              {:else}
-                <button class="row tool" class:on={tool === 'calibrate'} aria-pressed={tool === 'calibrate'} disabled={bgHidden} onclick={() => pickTool('calibrate')}>
-                  {@render bgIcon('calibrate')}<span class="what">{t('plan.bg.calibrate')}</span>
-                </button>
-                <button class="row tool" class:on={tool === 'adjust'} aria-pressed={tool === 'adjust'} disabled={bgHidden} onclick={() => pickTool('adjust')}>
-                  {@render bgIcon('adjust')}<span class="what">{t('plan.bg.adjust')}</span>
-                </button>
-                <button class="row tool" aria-pressed={bgHidden} onclick={toggleBackground}>
-                  {@render bgIcon('hide')}<span class="what">{t(bgHidden ? 'plan.bg.show' : 'plan.bg.hide')}</span>
-                </button>
-                <button class="row tool" disabled={reading} onclick={() => fileInput?.click()}>
-                  {@render bgIcon('import')}<span class="what">{t(reading ? 'plan.bg.reading' : 'plan.bg.replace')}</span>
-                </button>
-                <button class="row tool warn" onclick={() => { if (plan) { choose('select'); run({ type: 'remove_background', floor: plan.floor }); } }}>
-                  {@render bgIcon('remove')}<span class="what">{t('plan.bg.remove')}</span>
-                </button>
-              {/if}
-            {/if}
-          </section>
-          {#each GROUPS as g (g.key)}
-            <section>
-              <button class="cat" class:open={open === g.key} aria-expanded={open === g.key} onclick={() => toggle(g.key)}>
-                <svg class="chev" class:open={open === g.key} viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>{t('plan.group.' + g.key)}<span class="count">{g.tools.length}</span>
-              </button>
-              {#if open === g.key}
-                {#each g.tools as name (name)}
-                  <button class="row tool" class:on={tool === name && !armed} aria-pressed={tool === name && !armed} onclick={() => pickTool(name)}>
-                    {@render icon(name)}
-                    <span class="what">{t('plan.tool.' + name)}</span>
+          {:else if open === 'build'}
+            <div class="rows">
+              <h3>{t('plan.group.build')}</h3>
+              {@render toolRow('wall')}
+              {@render toolRow('partition')}
+              {@render toolRow('room')}
+              <h3>{t('plan.group.openings')}</h3>
+              {@render toolRow('door')}
+              {@render toolRow('window')}
+              {@render toolRow('garage')}
+              <h3>{t('plan.stair')}</h3>
+              {@render toolRow('stair')}
+            </div>
+          {:else}
+            <div class="rows">
+              <h3>{t('plan.group.furniture')}</h3>
+              {#if plan}
+                {#each plan.furniture_choices as c (c.key)}
+                  {@const on = tool === 'furniture' && furnitureKey === c.key}
+                  <button class="row tool" class:on aria-pressed={on} onclick={() => pickFurniture(c)}>
+                    <svg viewBox="0 0 40 40" aria-hidden="true"><path class="sy icon" d={path(c.icon)} /></svg>
+                    <span class="what">{t('furniture.' + c.key)}</span>
                   </button>
                 {/each}
               {/if}
-            </section>
-          {/each}
-          <section>
-            <button class="cat" class:open={open === 'furniture'} aria-expanded={open === 'furniture'} onclick={() => toggle('furniture')}>
-              <svg class="chev" class:open={open === 'furniture'} viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>{t('plan.group.furniture')}<span class="count">{plan?.furniture_choices.length ?? 0}</span>
-            </button>
-            {#if open === 'furniture' && plan}
-              {#each plan.furniture_choices as c (c.key)}
-                {@const on = tool === 'furniture' && furnitureKey === c.key}
-                <button class="row tool" class:on aria-pressed={on} onclick={() => pickFurniture(c)}>
-                  <svg viewBox="0 0 40 40" aria-hidden="true"><path class="sy icon" d={path(c.icon)} /></svg>
-                  <span class="what">{t('furniture.' + c.key)}</span>
-                </button>
-              {/each}
-            {/if}
-          </section>
-          <!-- Images et zones colorées (format 20) : imprimées, contrairement au fond de plan. -->
-          <section>
-            <button class="cat" class:open={open === 'extras'} aria-expanded={open === 'extras'} onclick={() => toggle('extras')}>
-              <svg class="chev" class:open={open === 'extras'} viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>{t('plan.group.extras')}
-            </button>
-            {#if open === 'extras'}
+              <h3>{t('plan.group.extras')}</h3>
               <p class="note">{t('plan.extras.note')}</p>
               <button class="row tool" disabled={reading} onclick={() => imageInput?.click()}>
                 {@render bgIcon('import')}<span class="what">{t(reading ? 'plan.bg.reading' : 'plan.image.add')}</span>
               </button>
-              <button class="row tool" onclick={addZone}>
-                <svg viewBox="0 0 40 40" aria-hidden="true"><rect class="zoneicon" x="7" y="10" width="26" height="20" rx="2" /></svg><span class="what">{t('plan.zone.add')}</span>
+              <button class="row tool" class:on={tool === 'zone' && !armed} aria-pressed={tool === 'zone' && !armed} onclick={() => pickTool('zone')}>
+                <svg viewBox="0 0 40 40" aria-hidden="true"><rect class="zoneicon" style="fill: {zoneFill(zoneColor)}" x="7" y="10" width="26" height="20" rx="2" /></svg><span class="what">{t('plan.zone.add')}</span>
               </button>
-            {/if}
-          </section>
+              {#if tool === 'zone' && !armed && plan?.zone_colors.length}
+                <div class="swatches toolswatches" role="group" aria-label={t('plan.zoneColor')}>
+                  {#each plan.zone_colors as [key, hex] (key)}
+                    <button class:on={zoneColor === key} aria-pressed={zoneColor === key} title={t('plan.color.' + key)} aria-label={t('plan.color.' + key)}
+                      onclick={() => (zoneColor = key)}><i style="background: {hex}"></i></button>
+                  {/each}
+                </div>
+              {/if}
+            </div>
+          {/if}
         </div>
-      </aside>
-    {:else}
-      <aside class="list folded">
-        <button class="unfold" title={t('plan.lib.show')} aria-label={t('plan.lib.show')} onclick={() => fold(true)}>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg><span>{t('plan.lib.title')}</span>
-        </button>
-      </aside>
-    {/if}
+      </div>
+    </aside>
+  {:else}
+    <aside class="list folded">
+      <button class="unfold" title={t('plan.lib.show')} aria-label={t('plan.lib.show')} onclick={() => fold(true)}>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg><span>{t('plan.lib.title')}</span>
+      </button>
+    </aside>
+  {/if}
+
+  <div class="work">
+    <!-- Barre du haut : les niveaux (du bas vers le haut), + Ajouter, Fond de plan, et le menu ⋯ du niveau. -->
+    <div class="tophead">
+      <div class="bar">
+        <div class="seg" role="tablist" aria-label={t('floor.levels')}>
+          {#each floors as f (f.id)}
+            <button role="tab" aria-selected={f.id === floor?.id} class:on={f.id === floor?.id} onclick={() => show(f.id)}>
+              {floorName(f)}{#if f.placements.length}<span class="tabcount">{f.placements.length}</span>{/if}
+            </button>
+          {/each}
+        </div>
+        <button class="act" aria-expanded={panel?.t === 'add'} onclick={() => { barMenu = null; panel = panel?.t === 'add' ? null : { t: 'add', name: unique(t('floor.preset.upstairs')), copy: false }; }}>+ {t('floor.add')}</button>
+        {#if message || localError}<span class="state err" role="alert"><i></i>{localError || message}</span>{/if}
+        <span class="spacer"></span>
+        {#if plan?.items.length}
+          <div class="seg famseg" role="group" aria-label={t('plan.family.label')}>
+            <button class:on={family === null} aria-pressed={family === null} onclick={() => pickFamily(null)}>{t('plan.family.all')}</button>
+            {#each SHOW_FAMILIES as f (f)}
+              <button class:on={family === f} aria-pressed={family === f} onclick={() => pickFamily(family === f ? null : f)}>{t('plan.family.' + f)}</button>
+            {/each}
+          </div>
+        {/if}
+        {#if floor}
+          {#if refFloor}
+            <button class="act ghostbtn" class:on={ghostFloorOn} aria-pressed={ghostFloorOn}
+              title={t(ghostFloorOn ? 'plan.ghostFloor.active' : 'plan.ghostFloor.tip', { name: floorName(refFloor) })}
+              onclick={() => { ghostFloorOn = !ghostFloorOn; barMenu = null; helpOpen = false; ctx = null; }}>
+              {#if ghostFloorOn}<i class="bgdot"></i>{/if}
+              {@render layersIcon()}
+              <span>{t('plan.ghostFloor.button')}</span>
+            </button>
+          {/if}
+          <div class="menuwrap">
+            {#if !bg}
+              <button class="act bgbtn" disabled={reading} title={t('plan.bg.note')} onclick={() => fileInput?.click()}>
+                {@render bgIcon('import')}<span>{t(reading ? 'plan.bg.reading' : 'plan.bg.button')}</span>
+              </button>
+            {:else}
+              <button class="act bgbtn" class:on={barMenu === 'bg' || tool === 'calibrate' || tool === 'adjust'}
+                aria-haspopup="menu" aria-expanded={barMenu === 'bg'} title={t(bgHidden ? 'plan.bg.hidden' : 'plan.bg.active')}
+                onclick={() => { barMenu = barMenu === 'bg' ? null : 'bg'; helpOpen = false; ctx = null; }}>
+                <i class="bgdot" class:hidden={bgHidden}></i>
+                <span>{t('plan.bg.button')}</span>
+                <svg class="chev" class:open={barMenu === 'bg'} viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+              </button>
+              {#if barMenu === 'bg'}
+                <div class="barmenu glass" role="menu" aria-label={t('plan.group.background')}>
+                  <button role="menuitem" class:on={tool === 'calibrate'} disabled={bgHidden} onclick={() => pickTool('calibrate')}>{t('plan.bg.calibrate')}</button>
+                  <button role="menuitem" class:on={tool === 'adjust'} disabled={bgHidden} onclick={() => pickTool('adjust')}>{t('plan.bg.adjust')}</button>
+                  <button role="menuitem" onclick={toggleBackground}>{t(bgHidden ? 'plan.bg.show' : 'plan.bg.hide')}</button>
+                  <button role="menuitem" disabled={reading} onclick={() => { barMenu = null; fileInput?.click(); }}>{t(reading ? 'plan.bg.reading' : 'plan.bg.replace')}</button>
+                  <hr />
+                  <button role="menuitem" class="danger" onclick={removeBackground}>{t('plan.bg.remove')}</button>
+                </div>
+              {/if}
+            {/if}
+          </div>
+          <div class="menuwrap">
+            <button class="act morebtn" class:on={barMenu === 'floor'} aria-haspopup="menu" aria-expanded={barMenu === 'floor'}
+              title={t('floor.actions')} aria-label={t('floor.actions')}
+              onclick={() => { barMenu = barMenu === 'floor' ? null : 'floor'; helpOpen = false; ctx = null; }}>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" /></svg>
+            </button>
+            {#if barMenu === 'floor'}
+              {@const f = floor}
+              {@const idx = floorIndex}
+              <div class="barmenu glass" role="menu" aria-label={t('floor.actions')}>
+                <button role="menuitem" onclick={() => { panel = { t: 'rename', name: floorName(f) }; barMenu = null; }}>{t('floor.rename')}</button>
+                {#if floors.length > 1}
+                  <button role="menuitem" title={t('floor.upTitle')} disabled={idx === floors.length - 1} onclick={() => moveFloor(f.id, true)}>{t('floor.up')}</button>
+                  <button role="menuitem" title={t('floor.downTitle')} disabled={idx === 0} onclick={() => moveFloor(f.id, false)}>{t('floor.down')}</button>
+                  <hr />
+                  <button role="menuitem" class="danger" onclick={() => removeFloor(f)}>{t('floor.remove')}</button>
+                {/if}
+              </div>
+            {/if}
+          </div>
+        {/if}
+      </div>
+
+      {#if panel?.t === 'add' && floor}
+        <form class="panel" onsubmit={addFloor}>
+          <div class="chips">
+            {#each PRESETS as key}
+              <button type="button" onclick={() => { if (panel?.t === 'add') panel.name = unique(t('floor.preset.' + key)); }}>{t('floor.preset.' + key)}</button>
+            {/each}
+          </div>
+          <label>{t('floor.name')} <input bind:value={panel.name} maxlength="60" use:focus /></label>
+          {#if floor.walls.length}
+            <label class="check"><input type="checkbox" bind:checked={panel.copy} /> {t('floor.copyWalls', { name: floorName(floor) })}</label>
+          {/if}
+          <button class="primary" type="submit" disabled={!panel.name.trim()}>{t('floor.create')}</button>
+          <button type="button" onclick={() => (panel = null)}>{t('floor.cancel')}</button>
+        </form>
+      {:else if panel?.t === 'rename'}
+        <form class="panel" onsubmit={renameFloor}>
+          <label>{t('floor.name')} <input bind:value={panel.name} maxlength="60" use:focus /></label>
+          <button class="primary" type="submit" disabled={!panel.name.trim()}>{t('floor.renameOk')}</button>
+          <button type="button" onclick={() => (panel = null)}>{t('floor.cancel')}</button>
+        </form>
+      {:else if panel?.t === 'remove' && floor && floors.length > 1}
+        <div class="panel" role="alert">
+          <span>{t('floor.removeAsk', { name: floorName(floor), walls: floor.walls.length, symbols: floor.placements.length })}</span>
+          <button class="warn" onclick={() => removeFloor()}>{t('floor.removeOk')}</button>
+          <button onclick={() => (panel = null)}>{t('floor.cancel')}</button>
+        </div>
+      {:else if pdfPending}
+        <form class="panel" onsubmit={commitPdf}>
+          <label>{t('plan.pdfPage', { total: pdfPending.doc.pages })}
+            <input type="number" min="1" max={pdfPending.doc.pages} bind:value={pdfPending.page} />
+          </label>
+          <button class="primary" type="submit" disabled={reading}>{t('plan.pdfImport')}</button>
+          <button type="button" onclick={cancelPdf}>{t('plan.pdfCancel')}</button>
+        </form>
+      {/if}
+    </div>
 
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div class="stage" class:draw={tool !== 'select' || !!armed} class:pan={drag?.t === 'pan' || space} bind:this={stage} bind:clientWidth={w} bind:clientHeight={h}
-      use:wheel onpointerdown={down} onpointerleave={() => { hover = null; ghost = null; aim = null; }}>
+      use:wheel onpointerdown={down} onpointerleave={() => { hover = null; wallSnap = null; ghost = null; aim = null; hoveredItem = null; }}>
       {#if plan && cam}
         {@const minor = cam.k * 50 >= 10 ? 50 : 100}
         <svg viewBox="{cam.x} {cam.y} {w / cam.k} {h / cam.k}" width={w} height={h} role="img" aria-label={t('dossier.plan')}>
@@ -947,44 +2147,86 @@
             <pattern id="plan-minor" width={minor} height={minor} patternUnits="userSpaceOnUse"><path d="M{minor} 0 H0 V{minor}" class="g1" /></pattern>
             <pattern id="plan-major" width={minor * 5} height={minor * 5} patternUnits="userSpaceOnUse"><path d="M{minor * 5} 0 H0 V{minor * 5}" class="g2" /></pattern>
           </defs>
-          <rect x="0" y="0" width={MAX} height={MAX} fill="#fff" />
-          <rect x="0" y="0" width={MAX} height={MAX} fill="url(#plan-minor)" />
-          <rect x="0" y="0" width={MAX} height={MAX} fill="url(#plan-major)" />
-          <rect x="0" y="0" width={MAX} height={MAX} class="limit" />
+          <!-- Quadrillage sans bord : il remplit toujours la vue ; seul le cadre de la page imprimée sert de repère. -->
+          <rect x={cam.x} y={cam.y} width={w / cam.k} height={h / cam.k} fill="#fff" />
+          <rect x={cam.x} y={cam.y} width={w / cam.k} height={h / cam.k} fill="url(#plan-minor)" />
+          <rect x={cam.x} y={cam.y} width={w / cam.k} height={h / cam.k} fill="url(#plan-major)" />
 
           <!-- Le fond de plan : pâle, sous tout le reste, jamais cliquable ; seul « Ajuster le fond » le déplace. -->
           {#if bg && urls[bg.picture] && !bgHidden}
             {@const bw = bg.width_px * bg.scale}
             {@const bh = bg.height_px * bg.scale}
-            {@const cx = drag?.t === 'background' ? drag.x : bg.x}
-            {@const cy = drag?.t === 'background' ? drag.y : bg.y}
-            <image class="bg" class:adjusting={tool === 'adjust'} href={urls[bg.picture]} x={cx - bw / 2} y={cy - bh / 2} width={bw} height={bh}
-              preserveAspectRatio="none" transform="rotate({bg.angle} {cx} {cy})" />
+            {@const cx = drag?.t === 'background' && drag.moved ? drag.x : bg.x}
+            {@const cy = drag?.t === 'background' && drag.moved ? drag.y : bg.y}
+            {@const ang = bgAnglePreview ?? bg.angle}
+            <image class="bg" style="opacity: {tool === 'adjust' ? Math.max(0.55, bgOpacity) : bgOpacity}" href={urls[bg.picture]}
+              x={cx - bw / 2} y={cy - bh / 2} width={bw} height={bh} preserveAspectRatio="none" transform="rotate({ang} {cx} {cy})" />
+          {/if}
+
+          <!-- Calque fantôme du niveau inférieur (ou adjacent) : murs, ouvertures et escaliers en filigrane. -->
+          {#if ghostFloorDraw}
+            <g class="ghostfloor" aria-hidden="true">
+              {#each ghostFloorDraw.walls as gw (gw.id)}
+                <line class="gwall" x1={gw.x1} y1={gw.y1} x2={gw.x2} y2={gw.y2} stroke-width={Math.max(THICKNESS[gw.kind], px(2))} />
+              {/each}
+              {#each ghostFloorDraw.openings as go, idx (idx)}
+                <line class="ggap" x1={go.x1} y1={go.y1} x2={go.x2} y2={go.y2} stroke-width={Math.max(go.thick, px(2)) + px(1)} />
+                <path class="gthin" d={path(go.solid)} />
+                {#if go.dashed.length}<path class="gthin dashed" d={path(go.dashed)} />{/if}
+              {/each}
+              {#each ghostFloorDraw.stairs as gs, idx (idx)}
+                <polygon class="gstair" points={gs.outline.map((c) => c.join(',')).join(' ')} />
+                <path class="gthin" d={path(gs.lines)} />
+              {/each}
+            </g>
+          {/if}
+
+          <!-- Cadre de la zone imprimable A4 / A3, affiché par défaut ; l'échelle en barre d'état le masque. -->
+          {#if showSheet && printInfo}
+            {@const sb = printInfo.sheetBox}
+            <g class="sheetpreview" aria-hidden="true">
+              <rect class="sheetframe" x={sb.x} y={sb.y} width={sb.w} height={sb.h} />
+              <text class="sheetlabel" x={sb.x + px(8)} y={sb.y + px(18)} font-size={px(12)} text-anchor="start">
+                {printInfo.scale !== null
+                  ? t('plan.printScale.frame', { paper: printInfo.paper, n: printInfo.scale })
+                  : t('plan.printScale.frameFit', { paper: printInfo.paper })}
+              </text>
+            </g>
           {/if}
 
           <!-- Les images posées et les zones colorées (format 20), imprimées : sous les murs et les symboles. -->
           {#each plan.images as im (im.id)}
-            {@const p = held('image', im.id, im.x, im.y, im.angle)}
-            <g class="image" class:on={sel?.t === 'image' && sel.id === im.id} transform="translate({p.x} {p.y}) rotate({im.angle}) scale({im.mirror ? -1 : 1} 1)"
-              onpointerdown={(e) => pick(e, 'image', im.id, im.x, im.y, im.angle)}>
+            {@const st = imageState(im)}
+            <g class="image" class:on={sel?.t === 'image' && sel.id === im.id} transform="translate({st.x} {st.y}) rotate({st.angle}) scale({im.mirror ? -1 : 1} 1)"
+              onpointerdown={(e) => pick(e, 'image', im.id, im.x, im.y, im.angle)} oncontextmenu={(e) => openCtx(e, 'image', im.id)}>
               {#if urls[im.picture]}
-                <image href={urls[im.picture]} x={-im.width_cm / 2} y={-im.height_cm / 2} width={im.width_cm} height={im.height_cm} preserveAspectRatio="none" />
+                <image href={urls[im.picture]} x={-st.w / 2} y={-st.h / 2} width={st.w} height={st.h} preserveAspectRatio="none" />
               {/if}
-              <rect class="frame" x={-im.width_cm / 2} y={-im.height_cm / 2} width={im.width_cm} height={im.height_cm} />
+              <rect class="frame" x={-st.w / 2} y={-st.h / 2} width={st.w} height={st.h} />
             </g>
           {/each}
           {#each plan.zones as z (z.id)}
-            {@const p = held('zone', z.id, z.x, z.y, z.angle)}
-            <polygon class="zone" class:on={sel?.t === 'zone' && sel.id === z.id} fill={z.fill} transform="translate({p.x - z.x} {p.y - z.y})"
-              points={z.corners.map((c) => c.join(',')).join(' ')} onpointerdown={(e) => pick(e, 'zone', z.id, z.x, z.y, z.angle)} />
+            {@const st = zoneState(z)}
+            {@const pts = st.custom ? rectCorners(st.x, st.y, st.w, st.h, st.angle) : z.corners}
+            <polygon class="zone" class:on={sel?.t === 'zone' && sel.id === z.id} fill={z.fill}
+              transform={st.custom ? undefined : `translate(${st.x - z.x} ${st.y - z.y})`}
+              points={pts.map((c) => c.join(',')).join(' ')}
+              onpointerdown={(e) => pick(e, 'zone', z.id, z.x, z.y, z.angle)} oncontextmenu={(e) => openCtx(e, 'zone', z.id)} />
           {/each}
+          {#if drag?.t === 'drawZone' && drag.moved}
+            <rect class="zone drawzone" fill={zoneFill(zoneColor)}
+              x={Math.min(drag.x0, drag.x1)} y={Math.min(drag.y0, drag.y1)}
+              width={Math.max(1, Math.abs(drag.x1 - drag.x0))} height={Math.max(1, Math.abs(drag.y1 - drag.y0))} />
+          {/if}
 
           <!-- Les meubles, en trait fin gris, sous tout le reste : de simples repères. -->
           {#each plan.furniture as m (m.id)}
-            {@const p = held('furniture', m.id, m.x, m.y, m.angle)}
-            {@const turn = p.angle - m.angle}
-            <g class="furniture" class:on={sel?.t === 'furniture' && sel.id === m.id} transform="translate({p.x - m.x} {p.y - m.y}) rotate({turn} {m.x} {m.y})"
-              onpointerdown={(e) => pick(e, 'furniture', m.id, m.x, m.y, m.angle)}>
+            {@const st = furnState(m)}
+            {@const tf = st.resized
+              ? `translate(${st.x} ${st.y}) rotate(${m.angle}) scale(${st.w / Math.max(1, m.width_cm)} ${st.h / Math.max(1, m.depth_cm)}) rotate(${-m.angle}) translate(${-m.x} ${-m.y})`
+              : `translate(${st.x - m.x} ${st.y - m.y}) rotate(${st.angle - m.angle} ${m.x} ${m.y})`}
+            <g class="furniture" class:on={sel?.t === 'furniture' && sel.id === m.id} transform={tf}
+              onpointerdown={(e) => pick(e, 'furniture', m.id, m.x, m.y, m.angle)} oncontextmenu={(e) => openCtx(e, 'furniture', m.id)}>
               <polygon points={m.outline.map((c) => c.join(',')).join(' ')} />
               <path class="thin" d={path(m.lines)} />
             </g>
@@ -993,47 +2235,88 @@
           {#each plan.walls as wall (wall.id)}
             {@const a = end(wall.x1, wall.y1)}
             {@const b = end(wall.x2, wall.y2)}
-            <line class="wall" class:on={sel?.t === 'wall' && sel.id === wall.id} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke-width={Math.max(wall.thickness_cm, px(2))} />
-            <line class="hit" x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke-width={Math.max(wall.thickness_cm, px(14))} onpointerdown={(e) => pick(e, 'wall', wall.id)} />
-            {#if isWall(tool) || (sel?.t === 'wall' && sel.id === wall.id) || drag?.t === 'corner'}
-              {@render measure(a.x, a.y, b.x, b.y, sel?.t === 'wall' && sel.id === wall.id, wall.thickness_cm)}
+            {@const isOn = sel?.t === 'wall' && sel.id === wall.id}
+            {#if isOn}
+              <line class="wallhalo" x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke-width={Math.max(wall.thickness_cm, px(2)) + px(8)} />
+            {/if}
+            <line class="wall" class:on={isOn} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke-width={Math.max(wall.thickness_cm, px(2))} />
+            <line class="hit" x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke-width={Math.max(wall.thickness_cm, px(14))}
+              onpointerdown={(e) => pick(e, 'wall', wall.id)} oncontextmenu={(e) => openCtx(e, 'wall', wall.id)} />
+            {#if isWall(tool) || isOn || drag?.t === 'corner'}
+              {@render measure(a.x, a.y, b.x, b.y, isOn, wall.thickness_cm)}
             {/if}
           {/each}
 
           <!-- Portes et fenêtres : le mur est effacé sur leur largeur, puis les traits du cœur sont dessinés. -->
           {#each plan.openings as o (o.id)}
-            <g class="opening" class:on={sel?.t === 'opening' && sel.id === o.id} class:away={drag?.t === 'opening' && drag.id === o.id && drag.moved}>
+            <g class="opening" class:on={sel?.t === 'opening' && sel.id === o.id} class:away={(drag?.t === 'opening' || drag?.t === 'resizeOpening') && drag.id === o.id && drag.moved}>
               <line class="gap" x1={o.x1} y1={o.y1} x2={o.x2} y2={o.y2} stroke-width={Math.max(o.wall_cm, px(2)) + px(1)} />
               <path class="thin" d={path(o.lines)} />
               <!-- Le battant et son arc se cliquent aussi, pas seulement la largeur dans le mur. -->
-              <path class="hit" d={path(o.lines)} fill="none" stroke-width={px(12)} onpointerdown={(e) => pickOpening(e, o)} />
-              <line class="hit" x1={o.x1} y1={o.y1} x2={o.x2} y2={o.y2} stroke-width={Math.max(o.wall_cm, px(16))} style="stroke-linecap:butt" onpointerdown={(e) => pickOpening(e, o)} />
+              <path class="hit" d={path(o.lines)} fill="none" stroke-width={px(12)}
+                onpointerdown={(e) => pickOpening(e, o)} oncontextmenu={(e) => openCtx(e, 'opening', o.id)} />
+              <line class="hit" x1={o.x1} y1={o.y1} x2={o.x2} y2={o.y2} stroke-width={Math.max(o.wall_cm, px(16))} style="stroke-linecap:butt"
+                onpointerdown={(e) => pickOpening(e, o)} oncontextmenu={(e) => openCtx(e, 'opening', o.id)} />
             </g>
           {/each}
-          {#if slot}
-            <line class="slot" x1={slot.x1} y1={slot.y1} x2={slot.x2} y2={slot.y2} stroke-width={Math.max(plan.walls.find((w) => w.id === slot.wall)?.thickness_cm ?? plan.wall_cm, px(4))} />
+          <!-- Aperçu fantôme complet de l'ouverture (avec battant / vitrage / pointillés de garage). -->
+          {#if slot && slotPreview}
+            <g class="opening ghost">
+              <line class="gap" x1={slot.x1} y1={slot.y1} x2={slot.x2} y2={slot.y2} stroke-width={Math.max(slot.thick, px(2)) + px(1)} />
+              <line class="slot" x1={slot.x1} y1={slot.y1} x2={slot.x2} y2={slot.y2} stroke-width={Math.max(slot.thick, px(4))} />
+              <path class="thin slotline" d={path(slotPreview.solid)} />
+              {#if slotPreview.dashed.length}
+                <path class="thin slotline dashed" d={path(slotPreview.dashed)} />
+              {/if}
+            </g>
           {/if}
 
           {#each plan.stairs as stair (stair.id)}
-            {@const p = held('stair', stair.id, stair.x, stair.y)}
-            <g class="stair" class:on={sel?.t === 'stair' && sel.id === stair.id} transform="translate({p.x - stair.x} {p.y - stair.y})" onpointerdown={(e) => pick(e, 'stair', stair.id, stair.x, stair.y)}>
-              <polygon points={stair.outline.map((c) => c.join(',')).join(' ')} />
-              <path class="thin" d={path(stair.lines)} />
+            {@const st = stairState(stair)}
+            {@const geom = st.custom ? stairPreview(st) : { outline: stair.outline, lines: stair.lines }}
+            <g class="stair" class:on={sel?.t === 'stair' && sel.id === stair.id}
+              transform={st.custom ? undefined : `translate(${st.x - stair.x} ${st.y - stair.y})`}
+              onpointerdown={(e) => pick(e, 'stair', stair.id, stair.x, stair.y)} oncontextmenu={(e) => openCtx(e, 'stair', stair.id)}>
+              <polygon points={geom.outline.map((c) => c.join(',')).join(' ')} />
+              <path class="thin" d={path(geom.lines)} />
             </g>
           {/each}
+
+          <!-- Aperçus fantômes des escaliers et des meubles à l'échelle exacte sous le pointeur. -->
+          {#if tool === 'stair' && !armed && !drag && hover}
+            {@const sp = straightStairPreview(hover.x, hover.y)}
+            <g class="stair ghost">
+              <polygon points={sp.outline.map((c) => c.join(',')).join(' ')} />
+              <path class="thin" d={path(sp.lines)} />
+            </g>
+          {/if}
+          {#if furnChoice && !armed && !drag && hover}
+            {@const sc = Math.max(furnChoice.width_cm, furnChoice.depth_cm) / 34}
+            <g class="furniture ghost" transform="translate({hover.x} {hover.y})">
+              <rect class="footprint" x={-furnChoice.width_cm / 2} y={-furnChoice.depth_cm / 2} width={furnChoice.width_cm} height={furnChoice.depth_cm} />
+              <g transform="scale({sc}) translate(-20 -20)"><path class="thin" d={path(furnChoice.icon)} /></g>
+            </g>
+          {/if}
 
           {#each plan.rooms as room (room.id)}
             {@const p = held('room', room.id, room.x, room.y)}
             <text class="room" class:on={sel?.t === 'room' && sel.id === room.id} x={p.x} y={p.y + px(5)} font-size={Math.max(22, px(13))} text-anchor="middle"
-              onpointerdown={(e) => pick(e, 'room', room.id, room.x, room.y)}>{room.name}</text>
+              onpointerdown={(e) => pick(e, 'room', room.id, room.x, room.y)} oncontextmenu={(e) => openCtx(e, 'room', room.id)}>{room.name}</text>
           {/each}
 
           {#each plan.items as item (item.id)}
             {@const p = held('item', item.id, item.x, item.y, item.angle)}
-            <g class="item" class:on={sel?.t === 'item' && sel.id === item.id} class:linked={placedIs(item.what, target)} onpointerdown={(e) => pick(e, 'item', item.id, item.x, item.y, item.angle)}>
+            {@const isHl = !!highlightedItemIds?.has(item.id)}
+            {@const isOut = filteredOut(item.what)}
+            {@const isDim = !isOut && !!highlightedItemIds && !isHl}
+            <g class="item" class:on={sel?.t === 'item' && sel.id === item.id} class:linked={placedIs(item.what, target)} class:hl={isHl && !isOut} class:dim={isDim} class:out={isOut}
+              onpointerdown={(e) => pick(e, 'item', item.id, item.x, item.y, item.angle)}
+              onpointerenter={() => (hoveredItem = item.id)}
+              onpointerleave={() => { if (hoveredItem === item.id) hoveredItem = null; }}
+              oncontextmenu={(e) => openCtx(e, 'item', item.id)}>
               <rect class="halo" x={p.x - size / 2 - px(3)} y={p.y - size / 2 - px(3)} width={size + px(6)} height={size + px(6)} rx={px(4)} />
               <g class="sy" transform="translate({p.x - size / 2} {p.y - size / 2}) scale({size / 40}) rotate({p.angle} 20 20)" style="stroke-width: {Math.max(1.6, (1.4 * 40) / (size * cam.k))}">{@html draw(item.drawing)}</g>
-              {#if item.label}<text class="label" x={p.x + size * item.label_at[0]} y={p.y + size * item.label_at[1] + Math.max(18, px(12)) * 0.35} font-size={Math.max(18, px(12))} text-anchor={item.label_anchor}>{item.label}</text>{/if}
+              {#if item.label}<text class="label" x={p.x + size * item.label_at[0]} y={p.y + size * item.label_at[1] + Math.max(18, px(12)) * labelK * 0.35} font-size={Math.max(18, px(12)) * labelK} text-anchor={item.label_anchor}>{item.label}</text>{/if}
               <!-- Le mot écrit sous un symbole emprunté à un autre élément (« spot » sous un point lumineux), comme sur la feuille. -->
               {#if item.mention}<text class="mention" x={p.x} y={p.y + size / 2 + Math.max(16, px(10))} font-size={Math.max(16, px(10))} text-anchor="middle">{t(item.mention)}</text>{/if}
               <!-- La note libre de l'élément (`Point.note`), en texte, sous le symbole, d'un trait discret ; sous la mention et sous le repère quand celui-ci est dessous. -->
@@ -1041,21 +2324,129 @@
             </g>
           {/each}
 
-          {#if selWall && tool === 'select'}
-            {#each [{ x: selWall.x1, y: selWall.y1 }, { x: selWall.x2, y: selWall.y2 }] as c}
-              {@const p = end(c.x, c.y)}
-              <circle class="handle" cx={p.x} cy={p.y} r={px(6)} stroke-width={px(1.5)} onpointerdown={(e) => grab(e, c)} />
+          <!-- Arcs visuels interrupteur ↔ lampe(s) à la sélection ou au survol (jamais imprimés). -->
+          {#if controlArcs.length}
+            <g class="controlarcs" aria-hidden="true">
+              {#each controlArcs as arc (arc.key)}
+                <path class="carc" d={arc.d} />
+                <circle class="cdot" cx={arc.a.x} cy={arc.a.y} r={px(3.5)} />
+                <circle class="cdot" cx={arc.b.x} cy={arc.b.y} r={px(3.5)} />
+              {/each}
+            </g>
+          {/if}
+
+          <!-- Guides d'alignement entre coins et anneau d'accrochage (coin ou jonction en T). -->
+          {#if wallSnap}
+            {#each wallSnap.guides as g}
+              <line class="guide" x1={g.x1} y1={g.y1} x2={g.x2} y2={g.y2} />
+              <circle class="guidedot" cx={g.x1} cy={g.y1} r={px(3)} />
             {/each}
+          {/if}
+
+          <!-- Poignées de manipulation directe sur l'élément choisi (coins, largeur d'ouverture, rotation libre). -->
+          {#if tool === 'select' && !armed}
+            {#if selWall}
+              {#each [{ x: selWall.x1, y: selWall.y1 }, { x: selWall.x2, y: selWall.y2 }] as c}
+                {@const p = end(c.x, c.y)}
+                <circle class="handle" cx={p.x} cy={p.y} r={px(6)} stroke-width={px(1.5)} onpointerdown={(e) => grab(e, c)} />
+              {/each}
+            {:else if selOpening}
+              {@const a = drag?.t === 'resizeOpening' && drag.id === selOpening.id && drag.moved ? { x: drag.slot.x1, y: drag.slot.y1 } : { x: selOpening.x1, y: selOpening.y1 }}
+              {@const b = drag?.t === 'resizeOpening' && drag.id === selOpening.id && drag.moved ? { x: drag.slot.x2, y: drag.slot.y2 } : { x: selOpening.x2, y: selOpening.y2 }}
+              <circle class="handle end" cx={a.x} cy={a.y} r={px(6)} stroke-width={px(1.5)} onpointerdown={(e) => grabOpeningEnd(e, selOpening, 'start')}><title>{t('plan.handle.resize')}</title></circle>
+              <circle class="handle end" cx={b.x} cy={b.y} r={px(6)} stroke-width={px(1.5)} onpointerdown={(e) => grabOpeningEnd(e, selOpening, 'end')}><title>{t('plan.handle.resize')}</title></circle>
+            {:else if selFurniture}
+              {@const st = furnState(selFurniture)}
+              {@const cs = rectCorners(st.x, st.y, st.w, st.h, st.angle)}
+              {@const rh = rotateHandlePos(st.x, st.y, st.h / 2, st.angle, px(22))}
+              {@const hs = px(5)}
+              <line class="rotstem" x1={rh.stem.x} y1={rh.stem.y} x2={rh.handle.x} y2={rh.handle.y} />
+              <circle class="handle rot" cx={rh.handle.x} cy={rh.handle.y} r={px(6)} stroke-width={px(1.5)}
+                onpointerdown={(e) => grabRotate(e, 'furniture', selFurniture.id, selFurniture.x, selFurniture.y, selFurniture.angle)}><title>{t('plan.handle.rotate')}</title></circle>
+              {#each cs as [cx, cy], idx (idx)}
+                <rect class="handle corner" x={cx - hs} y={cy - hs} width={hs * 2} height={hs * 2} rx={px(2)} stroke-width={px(1.5)}
+                  onpointerdown={(e) => grabRectCorner(e, 'furniture', selFurniture.id, idx as 0 | 1 | 2 | 3, { x: selFurniture.x, y: selFurniture.y, w: selFurniture.width_cm, h: selFurniture.depth_cm, angle: selFurniture.angle })}><title>{t('plan.handle.resize')}</title></rect>
+              {/each}
+            {:else if selZone}
+              {@const st = zoneState(selZone)}
+              {@const cs = rectCorners(st.x, st.y, st.w, st.h, st.angle)}
+              {@const rh = rotateHandlePos(st.x, st.y, st.h / 2, st.angle, px(22))}
+              {@const hs = px(5)}
+              <line class="rotstem" x1={rh.stem.x} y1={rh.stem.y} x2={rh.handle.x} y2={rh.handle.y} />
+              <circle class="handle rot" cx={rh.handle.x} cy={rh.handle.y} r={px(6)} stroke-width={px(1.5)}
+                onpointerdown={(e) => grabRotate(e, 'zone', selZone.id, selZone.x, selZone.y, selZone.angle)}><title>{t('plan.handle.rotate')}</title></circle>
+              {#each cs as [cx, cy], idx (idx)}
+                <rect class="handle corner" x={cx - hs} y={cy - hs} width={hs * 2} height={hs * 2} rx={px(2)} stroke-width={px(1.5)}
+                  onpointerdown={(e) => grabRectCorner(e, 'zone', selZone.id, idx as 0 | 1 | 2 | 3, { x: selZone.x, y: selZone.y, w: selZone.width_cm, h: selZone.depth_cm, angle: selZone.angle })}><title>{t('plan.handle.resize')}</title></rect>
+              {/each}
+            {:else if selImage}
+              {@const st = imageState(selImage)}
+              {@const cs = rectCorners(st.x, st.y, st.w, st.h, st.angle)}
+              {@const rh = rotateHandlePos(st.x, st.y, st.h / 2, st.angle, px(22))}
+              {@const hs = px(5)}
+              <line class="rotstem" x1={rh.stem.x} y1={rh.stem.y} x2={rh.handle.x} y2={rh.handle.y} />
+              <circle class="handle rot" cx={rh.handle.x} cy={rh.handle.y} r={px(6)} stroke-width={px(1.5)}
+                onpointerdown={(e) => grabRotate(e, 'image', selImage.id, selImage.x, selImage.y, selImage.angle)}><title>{t('plan.handle.rotate')}</title></circle>
+              {#each cs as [cx, cy], idx (idx)}
+                <rect class="handle corner" x={cx - hs} y={cy - hs} width={hs * 2} height={hs * 2} rx={px(2)} stroke-width={px(1.5)}
+                  onpointerdown={(e) => grabRectCorner(e, 'image', selImage.id, idx as 0 | 1 | 2 | 3, { x: selImage.x, y: selImage.y, w: selImage.width_cm, h: selImage.height_cm, angle: selImage.angle })}><title>{t('plan.handle.resize')}</title></rect>
+              {/each}
+            {:else if selStair}
+              {@const st = stairState(selStair)}
+              {@const topHalf = st.shape === 'spiral' ? st.width_cm / 2 : st.shape === 'quarter' ? (st.length_cm + st.width_cm) / 2 : st.length_cm / 2}
+              {@const rh = rotateHandlePos(st.x, st.y, topHalf, st.angle, px(22))}
+              {@const hs = px(5)}
+              <line class="rotstem" x1={rh.stem.x} y1={rh.stem.y} x2={rh.handle.x} y2={rh.handle.y} />
+              <circle class="handle rot" cx={rh.handle.x} cy={rh.handle.y} r={px(6)} stroke-width={px(1.5)}
+                onpointerdown={(e) => grabRotate(e, 'stair', selStair.id, selStair.x, selStair.y, selStair.angle)}><title>{t('plan.handle.rotate')}</title></circle>
+              {#if st.shape === 'straight'}
+                {@const cs = rectCorners(st.x, st.y, st.width_cm, st.length_cm, st.angle)}
+                {#each cs as [cx, cy], idx (idx)}
+                  <rect class="handle corner" x={cx - hs} y={cy - hs} width={hs * 2} height={hs * 2} rx={px(2)} stroke-width={px(1.5)}
+                    onpointerdown={(e) => grabRectCorner(e, 'stairStraight', selStair.id, idx as 0 | 1 | 2 | 3, { x: selStair.x, y: selStair.y, w: selStair.width_cm, h: selStair.length_cm, angle: selStair.angle })}><title>{t('plan.handle.resize')}</title></rect>
+                {/each}
+              {:else if st.shape === 'quarter'}
+                {@const qh = quarterStairHandles(st)}
+                <rect class="handle corner" x={qh.flight1.x - hs} y={qh.flight1.y - hs} width={hs * 2} height={hs * 2} rx={px(2)} stroke-width={px(1.5)}
+                  onpointerdown={(e) => grabStairHandle(e, selStair, 'flight1')}><title>{t('plan.handle.resize')}</title></rect>
+                <rect class="handle corner" x={qh.flight2.x - hs} y={qh.flight2.y - hs} width={hs * 2} height={hs * 2} rx={px(2)} stroke-width={px(1.5)}
+                  onpointerdown={(e) => grabStairHandle(e, selStair, 'flight2')}><title>{t('plan.handle.resize')}</title></rect>
+              {:else}
+                {@const [rx, ry] = localToWorld(st.x, st.y, st.angle, st.width_cm / 2, 0)}
+                <rect class="handle corner" x={rx - hs} y={ry - hs} width={hs * 2} height={hs * 2} rx={px(2)} stroke-width={px(1.5)}
+                  onpointerdown={(e) => grabStairHandle(e, selStair, 'radius')}><title>{t('plan.handle.resize')}</title></rect>
+              {/if}
+            {:else if selItem}
+              {@const p = held('item', selItem.id, selItem.x, selItem.y, selItem.angle)}
+              {@const rh = rotateHandlePos(p.x, p.y, size / 2 + px(3), p.angle, px(18))}
+              <line class="rotstem" x1={rh.stem.x} y1={rh.stem.y} x2={rh.handle.x} y2={rh.handle.y} />
+              <circle class="handle rot" cx={rh.handle.x} cy={rh.handle.y} r={px(5.5)} stroke-width={px(1.5)}
+                onpointerdown={(e) => grabRotate(e, 'item', selItem.id, selItem.x, selItem.y, selItem.angle)}><title>{t('plan.handle.rotate')}</title></circle>
+            {/if}
+          {/if}
+
+          {#if liveTag}
+            <text class="measure strong livetag" x={liveTag.x} y={liveTag.y} font-size={px(12)} text-anchor="middle">{liveTag.text}</text>
           {/if}
 
           {#if isWall(tool) && !armed && hover}
             {@const thick = THICKNESS[WALL_TOOLS[tool]]}
             {#if wallFrom}
               <line class="rubber" x1={wallFrom.x} y1={wallFrom.y} x2={hover.x} y2={hover.y} stroke-width={Math.max(thick, px(2))} />
-              {@render measure(wallFrom.x, wallFrom.y, hover.x, hover.y, true, thick)}
+              {#if wallTyped}
+                <text class="measure strong livetag" x={(wallFrom.x + hover.x) / 2} y={(wallFrom.y + hover.y) / 2 - thick / 2 - px(14)} font-size={px(13)} text-anchor="middle">{wallTyped} m ↵</text>
+              {:else}
+                {@render measure(wallFrom.x, wallFrom.y, hover.x, hover.y, true, thick)}
+              {/if}
+            {/if}
+            {#if wallSnap && (wallSnap.corner || wallSnap.onWall)}
+              <circle class="snapring" cx={hover.x} cy={hover.y} r={px(8)} stroke-width={px(2)} />
             {/if}
             <circle class="dot" cx={hover.x} cy={hover.y} r={px(4)} />
+          {:else if drag?.t === 'corner' && drag.moved && wallSnap && (wallSnap.corner || wallSnap.onWall)}
+            <circle class="snapring" cx={wallSnap.p.x} cy={wallSnap.p.y} r={px(9)} stroke-width={px(2)} />
           {/if}
+
           {#if tool === 'calibrate' && gauge}
             {@const b = gauge.b ?? hover}
             {#if b}<line class="rubber gauge" x1={gauge.a.x} y1={gauge.a.y} x2={b.x} y2={b.y} stroke-width={px(3)} />{/if}
@@ -1068,352 +2459,699 @@
           {/if}
         </svg>
 
-        {#if !plan.walls.length && !plan.items.length && !plan.rooms.length && !plan.stairs.length && !plan.furniture.length && !plan.images.length && !plan.zones.length && !(bg && !bgHidden) && !wallFrom && !armed && tool === 'select'}
-          <!-- Un écran vide offre le bouton pour commencer (docs/04-ux.md, « Vide »). Dès qu'un outil est pris, il s'efface. -->
-          <div class="empty">
+        <!-- Pilule de mode actif, ou pilule de surbrillance de circuit en haut du canevas. -->
+        {#if modeLabel}
+          <!-- svelte-ignore a11y_no_static_element_interactions -->
+          <div class="modepill glass" role="status" style="left: calc(50% - {(cardOpen ? CARD_W : 0) / 2}px)" onpointerdown={(e) => e.stopPropagation()}>
+            <i class="modedot"></i>
+            <span>{modeLabel}</span>
+            <button onclick={() => { armed = null; choose('select'); }}>{t('plan.mode.done')}</button>
+          </div>
+        {:else if highlightedMeta}
+          <!-- svelte-ignore a11y_no_static_element_interactions -->
+          <div class="modepill hlpill glass" role="status" style="left: calc(50% - {(cardOpen ? CARD_W : 0) / 2}px)" onpointerdown={(e) => e.stopPropagation()}>
+            <i class="modedot hldot"></i>
+            <span>{t('plan.highlight.pill', { circuit: circuitText(highlightedMeta), n: highlightedItemIds?.size ?? 0 })}</span>
+            <button onclick={() => (highlightCircuit = null)}>{t('plan.highlight.clear')}</button>
+          </div>
+        {/if}
+
+        <!-- Mini-barre contextuelle collée à l'élément sélectionné : gestes ultra-fréquents sans traverser l'écran. -->
+        {#if selBarPos && sel}
+          <!-- svelte-ignore a11y_no_static_element_interactions -->
+          <div class="selbar glass" role="group" aria-label={t('plan.quick.label')}
+            style="left: {selBarPos.x}px; top: {selBarPos.y}px" onpointerdown={(e) => e.stopPropagation()}>
+            {#if selItem}
+              {@const of = placedTarget(selItem.what)}
+              <button title={t('plan.turn')} onclick={() => turnItem()}>{@render rotIcon()}<span>{t('plan.quick.turn')}</span></button>
+              <button title={t('cross.showInSchema')} onclick={() => onshow(of)}>{t('plan.quick.schema')}</button>
+              <button class="danger" onclick={removeSelected}>{t('plan.quick.remove')}</button>
+            {:else if selOpening}
+              {#if selOpening.kind === 'door'}
+                <button title={t('plan.flipHingeTitle')} onclick={() => exec({ type: 'flip_opening', opening: selOpening.id, side: false })}>{t('plan.flipHinge')}</button>
+              {/if}
+              {#if selOpening.kind !== 'window'}
+                <button title={t('plan.flipSideTitle')} onclick={() => exec({ type: 'flip_opening', opening: selOpening.id, side: true })}>{t('plan.flipSide')}</button>
+              {/if}
+              <button class="danger" onclick={removeSelected}>{t('plan.quick.delete')}</button>
+            {:else if selWall}
+              {@const other: WallKind = selWall.kind === 'exterior' ? 'partition' : 'exterior'}
+              <button onclick={() => exec({ type: 'set_wall_kind', wall: selWall.id, kind: other })}>{t(other === 'exterior' ? 'plan.quick.toExterior' : 'plan.quick.toPartition')}</button>
+              <button class="danger" onclick={removeSelected}>{t('plan.quick.delete')}</button>
+            {:else if selStair}
+              <button title={t('plan.turn')} onclick={() => setStair({ turn: true })}>{@render rotIcon()}<span>{t('plan.quick.turn')}</span></button>
+              {#if selStair.shape !== 'straight'}
+                <button onclick={() => setStair({ mirror: true })}>{t('plan.flipHinge')}</button>
+              {/if}
+              <button class="danger" onclick={removeSelected}>{t('plan.quick.delete')}</button>
+            {:else if selFurniture}
+              <button title={t('plan.turn')} onclick={() => setFurniture({ turn: true })}>{@render rotIcon()}<span>{t('plan.quick.turn')}</span></button>
+              <button class="danger" onclick={removeSelected}>{t('plan.quick.remove')}</button>
+            {:else if selImage}
+              <button title={t('plan.turn')} onclick={() => setImage({ turn: true })}>{@render rotIcon()}<span>{t('plan.quick.turn')}</span></button>
+              <button aria-pressed={selImage.mirror} onclick={() => setImage({ mirror: true })}>{t('plan.mirror')}</button>
+              <button class="danger" onclick={removeSelected}>{t('plan.quick.remove')}</button>
+            {:else if selZone}
+              {#each plan.zone_colors as [key, hex] (key)}
+                <button class="qswatch" class:on={selZone.color === key} title={t('plan.color.' + key)} aria-label={t('plan.color.' + key)}
+                  onclick={() => setZone({ color: key })}><i style="background: {hex}"></i></button>
+              {/each}
+              <button title={t('plan.turn')} onclick={() => setZone({ turn: true })}>{@render rotIcon()}<span>{t('plan.quick.turn')}</span></button>
+              <button class="danger" onclick={removeSelected}>{t('plan.quick.remove')}</button>
+            {:else if selRoom}
+              <button class="danger" onclick={removeSelected}>{t('plan.quick.delete')}</button>
+            {/if}
+          </div>
+        {/if}
+
+        {#if !hasAnyContent && !wallFrom && !armed && tool === 'select'}
+          <!-- Un écran vide offre les actions pour commencer (docs/04-ux.md, « Vide »). Dès qu'un outil est pris, il s'efface. -->
+          <div class="empty" style="right: {cardOpen ? CARD_W : 0}px">
             <b>{t('plan.empty')}</b><span>{t('plan.emptyText')}</span>
             <p>
               <button class="primary" onclick={() => { fold(true); chosen = 'build'; choose('wall'); }}>{t('plan.emptyWall')}</button>
               <button onclick={() => { fold(true); chosen = 'place'; }}>{t('plan.emptyPlace')}</button>
+              <button disabled={reading} onclick={() => fileInput?.click()}>{t(reading ? 'plan.bg.reading' : 'plan.emptyImport')}</button>
             </p>
           </div>
         {/if}
 
-        {#if naming}
-          <input class="naming" style="left: {(naming.x - cam.x) * cam.k}px; top: {(naming.y - cam.y) * cam.k}px" aria-label={t('plan.roomName')} placeholder={t('plan.roomPlaceholder')}
-            maxlength="60" bind:value={naming.name} use:focus onpointerdown={(e) => e.stopPropagation()} onblur={commitName}
-            onkeydown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); else if (e.key === 'Escape') { naming = null; } }} />
+        {#if naming && namingPos}
+          <!-- svelte-ignore a11y_no_static_element_interactions -->
+          <div class="naming glass" style="left: {namingPos.x}px; top: {namingPos.y}px"
+            onpointerdown={(e) => e.stopPropagation()}
+            onfocusout={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) commitName(); }}>
+            <input aria-label={t('plan.roomName')} placeholder={t('plan.roomPlaceholder')}
+              maxlength="60" bind:value={naming.name} use:focus
+              onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commitName(); } else if (e.key === 'Escape') { e.preventDefault(); naming = null; } }} />
+            <div class="roomchips">
+              {#each ROOM_PRESETS as key (key)}
+                <button type="button" onclick={() => commitName(t('plan.roomPreset.' + key))}>{t('plan.roomPreset.' + key)}</button>
+              {/each}
+            </div>
+          </div>
         {/if}
 
-        {#if tool === 'calibrate' && gauge?.b}
-          <form class="measurebox" style="left: {(gauge.b.x - cam.x) * cam.k}px; top: {(gauge.b.y - cam.y) * cam.k}px" onsubmit={commitMeasure}
+        {#if measurePos && gauge?.b}
+          <form class="measurebox glass" style="left: {measurePos.x}px; top: {measurePos.y}px" onsubmit={commitMeasure}
             onpointerdown={(e) => e.stopPropagation()}>
             <label>{t('plan.bg.length')} <input inputmode="decimal" bind:value={gauge.text} use:focus placeholder="4,20" /></label>
             <button class="primary" type="submit">{t('plan.bg.lengthOk')}</button>
           </form>
         {/if}
 
-        {#if tool === 'adjust' && bg}
+        <!-- Fiche de droite : surface en verre alignée sur `aside.panel` de l'étape Installation, bouton ✕ et pied fixe. -->
+        {#if cardOpen}
           <!-- svelte-ignore a11y_no_static_element_interactions -->
-          <div class="card" onpointerdown={(e) => e.stopPropagation()}>
-            <h2>{t('plan.group.background')}</h2>
-            {#key bg.angle}
-              <label>{t('plan.bg.angle')}
-                <input inputmode="decimal" value={String(bg.angle).replace('.', ',')} onchange={(e) => setBackgroundAngle(parseFloat(e.currentTarget.value.replace(',', '.')))}
-                  onkeydown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
-              </label>
-            {/key}
-            <p>{t('plan.bg.adjustHelp')}</p>
-            <button class="plain" onclick={() => setBackgroundAngle(bg!.angle + 90)}>{t('plan.turn')}</button>
-            <button class="plain" onclick={() => choose('select')}>{t('plan.bg.done')}</button>
-          </div>
-        {:else if selItem || selWall || selRoom || selOpening || selStair || selFurniture || selImage || selZone}
-          <!-- svelte-ignore a11y_no_static_element_interactions -->
-          <div class="card" onpointerdown={(e) => e.stopPropagation()}>
-            {#if selItem}
-              {@const of = placedTarget(selItem.what)}
-              <h2>{t(selItem.name)}{#if selItem.label}<span>{selItem.label}</span>{/if}</h2>
-              {#if selItem.note}<p class="itemnote">{selItem.note}</p>{/if}
-              <button class="plain" onclick={() => onshow(of)}>{t('cross.showInSchema')}</button>
-              {#if hereCount > 1}<p>{t('cross.hereN', { n: hereCount })}</p>{/if}
-              {@render alsoOn(t('cross.alsoOn'))}
-              <button class="plain" onclick={turnItem}>{t('plan.turn')}</button>
-              <p>{t('plan.takeOffHelp')}</p>
-              <button class="danger" onclick={removeSelected}>{t('plan.takeOff')}</button>
-            {:else if selOpening}
-              <h2>{t('plan.opening.' + selOpening.kind)}</h2>
-              {#key selOpening.id + ':' + selOpening.width_cm}
-                <label>{t('plan.width')}
-                  <input inputmode="decimal" value={metres(selOpening.width_cm)} onchange={(e) => setWidth(selOpening.id, e.currentTarget.value)}
-                    onkeydown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
+          <aside class="card" onpointerdown={(e) => e.stopPropagation()}>
+            <button class="quiet close" title={t('panel.close')} aria-label={t('panel.close')} onclick={closeCard}>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+            </button>
+            {#if tool === 'adjust' && bg}
+              <div class="pbody">
+                <h2>{t('plan.group.background')}</h2>
+                <p>{t('plan.bg.adjustHelp')}</p>
+                <label class="slider">{t('plan.bg.angle')} <span>{String(bgAnglePreview ?? bg.angle).replace('.', ',')}°</span>
+                  <input type="range" min="-45" max="45" step="0.5" value={Math.max(-45, Math.min(45, bgAnglePreview ?? bg.angle))}
+                    oninput={(e) => (bgAnglePreview = parseFloat(e.currentTarget.value))}
+                    onchange={(e) => setBackgroundAngle(parseFloat(e.currentTarget.value))} />
                 </label>
-              {/key}
-              <p>{t('plan.openingHelp')}</p>
-              {#if selOpening.kind === 'garage'}<p>{t('plan.garageHelp')}</p>{/if}
-              {#if selOpening.kind !== 'window'}
-                <div class="pair">
-                  {#if selOpening.kind === 'door'}
-                    <button class="plain" title={t('plan.flipHingeTitle')} onclick={() => run({ type: 'flip_opening', opening: selOpening.id, side: false })}>{t('plan.flipHinge')}</button>
-                  {/if}
-                  <button class="plain" title={t('plan.flipSideTitle')} onclick={() => run({ type: 'flip_opening', opening: selOpening.id, side: true })}>{t('plan.flipSide')}</button>
+                {#key bg.angle}
+                  <label>{t('plan.bg.angle')}
+                    <input inputmode="decimal" value={String(bg.angle).replace('.', ',')} onchange={(e) => setBackgroundAngle(parseFloat(e.currentTarget.value.replace(',', '.')))}
+                      onkeydown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
+                  </label>
+                {/key}
+                <label class="slider">{t('plan.bg.opacity')} <span>{Math.round(bgOpacity * 100)} %</span>
+                  <input type="range" min="10" max="85" step="5" value={Math.round(bgOpacity * 100)}
+                    oninput={(e) => (bgOpacity = parseFloat(e.currentTarget.value) / 100)} />
+                </label>
+                <div class="acts">
+                  <button onclick={() => setBackgroundAngle(bg!.angle + 90)}>{t('plan.turn')}</button>
                 </div>
-              {/if}
-              <button class="danger" onclick={removeSelected}>{t('plan.removeOpening')}</button>
+              </div>
+              <div class="pfoot">
+                <button class="primary full" onclick={() => choose('select')}>{t('plan.bg.done')}</button>
+              </div>
+            {:else if selItem}
+              {@const of = placedTarget(selItem.what)}
+              {@const info = selItemInfo}
+              <div class="pbody">
+                <h2>{t(selItem.name)}{#if selItem.label}<span>{selItem.label}</span>{/if}</h2>
+                {#if info && (info.t === 'point' || info.t === 'button')}
+                  {@const lit = activeHighlight === info.meta.id}
+                  <div class="circuitbox">
+                    <div class="cbhead">
+                      <b>{circuitText(info.meta)}</b>
+                      <button class="eyebtn" class:on={lit} aria-pressed={lit}
+                        title={t(lit ? 'plan.highlight.off' : 'plan.highlight.on')}
+                        aria-label={t(lit ? 'plan.highlight.off' : 'plan.highlight.on')}
+                        onclick={() => toggleHighlight(info.meta.id)}>{@render eyeIcon()}</button>
+                    </div>
+                    <span class="cbmeta">{circuitSummary(info.circuit, info.row)}</span>
+                  </div>
+                {:else if info?.t === 'board'}
+                  <div class="circuitbox">
+                    <b>{info.board.name}</b>
+                    <span class="cbmeta">{info.circuits === 1 ? t('plan.item.boardSummaryOne') : t('plan.item.boardSummary', { n: info.circuits })}</span>
+                  </div>
+                {/if}
+                <div class="acts">
+                  <button onclick={() => onshow(of)}>{t('cross.showInSchema')}</button>
+                  <button onclick={() => turnItem()}>{t('plan.turn')}</button>
+                </div>
+                {#if info?.t === 'point'}
+                  {#key info.point.id + ':' + (info.point.note ?? '')}
+                    <label>{t('note.label')}
+                      <input value={info.point.note ?? ''} maxlength={MAX_NOTE_CHARS} placeholder={t('note.placeholder')}
+                        onchange={(e) => exec({ type: 'set_note', point: info.point.id, note: e.currentTarget.value })}
+                        onkeydown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
+                    </label>
+                  {/key}
+                  <p class="smallhelp">{t('note.help', { max: MAX_NOTE_CHARS })}</p>
+                  {#if !info.isIntermediate && info.kind?.socket}
+                    <label>{t('point.perBox')}
+                      <select value={info.point.per_box} onchange={(e) => exec({ type: 'set_per_box', point: info.point.id, per_box: +e.currentTarget.value })}>
+                        {#each [1, 2, 3, 4] as n}<option value={n}>{t('point.perBox.' + n)}</option>{/each}
+                      </select>
+                    </label>
+                    <div class="quickopts">
+                      {#each (['waterproof', 'child_safe'] as SocketOption[]) as option}
+                        <label class="check"><input type="checkbox" checked={info.point[option]} onchange={(e) => exec({ type: 'set_socket_option', point: info.point.id, option, on: e.currentTarget.checked })} /> {t('socket.' + option)}</label>
+                      {/each}
+                    </div>
+                  {:else if !info.isIntermediate && info.kind?.light}
+                    <div class="quickopts">
+                      <label class="check"><input type="checkbox" checked={info.point.waterproof} onchange={(e) => exec({ type: 'set_socket_option', point: info.point.id, option: 'waterproof', on: e.currentTarget.checked })} /> {t('light.waterproof')}</label>
+                    </div>
+                  {/if}
+                {/if}
+                {#if selItem.angle !== 0}
+                  <p class="anglehint">{t('plan.angle')} : {selItem.angle}°</p>
+                {/if}
+                {#if hereCount > 1}<p>{t('cross.hereN', { n: hereCount })}</p>{/if}
+                {@render alsoOn(t('cross.alsoOn'))}
+                <p>{t('plan.takeOffHelp')}</p>
+              </div>
+              <div class="pfoot"><button class="danger" onclick={removeSelected}>{t('plan.takeOff')}</button></div>
+            {:else if selOpening}
+              <div class="pbody">
+                <h2>{t('plan.opening.' + selOpening.kind)}</h2>
+                {#if selOpening.kind !== 'window'}
+                  <div class="acts">
+                    {#if selOpening.kind === 'door'}
+                      <button title={t('plan.flipHingeTitle')} onclick={() => exec({ type: 'flip_opening', opening: selOpening.id, side: false })}>{t('plan.flipHinge')}</button>
+                    {/if}
+                    <button title={t('plan.flipSideTitle')} onclick={() => exec({ type: 'flip_opening', opening: selOpening.id, side: true })}>{t('plan.flipSide')}</button>
+                  </div>
+                {/if}
+                {#key selOpening.id + ':' + selOpening.width_cm}
+                  <label>{t('plan.width')}
+                    <input inputmode="decimal" value={metres(selOpening.width_cm)} onchange={(e) => setWidth(selOpening.id, e.currentTarget.value)}
+                      onkeydown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
+                  </label>
+                {/key}
+                <p>{t('plan.openingHelp')}</p>
+                {#if selOpening.kind === 'garage'}<p>{t('plan.garageHelp')}</p>{/if}
+              </div>
+              <div class="pfoot"><button class="danger" onclick={removeSelected}>{t('plan.removeOpening')}</button></div>
             {:else if selStair}
-              <h2>{t('plan.stair')}</h2>
-              <div class="shapes" role="group" aria-label={t('plan.stairShape')}>
-                {#each SHAPES as shape}
-                  <button class:on={selStair.shape === shape} aria-pressed={selStair.shape === shape} onclick={() => { if (selStair && selStair.shape !== shape) run({ type: 'set_stair_shape', stair: selStair.id, shape }); }}>{t('plan.stairShape.' + shape)}</button>
-                {/each}
+              <div class="pbody">
+                <h2>{t('plan.stair')}</h2>
+                <div class="acts">
+                  <button onclick={() => setStair({ turn: true })}>{t('plan.turn')}</button>
+                  {#if selStair.shape !== 'straight'}
+                    <button onclick={() => setStair({ mirror: true })}>{t('plan.stairMirror.' + selStair.shape)}</button>
+                  {/if}
+                </div>
+                <div class="shapes" role="group" aria-label={t('plan.stairShape')}>
+                  {#each SHAPES as shape}
+                    <button class:on={selStair.shape === shape} aria-pressed={selStair.shape === shape} onclick={() => { if (selStair && selStair.shape !== shape) exec({ type: 'set_stair_shape', stair: selStair.id, shape }); }}>{t('plan.stairShape.' + shape)}</button>
+                  {/each}
+                </div>
+                {#key selStair.id + ':' + selStair.shape + ':' + selStair.width_cm + ':' + selStair.length_cm + ':' + selStair.length2_cm}
+                  {#if selStair.shape === 'spiral'}
+                    <label>{t('plan.diameter')}
+                      <input inputmode="decimal" value={metres(selStair.width_cm)} onchange={(e) => setStair({ width: e.currentTarget.value })}
+                        onkeydown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
+                    </label>
+                  {:else}
+                    <div class="pair">
+                      <label>{t('plan.width')}
+                        <input inputmode="decimal" value={metres(selStair.width_cm)} onchange={(e) => setStair({ width: e.currentTarget.value })}
+                          onkeydown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
+                      </label>
+                      <label>{t(selStair.shape === 'quarter' ? 'plan.stairLength1' : 'plan.stairLength')}
+                        <input inputmode="decimal" value={metres(selStair.length_cm)} onchange={(e) => setStair({ length: e.currentTarget.value })}
+                          onkeydown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
+                      </label>
+                    </div>
+                  {/if}
+                  {#if selStair.shape === 'quarter'}
+                    <label>{t('plan.stairLength2')}
+                      <input inputmode="decimal" value={metres(selStair.length2_cm)} onchange={(e) => setStair({ length2: e.currentTarget.value })}
+                        onkeydown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
+                    </label>
+                  {/if}
+                {/key}
+                <p>{t('plan.stairHelp')}</p>
               </div>
-              {#key selStair.id + ':' + selStair.shape + ':' + selStair.width_cm + ':' + selStair.length_cm + ':' + selStair.length2_cm}
-                <label>{t(selStair.shape === 'spiral' ? 'plan.diameter' : 'plan.width')}
-                  <input inputmode="decimal" value={metres(selStair.width_cm)} onchange={(e) => setStair({ width: e.currentTarget.value })}
-                    onkeydown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
-                </label>
-                {#if selStair.shape !== 'spiral'}
-                  <label>{t(selStair.shape === 'quarter' ? 'plan.stairLength1' : 'plan.stairLength')}
-                    <input inputmode="decimal" value={metres(selStair.length_cm)} onchange={(e) => setStair({ length: e.currentTarget.value })}
-                      onkeydown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
-                  </label>
-                {/if}
-                {#if selStair.shape === 'quarter'}
-                  <label>{t('plan.stairLength2')}
-                    <input inputmode="decimal" value={metres(selStair.length2_cm)} onchange={(e) => setStair({ length2: e.currentTarget.value })}
-                      onkeydown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
-                  </label>
-                {/if}
-              {/key}
-              <p>{t('plan.stairHelp')}</p>
-              <button class="plain" onclick={() => setStair({ turn: true })}>{t('plan.turn')}</button>
-              {#if selStair.shape !== 'straight'}
-                <button class="plain" onclick={() => setStair({ mirror: true })}>{t('plan.stairMirror.' + selStair.shape)}</button>
-              {/if}
-              <button class="danger" onclick={removeSelected}>{t('plan.removeStair')}</button>
+              <div class="pfoot"><button class="danger" onclick={removeSelected}>{t('plan.removeStair')}</button></div>
             {:else if selFurniture}
-              <h2>{t('furniture.' + selFurniture.kind)}</h2>
-              {#key selFurniture.id + ':' + selFurniture.width_cm + ':' + selFurniture.depth_cm}
-                <label>{t('plan.width')}
-                  <input inputmode="decimal" value={metres(selFurniture.width_cm)} onchange={(e) => setFurniture({ width: e.currentTarget.value })}
-                    onkeydown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
-                </label>
-                <label>{t('plan.depth')}
-                  <input inputmode="decimal" value={metres(selFurniture.depth_cm)} onchange={(e) => setFurniture({ depth: e.currentTarget.value })}
-                    onkeydown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
-                </label>
-              {/key}
-              <p>{t('plan.furnitureHelp')}</p>
-              <button class="plain" onclick={() => setFurniture({ turn: true })}>{t('plan.turn')}</button>
-              <button class="danger" onclick={removeSelected}>{t('plan.removeFurniture')}</button>
+              <div class="pbody">
+                <h2>{t('furniture.' + selFurniture.kind)}</h2>
+                <div class="acts">
+                  <button onclick={() => setFurniture({ turn: true })}>{t('plan.turn')}</button>
+                </div>
+                {#key selFurniture.id + ':' + selFurniture.width_cm + ':' + selFurniture.depth_cm}
+                  <div class="pair">
+                    <label>{t('plan.width')}
+                      <input inputmode="decimal" value={metres(selFurniture.width_cm)} onchange={(e) => setFurniture({ width: e.currentTarget.value })}
+                        onkeydown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
+                    </label>
+                    <label>{t('plan.depth')}
+                      <input inputmode="decimal" value={metres(selFurniture.depth_cm)} onchange={(e) => setFurniture({ depth: e.currentTarget.value })}
+                        onkeydown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
+                    </label>
+                  </div>
+                {/key}
+                <p>{t('plan.furnitureHelp')}</p>
+              </div>
+              <div class="pfoot"><button class="danger" onclick={removeSelected}>{t('plan.removeFurniture')}</button></div>
             {:else if selImage}
-              <h2>{t('plan.image')}</h2>
-              {#key selImage.id + ':' + selImage.width_cm}
-                <label>{t('plan.width')}
-                  <input inputmode="decimal" value={metres(selImage.width_cm)} onchange={(e) => setImage({ width: e.currentTarget.value })}
-                    onkeydown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
-                </label>
-              {/key}
-              <p>{t('plan.imageHelp')}</p>
-              <div class="pair">
-                <button class="plain" onclick={() => setImage({ turn: true })}>{t('plan.turn')}</button>
-                <button class="plain" aria-pressed={selImage.mirror} onclick={() => setImage({ mirror: true })}>{t('plan.mirror')}</button>
+              <div class="pbody">
+                <h2>{t('plan.image')}</h2>
+                <div class="acts">
+                  <button onclick={() => setImage({ turn: true })}>{t('plan.turn')}</button>
+                  <button aria-pressed={selImage.mirror} onclick={() => setImage({ mirror: true })}>{t('plan.mirror')}</button>
+                </div>
+                {#key selImage.id + ':' + selImage.width_cm}
+                  <label>{t('plan.width')}
+                    <input inputmode="decimal" value={metres(selImage.width_cm)} onchange={(e) => setImage({ width: e.currentTarget.value })}
+                      onkeydown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
+                  </label>
+                {/key}
+                <p>{t('plan.imageHelp')}</p>
               </div>
-              <button class="danger" onclick={removeSelected}>{t('plan.removeImage')}</button>
+              <div class="pfoot"><button class="danger" onclick={removeSelected}>{t('plan.removeImage')}</button></div>
             {:else if selZone}
-              <h2>{t('plan.zone')}</h2>
-              <div class="swatches" role="group" aria-label={t('plan.zoneColor')}>
-                {#each plan?.zone_colors ?? [] as [key, hex] (key)}
-                  <button class:on={selZone.color === key} aria-pressed={selZone.color === key} title={t('plan.color.' + key)} aria-label={t('plan.color.' + key)}
-                    onclick={() => setZone({ color: key })}><i style="background: {hex}"></i></button>
-                {/each}
+              <div class="pbody">
+                <h2>{t('plan.zone')}</h2>
+                <div class="acts">
+                  <button onclick={() => setZone({ turn: true })}>{t('plan.turn')}</button>
+                </div>
+                <div class="swatches" role="group" aria-label={t('plan.zoneColor')}>
+                  {#each plan?.zone_colors ?? [] as [key, hex] (key)}
+                    <button class:on={selZone.color === key} aria-pressed={selZone.color === key} title={t('plan.color.' + key)} aria-label={t('plan.color.' + key)}
+                      onclick={() => setZone({ color: key })}><i style="background: {hex}"></i></button>
+                  {/each}
+                </div>
+                {#key selZone.id + ':' + selZone.width_cm + ':' + selZone.depth_cm}
+                  <div class="pair">
+                    <label>{t('plan.width')}
+                      <input inputmode="decimal" value={metres(selZone.width_cm)} onchange={(e) => setZone({ width: e.currentTarget.value })}
+                        onkeydown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
+                    </label>
+                    <label>{t('plan.depth')}
+                      <input inputmode="decimal" value={metres(selZone.depth_cm)} onchange={(e) => setZone({ depth: e.currentTarget.value })}
+                        onkeydown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
+                    </label>
+                  </div>
+                {/key}
+                <p>{t('plan.zoneHelp')}</p>
               </div>
-              {#key selZone.id + ':' + selZone.width_cm + ':' + selZone.depth_cm}
-                <label>{t('plan.width')}
-                  <input inputmode="decimal" value={metres(selZone.width_cm)} onchange={(e) => setZone({ width: e.currentTarget.value })}
-                    onkeydown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
-                </label>
-                <label>{t('plan.depth')}
-                  <input inputmode="decimal" value={metres(selZone.depth_cm)} onchange={(e) => setZone({ depth: e.currentTarget.value })}
-                    onkeydown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
-                </label>
-              {/key}
-              <p>{t('plan.zoneHelp')}</p>
-              <button class="plain" onclick={() => setZone({ turn: true })}>{t('plan.turn')}</button>
-              <button class="danger" onclick={removeSelected}>{t('plan.removeZone')}</button>
+              <div class="pfoot"><button class="danger" onclick={removeSelected}>{t('plan.removeZone')}</button></div>
             {:else if selWall}
-              <h2>{t('plan.wall')}</h2>
-              <div class="shapes" role="group" aria-label={t('plan.wallKind')}>
-                {#each Object.entries(WALL_TOOLS) as [toolName, kind]}
-                  <button class:on={selWall.kind === kind} aria-pressed={selWall.kind === kind} onclick={() => { if (selWall && selWall.kind !== kind) run({ type: 'set_wall_kind', wall: selWall.id, kind }); }}>{t('plan.tool.' + toolName)}</button>
-                {/each}
+              <div class="pbody">
+                <h2>{t('plan.wall')}</h2>
+                <div class="shapes" role="group" aria-label={t('plan.wallKind')}>
+                  {#each Object.entries(WALL_TOOLS) as [toolName, kind]}
+                    <button class:on={selWall.kind === kind} aria-pressed={selWall.kind === kind} onclick={() => { if (selWall && selWall.kind !== kind) exec({ type: 'set_wall_kind', wall: selWall.id, kind }); }}>{t('plan.tool.' + toolName)}</button>
+                  {/each}
+                </div>
+                {#key selWall.id + ':' + selWall.length_cm}
+                  <label>{t('plan.length')}
+                    <input inputmode="decimal" value={metres(selWall.length_cm)} onchange={(e) => setLength(selWall.id, e.currentTarget.value)}
+                      onkeydown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
+                  </label>
+                {/key}
+                <p>{t('plan.lengthHelp')}</p>
               </div>
-              {#key selWall.id + ':' + selWall.length_cm}
-                <label>{t('plan.length')}
-                  <input inputmode="decimal" value={metres(selWall.length_cm)} onchange={(e) => setLength(selWall.id, e.currentTarget.value)}
-                    onkeydown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
-                </label>
-              {/key}
-              <p>{t('plan.lengthHelp')}</p>
-              <button class="danger" onclick={removeSelected}>{t('plan.removeWall')}</button>
+              <div class="pfoot"><button class="danger" onclick={removeSelected}>{t('plan.removeWall')}</button></div>
             {:else if selRoom}
-              <h2>{t('plan.room')}</h2>
-              {#key selRoom.id}
-                <label>{t('plan.roomName')}
-                  <input maxlength="60" value={selRoom.name} onchange={(e) => run({ type: 'rename_room', room: selRoom.id, name: e.currentTarget.value })}
-                    onkeydown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
-                </label>
-              {/key}
-              <button class="danger" onclick={removeSelected}>{t('plan.removeRoom')}</button>
+              <div class="pbody">
+                <h2>{t('plan.room')}</h2>
+                {#key selRoom.id + ':' + selRoom.name}
+                  <label>{t('plan.roomName')}
+                    <input maxlength="60" value={selRoom.name} onchange={(e) => exec({ type: 'rename_room', room: selRoom.id, name: e.currentTarget.value })}
+                      onkeydown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
+                  </label>
+                {/key}
+                <div class="roomchips">
+                  {#each ROOM_PRESETS as key (key)}
+                    {@const preset = t('plan.roomPreset.' + key)}
+                    <button type="button" onclick={() => { if (selRoom) exec({ type: 'rename_room', room: selRoom.id, name: preset }); }}>{preset}</button>
+                  {/each}
+                </div>
+              </div>
+              <div class="pfoot"><button class="danger" onclick={removeSelected}>{t('plan.removeRoom')}</button></div>
+            {:else if target && targetInfo && !sel && !armed && tool === 'select'}
+              <!-- Le point ou le tableau choisi dans l'unifilaire n'a aucun symbole sur ce niveau. -->
+              {@const shown = target}
+              <div class="pbody">
+                <h2>{t(targetInfo.name)}{#if targetInfo.label}<span>{targetInfo.label}</span>{/if}</h2>
+                <div class="acts">
+                  {#if !elsewhere.length && targetEntry}
+                    {@const entry = targetEntry}
+                    <button onclick={() => { armed = entry.what; chosen = 'place'; }}>{t('cross.placeOnPlan')}</button>
+                  {/if}
+                  <button onclick={() => onshow(shown)}>{t('cross.showInSchema')}</button>
+                </div>
+                {#if elsewhere.length}
+                  <p>{t('cross.notHere')}</p>
+                  {@render alsoOn(t('cross.placedOn'))}
+                {:else if targetEntry}
+                  <p>{t('cross.notPlaced')}</p>
+                {/if}
+              </div>
             {/if}
-          </div>
-        {:else if target && targetInfo && !sel && !armed && tool === 'select'}
-          <!-- Le point ou le tableau choisi dans l'unifilaire n'a aucun symbole sur ce niveau. -->
-          {@const shown = target}
+          </aside>
+        {/if}
+
+        {#if showMinimap}
+          <PlanMinimap
+            {plan}
+            camera={cam}
+            roomWidth={roomW()}
+            roomHeight={h}
+            label={t('plan.minimap.label')}
+            selectedItemId={sel?.t === 'item' ? sel.id : null}
+            {highlightedItemIds}
+            onmove={(next) => { cancelCamAnim(); cam = boundedCam(next); }}
+          />
+        {/if}
+
+        <!-- Toast « Annuler » après une suppression ou un retrait (docs/04-ux.md, principe 4). -->
+        {#if notice && !drag}
           <!-- svelte-ignore a11y_no_static_element_interactions -->
-          <div class="card" onpointerdown={(e) => e.stopPropagation()}>
-            <h2>{t(targetInfo.name)}{#if targetInfo.label}<span>{targetInfo.label}</span>{/if}</h2>
-            {#if elsewhere.length}
-              <p>{t('cross.notHere')}</p>
-              {@render alsoOn(t('cross.placedOn'))}
-            {:else if targetEntry}
-              {@const entry = targetEntry}
-              <p>{t('cross.notPlaced')}</p>
-              <button class="plain" onclick={() => { armed = entry.what; chosen = 'place'; }}>{t('cross.placeOnPlan')}</button>
-            {/if}
-            <button class="plain" onclick={() => onshow(shown)}>{t('cross.showInSchema')}</button>
+          <div class="toast" role="status" style="left: calc(50% - {(cardOpen ? CARD_W : 0) / 2}px)" onpointerdown={(e) => e.stopPropagation()}>
+            <span>{notice.text}</span>
+            {#if notice.undo && view.can_undo && onundo}<button onclick={undoNotice}>{t('action.undo')}</button>{/if}
           </div>
+        {/if}
+
+        {#if bgDropping}
+          <div class="bgdrop" aria-hidden="true"><span>{t('plan.bg.drop')}</span></div>
         {/if}
       {/if}
     </div>
+
+    <footer class="status">
+      {#if plan}
+        <span class="state" class:todo={plan.remaining > 0}><i></i>{plan.remaining > 0 ? t('plan.remaining', { n: plan.remaining }) : t('plan.allPlaced')}</span>
+      {/if}
+      <span class="hint">{hint}</span>
+      <div class="tools">
+        {#if plan?.items.length}
+          <div class="seg sizeseg" role="group" aria-label={t('plan.symbolSize.label')} title={t('plan.symbolSize.tip')}>
+            {#each SYMBOL_SIZES as s (s)}
+              <button class:on={symbolSize === s} aria-pressed={symbolSize === s}
+                onclick={() => { if (symbolSize !== s) exec({ type: 'set_symbol_size', size: s }); }}>{t('plan.symbolSize.' + s)}</button>
+            {/each}
+          </div>
+        {/if}
+        {#if printInfo}
+          <button class="scalebtn" class:on={showSheet} aria-pressed={showSheet}
+            title={t('plan.printScale.tip', { paper: printInfo.paper })}
+            onclick={() => (showSheet = !showSheet)}>
+            {printInfo.scale !== null
+              ? t('plan.printScale.value', { n: printInfo.scale, paper: printInfo.paper })
+              : t('plan.printScale.fit', { paper: printInfo.paper })}
+          </button>
+        {/if}
+        <div class="zoom">
+          <button title={t('zoom.out')} aria-label={t('zoom.out')} disabled={!cam} onclick={() => zoom(0.8)}>−</button>
+          <button title={t('zoom.in')} aria-label={t('zoom.in')} disabled={!cam} onclick={() => zoom(1.25)}>+</button>
+          <button title={t('plan.help.fit')} disabled={!cam} onclick={() => fit(true)}>{t('zoom.fit')}</button>
+        </div>
+        <div class="helppin">
+          <button class="help" aria-expanded={helpOpen} title={t('plan.help.label')} aria-label={t('plan.help.label')}
+            onclick={() => { helpOpen = !helpOpen; barMenu = null; ctx = null; }}>?</button>
+          {#if helpOpen}
+            <div class="bubble" role="note">
+              <b>{t('plan.help.label')}</b>
+              <ul>
+                <li>{t('plan.help.wheel')}</li>
+                <li>{t('plan.help.zoom')}</li>
+                <li>{t('plan.help.pan')}</li>
+                <li>{t('plan.help.fit')}</li>
+                <li>{t('plan.help.shift')}</li>
+                <li>{t('plan.help.nudge')}</li>
+                <li>{t('plan.help.wallLength')}</li>
+                <li>{t('plan.help.escape')}</li>
+                <li>{t('plan.help.delete')}</li>
+                <li>{t('plan.help.context')}</li>
+                <li>{t('plan.help.drop')}</li>
+              </ul>
+            </div>
+          {/if}
+        </div>
+      </div>
+    </footer>
   </div>
 
-  <input class="file" type="file" accept="image/jpeg,image/png" tabindex="-1" aria-hidden="true" bind:this={fileInput} onchange={importPicture} />
+  <input class="file" type="file" accept="image/jpeg,image/png,application/pdf" tabindex="-1" aria-hidden="true" bind:this={fileInput} onchange={importPicture} />
   <input class="file" type="file" accept="image/jpeg,image/png" tabindex="-1" aria-hidden="true" bind:this={imageInput} onchange={importImage} />
-
-  <footer class="status">
-    {#if plan}
-      <span class="state" class:todo={plan.remaining > 0}><i></i>{plan.remaining > 0 ? t('plan.remaining', { n: plan.remaining }) : t('plan.allPlaced')}</span>
-    {/if}
-    <span class="hint">{hint}</span>
-    <div class="zoom" title={t('plan.help')}>
-      <button title={t('zoom.out')} aria-label={t('zoom.out')} disabled={!cam} onclick={() => zoom(0.8)}>−</button>
-      <button title={t('zoom.in')} aria-label={t('zoom.in')} disabled={!cam} onclick={() => zoom(1.25)}>+</button>
-      <button title={t('plan.help')} disabled={!cam} onclick={fit}>{t('zoom.fit')}</button>
-    </div>
-  </footer>
 </div>
+
+{#if ctx && plan}
+  {@const targetSel = ctx.sel}
+  <div class="ctx" role="menu" aria-label={t('ctx.label')} style="left: {ctx.x}px; top: {ctx.y}px">
+    {#if targetSel.t === 'item'}
+      {@const item = plan.items.find((i) => i.id === targetSel.id)}
+      {#if item}
+        <button role="menuitem" onclick={() => { const of = placedTarget(item.what); ctx = null; onshow(of); }}>{t('cross.showInSchema')}</button>
+        <button role="menuitem" onclick={() => { ctx = null; turnItem(item); }}>{t('plan.turn')}</button>
+      {/if}
+      <button role="menuitem" class="danger" onclick={() => removeTarget(targetSel)}>{t('plan.takeOff')}<kbd>Suppr</kbd></button>
+    {:else if targetSel.t === 'opening'}
+      {@const op = plan.openings.find((o) => o.id === targetSel.id)}
+      {#if op && op.kind === 'door'}
+        <button role="menuitem" onclick={() => { ctx = null; exec({ type: 'flip_opening', opening: op.id, side: false }); }}>{t('plan.flipHinge')}</button>
+      {/if}
+      {#if op && op.kind !== 'window'}
+        <button role="menuitem" onclick={() => { ctx = null; exec({ type: 'flip_opening', opening: op.id, side: true }); }}>{t('plan.flipSide')}</button>
+      {/if}
+      <button role="menuitem" class="danger" onclick={() => removeTarget(targetSel)}>{t('plan.removeOpening')}<kbd>Suppr</kbd></button>
+    {:else if targetSel.t === 'stair'}
+      {@const st = plan.stairs.find((s) => s.id === targetSel.id)}
+      {#if st}
+        <button role="menuitem" onclick={() => { ctx = null; setStair({ turn: true }, st); }}>{t('plan.turn')}</button>
+        {#if st.shape !== 'straight'}
+          <button role="menuitem" onclick={() => { ctx = null; setStair({ mirror: true }, st); }}>{t('plan.stairMirror.' + st.shape)}</button>
+        {/if}
+      {/if}
+      <button role="menuitem" class="danger" onclick={() => removeTarget(targetSel)}>{t('plan.removeStair')}<kbd>Suppr</kbd></button>
+    {:else if targetSel.t === 'furniture'}
+      {@const m = plan.furniture.find((x) => x.id === targetSel.id)}
+      {#if m}<button role="menuitem" onclick={() => { ctx = null; setFurniture({ turn: true }, m); }}>{t('plan.turn')}</button>{/if}
+      <button role="menuitem" class="danger" onclick={() => removeTarget(targetSel)}>{t('plan.removeFurniture')}<kbd>Suppr</kbd></button>
+    {:else if targetSel.t === 'image'}
+      {@const im = plan.images.find((x) => x.id === targetSel.id)}
+      {#if im}
+        <button role="menuitem" onclick={() => { ctx = null; setImage({ turn: true }, im); }}>{t('plan.turn')}</button>
+        <button role="menuitem" onclick={() => { ctx = null; setImage({ mirror: true }, im); }}>{t('plan.mirror')}</button>
+      {/if}
+      <button role="menuitem" class="danger" onclick={() => removeTarget(targetSel)}>{t('plan.removeImage')}<kbd>Suppr</kbd></button>
+    {:else if targetSel.t === 'zone'}
+      {@const z = plan.zones.find((x) => x.id === targetSel.id)}
+      {#if z}<button role="menuitem" onclick={() => { ctx = null; setZone({ turn: true }, z); }}>{t('plan.turn')}</button>{/if}
+      <button role="menuitem" class="danger" onclick={() => removeTarget(targetSel)}>{t('plan.removeZone')}<kbd>Suppr</kbd></button>
+    {:else if targetSel.t === 'wall'}
+      <button role="menuitem" class="danger" onclick={() => removeTarget(targetSel)}>{t('plan.removeWall')}<kbd>Suppr</kbd></button>
+    {:else}
+      <button role="menuitem" class="danger" onclick={() => removeTarget(targetSel)}>{t('plan.removeRoom')}<kbd>Suppr</kbd></button>
+    {/if}
+  </div>
+{/if}
 
 {#if drag?.t === 'list' && drag.active}
   <div class="float" style="left: {drag.sx}px; top: {drag.sy}px"><svg viewBox="0 0 40 40" aria-hidden="true"><g class="sy">{@html draw(drag.drawing)}</g></svg></div>
 {/if}
 
 <style>
-  .wrap { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-radius: var(--radius-lg); background: var(--panel); box-shadow: 0 0 0 1px var(--line); overflow: hidden; }
-  .wrap > .body { flex: 1; }
-  /* Une seule barre, comme celle de l'étape Installation : les niveaux en bascule, puis les actions sur le niveau
-     affiché. Beaucoup de niveaux : la bascule défile, les actions restent visibles. */
-  .bar { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 6px 24px 6px 12px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  /* Même mise en page deux feuilles que l'étape Installation (App.svelte) : colonne à rail 288 px + zone de travail. */
+  .wrap { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--gap); min-width: 0; min-height: 0; }
+
+  /* Colonne « Éléments du plan » : rail d'icônes (52 px) + liste, calquée sur Library.svelte. */
+  .list { width: 288px; min-height: 0; display: flex; flex-direction: column; border-radius: var(--radius-lg); background: var(--panel); box-shadow: 0 0 0 1px var(--line); overflow: hidden; }
+  .list.folded { width: 48px; align-items: center; padding-top: 8px; }
+  .unfold { display: flex; flex-direction: column; align-items: center; gap: 10px; width: 40px; min-height: 0; padding: 10px 0; border-color: transparent; background: transparent; color: var(--text-2); font-size: 13px; font-weight: 600; }
+  .unfold span { writing-mode: vertical-rl; }
+  .unfold svg, .fold svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+  .shell { flex: 1; min-height: 0; display: grid; grid-template-columns: 52px minmax(0, 1fr); }
+  .rail { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 0; border-right: 1px solid var(--line); overflow: auto; }
+  .fam { position: relative; flex: none; display: grid; place-items: center; width: 40px; height: 40px; min-height: 0; padding: 0; border: 0; border-radius: var(--radius); background: transparent; color: var(--text); }
+  .fam:hover { background: rgba(12, 13, 16, .06); }
+  .fam svg { width: 26px; height: 26px; }
+  .fam .sy { stroke: currentColor; stroke-width: 2; }
+  .fam .sy :global(.fill) { fill: currentColor; }
+  .fam.on { background: var(--accent); color: #fff; }
+  .fam.on::after { content: ""; position: absolute; left: -7px; top: 12px; width: 3px; height: 16px; border-radius: 2px; background: var(--volt); box-shadow: 0 0 0 1px var(--accent); }
+  .fam .badge { position: absolute; right: 2px; bottom: 2px; min-width: 16px; padding: 0 3px; border-radius: 999px; background: var(--panel); box-shadow: 0 0 0 1px var(--line-strong); font-size: 10px; font-weight: 650; line-height: 15px; text-align: center; color: var(--text); font-variant-numeric: tabular-nums; }
+  .fam.on .badge { background: var(--volt); box-shadow: 0 0 0 1px var(--accent); color: var(--accent); }
+
+  .col { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  .head { display: flex; align-items: center; justify-content: space-between; height: 44px; padding: 0 6px 0 14px; }
+  .list h2 { margin: 0; font-size: 14px; font-weight: 620; letter-spacing: -0.015em; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .fold { display: grid; place-items: center; width: 32px; min-height: 32px; padding: 0; }
+  .search { flex: none; display: block; width: calc(100% - 20px); margin: 0 10px 8px; min-height: 36px; border: 0; background: rgba(12, 13, 16, .055); font-size: 14px; }
+  .field { flex: none; display: flex; flex-direction: column; gap: 4px; margin: 0 10px 8px; font-size: 13px; color: var(--text-2); }
+  .field select { min-height: 34px; font-size: 14px; }
+  .rows { flex: 1; min-height: 0; overflow: auto; padding: 0 6px 12px; }
+  .rows h3 { margin: 12px 8px 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
+  .rows h3:first-child { margin-top: 4px; }
+  .rows .ghead { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .rows .ghead > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rows .gmeta { flex: none; display: inline-flex; align-items: center; gap: 4px; }
+  .rows .gcount { flex: none; font-variant-numeric: tabular-nums; }
+  .eyebtn { display: grid; place-items: center; width: 24px; height: 24px; min-height: 0; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--muted); }
+  .eyebtn:hover { background: rgba(12, 13, 16, .08); color: var(--text); }
+  .eyebtn.on { background: var(--accent-bg); color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .eye { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .layico { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .rotico { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .toolswatches { padding: 4px 8px 6px; }
+
+  .row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 2px 8px; border-color: transparent; border-radius: var(--radius); background: transparent; font-weight: 400; text-align: left; touch-action: none; }
+  .row:not(.tool) { cursor: grab; user-select: none; }
+  .row:hover { background: rgba(12, 13, 16, .055); border-color: transparent; }
+  /* L'élément ou l'outil pris : cadre et texte gras, pas seulement une couleur (docs/04-ux.md). */
+  .row.on { background: var(--accent-bg); border-color: var(--accent); font-weight: 600; }
+  .row:disabled { opacity: .5; }
+  .row svg { flex: none; width: 28px; height: 28px; }
+  .row .what { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+  .row .what b { margin-right: 6px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .row .left { flex: none; font-size: 12px; font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .rownote { display: block; font-size: 12px; font-weight: 400; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .done, .note { margin: 6px 8px; font-size: 13px; color: var(--muted); }
+  .done { display: flex; align-items: center; gap: 8px; color: var(--text-2); font-weight: 500; }
+  .done i { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+  .placedbox { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--line); }
+  .subtoggle { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 36px; padding: 0 8px; border: 0; background: transparent; font-size: 13px; font-weight: 600; color: var(--text-2); text-align: left; }
+  .subtoggle:hover { background: rgba(12, 13, 16, .055); color: var(--text); }
+  .placedrow { opacity: .88; }
+  .placedrow:hover, .placedrow.on { opacity: 1; }
+  .chev { flex: none; width: 14px; height: 14px; fill: none; stroke: var(--muted); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transition: transform .12s var(--ease); }
+  .subtoggle .chev.open { transform: rotate(90deg); }
+  .bgbtn .chev.open { transform: rotate(180deg); }
+  .row svg .icon { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+  .zoneicon { fill: #f2d35c; fill-opacity: .6; stroke: currentColor; }
+
+  /* Zone de travail : feuille arrondie à droite de la colonne. */
+  .work { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-width: 0; min-height: 0; border-radius: var(--radius-lg); background: var(--panel); box-shadow: 0 0 0 1px var(--line); overflow: hidden; }
+  .tophead { position: relative; z-index: 20; }
+  .bar { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 6px 12px; border-bottom: 1px solid var(--line); background: var(--panel); }
   .spacer { flex: 1; }
-  /* Mêmes onglets qu'à l'accueil (Réglages, Apprendre, RGIE) et dans les deux étapes : une pastille blanche sur le gris
-     (17 novembre 2026 ; avant, noir à l'étape Installation et bleu pâle au Plan). */
   .seg { flex: 0 1 auto; min-width: 0; display: flex; gap: 2px; padding: 2px; overflow-x: auto; border-radius: var(--radius); background: rgba(12, 13, 16, .055); }
-  .seg button { flex: none; min-height: 30px; padding: 0 12px; white-space: nowrap; border: 0; border-radius: 8px; background: transparent; font-size: 13px; color: var(--muted); font-weight: 540; }
+  .seg button { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 0 12px; white-space: nowrap; border: 0; border-radius: 8px; background: transparent; font-size: 13px; color: var(--muted); font-weight: 540; }
   .seg button:hover { background: transparent; color: var(--text); }
   .seg button.on { background: #fff; color: var(--text); font-weight: 620; box-shadow: 0 0 0 1px var(--line), 0 2px 6px -2px rgba(12, 13, 16, .25); }
-  .act { flex: none; min-height: 32px; padding: 0 8px; white-space: nowrap; border: 0; background: transparent; font-size: 13px; color: var(--accent); }
+  .tabcount { font-size: 12px; font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .act { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 10px; white-space: nowrap; border: 0; background: transparent; font-size: 13px; color: var(--accent); }
   .act:hover:not(:disabled) { background: var(--hover); }
+  .act.on { background: rgba(12, 13, 16, .08); font-weight: 600; }
   .act:disabled { color: var(--muted); }
-  .act.warn, .panel .warn { color: var(--err); }
-  .panel { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 24px 8px 12px; border-bottom: 1px solid var(--line); background: var(--panel); font-size: 13px; }
+  .bgbtn svg:not(.chev) { width: 18px; height: 18px; }
+  .bgbtn .sy { stroke: currentColor; stroke-width: 2.2; }
+  .bgdot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+  .bgdot.hidden { background: #9aa3af; }
+  .morebtn { width: 36px; padding: 0; justify-content: center; }
+  .morebtn svg { width: 18px; height: 18px; fill: currentColor; }
+
+  .menuwrap { position: relative; flex: none; }
+  .barmenu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; min-width: 220px; padding: 4px; background: rgba(255, 255, 255, .94); }
+  .barmenu button { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 36px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; font-size: 14px; font-weight: 500; text-align: left; color: var(--text); }
+  .barmenu button:hover:not(:disabled) { background: var(--hover); }
+  .barmenu button.on { background: var(--accent-bg); font-weight: 600; }
+  .barmenu button.danger { color: var(--err); }
+  .barmenu hr { margin: 4px 6px; border: 0; border-top: 1px solid var(--line); }
+
+  .panel { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 16px 8px 12px; border-bottom: 1px solid var(--line); background: var(--panel); font-size: 13px; }
   .panel label { display: inline-flex; align-items: center; gap: 8px; color: var(--text-2); }
-  .panel input:not([type]) { min-height: 32px; width: 200px; }
+  .panel input:not([type]), .panel input[type="number"] { min-height: 32px; width: 180px; }
+  .panel input[type="number"] { width: 84px; }
   .panel button { min-height: 32px; padding: 0 12px; font-size: 13px; }
+  .panel .warn { color: var(--err); }
   .chips { display: flex; flex-wrap: wrap; gap: 4px; }
+  .check input { width: 16px; height: 16px; min-height: 0; accent-color: var(--accent); }
   .state { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; color: var(--text-2); }
   .state i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
   .state.todo i { background: #d97706; }
   .state.err i { background: var(--err); }
 
-  .body { display: grid; grid-template-columns: auto minmax(0, 1fr); min-height: 0; }
-  /* Colonne « Éléments du plan » : même tête, mêmes sections et mêmes lignes que la bibliothèque (Library.svelte). */
-  .list { width: 288px; display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); background: var(--panel); }
-  .list.folded { width: 48px; align-items: center; padding-top: 8px; }
-  .unfold { display: flex; flex-direction: column; align-items: center; gap: 10px; width: 40px; min-height: 0; padding: 10px 0; border-color: transparent; background: transparent; color: var(--text-2); font-size: 13px; font-weight: 600; }
-  .unfold span { writing-mode: vertical-rl; }
-  .unfold svg, .fold svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-  .head { padding: 16px 16px 12px; border-bottom: 1px solid var(--line); }
-  .title { display: flex; align-items: center; justify-content: space-between; margin: -6px -8px 6px 0; }
-  .list h2 { margin: 0; font-size: 13px; font-weight: 600; color: var(--text-2); }
-  .fold { display: grid; place-items: center; width: 32px; min-height: 32px; padding: 0; }
-  .head .hint { margin: 0; font-size: 13px; color: var(--muted); white-space: normal; }
-  .rows { flex: 1; min-height: 0; overflow: auto; padding: 0 8px 12px; }
-  section { border-bottom: 1px solid var(--line); }
-  .cat { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px; padding: 0 8px; border: 0; border-radius: 0; background: var(--panel); font-weight: 600; text-align: left; color: var(--text-2); }
-  .cat:hover { background: var(--panel); color: var(--text); }
-  .cat.open { color: var(--text); }
-  .chev { flex: none; width: 14px; height: 14px; fill: none; stroke: var(--muted); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transition: transform .12s ease; }
-  .chev.open { transform: rotate(90deg); }
-  .count { margin-left: auto; font-size: 13px; font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; }
-  .row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 40px; padding: 2px 8px; border-color: transparent; background: transparent; font-weight: 400; text-align: left; touch-action: none; }
-  .row:not(.tool) { cursor: grab; user-select: none; }
-  .row:hover { background: var(--hover); }
-  /* L'élément ou l'outil pris : cadre et texte gras, pas seulement une couleur (docs/04-ux.md). */
-  .row.on { background: var(--accent-bg); border-color: var(--accent); font-weight: 600; }
-  .row svg { flex: none; width: 28px; height: 28px; }
-  .row .what { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .row .what b { margin-right: 8px; font-weight: 650; font-variant-numeric: tabular-nums; }
-  .row .left { flex: none; font-size: 12px; font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
-  .done, .note { margin: 8px; font-size: 13px; color: var(--muted); }
-  .done { display: flex; align-items: center; gap: 8px; color: var(--text-2); font-weight: 500; }
-  .done i { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
-  /* Section « Ajouter un point » : le circuit, la recherche, puis les types par catégorie. */
-  .field { display: flex; flex-direction: column; gap: 4px; margin: 4px 8px 8px; font-size: 13px; color: var(--text-2); }
-  .field select { min-height: 32px; }
-  .search { display: block; width: calc(100% - 16px); min-height: 32px; box-sizing: border-box; }
-  .rows h3 { margin: 12px 8px 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
-
+  /* Canevas du plan. */
   .stage { position: relative; min-height: 0; overflow: hidden; background: var(--paper); touch-action: none; user-select: none; }
   .stage.draw { cursor: crosshair; }
   .stage.pan, .stage.pan :global(*) { cursor: grabbing !important; }
   svg { display: block; }
   .g1 { fill: none; stroke: #eef0f3; stroke-width: 1px; vector-effect: non-scaling-stroke; }
   .g2 { fill: none; stroke: #dfe3e9; stroke-width: 1px; vector-effect: non-scaling-stroke; }
-  .limit { fill: none; stroke: var(--line-strong); stroke-width: 1px; vector-effect: non-scaling-stroke; }
-  /* Murs, portes, fenêtres et escaliers en gris : un repère, pour que les symboles électriques ressortent. Même
-     teinte que la feuille du dossier (`BUILDING` dans dossier.rs). */
+
+  /* Murs, portes, fenêtres et escaliers en gris (#5d6878) ; halo volt à la sélection (« Le fil »). */
+  .wallhalo { stroke: var(--volt); stroke-linecap: square; opacity: .48; pointer-events: none; }
   .wall { stroke: #5d6878; stroke-linecap: square; pointer-events: none; }
   .wall.on { stroke: var(--accent); }
   .hit { stroke: transparent; stroke-linecap: square; }
-  .stage:not(.draw) .hit, .stage:not(.draw) .item, .stage:not(.draw) .room, .stage:not(.draw) .stair { cursor: pointer; }
+  .stage:not(.draw) .hit, .stage:not(.draw) .item, .stage:not(.draw) .room, .stage:not(.draw) .stair, .stage:not(.draw) .furniture, .stage:not(.draw) .image, .stage:not(.draw) .zone { cursor: pointer; }
   .gap { stroke: #fff; pointer-events: none; }
   .thin { fill: none; stroke: #5d6878; stroke-width: 1.5px; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; pointer-events: none; }
-  .opening.on .thin, .stair.on .thin { stroke: var(--accent); }
+  .opening.on .thin { stroke: var(--accent); filter: drop-shadow(0 0 3px rgba(76, 157, 255, .85)); }
+  .stair.on .thin { stroke: var(--accent); }
+  .stair.on polygon { fill: rgba(76, 157, 255, .28); }
   .opening.away { opacity: .3; }
-  .slot { stroke: var(--accent); opacity: .55; pointer-events: none; }
+  .slot { stroke: var(--volt); opacity: .28; pointer-events: none; }
+  .slotline { stroke: var(--accent); }
+  .slotline.dashed { stroke-dasharray: 6 4; }
   .stair polygon { fill: #fff; stroke: none; }
-  /* Fond de plan : pâle et jamais cliquable, sauf pour l'ajuster. */
-  .bg { opacity: .35; pointer-events: none; }
-  .bg.adjusting { opacity: .55; }
+  .stair.ghost polygon { fill: rgba(76, 157, 255, .14); }
+  .stair.ghost .thin { stroke: var(--accent); }
+
+  .bg { pointer-events: none; }
+  .ghostfloor { opacity: .24; pointer-events: none; }
+  .ghostfloor .gwall { stroke: #4a6484; stroke-linecap: square; }
+  .ghostfloor .ggap { stroke: #fff; }
+  .ghostfloor .gthin { fill: none; stroke: #4a6484; stroke-width: 1.4px; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+  .ghostfloor .gthin.dashed { stroke-dasharray: 5 4; }
+  .ghostfloor .gstair { fill: rgba(74, 100, 132, .12); stroke: none; }
+  .sheetpreview { pointer-events: none; }
+  .sheetframe { fill: none; stroke: #3769be; stroke-width: 1.5px; stroke-dasharray: 8 6; opacity: .55; vector-effect: non-scaling-stroke; }
+  .sheetlabel { fill: #3769be; font-family: var(--font); font-weight: 600; font-variant-numeric: tabular-nums; paint-order: stroke; stroke: #fff; stroke-width: 3px; vector-effect: non-scaling-stroke; opacity: .82; }
+  .drawzone { stroke: var(--accent); stroke-width: 1.5px; stroke-dasharray: 5 4; vector-effect: non-scaling-stroke; pointer-events: none; }
   .gauge { stroke-linecap: round; opacity: .9; }
   .file { display: none; }
-  .measurebox { position: absolute; z-index: 5; display: flex; align-items: flex-end; gap: 8px; padding: 8px; transform: translate(12px, 12px); border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--panel); font-size: 13px; }
-  .measurebox label { display: flex; flex-direction: column; gap: 4px; color: var(--text-2); }
-  .measurebox input { width: 96px; min-height: 32px; font-size: 15px; }
-  .measurebox button { min-height: 32px; padding: 0 12px; font-size: 13px; }
-  .list .note { margin: 0 8px 8px; font-size: 13px; color: var(--muted); }
-  .row.warn { color: var(--err); }
-  .row:disabled { opacity: .5; }
-  /* Meubles : gris et fins, cliquables sur toute leur emprise. */
+
   .image .frame { fill: none; stroke: transparent; vector-effect: non-scaling-stroke; stroke-width: 2px; }
-  .image.on .frame { stroke: var(--accent); }
-  .stage:not(.draw) .image, .stage:not(.draw) .zone { cursor: pointer; }
+  .image.on .frame { stroke: var(--accent); filter: drop-shadow(0 0 4px rgba(76, 157, 255, .8)); }
   .zone { fill-opacity: .5; stroke: none; }
-  .zone.on { stroke: var(--accent); stroke-width: 2px; vector-effect: non-scaling-stroke; }
-  .zoneicon { fill: #f2d35c; fill-opacity: .6; stroke: currentColor; }
-  .swatches { display: flex; gap: 8px; }
-  .swatches button { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border-radius: var(--radius); }
-  .swatches button i { width: 20px; height: 20px; border-radius: 50%; }
-  .swatches button.on { box-shadow: 0 0 0 2px var(--accent); }
+  .zone.on { stroke: var(--accent); stroke-width: 2px; vector-effect: non-scaling-stroke; filter: drop-shadow(0 0 4px rgba(76, 157, 255, .8)); }
   .furniture polygon { fill: #fff; fill-opacity: .01; stroke: none; }
   .furniture .thin { stroke: #9aa3b0; stroke-width: 1px; }
-  .furniture.on polygon { fill: var(--accent-bg); fill-opacity: .6; }
+  .furniture.on polygon { fill: rgba(76, 157, 255, .28); }
   .furniture.on .thin { stroke: var(--accent); }
-  .stage:not(.draw) .furniture { cursor: pointer; }
-  .pair { display: flex; gap: 8px; }
-  .pair .plain { margin: 4px 0 8px; }
-  .shapes { display: flex; margin: 0 0 8px; border: 1px solid var(--line-strong); border-radius: var(--radius); overflow: hidden; }
-  .shapes button { flex: 1; min-height: 32px; padding: 0 8px; border: 0; border-radius: 0; background: transparent; font-size: 13px; color: var(--text-2); }
-  .shapes button + button { border-left: 1px solid var(--line); }
-  .shapes button.on { background: var(--accent-bg); color: var(--accent); font-weight: 600; }
-  .row svg .icon { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
-  .stair.on polygon { fill: var(--accent-bg); }
-  .plain { display: block; min-height: 32px; margin: 4px 0 8px; padding: 0 12px; font-size: 13px; }
+  .furniture.ghost .footprint { fill: rgba(76, 157, 255, .14); stroke: none; }
+  .furniture.ghost .thin { stroke: var(--accent); stroke-width: 1.4px; }
+
+  .guide { stroke: rgba(12, 13, 16, .35); stroke-width: 1px; stroke-dasharray: 4 4; vector-effect: non-scaling-stroke; pointer-events: none; }
+  .guidedot { fill: var(--accent); opacity: .45; pointer-events: none; }
+  .snapring { fill: rgba(76, 157, 255, .28); stroke: var(--accent); pointer-events: none; }
   .rubber { stroke: var(--accent); stroke-linecap: square; opacity: .55; pointer-events: none; }
   .dot { fill: var(--accent); pointer-events: none; }
   .measure { fill: var(--muted); font-family: var(--font); font-variant-numeric: tabular-nums; pointer-events: none; paint-order: stroke; stroke: #fff; stroke-width: 3px; vector-effect: non-scaling-stroke; }
   .measure.strong { fill: var(--accent); font-weight: 600; }
   .room { fill: var(--text-2); font-family: var(--font); }
-  .room.on { fill: var(--accent); font-weight: 600; }
+  .room.on { fill: var(--accent); font-weight: 650; filter: drop-shadow(0 0 4px rgba(76, 157, 255, .85)); }
   .sy { fill: none; stroke: #1b2330; stroke-linecap: round; stroke-linejoin: round; }
   .sy :global(.fill) { fill: #1b2330; }
   .sy :global(text) { fill: #1b2330; stroke: none; font-family: var(--font); }
@@ -1421,38 +3159,150 @@
   .row .sy :global(.fill), .float .sy :global(.fill) { fill: currentColor; }
   .row .sy :global(text), .float .sy :global(text) { fill: currentColor; }
   .halo { fill: #fff; fill-opacity: .01; stroke: none; }
-  .item.on .halo { fill: var(--accent-bg); fill-opacity: 1; stroke: var(--accent); stroke-width: 1px; vector-effect: non-scaling-stroke; }
-  /* Les autres symboles du même point (ses interrupteurs, ses autres prises) : un cadre en tirets, pas la couleur seule. */
+  /* Même sélection que Unifilaire.svelte : fond bleu pâle volt, filet encre. */
+  .item { transition: opacity .12s var(--ease); }
+  .item.on .halo { fill: rgba(76, 157, 255, .32); fill-opacity: 1; stroke: var(--accent); stroke-width: 1.5px; vector-effect: non-scaling-stroke; }
   .item.linked:not(.on) .halo { fill: var(--accent-bg); fill-opacity: 1; stroke: var(--accent); stroke-width: 1.5px; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; }
-  .also { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
-  .also .link { min-height: 0; padding: 0; border: 0; background: transparent; color: var(--accent); font-size: 13px; font-weight: 600; text-decoration: underline; }
+  .item.hl:not(.on) .halo { fill: rgba(55, 105, 190, .2); fill-opacity: 1; stroke: #3769be; stroke-width: 1.6px; vector-effect: non-scaling-stroke; }
+  .item.dim { opacity: .22; }
+  .item.dim:hover { opacity: .68; }
+  /* Pâli par le filtre de famille : visible pour garder les repères, mais ni pris ni survolé. */
+  .item.out { opacity: .14; pointer-events: none; }
+  .controlarcs { pointer-events: none; }
+  .carc { fill: none; stroke: #2563eb; stroke-width: 1.8px; stroke-dasharray: 5 4; stroke-linecap: round; opacity: .8; vector-effect: non-scaling-stroke; }
+  .cdot { fill: #2563eb; opacity: .85; }
   .label { fill: #1b2330; font-family: var(--font); font-weight: 650; font-variant-numeric: tabular-nums; pointer-events: none; }
   .notetext { fill: #5d6878; font-family: var(--font); font-style: italic; pointer-events: none; }
-  .rownote { display: block; font-size: 13px; font-weight: 400; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .itemnote { margin: 0 0 8px; font-style: italic; color: var(--text-2); }
   .mention { fill: #1b2330; font-family: var(--font); font-weight: 450; pointer-events: none; }
-  .ghost { opacity: .45; pointer-events: none; }
+  .ghost { opacity: .55; pointer-events: none; }
+  .rotstem { stroke: var(--accent); stroke-width: 1.3px; vector-effect: non-scaling-stroke; pointer-events: none; opacity: .75; }
   .handle { fill: #fff; stroke: var(--accent); cursor: move; }
+  .handle.corner { cursor: nwse-resize; }
+  .handle.rot { cursor: grab; }
+  .handle.end { cursor: ew-resize; }
+  .handle:hover { fill: var(--volt); }
+  .livetag { font-weight: 650; }
 
+  /* Pilule de mode actif / surbrillance en haut au centre du canevas. */
+  .modepill { position: absolute; top: 12px; z-index: 8; display: inline-flex; align-items: center; gap: 10px; max-width: calc(100% - 24px); padding: 4px 6px 4px 12px; transform: translateX(-50%); background: rgba(255, 255, 255, .92); font-size: 13px; font-weight: 560; color: var(--text); animation: pill-in .16s var(--ease); }
+  .modepill span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .modepill button { flex: none; min-height: 30px; padding: 0 12px; border-color: var(--line-strong); border-radius: 8px; background: var(--panel); font-size: 13px; font-weight: 600; color: var(--text); }
+  .modepill button:hover { background: var(--hover); }
+  .modedot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--volt); box-shadow: 0 0 0 1.5px var(--accent); }
+  .modedot.hldot { background: #3769be; box-shadow: 0 0 0 1.5px #1d4ed8; }
+  @keyframes pill-in { from { opacity: 0; transform: translate(-50%, -6px); } }
+
+  /* Mini-barre contextuelle collée à la sélection. */
+  .selbar { position: absolute; z-index: 9; display: inline-flex; align-items: center; gap: 2px; padding: 3px; background: rgba(255, 255, 255, .94); animation: selbar-in .12s var(--ease); }
+  .selbar button { display: inline-flex; align-items: center; gap: 4px; min-height: 30px; padding: 0 8px; border: 0; border-radius: 7px; background: transparent; font-size: 12.5px; font-weight: 560; color: var(--text); white-space: nowrap; }
+  .selbar button:hover { background: var(--hover); }
+  .selbar button[aria-pressed="true"] { background: var(--accent-bg); font-weight: 620; }
+  .selbar button.danger { color: var(--err); }
+  .selbar button.danger:hover { background: var(--err-bg); }
+  .selbar .qswatch { width: 26px; height: 26px; min-height: 26px; padding: 0; justify-content: center; border-radius: 7px; }
+  .selbar .qswatch i { width: 15px; height: 15px; border-radius: 50%; }
+  .selbar .qswatch.on { box-shadow: inset 0 0 0 1.5px var(--accent); }
+  @keyframes selbar-in { from { opacity: 0; transform: translateY(3px); } }
+
+  /* Écran vide. */
   .empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 24px; text-align: center; pointer-events: none; }
-  .empty b { font-size: 15px; font-weight: 650; }
-  .empty span { max-width: 420px; font-size: 13px; color: var(--muted); }
+  .empty b { font-size: 16px; font-weight: 650; }
+  .empty span { max-width: 440px; font-size: 14px; color: var(--muted); }
   .empty p { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 16px 0 0; pointer-events: auto; }
-  .naming { position: absolute; width: 200px; min-height: 32px; transform: translate(-50%, -50%); font-size: 14px; }
-  .card { position: absolute; top: 12px; right: 12px; width: 264px; padding: 16px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--panel); }
-  .card h2 { display: flex; align-items: baseline; gap: 8px; margin: 0 0 8px; font-size: 15px; font-weight: 650; }
+
+  /* Bulles flottantes bornées dans la zone visible. */
+  .naming { position: absolute; z-index: 11; width: 260px; padding: 8px; background: rgba(255, 255, 255, .95); }
+  .naming input { display: block; width: 100%; min-height: 36px; font-size: 14px; }
+  .roomchips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+  .roomchips button { min-height: 28px; padding: 0 8px; border-color: var(--line); border-radius: 8px; background: rgba(12, 13, 16, .04); font-size: 12px; font-weight: 500; color: var(--text-2); }
+  .roomchips button:hover { background: var(--hover); color: var(--text); }
+  .measurebox { position: absolute; z-index: 11; display: flex; align-items: flex-end; gap: 8px; padding: 10px; background: rgba(255, 255, 255, .95); font-size: 13px; }
+  .measurebox label { display: flex; flex-direction: column; gap: 4px; color: var(--text-2); }
+  .measurebox input { width: 100px; min-height: 34px; font-size: 15px; }
+  .measurebox button { min-height: 34px; padding: 0 12px; font-size: 13px; }
+
+  /* Fiche de droite : verre presque opaque, bouton ✕, corps défilable, pied fixe (identique à aside.panel). */
+  .card { position: absolute; top: var(--gap); right: var(--gap); z-index: 10; width: 312px; max-height: calc(100% - 2 * var(--gap)); display: flex; flex-direction: column; padding: 0; border: 0; border-radius: var(--radius-lg); overflow: hidden;
+    background: rgba(255, 255, 255, .97); backdrop-filter: blur(24px) saturate(1.7); -webkit-backdrop-filter: blur(24px) saturate(1.7); box-shadow: var(--glass-shadow); animation: slidein .2s var(--ease); }
+  @keyframes slidein { from { transform: translateX(20px); opacity: 0; } }
+  .card .close { position: absolute; z-index: 1; top: 6px; right: 6px; display: grid; place-items: center; width: 40px; min-height: 40px; padding: 0; background: transparent; }
+  .card .close:hover { background: var(--hover); }
+  .card .close svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+  .pbody { flex: 1; min-height: 0; overflow: auto; padding: 16px 16px 16px; }
+  .pfoot { flex: none; padding: 8px 16px; border-top: 1px solid var(--line); }
+  .pfoot .danger { width: 100%; min-height: 40px; margin: 0; background: transparent; color: var(--err); }
+  .pfoot .danger:hover { background: var(--err-bg); }
+  .pfoot .full { width: 100%; min-height: 40px; }
+  .card h2 { display: flex; align-items: baseline; gap: 8px; margin: 0 0 4px; padding-right: 36px; font-size: 16px; font-weight: 650; letter-spacing: -0.01em; }
   .card h2 span { font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; }
   .card p { margin: 8px 0; font-size: 13px; color: var(--muted); }
+  .card .smallhelp { margin: -2px 0 8px; font-size: 12px; }
+  .card .anglehint { margin: 6px 0; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  .circuitbox { display: flex; flex-direction: column; gap: 2px; margin: 6px 0 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius); background: rgba(12, 13, 16, .035); }
+  .cbhead { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .circuitbox b { font-size: 13px; font-weight: 620; color: var(--text); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cbmeta { font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; }
   .card label { display: block; margin: 8px 0; font-size: 13px; font-weight: 500; color: var(--muted); }
-  .card input { display: block; width: 100%; min-height: 36px; margin-top: 4px; font-size: 15px; color: var(--text); }
-  .danger { min-height: 32px; margin-top: 4px; padding: 0 12px; font-size: 13px; color: var(--err); }
+  .card input:not([type="range"]):not([type="checkbox"]), .card select { display: block; width: 100%; min-height: 36px; margin-top: 4px; font-size: 15px; color: var(--text); font-variant-numeric: tabular-nums; }
+  .card select { font-size: 14px; }
+  .quickopts { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; }
+  .card .check { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 14px; font-weight: 400; color: var(--text); cursor: pointer; }
+  .card .slider { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px; }
+  .card .slider span { font-size: 13px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
+  .card .slider input[type="range"] { width: 100%; min-height: 24px; margin: 2px 0 0; padding: 0; border: 0; background: transparent; accent-color: var(--accent); }
+  .acts { display: flex; flex-wrap: wrap; gap: 0 2px; margin: 4px 0 8px -8px; }
+  .acts button { min-height: 36px; margin: 0; padding: 0 8px; border-color: transparent; background: transparent; font-size: 14px; font-weight: 500; color: var(--text); }
+  .acts button:hover:not(:disabled) { background: var(--hover); }
+  .acts button[aria-pressed="true"] { background: var(--accent-bg); font-weight: 600; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 4px 0; }
+  .pair label { margin: 4px 0; }
+  .shapes { display: flex; margin: 6px 0 10px; border: 1px solid var(--line-strong); border-radius: var(--radius); overflow: hidden; }
+  .shapes button { flex: 1; min-height: 34px; padding: 0 8px; border: 0; border-radius: 0; background: transparent; font-size: 13px; color: var(--text-2); }
+  .shapes button + button { border-left: 1px solid var(--line); }
+  .shapes button.on { background: var(--accent); color: #fff; font-weight: 600; }
+  .swatches { display: flex; gap: 8px; margin: 4px 0 8px; }
+  .swatches button { display: grid; place-items: center; width: 36px; height: 36px; min-height: 36px; padding: 0; border-radius: var(--radius); }
+  .swatches button i { width: 20px; height: 20px; border-radius: 50%; }
+  .swatches button.on { box-shadow: 0 0 0 2px var(--accent); }
+  .also { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+  .also .link { min-height: 0; padding: 0; border: 0; background: transparent; color: var(--accent); font-size: 13px; font-weight: 600; text-decoration: underline; }
 
-  .status { display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 48px; padding: 0 12px 0 16px; border-top: 1px solid var(--line); background: var(--panel); }
+  /* Toast « Supprimé — Annuler » et dépôt de fond de plan. */
+  .toast { position: absolute; bottom: 16px; z-index: 12; display: flex; align-items: center; gap: 12px; max-width: min(520px, calc(100% - 32px)); padding: 6px 6px 6px 16px; transform: translateX(-50%); border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--panel); box-shadow: var(--glass-shadow); color: var(--text); font-size: 14px; animation: appear-up .16s var(--ease); }
+  .toast button { flex: none; min-height: 32px; padding: 0 12px; font-weight: 600; color: var(--accent); }
+  @keyframes appear-up { from { opacity: 0; transform: translate(-50%, 8px); } }
+  .bgdrop { position: absolute; inset: 12px; z-index: 35; display: grid; place-items: center; border: 2px dashed var(--accent); border-radius: var(--radius-lg); background: rgba(227, 239, 255, .9); pointer-events: none; }
+  .bgdrop span { font-size: 16px; font-weight: 620; color: var(--accent); text-align: center; padding: 0 16px; }
+
+  /* Barre d'état et bulle d'aide `?` (identique à App.svelte). */
+  .status { position: relative; z-index: 15; display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 48px; padding: 0 12px 0 16px; border-top: 1px solid var(--line); background: var(--panel); }
   .status .state { flex: none; }
   .status .hint { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--muted); }
+  .tools { flex: none; display: flex; align-items: center; gap: 8px; }
+  .sizeseg button { min-height: 28px; padding: 0 9px; font-size: 12.5px; }
+  .scalebtn { flex: none; min-height: 32px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: transparent; font-size: 12.5px; font-weight: 540; color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .scalebtn:hover { background: var(--hover); color: var(--text); }
+  .scalebtn.on { background: var(--accent-bg); border-color: var(--accent); color: var(--accent); font-weight: 620; }
   .zoom { flex: none; display: flex; border: 1px solid var(--line-strong); border-radius: var(--radius); overflow: hidden; }
   .zoom button { min-height: 32px; padding: 0 10px; border: 0; border-radius: 0; background: transparent; font-size: 13px; }
   .zoom button + button { border-left: 1px solid var(--line); }
   .zoom button:hover { background: var(--hover); }
+  .helppin { position: relative; }
+  .help { width: 32px; min-height: 32px; padding: 0; border-radius: 50%; font-size: 14px; font-weight: 600; color: var(--text-2); }
+  .bubble { position: absolute; right: 0; bottom: calc(100% + 10px); z-index: 25; width: 340px; padding: 12px 16px; border: 0; border-radius: var(--radius-lg); background: rgba(255, 255, 255, .92); backdrop-filter: blur(24px) saturate(1.7); -webkit-backdrop-filter: blur(24px) saturate(1.7); box-shadow: var(--glass-shadow); font-size: 13px; }
+  .bubble ul { margin: 6px 0 0; padding-left: 18px; color: var(--text-2); }
+  .bubble li + li { margin-top: 4px; }
+
+  /* Menu clic droit (même style que ContextMenu.svelte). */
+  .ctx { position: fixed; z-index: 40; width: 220px; padding: 4px; border: 0; border-radius: var(--radius-lg); background: rgba(255, 255, 255, .9); backdrop-filter: blur(24px) saturate(1.7); -webkit-backdrop-filter: blur(24px) saturate(1.7); box-shadow: var(--glass-shadow); }
+  .ctx button { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 36px; margin: 0; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; font-size: 14px; font-weight: 500; text-align: left; color: var(--text); }
+  .ctx button:hover:not(:disabled) { background: var(--hover); }
+  .ctx button.danger { color: var(--err); }
+  .ctx kbd { font: inherit; font-size: 12px; font-weight: 400; color: var(--muted); }
+
   .float { position: fixed; z-index: 50; width: 40px; height: 40px; margin: -20px 0 0 -20px; pointer-events: none; color: var(--accent); }
+
+  @media (prefers-reduced-motion: reduce) {
+    .card, .modepill, .selbar, .toast { animation: none; }
+  }
 </style>

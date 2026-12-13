@@ -19,11 +19,11 @@ Choix du porteur, le 13 décembre 2026 :
 - publier le plan avec un cadre fictif ;
 - tout modifier et imprimer le PDF, sans télécharger ;
 - « Voir un exemple » ouvre la démonstration ;
-- laisser les constats du contrôle tels quels.
+- laisser les constats du contrôle tels quels (remplacé le même jour, voir « Exemple sans constat »).
 
 Règles :
 
-- **Contenu :** `ui/src/lib/demo/demo.unifil`. Le fichier Trikker a été converti une seule fois par l'import du cœur ([ADR 0030](0030-import-trikker.md)). Tous les champs du cadre ont été vidés, puis remplis de valeurs fictives : « Famille Démo », « Rue de la Démo 2, 1000 Bruxelles », n° « DEMO-001 ». Il n'y a ni nom d'école, ni responsable, ni organisme. Les noms des pièces et des circuits sont ceux du dessin, en français. Le fichier n'a pas d'image : l'import n'en reprend pas.
+- **Contenu :** `ui/src/lib/demo/demo.unifil`. Le fichier Trikker a été converti une seule fois par l'import du cœur ([ADR 0030](0030-import-trikker.md)). Tous les champs du cadre ont été vidés, puis remplis de valeurs fictives : « Famille Démo », « Rue de la Démo 2, 1000 Bruxelles », n° « DEMO-001 ». Le responsable est le client fictif, qualité « Propriétaire ». Il n'y a ni nom d'école, ni organisme. Les noms des pièces et des circuits sont ceux du dessin, en français. Le fichier n'a pas d'image : l'import n'en reprend pas.
 - **Exception à la règle des ADR 0029 et 0030** (« un fichier d'utilisateur n'entre jamais tel quel dans le dépôt ») : ce fichier y entre, converti et sans donnée qui nomme quelqu'un, avec l'accord du porteur. Le fichier `.trik` d'origine, lui, reste hors du dépôt. La règle vaut toujours pour tout autre fichier.
 - **Ouverture :** `bridge.openDemo()`, web seulement. Le fichier est chargé à la demande, dans un morceau séparé du site (8 Ko compressés). Le cœur le relit comme tout fichier (`op: 'open'`). Avant cela, l'écriture en attente du projet du navigateur se termine.
 - **Rien n'est gardé :** tant que la démonstration est ouverte, la passerelle n'écrit rien dans le navigateur : ni document, ni images, ni corbeille. Elle n'efface rien non plus. En revenant à l'accueil, `home()` relit le projet du navigateur, comme au démarrage. Un rechargement de la page fait de même.
@@ -39,11 +39,24 @@ Règles :
 - **La retirer :** son menu « ⋯ » offre « Ouvrir » et « Retirer de la liste ». C'est une préférence de l'appareil (`demo-hidden`, `prefs.ts`), qui ne supprime rien : le fichier est livré avec l'application. Le lien « Afficher le projet de démonstration » la remet, et « Voir un exemple » aussi.
 - Le desktop ne change pas : « Voir un exemple » y crée toujours un projet depuis le modèle `example`, qui reste aussi dans la page Modèles des deux cibles.
 
+## Exemple sans constat (13 décembre 2026)
+
+Demande du porteur : « corriger l'exemple avec les règles RGIE ». Le fichier a été modifié par les commandes du cœur, jamais à la main, puis relu par l'agent `expert-rgie` (aucun organisme agréé) :
+
+- radiateurs, chauffe-eau et bain à remous raccordés sans prise ;
+- radiateur de la salle de bain sous le différentiel de la salle de bain (4.2.4.3 b, point 3) ;
+- balises et prise extérieure en EXVB enterré (5.2.9.2 a), prises extérieures étanches ;
+- détecteur devant les balises, taque dessinée comme taque ;
+- cadre complet, arrivée 40 A / 6000 A, prise de terre de 18 Ω (valeurs fictives) ;
+- noms des circuits et des différentiels, accents, tous les symboles placés sur le plan.
+
+Le test refuse désormais tout constat. Restent non vérifiés : les volumes de la salle de bain sur le plan (le contrôle ne les connaît pas) et le choix du câble EXVB.
+
 ## Alternatives écartées
 
 - Lire le fichier `.trik` à l'ouverture : il aurait fallu livrer le fichier d'origine, avec le nom de l'école, et le rapport d'import se serait affiché au testeur.
 - Garder le nom de l'école dans le cadre : le porteur ne l'a pas retenu.
-- Corriger le dessin pour qu'il passe toutes les règles : le porteur préfère montrer le contrôle à l'œuvre (25 points à corriger, 3 à vérifier, le 13 décembre 2026).
+- Garder un dessin qui montre le contrôle à l'œuvre : retenu d'abord, puis remplacé le 13 décembre 2026 à la demande du porteur, qui veut un exemple exemplaire.
 
 ## Vérification
 
@@ -59,5 +72,5 @@ Vérifié en local le 13 décembre 2026, sur macOS :
 
 ## Conséquences
 
-- Un changement de `FORMAT_VERSION` doit continuer d'ouvrir `demo.unifil` : le test ci-dessus le rappelle. Pour le refaire, on importe de nouveau le fichier Trikker, puis on remet le cadre fictif.
+- Un changement de `FORMAT_VERSION` doit continuer d'ouvrir `demo.unifil` : le test ci-dessus le rappelle. Le refaire par un nouvel import du fichier Trikker demande de remettre le cadre fictif et les corrections ci-dessus.
 - Ouvert : traduire les noms de pièces pour le néerlandais, faire la visite guidée du web sur cette démonstration.

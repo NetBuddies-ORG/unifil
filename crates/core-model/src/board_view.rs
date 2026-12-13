@@ -49,6 +49,19 @@ pub struct Slot {
     pub poles: u8,
     /// The letter of its circuit, for a breaker and a board device; empty otherwise.
     pub letter: String,
+    /// What the label under it says: the name of the circuit or of the differential, as written; empty otherwise.
+    pub name: String,
+    /// The number of a differential on its board, from 1, in the diagram's order; 0 otherwise.
+    pub number: u32,
+    /// What feeds it, for drawing the wires: a differential, or the board itself for what sits right on its supply
+    /// (the head differentials, the surge arrester, the circuits on a sub-board's feed).
+    pub holder: Id,
+    /// Rated current of a differential or a breaker, in amperes; 0 otherwise.
+    pub rating_a: u32,
+    /// Sensitivity of a differential or of a breaker with its own residual current function, in mA; 0 otherwise.
+    pub sensitivity_ma: u32,
+    /// Cross-section of the cable leaving a breaker, in tenths of mm²; 0 otherwise.
+    pub section_x10: u32,
     /// What is written on its front, in the diagram's words: "C20", "40A Δ0,03A", "Type A".
     pub lines: Vec<String>,
     /// Key of `catalog::DEVICES` for a board device; empty otherwise.
@@ -174,6 +187,12 @@ fn circuit_slots(doc: &Document, labels: &Labels, c: &Circuit) -> Vec<Slot> {
         modules: breaker_modules(doc, c),
         poles: breaker_poles(doc, c),
         letter: letter.clone(),
+        name: c.name.clone(),
+        number: 0,
+        holder: c.differential,
+        rating_a: c.breaker_a,
+        sensitivity_ma: c.rcd.map_or(0, |r| r.sensitivity_ma),
+        section_x10: c.section_x10,
         lines,
         device: String::new(),
         cable: layout::cable_text(doc, c),
@@ -197,6 +216,12 @@ fn circuit_slots(doc: &Document, labels: &Labels, c: &Circuit) -> Vec<Slot> {
                     2
                 },
                 letter: letter.clone(),
+                name: String::new(),
+                number: 0,
+                holder: c.differential,
+                rating_a: 0,
+                sensitivity_ma: 0,
+                section_x10: 0,
                 lines: vec![],
                 device: key.to_string(),
                 cable: String::new(),
@@ -207,7 +232,7 @@ fn circuit_slots(doc: &Document, labels: &Labels, c: &Circuit) -> Vec<Slot> {
     out
 }
 
-fn differential_slot(doc: &Document, d: &Differential) -> Slot {
+fn differential_slot(doc: &Document, d: &Differential, number: u32) -> Slot {
     Slot {
         kind: SlotKind::Differential,
         target: Target {
@@ -219,6 +244,12 @@ fn differential_slot(doc: &Document, d: &Differential) -> Slot {
         modules: differential_modules(doc),
         poles: doc.network.poles(),
         letter: String::new(),
+        name: d.name.clone(),
+        number,
+        holder: d.parent.unwrap_or(d.board),
+        rating_a: d.rating_a,
+        sensitivity_ma: d.sensitivity_ma,
+        section_x10: 0,
         lines: vec![
             format!(
                 "{}A {}",
@@ -234,57 +265,60 @@ fn differential_slot(doc: &Document, d: &Differential) -> Slot {
 }
 
 /// The devices of one board in groups kept together on a row when they can be: the circuits right on a sub-board's
-/// feed, then each differential with its own circuits, in the diagram's order (`Document::board_circuits`). On the
-/// main board the surge arrester follows the first head.
+/// feed, then each differential with its own circuits, in the diagram's order (`Document::board_holders`). On the
+/// main board the surge arrester follows the first head, or comes first when there is none.
 fn groups(doc: &Document, labels: &Labels, board: Id) -> Vec<Vec<Slot>> {
-    let mut out = Vec::new();
-    let circuits_of = |holder: Id| -> Vec<Slot> {
-        doc.circuits
-            .iter()
-            .filter(|c| c.differential == holder)
-            .flat_map(|c| circuit_slots(doc, labels, c))
-            .collect()
-    };
-    let direct = circuits_of(board);
-    if !direct.is_empty() {
-        out.push(direct);
-    }
-    let main = board == doc.main_board();
-    for (i, head) in doc
-        .differentials
-        .iter()
-        .filter(|d| d.parent.is_none() && d.board == board)
-        .enumerate()
-    {
-        let mut g = vec![differential_slot(doc, head)];
-        g.extend(circuits_of(head.id));
-        out.push(g);
-        if main && i == 0 && doc.surge {
-            out.push(vec![Slot {
-                kind: SlotKind::Surge,
-                target: Target { t: "surge", id: 0 },
-                row: 0,
-                start: 0,
-                modules: surge_modules(doc),
-                poles: doc.network.poles(),
-                letter: String::new(),
-                lines: vec![],
-                device: String::new(),
-                cable: String::new(),
-                feeds: None,
-            }]);
+    let mut out: Vec<Vec<Slot>> = Vec::new();
+    let mut number = 0;
+    let mut surge = (board == doc.main_board() && doc.surge).then(|| surge_slot(doc, board));
+    for holder in doc.board_holders(board) {
+        let mut g = Vec::new();
+        let differential = doc.differentials.iter().find(|d| d.id == holder);
+        if let Some(d) = differential {
+            number += 1;
+            g.push(differential_slot(doc, d, number));
         }
-        for child in doc
-            .differentials
-            .iter()
-            .filter(|d| d.parent == Some(head.id))
-        {
-            let mut g = vec![differential_slot(doc, child)];
-            g.extend(circuits_of(child.id));
+        g.extend(
+            doc.circuits
+                .iter()
+                .filter(|c| c.differential == holder)
+                .flat_map(|c| circuit_slots(doc, labels, c)),
+        );
+        if !g.is_empty() {
             out.push(g);
         }
+        if differential.is_some_and(|d| d.parent.is_none()) {
+            if let Some(s) = surge.take() {
+                out.push(vec![s]);
+            }
+        }
+    }
+    if let Some(s) = surge {
+        out.insert(0, vec![s]);
     }
     out
+}
+
+fn surge_slot(doc: &Document, board: Id) -> Slot {
+    Slot {
+        kind: SlotKind::Surge,
+        target: Target { t: "surge", id: 0 },
+        row: 0,
+        start: 0,
+        modules: surge_modules(doc),
+        poles: doc.network.poles(),
+        letter: String::new(),
+        name: String::new(),
+        number: 0,
+        holder: board,
+        rating_a: 0,
+        sensitivity_ma: 0,
+        section_x10: 0,
+        lines: vec![],
+        device: String::new(),
+        cable: String::new(),
+        feeds: None,
+    }
 }
 
 /// Lays the groups on rows of `width` modules: a group that does not fit in what is left of a row starts the next
@@ -530,6 +564,47 @@ mod tests {
         assert_eq!(f.slots[4].device, "teleswitch");
         assert_eq!(f.slots[4].letter, "A");
         assert_eq!(f.slots[4].target, Target { t: "branch", id: b });
+    }
+
+    #[test]
+    fn the_surge_arrester_stays_without_a_head_differential() {
+        let mut doc = Document::new();
+        doc.differentials.clear();
+        doc.surge = true;
+        let f = face(&doc);
+        assert_eq!(f.slots.len(), 1);
+        assert_eq!(f.slots[0].kind, SlotKind::Surge);
+    }
+
+    #[test]
+    fn labels_carry_names_and_differentials_their_number() {
+        let mut doc = doc_with(1);
+        doc.differentials[1].name = "Étage".into();
+        doc.circuits[0].name = "Chambre 2".into();
+        let f = face(&doc);
+        let got: Vec<(u32, &str)> = f
+            .slots
+            .iter()
+            .map(|s| (s.number, s.name.as_str()))
+            .collect();
+        assert_eq!(got, vec![(1, ""), (2, "Étage"), (0, "Chambre 2")]);
+    }
+
+    #[test]
+    fn each_place_says_what_feeds_it() {
+        let doc = doc_with(1);
+        let (main, head, under) = (
+            doc.main_board(),
+            doc.differentials[0].id,
+            doc.differentials[1].id,
+        );
+        let f = face(&doc);
+        let holders: Vec<(Id, u32, u32)> = f
+            .slots
+            .iter()
+            .map(|s| (s.holder, s.sensitivity_ma, s.section_x10))
+            .collect();
+        assert_eq!(holders, vec![(main, 300, 0), (head, 30, 0), (under, 0, 25)]);
     }
 
     #[test]

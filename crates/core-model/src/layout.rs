@@ -43,10 +43,12 @@ const DEVICE_W: f32 = 28.0;
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct Target {
-    /// "meter", "board", "differential", "circuit", "branch", "point" or "surge".
+    /// "meter", "earth", "board", "differential", "circuit", "branch", "point" or "surge".
     #[cfg_attr(
         test,
-        ts(type = "'meter' | 'board' | 'differential' | 'circuit' | 'branch' | 'point' | 'surge'")
+        ts(
+            type = "'meter' | 'earth' | 'board' | 'differential' | 'circuit' | 'branch' | 'point' | 'surge'"
+        )
     )]
     pub t: &'static str,
     pub id: Id,
@@ -905,12 +907,12 @@ fn supply_geo(doc: &Document) -> SupplyGeo {
             let x_contact = free + if doc.surge { 14.0 } else { 0.0 };
             let widest = differential_widest(doc, d);
             let lead = X0.max(x_contact + 42.0).max(x_contact + widest + 10.0);
-            geo(text_below, lead - 36.0, x_surge, Some(x_contact), lead)
+            geo(text_below, lead - 46.0, x_surge, Some(x_contact), lead)
         }
         None => {
             // The earth hangs from the supply line, then the surge arrester; the heads come after.
             let x_surge = doc.surge.then_some(free + 28.0);
-            let lead = X0.max(x_surge.unwrap_or(free) + 30.0);
+            let lead = X0.max(x_surge.map_or(free + 42.0, |xs| xs + 30.0));
             geo(text_below, free, x_surge, None, lead)
         }
     }
@@ -1288,6 +1290,32 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
                     false,
                 );
             }
+            let earth_hit_top = if inline.is_some() {
+                switch_y - 4.0
+            } else {
+                switch_y - 2.0
+            };
+            let earth_hit_right = if inline.is_some() {
+                xe + 15.0
+            } else {
+                xe + 12.0
+            };
+            let earth_hit_left = match doc.supply.earth_ohm_x10 {
+                Some(r) if inline.is_some() => {
+                    (xe - 16.0).min(xe - 14.0 - text_w(&earth_text(r)) - 6.0)
+                }
+                Some(r) if !geo.text_below => (xe - 16.0)
+                    .min(xe - 14.0 - text_w(&earth_text(r)) - 6.0)
+                    .max(x0 + geo.meter + 54.0),
+                _ => xe - 16.0,
+            };
+            s.hits.push(Hit {
+                x: earth_hit_left,
+                y: earth_hit_top,
+                w: earth_hit_right - earth_hit_left,
+                h: earth_y + 30.0 - earth_hit_top,
+                target: Target { t: "earth", id: 0 },
+            });
             if inline.is_some() {
                 // The main bus runs on to the earth wire.
                 wire(
@@ -1863,6 +1891,19 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
             false,
             false,
         );
+        if c.old_part {
+            // RGIE 3.1.2.1 a (p. 62): a part started before 1/10/1981 carries the mention "partie ancienne".
+            s.texts.push(Text {
+                x: x + 6.0,
+                y: Y_BREAKER + if c.rcd.is_some() { 52.0 } else { 38.0 },
+                text: String::new(),
+                anchor: "start",
+                vertical: false,
+                bold: false,
+                page_ref: None,
+                key: Some("diagram.old_part"),
+            });
+        }
         // No oblique stroke with the number of conductors (C12): the cable name already gives it ("3G2,5").
         // Laying marks (family C) on one side of the wire, cable name on the other.
         let laying = catalog::laying(&c.laying);
@@ -3764,6 +3805,68 @@ mod tests {
             let hit = scene.hits.iter().find(|h| h.target.t == "surge");
             if let Some(h) = hit {
                 assert!(h.x > cable.x + text_w(&cable.text) - 16.0);
+            }
+        }
+    }
+
+    #[test]
+    fn the_earth_and_its_switch_are_clickable_without_overlapping_neighbours() {
+        let overlaps = |a: &Hit, b: &Hit| {
+            a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y
+        };
+        for heads in [1, 2] {
+            for surge in [false, true] {
+                for ohm in [None, Some(304)] {
+                    let mut doc = full_supply();
+                    let child = doc.differentials[1].id;
+                    doc.circuits.push(Circuit::new(100, child));
+                    if heads == 2 {
+                        crate::command::apply(
+                            &mut doc,
+                            &crate::command::Command::AddDifferential {
+                                parent: None,
+                                board: None,
+                            },
+                        )
+                        .unwrap();
+                    }
+                    doc.surge = surge;
+                    doc.supply.earth_ohm_x10 = ohm;
+                    let scene = unifilaire(&doc, &labels::compute(&doc));
+                    let hit = scene
+                        .hits
+                        .iter()
+                        .find(|h| h.target == Target { t: "earth", id: 0 })
+                        .expect("earth hit");
+                    let sw = scene
+                        .symbols
+                        .iter()
+                        .find(|s| s.kind == "earth_switch")
+                        .unwrap();
+                    let (xe, ye) = earth_point(&scene);
+                    // Covers the earthing switch (B6) and the earth symbol.
+                    assert!(
+                        hit.x <= xe - 12.0 && hit.x + hit.w >= xe + 12.0,
+                        "heads={heads} surge={surge} ohm={ohm:?}"
+                    );
+                    assert!(
+                        hit.y <= sw.y && hit.y + hit.h >= ye + 26.0,
+                        "heads={heads} surge={surge} ohm={ohm:?}"
+                    );
+                    // With an inline head, the resistance text sits inside the hit too.
+                    if heads == 1 && ohm.is_some() {
+                        let r = scene.texts.iter().find(|t| t.text == "R = 30,4 Ω").unwrap();
+                        assert!(hit.x <= r.x - text_w(&r.text));
+                    }
+                    // Never overlaps the meter, surge arrester, differentials or circuits.
+                    for other in scene.hits.iter().filter(|h| h.target.t != "earth") {
+                        assert!(
+                            !overlaps(hit, other),
+                            "earth hit {hit:?} overlaps {:?} (heads={heads}, surge={surge}, ohm={ohm:?})",
+                            other
+                        );
+                    }
+                }
             }
         }
     }

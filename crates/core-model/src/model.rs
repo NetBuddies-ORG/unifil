@@ -743,6 +743,10 @@ pub struct Circuit {
     /// Typed by hand, for the list of materials; not printed on the diagram.
     #[serde(default)]
     pub length_m: Option<u32>,
+    /// Part whose construction started before 1/10/1981: carries the mention "partie ancienne" on the diagram
+    /// (3.1.2.1 a, format 22). Written only when set.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub old_part: bool,
     /// The lines leaving its wire, in order (format 16; before, each point was a branch of its own).
     pub branches: Vec<Branch>,
 }
@@ -771,6 +775,7 @@ impl Circuit {
             fire_class: None,
             conduit: None,
             length_m: None,
+            old_part: false,
             branches: vec![],
         }
     }
@@ -833,6 +838,15 @@ impl Circuit {
     }
 }
 
+/// Company logo printed in the title block (format 22): JPEG kept beside the document (`Engine.pictures`).
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Logo {
+    pub picture: String,
+    pub width_px: u32,
+    pub height_px: u32,
+}
+
 /// What the title block of every sheet says (3.1.2.1 a). Dates come from the shell: the core has no clock.
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -890,6 +904,47 @@ pub struct Meta {
     /// sheets (format 21). Written only when set.
     #[serde(default, skip_serializing_if = "is_false")]
     pub milliamps: bool,
+    /// Company logo printed in the title block (format 22). JPEG kept beside the document.
+    #[cfg_attr(test, ts(optional = nullable))]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub logo: Option<Logo>,
+    /// Include DIN board front sheets in the printed dossier (format 22).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub dossier_boards: bool,
+    /// Include 1:1 DIN rail label strips in the printed dossier (format 22).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub dossier_labels: bool,
+    /// Size of the symbols on the position plan, on the screen and on paper (format 23). Written only when not
+    /// the usual one.
+    #[serde(default, skip_serializing_if = "SymbolSize::is_normal")]
+    pub symbol_size: SymbolSize,
+}
+
+/// Size of the symbols on the position plan: three steps, chosen for the whole project (one dossier, one legend).
+/// Symbols are not to scale; a small dwelling or a crowded level reads better with another step.
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SymbolSize {
+    Small,
+    #[default]
+    Normal,
+    Large,
+}
+
+impl SymbolSize {
+    pub fn is_normal(&self) -> bool {
+        *self == SymbolSize::Normal
+    }
+
+    /// Side of a symbol's box on the plan, in centimetres.
+    pub fn cm(self) -> i32 {
+        match self {
+            SymbolSize::Small => 45,
+            SymbolSize::Normal => 60,
+            SymbolSize::Large => 80,
+        }
+    }
 }
 
 pub const META_FIELDS: [&str; 23] = [
@@ -1398,6 +1453,12 @@ pub struct Document {
     pub floors: Vec<Floor>,
 }
 
+/// 23 (13 December 2026): the size of the symbols on the position plan (`Meta::symbol_size`). A format 22 file
+/// opens as it was, with the usual size; symbols hung on a wall keep their distance to it.
+/// 22 (13 December 2026): mention "partie ancienne" on a circuit (`Circuit::old_part`, RGIE 3.1.2.1 a),
+/// company logo in the title block (`Meta::logo`), DIN board front sheets and 1:1 rail labels in the dossier
+/// (`Meta::dossier_boards`, `Meta::dossier_labels`), and extended cable catalogue (`catalog::CABLES`). A format
+/// 21 file opens as it was.
 /// 21 (13 December 2026): a cable in a conduit is a choice of its own (`in_conduit` on a circuit, a stretch, the
 /// supply and the street cable), whatever its laying; the layings "conduit_embedded" and "conduit" are gone. A
 /// format 20 file opens with them read as "embedded" and "surface" in a conduit (`migrate::to_21`). Sensitivities
@@ -1449,7 +1510,7 @@ pub struct Document {
 /// level: every point is still to place.
 /// 5 (11 November 2026): socket options on a point. A format 4 file opens as it was: its sockets get the
 /// default options (earth and child protection), which is how they were drawn.
-pub const FORMAT_VERSION: u32 = 21;
+pub const FORMAT_VERSION: u32 = 23;
 
 /// A differential, or a sub-board's feed: what a circuit hangs on, and what a differential sits under.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1512,6 +1573,20 @@ impl Document {
         let id = self.next_id;
         self.next_id += 1;
         id
+    }
+
+    /// Every picture the document references (level backgrounds, images laid on plans, and the title-block logo).
+    pub fn pictures(&self) -> Vec<(&str, u32, u32)> {
+        self.floors
+            .iter()
+            .flat_map(|f| f.pictures())
+            .chain(
+                self.meta
+                    .logo
+                    .as_ref()
+                    .map(|l| (l.picture.as_str(), l.width_px, l.height_px)),
+            )
+            .collect()
     }
 
     /// The main board: the first one, fed by the meter.
@@ -1671,29 +1746,32 @@ impl Document {
         }
     }
 
-    /// The circuits of one board in drawing order: those right on a sub-board's feed, then for each head
-    /// differential its own circuits and those of its children.
-    pub fn board_circuits(&self, board: Id) -> Vec<&Circuit> {
-        let mut out: Vec<&Circuit> = self
-            .circuits
-            .iter()
-            .filter(|c| c.differential == board)
-            .collect();
+    /// What carries circuits on one board, in drawing order: the board itself for those right on a sub-board's
+    /// feed, then each head differential followed by its children.
+    pub fn board_holders(&self, board: Id) -> Vec<Id> {
+        let mut out = vec![board];
         for head in self
             .differentials
             .iter()
             .filter(|d| d.parent.is_none() && d.board == board)
         {
-            out.extend(self.circuits.iter().filter(|c| c.differential == head.id));
-            for child in self
-                .differentials
-                .iter()
-                .filter(|d| d.parent == Some(head.id))
-            {
-                out.extend(self.circuits.iter().filter(|c| c.differential == child.id));
-            }
+            out.push(head.id);
+            out.extend(
+                self.differentials
+                    .iter()
+                    .filter(|d| d.parent == Some(head.id))
+                    .map(|d| d.id),
+            );
         }
         out
+    }
+
+    /// The circuits of one board in drawing order: holder after holder (`board_holders`).
+    pub fn board_circuits(&self, board: Id) -> Vec<&Circuit> {
+        self.board_holders(board)
+            .into_iter()
+            .flat_map(|h| self.circuits.iter().filter(move |c| c.differential == h))
+            .collect()
     }
 
     /// Circuits in drawing order, board after board (`ordered_boards`). Feeds of sub-boards included.

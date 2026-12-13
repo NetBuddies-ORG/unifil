@@ -110,11 +110,272 @@ try {
 
   await click(`(() => { const b = document.querySelector('button[aria-label="Annuler"]'); if (!b || b.disabled) return false; b.click(); return true; })()`, 'undo');
   await waitFor('!!document.querySelector(".emptyactions")', 'undoing the circuit');
+
+  await click(`(() => { const b = document.querySelectorAll('.viewbar .seg button')[1]; if (!b) return false; b.click(); return true; })()`, 'Circuit list tab');
+  await waitFor('!document.querySelector("aside.lib")', 'leaving schema for list');
+  await click(`(() => { const b = document.querySelectorAll('.viewbar .seg button')[2]; if (!b) return false; b.click(); return true; })()`, 'Board tab');
+  await waitFor('!!document.querySelector(".boards")', 'the board view');
+  await click(`(() => { const b = document.querySelectorAll('.viewbar .seg button')[0]; if (!b) return false; b.click(); return true; })()`, 'back to Schema tab');
+  await waitFor('!!document.querySelector("aside.lib") && !!document.querySelector(".canvas")', 'returning to schema');
+  const layout = await page.evaluate(`(() => {
+    const main = document.querySelector('main');
+    const lib = document.querySelector('aside.lib')?.getBoundingClientRect();
+    const work = document.querySelector('.work')?.getBoundingClientRect();
+    return {
+      withlib: !!main?.classList.contains('withlib'),
+      wide: !!document.querySelector('.work')?.classList.contains('wide'),
+      libTop: lib?.top ?? -1,
+      libRight: lib?.right ?? -1,
+      workTop: work?.top ?? -1,
+      workLeft: work?.left ?? -1,
+    };
+  })()`);
+  if (!layout.withlib || layout.wide || Math.abs(layout.libTop - layout.workTop) > 1 || layout.workLeft < layout.libRight) {
+    throw new Error(`Broken schema layout after returning from Board tab: ${JSON.stringify(layout)}`);
+  }
+
+  // RGIE findings: each finding shows a solution, a link to the official article page, and a one-click fix when available.
+  await click(`(() => { const b = document.querySelector('.emptyactions button.primary'); if (!b) return false; b.click(); return true; })()`, 'add circuit for findings check');
+  await waitFor('!document.querySelector(".emptyactions")', 'circuit for findings check');
+  await click(`(() => { const b = document.querySelector('footer.status .checks'); if (!b) return false; b.click(); return true; })()`, 'open findings drawer');
+  await waitFor('document.querySelectorAll(".drawer .finding").length > 0', 'findings in drawer');
+  const drawerCheck = await page.evaluate(`(() => {
+    const items = [...document.querySelectorAll('.drawer .finding')];
+    const hasSolution = items.every((el) => (el.querySelector('.finding-sol')?.textContent.trim().length ?? 0) > 0);
+    const link = document.querySelector('.drawer .finding a.finding-ref');
+    return { count: items.length, hasSolution, href: link?.getAttribute('href') ?? '' };
+  })()`);
+  if (!drawerCheck.hasSolution || !drawerCheck.href.startsWith('https://economie.fgov.be/') || !drawerCheck.href.includes('#page=')) {
+    throw new Error(`Findings drawer missing solution or RGIE article link: ${JSON.stringify(drawerCheck)}`);
+  }
+
+  // Earth bar direct click: clicking the earthing switch / earth symbol opens the Earth panel directly and updates R.
+  await click(`(() => { const h = document.querySelector('svg.screen rect.hit[data-t="earth"]'); if (!h) return false; h.dispatchEvent(new MouseEvent('click', { bubbles: true })); return true; })()`, 'click earth switch on schema');
+  await waitFor('document.querySelector("aside.panel h2")?.textContent.trim() === "Prise de terre" && document.activeElement?.matches("aside.panel input")', 'Earth panel open with focused input');
+  await page.evaluate(`(() => {
+    const inp = document.querySelector('aside.panel input');
+    inp.value = '42,5';
+    inp.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  await waitFor('[...document.querySelectorAll("svg.screen text")].some((el) => el.textContent === "R = 42,5 Ω")', 'earth resistance rendered on schema');
+  await click(`(() => { const b = document.querySelector('aside.panel .close'); if (!b) return false; b.click(); return true; })()`, 'close Earth panel');
+  await waitFor('!document.querySelector("aside.panel")', 'Earth panel closed');
+  await click(`(() => { const b = document.querySelector('footer.status .checks'); if (!b) return false; b.click(); return true; })()`, 'reopen findings drawer for earth finding');
+  await waitFor('[...document.querySelectorAll(".drawer .finding-msg")].some((el) => el.textContent.includes("42,5 Ω"))', 'earth_above_30_ohm finding listed');
+  await click(`(() => { const b = [...document.querySelectorAll('.drawer .finding-go')].find((el) => el.textContent.includes('42,5 Ω')); if (!b) return false; b.click(); return true; })()`, 'click earth finding to select earth');
+  await waitFor('document.querySelector("aside.panel h2")?.textContent.trim() === "Prise de terre"', 'earth finding selects earth');
+  await page.evaluate(`(() => {
+    const inp = document.querySelector('aside.panel input');
+    inp.value = '18,4';
+    inp.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  await waitFor('[...document.querySelectorAll("svg.screen text")].some((el) => el.textContent === "R = 18,4 Ω")', 'updated earth resistance rendered on schema');
+  await click(`(() => { const b = document.querySelectorAll('.viewbar .seg button')[2]; if (!b) return false; b.click(); return true; })()`, 'Board view for earth terminal bar');
+  await waitFor('document.querySelector(".boards .earthbar text")?.textContent.includes("R = 18,4 Ω")', 'Board view earth terminal shows resistance');
+  await click(`(() => { const b = document.querySelector('aside.panel .close'); if (!b) return false; b.click(); return true; })()`, 'close Earth panel in Board view');
+  await click(`(() => { const g = document.querySelector('.boards .earthbar'); if (!g) return false; g.dispatchEvent(new MouseEvent('click', { bubbles: true })); return true; })()`, 'click earth terminal bar in Board view');
+  await waitFor('document.querySelector("aside.panel h2")?.textContent.trim() === "Prise de terre"', 'Earth panel opened from Board view');
+
+  await click(`(() => { const b = document.querySelectorAll('.viewbar .seg button')[1]; if (!b) return false; b.click(); return true; })()`, 'Circuit list for quick fix');
+  await waitFor('!!document.querySelector("table select[data-c=\\"1\\"]")', 'circuit breaker select in list');
+  await page.evaluate(`(() => {
+    const sel = document.querySelector('table select[data-c="1"]');
+    sel.value = '25';
+    sel.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  await waitFor('!!document.querySelector("tr.note .note-act") && !!document.querySelector("tr.note a.note-ref")', 'breaker_too_high finding with quick fix and article link');
+  const noteCheck = await page.evaluate(`(() => ({
+    sol: document.querySelector('tr.note .note-sol')?.textContent.trim() ?? '',
+    act: document.querySelector('tr.note .note-act')?.textContent.trim() ?? '',
+    href: document.querySelector('tr.note a.note-ref')?.getAttribute('href') ?? '',
+  }))()`);
+  if (!noteCheck.sol || !noteCheck.act.includes('20 A') || !noteCheck.href.includes('#page=')) {
+    throw new Error(`Circuit table finding missing solution, quick fix or article link: ${JSON.stringify(noteCheck)}`);
+  }
+  await click(`(() => { const b = document.querySelector('tr.note .note-act'); if (!b) return false; b.click(); return true; })()`, 'apply quick fix');
+  await waitFor('!document.querySelector("tr.note") && document.querySelector("table select[data-c=\\"1\\"]")?.value === "20"', 'quick fix resolving breaker_too_high');
+
+  // Position plan UX (Lot 1): icon rail, circuit grouping, active mode pill, previews, glass card, drag threshold, undo toast, help bubble, level menu.
+  await click(`(() => { const b = document.querySelector('button[aria-label="Plan"]'); if (!b || b.disabled) return false; b.click(); return true; })()`, 'Plan step');
+  await waitFor('!!document.querySelector(".wrap aside.list .rail .fam") && document.querySelectorAll(".wrap .empty button").length === 3', 'Plan empty screen with 3 actions and icon rail');
+
+  const planLayout = await page.evaluate(`(() => {
+    const list = document.querySelector('.wrap aside.list')?.getBoundingClientRect();
+    const work = document.querySelector('.wrap .work')?.getBoundingClientRect();
+    return {
+      families: document.querySelectorAll('.wrap aside.list .rail .fam').length,
+      hasBgBtn: !!document.querySelector('.wrap .bar .bgbtn'),
+      hasMoreBtn: !!document.querySelector('.wrap .bar .morebtn'),
+      sideBySide: !!list && !!work && Math.abs(list.top - work.top) <= 1 && work.left >= list.right,
+    };
+  })()`);
+  if (planLayout.families !== 4 || !planLayout.hasBgBtn || !planLayout.hasMoreBtn || !planLayout.sideBySide) {
+    throw new Error(`Unexpected Plan layout: ${JSON.stringify(planLayout)}`);
+  }
+
+  // Group by circuit in "À placer"
+  await click(`(() => { const b = document.querySelector('.wrap aside.list .rail .fam:first-child'); if (!b) return false; b.click(); return true; })()`, 'À placer rail tab');
+  await waitFor('document.querySelectorAll(".wrap aside.list .rows .ghead").length > 0', 'circuit group header in À placer');
+
+  // Start wall tool from empty state -> active mode pill appears
+  await click(`(() => { const b = document.querySelector('.wrap .empty button.primary'); if (!b) return false; b.click(); return true; })()`, 'start wall from empty state');
+  await waitFor('!!document.querySelector(".wrap .modepill")', 'active mode pill for wall tool');
+
+  const stageRect = await page.evaluate('(() => { const r = document.querySelector(".wrap .stage").getBoundingClientRect(); return { left: r.left, top: r.top, width: r.width, height: r.height }; })()');
+  const p1 = { x: stageRect.left + stageRect.width * 0.25, y: stageRect.top + stageRect.height * 0.45 };
+  const p2 = { x: stageRect.left + stageRect.width * 0.6, y: stageRect.top + stageRect.height * 0.45 };
+  const mid = { x: (p1.x + p2.x) / 2, y: p1.y };
+  const clickAt = async (pt) => {
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: pt.x, y: pt.y });
+    await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: pt.x, y: pt.y, button: 'left', clickCount: 1 });
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: pt.x, y: pt.y, button: 'left', clickCount: 1 });
+  };
+  await clickAt(p1);
+  await clickAt(p2);
+  await waitFor('document.querySelectorAll(".wrap .stage svg line.wall").length === 1', 'first wall drawn');
+
+  // Door ghost preview with leaf + arc on hover, then place door
+  await click(`(() => { const b = [...document.querySelectorAll('.wrap aside.list .row')].find((x) => x.querySelector('.what')?.textContent.trim() === 'Porte'); if (!b) return false; b.click(); return true; })()`, 'Door tool');
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: mid.x, y: mid.y });
+  await waitFor('!!document.querySelector(".wrap .stage svg .opening.ghost .slotline")', 'door ghost preview with leaf');
+  await clickAt(mid);
+  await waitFor('document.querySelectorAll(".wrap .stage svg g.opening:not(.ghost)").length === 1', 'door placed on wall');
+
+  // Stair ghost preview
+  await click(`(() => { const b = [...document.querySelectorAll('.wrap aside.list .row')].find((x) => x.querySelector('.what')?.textContent.trim() === 'Escalier'); if (!b) return false; b.click(); return true; })()`, 'Stair tool');
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: mid.x, y: mid.y + 120 });
+  await waitFor('!!document.querySelector(".wrap .stage svg .stair.ghost")', 'stair ghost preview');
+
+  // Room preset chip (no keyboard needed)
+  await click(`(() => { const b = [...document.querySelectorAll('.wrap aside.list .row')].find((x) => x.querySelector('.what')?.textContent.trim() === 'Nom de pièce'); if (!b) return false; b.click(); return true; })()`, 'Room name tool');
+  await clickAt({ x: mid.x, y: mid.y + 110 });
+  await waitFor('document.querySelectorAll(".wrap .naming .roomchips button").length >= 8', 'room preset chips');
+  await click(`(() => { const b = [...document.querySelectorAll('.wrap .naming .roomchips button')].find((x) => x.textContent.trim() === 'Cuisine'); if (!b) return false; b.click(); return true; })()`, 'Cuisine room chip');
+  await waitFor('document.querySelector(".wrap .stage svg text.room")?.textContent === "Cuisine"', 'room label added from chip');
+
+  // Furniture ghost preview
+  await click(`(() => { const b = document.querySelector('.wrap aside.list .rail .fam:nth-child(4)'); if (!b) return false; b.click(); return true; })()`, 'Meubles et zones rail tab');
+  await waitFor('document.querySelectorAll(".wrap aside.list .rows .row").length > 5', 'furniture list');
+  await click(`(() => { const b = document.querySelector('.wrap aside.list .rows .row'); if (!b) return false; b.click(); return true; })()`, 'first furniture item');
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: mid.x - 80, y: mid.y + 110 });
+  await waitFor('!!document.querySelector(".wrap .stage svg .furniture.ghost")', 'furniture ghost preview');
+
+  // Exit mode via pill button
+  await click(`(() => { const b = document.querySelector('.wrap .modepill button'); if (!b) return false; b.click(); return true; })()`, 'Terminer in mode pill');
+  await waitFor('!document.querySelector(".wrap .modepill")', 'mode pill dismissed');
+
+  // Drag threshold check + glass card + undo toast on room label
+  const roomPt = await page.evaluate('(() => { const r = document.querySelector(".wrap .stage svg text.room").getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, sx: Number(document.querySelector(".wrap .stage svg text.room").getAttribute("x")) }; })()');
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: roomPt.x, y: roomPt.y });
+  await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: roomPt.x, y: roomPt.y, button: 'left', clickCount: 1 });
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: roomPt.x + 3, y: roomPt.y + 2 });
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: roomPt.x + 3, y: roomPt.y + 2, button: 'left', clickCount: 1 });
+  await waitFor('!!document.querySelector(".wrap aside.card .close") && !!document.querySelector(".wrap aside.card .pfoot .danger")', 'glass card with close button and fixed danger footer');
+  const roomAfterSmallDrag = await page.evaluate('Number(document.querySelector(".wrap .stage svg text.room").getAttribute("x"))');
+  if (roomAfterSmallDrag !== roomPt.sx) throw new Error(`3 px jitter moved room: ${roomPt.sx} → ${roomAfterSmallDrag}`);
+
+  await click(`(() => { const b = document.querySelector('.wrap aside.card .pfoot .danger'); if (!b) return false; b.click(); return true; })()`, 'remove room label');
+  await waitFor('!document.querySelector(".wrap .stage svg text.room") && !!document.querySelector(".wrap .toast button")', 'undo toast after removal');
+  await click(`(() => { const b = document.querySelector('.wrap .toast button'); if (!b) return false; b.click(); return true; })()`, 'undo from toast');
+  await waitFor('document.querySelector(".wrap .stage svg text.room")?.textContent === "Cuisine"', 'room restored by toast undo');
+
+  // Help bubble and level menu
+  await click(`(() => { const b = document.querySelector('.wrap footer.status .help'); if (!b) return false; b.click(); return true; })()`, 'Plan help button');
+  await waitFor('document.querySelectorAll(".wrap footer.status .bubble li").length >= 10', 'Plan help bubble with Lot 2 shortcuts');
+  await click(`(() => { const b = document.querySelector('.wrap .bar .morebtn'); if (!b) return false; b.click(); return true; })()`, 'Level actions menu');
+  await waitFor('document.querySelectorAll(".wrap .bar .barmenu button").length >= 1', 'Level actions dropdown');
+
+  // Position plan UX (Lot 2): draw zone by drag, resize/rotate handles + contextual mini-bar,
+  // symbol card circuit summary + note edit, circuit highlight, print scale + sheet preview, plan minimap, ghost floor layer.
+  await click(`(() => { const b = document.querySelector('.wrap aside.list .rail .fam:nth-child(4)'); if (!b) return false; b.click(); return true; })()`, 'Meubles et zones rail tab for zone');
+  await click(`(() => { const b = [...document.querySelectorAll('.wrap aside.list .row')].find((x) => x.querySelector('.what')?.textContent.includes('zone')); if (!b) return false; b.click(); return true; })()`, 'Zone draw tool');
+  await waitFor('!!document.querySelector(".wrap .modepill") && document.querySelectorAll(".wrap aside.list .toolswatches button").length === 5', 'zone draw mode with color swatches');
+  const z1 = { x: stageRect.left + stageRect.width * 0.22, y: stageRect.top + stageRect.height * 0.62 };
+  const z2 = { x: stageRect.left + stageRect.width * 0.42, y: stageRect.top + stageRect.height * 0.78 };
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: z1.x, y: z1.y });
+  await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: z1.x, y: z1.y, button: 'left', clickCount: 1 });
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: z2.x, y: z2.y });
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: z2.x, y: z2.y, button: 'left', clickCount: 1 });
+  await waitFor('document.querySelectorAll(".wrap .stage svg polygon.zone").length === 1 && document.querySelectorAll(".wrap .stage svg .handle.corner").length === 4 && !!document.querySelector(".wrap .stage svg .handle.rot") && !!document.querySelector(".wrap .selbar")', 'zone drawn by drag with resize/rotate handles and contextual mini-bar');
+
+  // Resize the zone by dragging its bottom-right corner handle
+  const brBefore = await page.evaluate(`(() => {
+    const h = document.querySelectorAll('.wrap .stage svg .handle.corner')[2];
+    const r = h.getBoundingClientRect();
+    const wInput = document.querySelector('.wrap aside.card .pair input');
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: wInput?.value ?? '' };
+  })()`);
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: brBefore.x, y: brBefore.y });
+  await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: brBefore.x, y: brBefore.y, button: 'left', clickCount: 1 });
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: brBefore.x + 50, y: brBefore.y + 30 });
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: brBefore.x + 50, y: brBefore.y + 30, button: 'left', clickCount: 1 });
+  await waitFor(`document.querySelector('.wrap aside.card .pair input')?.value !== ${JSON.stringify(brBefore.w)}`, 'zone width updated by corner handle drag');
+
+  // Add a socket and a light (+ its switch) directly on the Plan via "Ajouter un point"
+  await click(`(() => { const b = document.querySelector('.wrap aside.list .rail .fam:nth-child(2)'); if (!b) return false; b.click(); return true; })()`, 'Ajouter un point rail tab');
+  await waitFor('document.querySelectorAll(".wrap aside.list .rows button.row").length > 5', 'point kinds list in Plan');
+  await click(`(() => { const b = [...document.querySelectorAll('.wrap aside.list .rows button.row')].find((x) => x.querySelector('.what')?.textContent.trim() === 'Prise'); if (!b) return false; b.click(); return true; })()`, 'choose Prise in Plan');
+  await clickAt({ x: mid.x + 90, y: mid.y + 80 });
+  await waitFor('document.querySelectorAll(".wrap .stage svg g.item").length === 1', 'socket added on plan');
+  await click(`(() => { const b = [...document.querySelectorAll('.wrap aside.list .rows button.row')].find((x) => x.querySelector('.what')?.textContent.trim() === 'Point lumineux'); if (!b) return false; b.click(); return true; })()`, 'choose Point lumineux in Plan');
+  await clickAt({ x: mid.x + 150, y: mid.y + 150 });
+  await waitFor('document.querySelectorAll(".wrap .stage svg g.item").length === 2', 'light added on plan (switch armed next)');
+  await clickAt({ x: mid.x + 150, y: mid.y + 40 });
+  await waitFor('document.querySelectorAll(".wrap .stage svg g.item").length === 3', 'switch placed on plan');
+  await click(`(() => { const b = document.querySelector('.wrap .modepill button'); if (!b) return false; b.click(); return true; })()`, 'exit add-point mode');
+  await waitFor('!document.querySelector(".wrap .modepill")', 'add-point mode pill dismissed');
+  // Let any auto-pan animation settle when the card opens on the newly added light
+  await sleep(320);
+
+  // Selecting the placed switch shows its circuit summary, note field, rotation handle, mini-bar AND switch↔light control arc
+  const switchPt = await page.evaluate(`(() => {
+    const items = [...document.querySelectorAll('.wrap .stage svg g.item')];
+    const r = items[items.length - 1].querySelector('.halo').getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  })()`);
+  await clickAt(switchPt);
+  await waitFor('!!document.querySelector(".wrap aside.card .circuitbox .cbmeta") && !!document.querySelector(".wrap .stage svg .handle.rot") && !!document.querySelector(".wrap .selbar") && document.querySelectorAll(".wrap .stage svg path.carc").length >= 1', 'symbol card with circuit summary, rotation handle, mini-bar and switch↔light arc');
+
+  // Edit note directly from Plan card and verify it appears under the symbol
+  await page.evaluate(`(() => {
+    const inp = document.querySelector('.wrap aside.card input[placeholder*=lave]');
+    inp.value = 'Entrée';
+    inp.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  await waitFor('document.querySelector(".wrap .stage svg text.notetext")?.textContent === "Entrée"', 'note edited from Plan card rendered under symbol');
+
+  // Highlight circuit via eye button in card
+  await click(`(() => { const b = document.querySelector('.wrap aside.card .circuitbox .eyebtn'); if (!b) return false; b.click(); return true; })()`, 'highlight circuit from card');
+  await waitFor('!!document.querySelector(".wrap .modepill.hlpill") && document.querySelectorAll(".wrap .stage svg g.item.hl").length >= 3', 'circuit highlight pill and highlighted items');
+  await click(`(() => { const b = document.querySelector('.wrap .modepill.hlpill button'); if (!b) return false; b.click(); return true; })()`, 'clear circuit highlight');
+  await waitFor('!document.querySelector(".wrap .modepill.hlpill")', 'circuit highlight cleared');
+
+  // Print scale button and sheet preview rectangle: the frame is shown by default, the scale button hides and shows it.
+  await waitFor('!!document.querySelector(".wrap footer.status .scalebtn")', 'print scale indicator in Plan status bar');
+  await waitFor('!!document.querySelector(".wrap .stage svg rect.sheetframe")', 'print sheet preview frame on canvas by default');
+  await click(`(() => { const b = document.querySelector('.wrap footer.status .scalebtn'); if (!b) return false; b.click(); return true; })()`, 'hide sheet preview');
+  await waitFor('!document.querySelector(".wrap .stage svg rect.sheetframe")', 'print sheet preview frame hidden');
+  await click(`(() => { const b = document.querySelector('.wrap footer.status .scalebtn'); if (!b) return false; b.click(); return true; })()`, 'show sheet preview again');
+  await waitFor('!!document.querySelector(".wrap .stage svg rect.sheetframe")', 'print sheet preview frame back on canvas');
+
+  // Plan minimap appears when zoomed in
+  await click(`(() => { const b = document.querySelector('.wrap footer.status .zoom button[aria-label="Zoomer"]'); if (!b) return false; for (let i = 0; i < 8; i++) b.click(); return true; })()`, 'zoom in on Plan for minimap');
+  await waitFor('!!document.querySelector(".wrap .stage .minimap svg .visible")', 'Plan minimap visible when zoomed in');
+  await click(`(() => { const b = document.querySelector('.wrap footer.status .zoom button:last-child'); if (!b) return false; b.click(); return true; })()`, 'fit Plan');
+
+  // Add second floor and toggle ghost floor overlay
+  await click(`(() => { const b = [...document.querySelectorAll('.wrap .bar .act')].find((x) => x.textContent.includes('+')); if (!b) return false; b.click(); return true; })()`, 'open add floor panel');
+  await waitFor('!!document.querySelector(".wrap .panel button.primary")', 'add floor form');
+  await click(`(() => { const b = document.querySelector('.wrap .panel button.primary'); if (!b) return false; b.click(); return true; })()`, 'create second floor');
+  await waitFor('document.querySelectorAll(".wrap .bar .seg button").length === 2 && !!document.querySelector(".wrap .bar .ghostbtn")', 'second floor tab and ghost floor toggle');
+  await click(`(() => { const b = document.querySelector('.wrap .bar .ghostbtn'); if (!b) return false; b.click(); return true; })()`, 'enable ghost floor layer');
+  await waitFor('document.querySelectorAll(".wrap .stage svg g.ghostfloor line.gwall").length >= 1', 'ghost floor walls visible under upstairs level');
+
   await click(`(() => { const b = document.querySelector('button[aria-label="Dossier"]'); if (!b || b.disabled) return false; b.click(); return true; })()`, 'Dossier');
   await waitFor('document.querySelectorAll(".wrap .pages svg.page").length > 0', 'the dossier pages');
 
   if (consoleErrors.length) throw new Error(`Browser console errors:\n${consoleErrors.join('\n')}`);
-  console.log('Journey passed: new project → add circuit → adaptive zoom and minimap → undo → dossier pages.');
+  console.log('Journey passed: new project → add circuit → adaptive zoom and minimap → undo → plan UX → dossier pages.');
 } finally {
   await page?.close();
   await browser.close();

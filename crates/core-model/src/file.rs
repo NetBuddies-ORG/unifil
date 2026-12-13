@@ -81,12 +81,11 @@ pub fn write(doc: &Document) -> String {
     write_project(doc, &Pictures::new())
 }
 
-/// The file content for `doc` with the pictures its levels show, and only those.
+/// The file content for `doc` with the pictures it shows (levels and title-block logo), and only those.
 pub fn write_project(doc: &Document, pictures: &Pictures) -> String {
     let used: BTreeMap<&str, &str> = doc
-        .floors
-        .iter()
-        .flat_map(|f| f.pictures())
+        .pictures()
+        .into_iter()
         .filter_map(|(key, _, _)| {
             pictures
                 .get_key_value(key)
@@ -139,17 +138,13 @@ pub fn picture_ok(key: &str, data: &str) -> Option<picture::Picture> {
         .map(|(_, p)| p)
 }
 
-/// Every picture a level shows is there, with the size the level was given.
+/// Every picture the document shows is there, with the size it was given.
 pub fn validate_pictures(doc: &Document, pictures: &Pictures) -> Result<(), CoreError> {
-    let ok = doc
-        .floors
-        .iter()
-        .flat_map(|f| f.pictures())
-        .all(|(key, w, h)| {
-            pictures
-                .get(key)
-                .is_some_and(|p| (p.width, p.height) == (w, h))
-        });
+    let ok = doc.pictures().into_iter().all(|(key, w, h)| {
+        pictures
+            .get(key)
+            .is_some_and(|p| (p.width, p.height) == (w, h))
+    });
     if ok {
         Ok(())
     } else {
@@ -208,12 +203,14 @@ pub fn read_template(text: &str) -> Result<(String, Document), CoreError> {
 }
 
 /// A template keeps nothing of the client nor of the person who drew it: every title block field is
-/// emptied, the version goes back to "1". Only the paper size and the unit of sensitivities stay, habits rather than facts.
+/// emptied, the version goes back to "1". Only the paper size, the unit of sensitivities and the size of the plan's symbols
+/// stay, habits rather than facts.
 pub fn blank_title_block(doc: &mut Document) {
     doc.meta = Meta {
         version: String::from("1"),
         a3: doc.meta.a3,
         milliamps: doc.meta.milliamps,
+        symbol_size: doc.meta.symbol_size,
         ..Meta::default()
     };
 }
@@ -379,6 +376,10 @@ pub fn upgrade(doc: &mut Document) -> Result<(), CoreError> {
             };
         }
     }
+    // Before format 23 every symbol had the usual size: a file that says it is older cannot hold another one.
+    if doc.format < 23 && !doc.meta.symbol_size.is_normal() {
+        return Err(CoreError::FileDamaged);
+    }
     doc.format = FORMAT_VERSION;
     Ok(())
 }
@@ -440,6 +441,10 @@ pub fn validate(doc: &Document) -> Result<(), CoreError> {
         || META_FIELDS
             .iter()
             .any(|f| meta.field_mut(f).is_some_and(|v| v.chars().count() > 120))
+        || meta
+            .logo
+            .as_ref()
+            .is_some_and(|l| l.picture.is_empty() || l.width_px == 0 || l.height_px == 0)
     {
         return bad;
     }

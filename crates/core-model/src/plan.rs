@@ -18,7 +18,8 @@ use crate::model::{
 };
 use crate::symbols;
 
-/// Size of a symbol's box on the plan. Symbols are not to scale: they stay readable whatever the dwelling.
+/// Size of a symbol's box on the plan at the usual size (`SymbolSize::Normal`). Symbols are not to scale: they stay
+/// readable whatever the dwelling; the project may take them smaller or larger (`Meta::symbol_size`, format 23).
 pub const SYMBOL_CM: i32 = 60;
 /// Thickness of a wall as drawn before format 14, when every wall looked alike. Kept for what has no wall of its
 /// own to follow; a wall is drawn at the thickness of its kind (`WallKind::thickness_cm`).
@@ -306,19 +307,37 @@ pub struct Mount {
 
 /// `None` for what does not hang on a wall (ceiling lights, appliances): it is placed freely, upright.
 pub fn mount(doc: &Document, what: Placed) -> Option<Mount> {
-    let (turn, offset_cm) = match what {
-        // From the face of the wall: the distances from the axis of a 15 cm wall, as before format 14, less 7.5 cm.
-        Placed::Board { .. } => (0, 13),
-        Placed::Intermediate { .. } => return kind_mount("control_two_way"),
-        // A push-button of a teleswitch hangs on the wall like a switch.
-        Placed::Button { .. } => return kind_mount("control_switch"),
-        Placed::Point { point } => return kind_mount(&doc.point(point)?.kind),
-    };
-    Some(Mount { turn, offset_cm })
+    mount_sized(doc, what, doc.meta.symbol_size.cm())
 }
 
-/// How a point of `kind` sets itself against a wall; `None` when it is placed freely. Also used before the point
-/// exists, to show where a new point put down on the plan would go (`PlanScene.kind_mounts`).
+/// The same, for symbols of `symbol_cm`: `SetSymbolSize` compares the distance to the wall before and after.
+pub fn mount_sized(doc: &Document, what: Placed, symbol_cm: i32) -> Option<Mount> {
+    let m = match what {
+        // From the face of the wall: the distances from the axis of a 15 cm wall, as before format 14, less 7.5 cm.
+        Placed::Board { .. } => Mount {
+            turn: 0,
+            offset_cm: 13,
+        },
+        Placed::Intermediate { .. } => kind_mount("control_two_way")?,
+        // A push-button of a teleswitch hangs on the wall like a switch.
+        Placed::Button { .. } => kind_mount("control_switch")?,
+        Placed::Point { point } => kind_mount(&doc.point(point)?.kind)?,
+    };
+    Some(sized(m, symbol_cm))
+}
+
+/// A distance to the wall set for a symbol of `SYMBOL_CM` follows the size of the symbol: the stem of a socket
+/// still ends on the face of the wall.
+pub fn sized(m: Mount, symbol_cm: i32) -> Mount {
+    Mount {
+        turn: m.turn,
+        offset_cm: (m.offset_cm * symbol_cm + SYMBOL_CM / 2) / SYMBOL_CM,
+    }
+}
+
+/// How a point of `kind` sets itself against a wall, for a symbol of the usual size (`sized` for another one);
+/// `None` when it is placed freely. Also used before the point exists, to show where a new point put down on the
+/// plan would go (`PlanScene.kind_mounts`).
 pub fn kind_mount(kind: &str) -> Option<Mount> {
     let (turn, offset_cm) = match kind {
         // The stem of the socket ends on the face of the wall.
@@ -1196,12 +1215,13 @@ pub fn remaining(doc: &Document) -> u32 {
 }
 
 pub fn bounds(floor: &Floor) -> Bounds {
-    bounds_with(floor, MARGIN)
+    bounds_with(floor, MARGIN, SYMBOL_CM)
 }
 
-/// What the drawing occupies with `margin` centimetres around it; a default area while the plan is empty.
-pub fn bounds_with(floor: &Floor, margin: i32) -> Bounds {
-    let half = SYMBOL_CM / 2;
+/// What the drawing occupies with `margin` centimetres around it, its symbols of `symbol_cm`; a default area while
+/// the plan is empty.
+pub fn bounds_with(floor: &Floor, margin: i32, symbol_cm: i32) -> Bounds {
+    let half = symbol_cm / 2;
     let xs = floor
         .walls
         .iter()
@@ -1333,6 +1353,7 @@ pub fn scenes(doc: &Document, labels: &Labels) -> Vec<PlanScene> {
 }
 
 pub fn scene(doc: &Document, labels: &Labels, floor: &Floor) -> PlanScene {
+    let symbol_cm = doc.meta.symbol_size.cm();
     let items = floor
         .placements
         .iter()
@@ -1406,10 +1427,10 @@ pub fn scene(doc: &Document, labels: &Labels, floor: &Floor) -> PlanScene {
         to_place,
         kind_mounts: catalog::KINDS
             .iter()
-            .filter_map(|k| kind_mount(k.key).map(|m| (k.key, m)))
+            .filter_map(|k| kind_mount(k.key).map(|m| (k.key, sized(m, symbol_cm))))
             .collect(),
-        bounds: with_background(bounds(floor), floor),
-        symbol_cm: SYMBOL_CM,
+        bounds: with_background(bounds_with(floor, MARGIN, symbol_cm), floor),
+        symbol_cm,
         wall_cm: WALL_CM,
     }
 }
@@ -2570,7 +2591,7 @@ mod tests {
         );
         // It counts in what the drawing covers, and is offered in the list with its drawing.
         assert_eq!(
-            bounds_with(&doc.floors[0], 0),
+            bounds_with(&doc.floors[0], 0, SYMBOL_CM),
             Bounds {
                 x: 3105,
                 y: 2930,
@@ -2739,6 +2760,117 @@ mod tests {
             .all(|w| w.kind == WallKind::Partition));
         assert_eq!(
             crate::file::read(&text.replacen("\"exterior\"", "\"brick\"", 1)).unwrap_err(),
+            CoreError::FileDamaged
+        );
+    }
+
+    #[test]
+    fn the_symbol_size_follows_the_project_and_what_hangs_on_a_wall_keeps_touching_it() {
+        use crate::model::SymbolSize;
+        let (mut doc, light, floor) = doc_with_light();
+        let c = doc.circuits[0].id;
+        apply(
+            &mut doc,
+            &Command::AddBranch {
+                circuit: c,
+                kind: "socket".into(),
+            },
+        )
+        .unwrap();
+        let socket = doc.circuits[0].points()[2].id;
+        // The socket turned a quarter turn has its wall on its right; the light stands free.
+        for (what, x, angle) in [
+            (Placed::Point { point: socket }, 500, 90),
+            (Placed::Point { point: light }, 800, 0),
+        ] {
+            apply(
+                &mut doc,
+                &Command::Place {
+                    floor,
+                    what,
+                    x,
+                    y: 524,
+                    angle,
+                },
+            )
+            .unwrap();
+        }
+        let at = |doc: &Document| {
+            doc.floors[0]
+                .placements
+                .iter()
+                .map(|p| (p.x, p.y))
+                .collect::<Vec<_>>()
+        };
+        let labels = crate::labels::compute(&doc);
+        let usual = scene(&doc, &labels, &doc.floors[0]);
+        assert_eq!(usual.symbol_cm, SYMBOL_CM);
+        // Larger: the stem still ends on the wall, 6 cm further from it; the free light does not move.
+        apply(
+            &mut doc,
+            &Command::SetSymbolSize {
+                size: SymbolSize::Large,
+            },
+        )
+        .unwrap();
+        assert_eq!(at(&doc), vec![(494, 524), (800, 524)]);
+        let s = scene(&doc, &labels, &doc.floors[0]);
+        assert_eq!(s.symbol_cm, 80);
+        assert_eq!(s.items[0].mount.map(|m| m.offset_cm), Some(23));
+        assert_eq!(s.kind_mounts["socket"].offset_cm, 23);
+        assert!(
+            s.bounds.w > usual.bounds.w,
+            "the frame holds the larger symbols"
+        );
+        // Smaller, then back to the usual size: back where it was.
+        apply(
+            &mut doc,
+            &Command::SetSymbolSize {
+                size: SymbolSize::Small,
+            },
+        )
+        .unwrap();
+        assert_eq!(at(&doc), vec![(504, 524), (800, 524)]);
+        assert_eq!(scene(&doc, &labels, &doc.floors[0]).symbol_cm, 45);
+        apply(
+            &mut doc,
+            &Command::SetSymbolSize {
+                size: SymbolSize::Normal,
+            },
+        )
+        .unwrap();
+        assert_eq!(at(&doc), vec![(500, 524), (800, 524)]);
+        assert_eq!(scene(&doc, &labels, &doc.floors[0]), usual);
+        // The size is written only when it is not the usual one, and read back.
+        assert!(!crate::file::write(&doc).contains("symbol_size"));
+        apply(
+            &mut doc,
+            &Command::SetSymbolSize {
+                size: SymbolSize::Large,
+            },
+        )
+        .unwrap();
+        let text = crate::file::write(&doc);
+        assert_eq!(
+            crate::file::read(&text).unwrap().meta.symbol_size,
+            SymbolSize::Large
+        );
+        // A file of format 22 opens at the usual size; it cannot hold another one, nor can any file hold a fourth.
+        let mut old: serde_json::Value = serde_json::from_str(&text).unwrap();
+        old["format"] = 22.into();
+        old["document"]["format"] = 22.into();
+        assert_eq!(
+            crate::file::read(&old.to_string()).unwrap_err(),
+            CoreError::FileDamaged
+        );
+        old["document"]["meta"]
+            .as_object_mut()
+            .unwrap()
+            .remove("symbol_size");
+        let back = crate::file::read(&old.to_string()).unwrap();
+        assert_eq!(back.meta.symbol_size, SymbolSize::Normal);
+        assert_eq!(
+            crate::file::read(&text.replacen("\"large\"", "\"huge\"", 1)).unwrap_err(),
             CoreError::FileDamaged
         );
     }

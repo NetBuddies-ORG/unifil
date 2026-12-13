@@ -6,7 +6,7 @@
   import Unifilaire from './Unifilaire.svelte';
   import type { TrikkerNote, View } from './types';
 
-  let { view, busy, notice, message, onpaper, onunit, onfix, onpdf, ontrikker, report, onclosereport }: {
+  let { view, busy, notice, message, onpaper, onunit, onboards, onlabels, picture, onfix, onpdf, ontrikker, report, onclosereport }: {
     view: View;
     /** Le PDF est en préparation. */
     busy: boolean;
@@ -16,6 +16,9 @@
     onpaper: (a3: boolean) => void;
     /** Sensibilités des différentiels écrites en mA (`true`) ou en A, sur le schéma et les feuilles (format 21). */
     onunit: (milliamps: boolean) => void;
+    onboards: (on: boolean) => void;
+    onlabels: (on: boolean) => void;
+    picture: (key: string) => Promise<string>;
     onfix: () => void;
     onpdf: () => void;
     /** Produit le fichier Trikker (docs/adr/0029-export-trikker.md). */
@@ -27,6 +30,21 @@
   } = $props();
 
   const errors = $derived(view.findings.filter((f) => f.severity === 'error').length);
+  let picUrls = $state<Record<string, string>>({});
+  $effect(() => {
+    const keys = new Set<string>();
+    for (const s of view.sheets) {
+      for (const it of s.items) {
+        if (it.t === 'image') keys.add(it.picture);
+      }
+    }
+    for (const key of keys) {
+      if (picUrls[key]) continue;
+      picture(key).then((url) => {
+        if (url) picUrls = { ...picUrls, [key]: url };
+      });
+    }
+  });
 </script>
 
 <div class="wrap">
@@ -47,6 +65,8 @@
         <option value="A">{t('dossier.sensitivityA')}</option><option value="mA">{t('dossier.sensitivityMa')}</option>
       </select>
     </label>
+    <label class="chk"><input type="checkbox" checked={view.document.meta.dossier_boards} onchange={(e) => onboards(e.currentTarget.checked)} /> {t('dossier.includeBoards')}</label>
+    <label class="chk"><input type="checkbox" checked={view.document.meta.dossier_labels} onchange={(e) => onlabels(e.currentTarget.checked)} /> {t('dossier.includeLabels')}</label>
     {#if ontrikker}<button disabled={busy} onclick={ontrikker}>{t('dossier.trikker')}</button>{/if}
     <button class="primary" disabled={busy} onclick={onpdf}>{busy ? t('dossier.pdfBusy') : t('dossier.pdf')}</button>
   </div>
@@ -87,6 +107,10 @@
               stroke-linecap="round" stroke-linejoin="round" />
           {:else if item.t === 'symbol'}
             <g class="sy" transform="translate({item.x} {item.y}) scale({item.scale}){item.rotate ? ` rotate(${item.rotate} 20 20)` : ''}">{@html symbolSvg(item.key)}</g>
+          {:else if item.t === 'image' && picUrls[item.picture]}
+            <g transform="translate({item.x} {item.y}){item.rotate ? ` rotate(${item.rotate})` : ''}{item.mirror ? ' scale(-1 1)' : ''}">
+              <image href={picUrls[item.picture]} x={-item.w / 2} y={-item.h / 2} width={item.w} height={item.h} preserveAspectRatio="none" />
+            </g>
           {/if}
         {/each}
       </svg>
@@ -97,7 +121,8 @@
 <style>
   .wrap { display: flex; flex-direction: column; min-height: 0; border-radius: var(--radius-lg); background: var(--panel); box-shadow: 0 0 0 1px var(--line); overflow: hidden; }
   /* Barre d'outils du dossier : l'état à gauche, le format et l'unique action pleine à droite. */
-  .bar { display: flex; align-items: center; gap: 16px; min-height: 48px; padding: 6px 24px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  .bar { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 16px; min-height: 48px; padding: 6px 24px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  .bar label.chk { gap: 6px; cursor: pointer; }
   .bar label { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; color: var(--muted); }
   .bar select { min-height: 32px; font-size: 13px; }
   .bar button { min-height: 32px; padding: 0 12px; font-size: 13px; }

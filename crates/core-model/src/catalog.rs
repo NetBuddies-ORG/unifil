@@ -412,7 +412,10 @@ pub const DEVICES: &[Device] = &[
     },
 ];
 
-pub const CABLES: &[&str] = &["XVB", "EXVB", "XGB", "VOB", "VVB"];
+pub const CABLES: &[&str] = &[
+    "XVB", "EXVB", "XGB", "VOB", "VOBst", "VVB", "H07V-U", "H07V-R", "H07V-K", "PREFLEX", "SVV",
+    "UTP", "KNX", "RF",
+];
 
 /// Reaction to fire classes of cables (table 4.6). The real class is the manufacturer's.
 pub const FIRE_CLASSES: &[&str] = &["Aca", "B1ca", "B2ca", "Cca", "Dca", "Eca", "Fca"];

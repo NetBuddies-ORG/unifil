@@ -201,6 +201,12 @@ Toutes concernent les installations domestiques nouvelles. Chaque règle codée 
 
 Note sur R11 : le tableau 5.1 a été relu à l'œil le 11 novembre 2026 (p. 129, version 07) ; l'association section / ligne donnée dans R11 est confirmée ✅.
 
+### Prise réservée à un appareil fixe et 30 mA (13 décembre 2026)
+
+- *État vérifié* ✅ : 4.2.4.3 b, p. 101, point 1 : le 30 mA est exigé pour les socles « non destinés à l'alimentation des appareils et des machines fixes ou à poste fixe ». 2.8.2, p. 39 : un appareil « mobile à poste fixe » (cuisinière, réfrigérateur, lave-vaisselle) est un appareil fixe.
+- *Décision (demande de l'utilisateur du 13 décembre 2026)* : `needs_30ma` ne compte plus une prise de quantité 1 sur laquelle un appareil `fixed` est branché (posé juste après elle sur la même dérivation). Une prise double ou plus garde des socles libres : 30 mA exigé. Lave-linge, sèche-linge et lave-vaisselle restent sous 30 mA (point 4, sans exception de câblage), comme l'éclairage.
+- *Lecture* 🟡 : qu'un appareil branché dans le modèle suffise à dire que la prise lui est « destinée » n'est confirmé par aucun organisme. Le modèle ne connaît pas non plus les lieux avec baignoire ou douche (point 3).
+
 ### R8, R9, R12 dans Unifil (11 novembre 2026)
 
 Le modèle connaît, par circuit, ses points (`kind` du catalogue, `quantity`). Il ne connaît **ni la puissance** des appareils, **ni le nombre de locaux**, **ni le type de logement**. Ce qui dépend de ces données ne peut pas être une erreur.

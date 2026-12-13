@@ -37,6 +37,8 @@ Le Livre 1 n'impose ni réserve de place, ni ordre sur le rail, ni taille de cof
   - appareil de dérivation : 1 module, sauf le délesteur et le contacteur d'un circuit triphasé (2).
 
   Un test vérifie que chaque clé de `catalog::DEVICES` a sa largeur.
+- **Étiquettes.** Chaque place porte le nom écrit par l’utilisateur (`Slot.name`) et, pour un différentiel, son numéro dans le tableau (`Slot.number`), dans le même ordre que la fiche. L’interface coupe le nom pour le dessin ; le nom complet reste dans l’infobulle. L’ordre vient de `Document::board_holders`, partagé avec le schéma.
+- **Fils et détails.** Chaque place dit ce qui l’alimente (`Slot.holder`), son calibre, sa sensibilité et la section de son câble. L’interface dessine bornes, levier, peignes et câbles à partir de là. Ce dessin est schématique : le modèle ne connaît pas la phase de chaque circuit, aucune répartition n’est affirmée.
 - **Coffret proposé.** C'est le plus petit nombre de rangées qui tient après les retours à la ligne et qui laisse `RESERVE_PERCENT` = 20 % de place libre. On ne propose rien d'autre. La place libre est donnée rangée par rangée (`spare`), avec le nombre de bornes du bornier de terre (une par circuit, plus l'arrivée). Aucun constat n'en découle : le texte n'exige rien.
 - **Écran.** `Screen::Board` (`"board"`) : `View.boards` n'est calculé que sur cet écran (ADR 0015). L'interface l'annonce quand l'étape Installation montre l'onglet « Tableau ».
 - **Interface.** `ui/src/lib/BoardView.svelte` dessine `View.boards` en SVG, sans rien calculer d'autre que le passage des modules aux pixels. Le compteur et le câble d'arrivée sont dessinés hors du coffret.
@@ -79,6 +81,6 @@ Vérifié en local le 13 décembre 2026, sous macOS.
 - Étapes suivantes (`docs/propositions/2026-12-13-vue-tableau.html`, § 8) :
   - glisser pour réordonner, avec les commandes existantes ;
   - un coffret, une réserve et des sauts de rangée réglables, avec le réglage global des 1P+N en 2 modules (format de fichier + 1) ;
-  - la feuille « Tableau » facultative du dossier, et peut-être les étiquettes de repérage ;
+  - la feuille « Tableau » facultative du dossier, et peut-être les étiquettes de repérage imprimées ;
   - la nomenclature, qui reprendra le même comptage.
 - Règles possibles plus tard, dans un lot à part avec `expert-rgie` : tableau dans les volumes 0 à 2 (7.1.5.2 a), différentiels d'une salle de bain dans son local (7.1.4.3), interrupteur-sectionneur général (5.3.5.1 b).

@@ -23,11 +23,13 @@
   import ContextMenu from './lib/ContextMenu.svelte';
   import ProjectHeader from './lib/ProjectHeader.svelte';
   import Minimap from './lib/Minimap.svelte';
+  import AiPanel from './lib/AiPanel.svelte';
   import { STEPS, type ProjectStep } from './lib/steps';
   import { clampCamera, fitCamera, minZoom, scenePoint, zoomCameraAt, zoomSpeed, ZOOM_MAX, type Camera } from './lib/camera';
   import { MAX_DIFFERENTIAL_NAME, MAX_NOTE_CHARS } from './lib/types';
-  import type { Branch, Circuit, Command, Curve, Differential, DifferentialType, Kind, Network, Placed, Point, Reply, Scene, Segment, Supply, Target, View, SocketOption, TrikkerNote } from './lib/types';
+  import type { AiProposal, Branch, Circuit, Command, Curve, Differential, DifferentialType, Kind, Network, Placed, Point, Reply, Scene, Segment, Supply, Target, View, SocketOption, TrikkerNote } from './lib/types';
   import { floorsOf } from './lib/cross';
+  import { articleOf, quickFix, solutionKey } from './lib/findings';
 
   const BREAKERS = [10, 16, 20, 25, 32, 40, 50, 63, 80, 100];
   const SECTIONS = [15, 25, 40, 60, 100, 160, 250, 350];
@@ -44,8 +46,27 @@
   function setSupply(change: Partial<Supply>) {
     if (doc) run({ type: 'set_supply', supply: { ...doc.supply, ...change } });
   }
-  /** Une résistance tapée, en dixièmes d'ohm (« 30,4 » donne 304), ou rien. */
-  const ohmsX10 = (v: string) => { const n = Math.round(Number(v.replace(',', '.')) * 10); return v.trim() && n > 0 ? n : null; };
+  /** Une résistance tapée, en dixièmes d'ohm (« 30,4 » donne 304), dans les bornes du cœur (0,1 à 999,9 Ω). */
+  const EARTH_OHM_MAX_X10 = 9_999;
+  const earthTextValue = (v: number | null) => (v === null ? '' : String(v / 10).replace('.', ','));
+  let earthError = $state(false);
+  function setEarth(raw: string, input: HTMLInputElement) {
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      earthError = false;
+      if (doc && doc.supply.earth_ohm_x10 !== null) setSupply({ earth_ohm_x10: null });
+      return;
+    }
+    const n = Math.round(Number(trimmed.replace(',', '.')) * 10);
+    if (!Number.isFinite(n) || n < 1 || n > EARTH_OHM_MAX_X10) {
+      earthError = true;
+      input.value = earthTextValue(doc?.supply.earth_ohm_x10 ?? null);
+      return;
+    }
+    earthError = false;
+    input.value = earthTextValue(n);
+    if (doc && doc.supply.earth_ohm_x10 !== n) setSupply({ earth_ohm_x10: n });
+  }
   // Protection et câble d'un circuit (command.rs, catalog.rs) : 3 kA au moins dans un logement (5.3.5.5 e).
   const CURVES: Curve[] = ['B', 'C', 'D'];
   const BREAKING = [30, 45, 60, 100];
@@ -164,7 +185,36 @@
   let instView = $state<InstallationView>(installationView());
   let listMore = $state(false);
   let findingsOpen = $state(false);
+  /** Tiroir « Assistant IA » de la barre d'état (docs/adr/0038-echange-avec-une-ia.md). */
+  let aiOpen = $state(false);
+  let sourceFailed = $state<string | null>(null);
   let helpOpen = $state(false);
+  function followSource(e: MouseEvent, url: string) {
+    e.preventDefault();
+    e.stopPropagation();
+    sourceFailed = null;
+    bridge?.openSource(url).catch(() => (sourceFailed = url));
+  }
+  /** Le texte pour l'IA, écrit par le cœur sans les données du cartouche (docs/adr/0038-echange-avec-une-ia.md). */
+  async function forAi(goal: string, question: string): Promise<string> {
+    const reply = await bridge!.send({ op: 'for_ai', goal, question });
+    if (!reply.ok || reply.file === undefined) throw new Error('for_ai');
+    return reply.file;
+  }
+  /** Ce que ferait chaque changement de la réponse de l'IA ; ne change rien. Rend la clé d'erreur si rien n'est lisible. */
+  async function readAi(text: string): Promise<AiProposal[] | string> {
+    const reply = await bridge!.send({ op: 'read_ai', text });
+    return reply.ok ? reply.ai ?? [] : `error.${reply.error?.code ?? 'generic'}`;
+  }
+  /** Applique les changements cochés en une seule étape annulable, puis enregistre comme toute modification. */
+  async function applyAi(text: string, accepted: number[]): Promise<AiProposal[] | string> {
+    const reply = await exchange({ op: 'apply_ai', text, accepted });
+    return reply.ok ? reply.ai ?? [] : `error.${reply.error?.code ?? 'generic'}`;
+  }
+
+  async function applyQuickFix(command: Command, action: string) {
+    if (await run(command)) say(t('notice.fixed', { action }));
+  }
   // Menu d'ajout : recherche, symboles récents, confirmation de ce qui vient d'être ajouté.
   let popQuery = $state('');
   let popAll = $state(false);
@@ -217,7 +267,7 @@
     document.documentElement.lang = code;
     if (!ready || !bridge || code === textsLang) return;
     textsLang = code;
-    untrack(() => bridge!.send({ op: 'texts', texts: dictionary() })).then((reply) => { view = keep(reply.view); }).catch(() => {});
+    untrack(() => bridge!.send({ op: 'texts', texts: dictionary() })).then((reply) => { if (reply.view) view = keep(reply.view); }).catch(() => {});
   });
 
   onMount(async () => {
@@ -225,7 +275,8 @@
     // D'abord reprendre le projet gardé (web), puis seulement le reste.
     await bridge.init(today());
     // Le cœur écrit le dossier imprimé avec nos traductions : il ne contient aucun texte lui-même.
-    view = keep((await bridge.send({ op: 'texts', texts: dictionary() })).view);
+    const initial = await bridge.send({ op: 'texts', texts: dictionary() });
+    if (initial.view) view = keep(initial.view);
     textsLang = locale.code;
     ready = true;
     if (textSize() !== 100) bridge.setZoom(textSize() / 100).catch(() => {});
@@ -303,7 +354,7 @@
     if (!ready || !bridge) return;
     const mine = ++sent;
     untrack(() => bridge!.send({ op: 'show', screen: s, ...(floor === null ? {} : { floor }) })).then((reply) => {
-      if (mine === sent) view = keep(reply.view);
+      if (mine === sent && reply.view) view = keep(reply.view);
     }).catch(() => {});
   });
 
@@ -332,23 +383,27 @@
 
   async function send(request: Parameters<CoreBridge['send']>[0]) {
     if (!bridge) return false;
+    return (await exchange(request)).ok;
+  }
+  /** Comme `send`, en rendant toute la réponse. */
+  async function exchange(request: Parameters<CoreBridge['send']>[0]): Promise<Reply> {
     notice = null;
     sent++;
-    const reply = await bridge.send(request);
-    view = keep(reply.view);
+    const reply = await bridge!.send(request);
+    if (reply.view) view = keep(reply.view);
     message = errorText(reply);
-    if (bridge.target === 'desktop' && reply.view.dirty) {
+    if (bridge!.target === 'desktop' && reply.view?.dirty) {
       clearTimeout(saveTimer);
       saveTimer = setTimeout(flush, SAVE_DELAY_MS);
     }
     // Pas de minuterie (processeur au repos) : le rappel se décide à chaque modification.
-    if (bridge.target === 'web') remind = !demo && reply.view.dirty && reply.view.document.circuits.length > 0 && Date.now() - lastDownload() > REMIND_AFTER_MS && Date.now() > remindQuietUntil;
-    return reply.ok;
+    if (bridge!.target === 'web' && reply.view) remind = !demo && reply.view.dirty && reply.view.document.circuits.length > 0 && Date.now() - lastDownload() > REMIND_AFTER_MS && Date.now() > remindQuietUntil;
+    return reply;
   }
   const run = (command: Command) => send({ op: 'apply', command });
 
   function show(project: OpenProject) {
-    view = keep(project.reply.view);
+    if (project.reply.view) view = keep(project.reply.view);
     fileName = project.name;
     message = errorText(project.reply);
   }
@@ -361,7 +416,7 @@
     saving = true;
     try {
       const project = await bridge.save();
-      view = keep(project.reply.view);
+      if (project.reply.view) view = keep(project.reply.view);
       fileName = project.name;
       saveFailed = false;
     } catch (e) {
@@ -605,7 +660,9 @@
   const selPoint = $derived(selected?.t === 'point' && doc ? findItem(selected.id) : null);
   const selBranch = $derived(selected?.t === 'branch' && doc ? findBranch(selected.id) : null);
   /** Le volet de réglages ne s'ouvre que pour un élément choisi : sinon, tout l'écran va au schéma. */
-  const panelOpen = $derived(!!selected && (instView !== 'list' || listMore) && (selected.t === 'meter' || (selected.t === 'surge' && !!doc?.surge) || !!selDiff || !!selBoard || !!selCircuit || !!selBranch || !!selPoint));
+  const fiche = $derived(!!selected && (instView !== 'list' || listMore) && (selected.t === 'meter' || selected.t === 'earth' || (selected.t === 'surge' && !!doc?.surge) || !!selDiff || !!selBoard || !!selCircuit || !!selBranch || !!selPoint));
+  /** Le panneau de droite : l'assistant IA quand il est ouvert, sinon la fiche de l'élément choisi. */
+  const panelOpen = $derived(aiOpen || fiche);
   const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   const popHits = $derived(popQuery.trim() && view ? view.catalog.map((k) => k.key).filter((key) => norm(t('kind.' + key)).includes(norm(popQuery.trim()))) : []);
   const popRecent = $derived(view ? recent.filter((key) => view!.catalog.some((k) => k.key === key)) : []);
@@ -639,6 +696,8 @@
     toCheck ? t(toFix ? 'status.toCheckShort' : toCheck > 1 ? 'status.toCheckN' : 'status.toCheck', { n: toCheck }) : '',
   ].filter(Boolean).join(' · ') || t('findings.none'));
   const focusIn = (node: HTMLElement) => { node.focus({ preventScroll: true }); };
+  const focusSelect = (node: HTMLInputElement, on: boolean) => { if (on) { node.focus({ preventScroll: true }); node.select(); } };
+  $effect(() => { const _ = selected; earthError = false; });
   const kindOf = (key: string): Kind | undefined => view?.catalog.find((k) => k.key === key);
   const letterOf = (id: number | null) => (view && id !== null ? view.labels.circuits[String(id)] ?? '' : '');
   const pointLabel = (id: number) => view?.labels.points[String(id)] ?? '';
@@ -1097,9 +1156,54 @@
     if (target) addTo(target, key); else message = where(key);
   }
 
+  // Fonction dérivée seulement de la clé glissée (et non des coordonnées x/y) pour éviter de réévaluer toutes les
+  // zones `hit` à chaque `pointermove`.
+  const dragKey = $derived(drag?.active ? drag.key : null);
+  const dragDroppable = $derived(dragKey ? (target: Target) => accepts(target, dragKey) : null);
+
+  let pointerRaf = 0;
+  let pendingPointer: { x: number; y: number } | null = null;
+  function queuePointer(e: PointerEvent) {
+    if (!vpRect || e.pointerType === 'touch') return;
+    pendingPointer = { x: e.clientX - vpRect.left, y: e.clientY - vpRect.top };
+    if (!pointerRaf) {
+      pointerRaf = requestAnimationFrame(() => {
+        pointerRaf = 0;
+        pointer = pendingPointer;
+      });
+    }
+  }
+  function clearPointer() {
+    if (pointerRaf) { cancelAnimationFrame(pointerRaf); pointerRaf = 0; }
+    pendingPointer = null;
+    pointer = null;
+  }
+
+  function insideViewport(x: number, y: number): boolean {
+    if (!vpRect) return false;
+    return x >= vpRect.left && x <= vpRect.left + roomW() && y >= vpRect.top && y <= vpRect.bottom;
+  }
+
+  /** Hit-test géométrique sur `scene.hits` (et `scene.plus` hors déplacement d'élément) sans `elementFromPoint`,
+   * afin d'éviter tout recalcul synchrone de style/mise en page pendant un glisser. */
   function targetAt(x: number, y: number): Target | null {
-    const el = document.elementFromPoint(x, y)?.closest('[data-t]') as HTMLElement | SVGElement | null;
-    return el && viewport?.contains(el) ? { t: el.dataset.t as Target['t'], id: Number(el.dataset.id) } : null;
+    if (!view || !cam || !vpRect || !insideViewport(x, y)) return null;
+    if (!move?.active) {
+      const lx = x - vpRect.left, ly = y - vpRect.top;
+      const plus = view.scene.plus;
+      for (let i = plus.length - 1; i >= 0; i--) {
+        const p = plus[i];
+        const dx = cam.x + p.x * cam.k - lx, dy = cam.y + p.y * cam.k - ly;
+        if (dx * dx + dy * dy <= 400) return p.target;
+      }
+    }
+    const s = scenePoint(x, y, vpRect, cam);
+    const hits = view.scene.hits;
+    for (let i = hits.length - 1; i >= 0; i--) {
+      const h = hits[i];
+      if (s.x >= h.x && s.x <= h.x + h.w && s.y >= h.y && s.y <= h.y + h.h) return h.target;
+    }
+    return null;
   }
 
   // --- vue : zoom et déplacement
@@ -1166,15 +1270,15 @@
     moveTo(boundedCamera({ ...c, x: c.x + dx, y: c.y + dy }));
   }
   // À l'arrivée sur le schéma (depuis le plan ou une autre étape), « Tout voir », puis l'élément choisi ramené à la vue.
-  $effect(() => { if (viewport && view && !cam) { fit(false); untrack(() => { if (selected) ensureVisible(selected); }); } });
+  $effect(() => { if (viewport && view && view.scene.width > 0 && !cam) { fit(false); untrack(() => { if (selected) ensureVisible(selected); }); } });
   // Le schéma change de taille (ajout, suppression) : « Tout voir » de nouveau, si la vue n'a pas été prise en main.
   let sceneSize = '';
   $effect(() => {
-    const size = view ? `${view.scene.width}x${view.scene.height}` : '';
+    const size = view && view.scene.width > 0 ? `${view.scene.width}x${view.scene.height}` : '';
     if (size === sceneSize) return;
     const first = !sceneSize;
     sceneSize = size;
-    if (!first) untrack(() => { if (autoFit && cam) fit(); });
+    if (!first && size) untrack(() => { if (autoFit && cam) fit(); });
   });
   // La zone du schéma change de taille (fenêtre, bibliothèque repliée ou dépliée) : on recadre, ou on garde le centre.
   $effect(() => {
@@ -1529,7 +1633,7 @@
     drag = null;
     if (!d.active) return; // simple clic : géré par `pick`
     swallowClick = true; setTimeout(() => (swallowClick = false), 0);
-    const inside = viewport?.contains(document.elementFromPoint(e.clientX, e.clientY));
+    const inside = insideViewport(e.clientX, e.clientY);
     const target = d.over ?? (inside ? resolve(null, d.key) : null);
     if (target) addTo(target, d.key, false, target === d.over ? d.at : undefined); else if (inside) message = where(d.key);
   }
@@ -1556,7 +1660,7 @@
       // Du plus passager au plus durable : menu, listes du bas, puis la sélection.
       if (ctx) ctx = null;
       else if (popover || drag || move) { popover = null; drag = null; move = null; stopEdgeScroll(); }
-      else if (findingsOpen || helpOpen) { findingsOpen = false; helpOpen = false; }
+      else if (findingsOpen || helpOpen || aiOpen) { findingsOpen = false; helpOpen = false; aiOpen = false; }
       else if (screen === 'project' && step === 'installation' && !touring && !typing(e)) { if (instView === 'list' && listMore) listMore = false; else selected = null; }
       return;
     }
@@ -1720,6 +1824,23 @@
     <p class="bad" role="alert">{t(tfError.field === 'power' ? 'transformer.badPower' : 'transformer.badVolts', { max: tfError.field === 'power' ? POWER_MAX : VOLTS_MAX })}</p>
   {/if}
 {/snippet}
+<!-- La résistance de terre : modifiée depuis la barrette de terre, ou depuis le compteur. -->
+{#snippet earthField(autoFocus = false)}
+  {#if doc}
+    <label class="f">{t('supply.earth')}
+      <input type="text" inputmode="decimal" maxlength="6" use:focusSelect={autoFocus} placeholder={t('supply.earthUnknown')}
+        value={earthTextValue(doc.supply.earth_ohm_x10)} aria-invalid={earthError}
+        oninput={() => { if (earthError) earthError = false; }}
+        onchange={(e) => setEarth(e.currentTarget.value, e.currentTarget)}
+        onkeydown={(e) => {
+          if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur(); }
+          else if (e.key === 'Escape') { e.preventDefault(); e.currentTarget.value = earthTextValue(doc?.supply.earth_ohm_x10 ?? null); earthError = false; e.currentTarget.blur(); if (autoFocus) selected = null; }
+        }} />
+    </label>
+    {#if earthError}<p class="bad" role="alert">{t('supply.earthBad')}</p>{/if}
+    <p class="muted">{t('supply.earthHelp')}</p>
+  {/if}
+{/snippet}
 <!-- La note libre d'un élément : une ligne, validée en quittant le champ ou à Entrée ; un seul `set_note` annulable. -->
 {#snippet noteField(p: Point)}
   <label class="f note">{t('note.label')}
@@ -1771,9 +1892,11 @@
 {:else if screen === 'home'}
   <Home {bridge} {view} {recents} {canNew} {message} {unclean} {recovery} start={homeStart} actions={homeActions} />
 {:else if step === 'project'}
-  <Project meta={doc.meta} address={view?.address ?? ""} {run} onnext={() => (step = 'installation')} target={bridge.target} {fileName} {message} {demo} onsavecopy={saveCopy} onsavetemplate={saveTemplate} />
+  <Project meta={doc.meta} address={view?.address ?? ""} {run} onnext={() => (step = 'installation')} target={bridge.target} {fileName} {message} {demo} onsavecopy={saveCopy} onsavetemplate={saveTemplate}
+    onlogo={async (data) => { await send({ op: 'logo', data }); }}
+    picture={async (key) => (await bridge!.send({ op: 'picture', key })).file ?? ''} />
 {:else if step === 'plan'}
-  <Plan {view} {run} {message} bind:floorId={planFloor} {selected} onselect={(target) => (selected = target)} onshow={showInSchema}
+  <Plan {view} {run} {message} onundo={() => send({ op: 'undo' })} bind:floorId={planFloor} {selected} onselect={(target) => (selected = target)} onshow={showInSchema}
     arrive={planPlace} onplaced={() => (planPlace = null)} onadded={(key) => { pushRecentKind(key); recent = recentKinds(); }}
     background={(floor, data) => send({ op: 'background', floor, data })}
     image={(floor, data, x, y) => send({ op: 'image', floor, data, x, y })}
@@ -1782,7 +1905,11 @@
   <Dossier {view} busy={pdfBusy} notice={pdfNotice} {message} onpdf={exportPdf} ontrikker={demo ? undefined : exportTrikker} report={trikkerReport}
     onclosereport={() => (trikkerReport = null)}
     onpaper={(a3) => { pdfNotice = ''; run({ type: 'set_paper', a3 }); }}
-    onunit={(on) => { pdfNotice = ''; run({ type: 'set_milliamps', on }); }} onfix={() => (step = 'installation')} />
+    onunit={(on) => { pdfNotice = ''; run({ type: 'set_milliamps', on }); }}
+    onboards={(on) => { pdfNotice = ''; run({ type: 'set_dossier_boards', on }); }}
+    onlabels={(on) => { pdfNotice = ''; run({ type: 'set_dossier_labels', on }); }}
+    picture={async (key) => (await bridge!.send({ op: 'picture', key })).file ?? ''}
+    onfix={() => (step = 'installation')} />
 {:else}
   <main class:withlib={instView === 'schema'}>
     {#if instView !== 'schema'}
@@ -1815,7 +1942,7 @@
       <div class="stage">
         {#if instView === 'board'}
           <div class="listwrap" style="right: {panelOpen ? PANEL_W : 0}px">
-            <BoardView {view} {selected} {boardName} onselect={(target) => { selected = target; popover = null; }} />
+            <BoardView {view} {selected} {boardName} onselect={(target) => { selected = target; popover = null; findingsOpen = false; helpOpen = false; }} />
           </div>
           {#if message}<p class="msg" role="alert">{message}</p>{/if}
           {#if notice}
@@ -1827,6 +1954,7 @@
         {:else if instView === 'list'}
           <div class="listwrap" style="right: {panelOpen ? PANEL_W : 0}px">
             <CircuitTable {view} {selected} breakers={BREAKERS} sections={SECTIONS} {section} {boardName} {holderLabel} {run}
+              onfix={applyQuickFix} openSource={(url) => bridge!.openSource(url)}
               onselect={(id) => { selected = { t: 'circuit', id }; }} onmore={(id) => { selected = { t: 'circuit', id }; listMore = true; }} onschema={() => showInstallation('schema')} />
           </div>
           {#if message}<p class="msg" role="alert">{message}</p>{/if}
@@ -1839,17 +1967,17 @@
         {:else}
         <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
         <section class="canvas" class:dragging={drag?.active || move?.active} oncontextmenu={openContext} bind:this={viewport} onpointerdown={viewportDown}
-          onpointermove={(e) => { if (vpRect && e.pointerType !== 'touch') pointer = { x: e.clientX - vpRect.left, y: e.clientY - vpRect.top }; }} onpointerleave={() => (pointer = null)}
+          onpointermove={queuePointer} onpointerleave={clearPointer}
           style="background-position: {cam?.x ?? 0}px {cam?.y ?? 0}px; background-size: {grid}px {grid}px"
           onclick={(e) => { ctx = null; if (swallowClick) return; findingsOpen = false; helpOpen = false; if (!(e.target as Element).closest('[data-t]')) { selected = null; popover = null; } }}>
           {#if cam}
             <div class="sheet" style="transform: translate({cam.x}px, {cam.y}px) scale({cam.k})">
-              <Unifilaire scene={view.scene} {selected} {flash} droppable={drag?.active ? (target) => accepts(target, drag!.key) : null} over={drag?.over ?? null} moved={move?.active ? move.what : null} {lit}
-                onselect={(target) => { if (swallowClick) return; selected = target; popover = null; }} onhover={hoverBranch} />
+              <Unifilaire scene={view.scene} {selected} {flash} droppable={dragDroppable} over={drag?.over ?? null} moved={move?.active ? move.what : null} {lit}
+                onselect={(target) => { if (swallowClick) return; selected = target; popover = null; findingsOpen = false; helpOpen = false; }} onhover={hoverBranch} />
             </div>
             <AddSlots scene={view.scene} {cam} {pointer} rail={railSlot} open={slotOpen} shown={slotShown} preview={slotPreview} label={slotLabel} short={slotShort} over={drag?.over ?? null} active={popover?.at === undefined ? popover?.target ?? null : null}
               moving={!!drag?.active || !!move?.active} hidePlus={!!move?.active} {lineMark} {insertLabel} {itemMark} {itemInsertLabel} {circuitMark} {circuitInsertLabel} {diffMark} oninsertdiff={insertDifferential} {holderBranch} {diffBranch} onhover={hoverBranch} room={(vpRect?.width ?? 0) - (panelOpen ? PANEL_W : 0)} onadd={openAdd} oninsertcircuit={insertCircuit} />
-            {#if !panActive && !drag?.active && !move?.active && (view.scene.width * cam.k > roomW() + 1 || view.scene.height * cam.k > viewport.clientHeight + 1)}
+            {#if viewport && !panActive && !drag?.active && !move?.active && (view.scene.width * cam.k > roomW() + 1 || view.scene.height * cam.k > viewport.clientHeight + 1)}
               <Minimap scene={view.scene} camera={cam} roomWidth={roomW()} roomHeight={viewport.clientHeight} label={t('minimap.label')}
                 onmove={(next) => { takeView(); cam = boundedCamera(next); }} />
             {/if}
@@ -1878,7 +2006,9 @@
         </section>
         {/if}
 
-        {#if panelOpen}
+        <!-- L'assistant IA prend la place de la fiche ; il reste monté pour garder la réponse collée quand on le ferme. -->
+        <AiPanel open={aiOpen} prepare={forAi} read={readAi} apply={applyAi} onclose={() => (aiOpen = false)} onselect={(target) => (selected = target)} />
+        {#if fiche && !aiOpen}
           <!-- La fiche : tout est visible, rangé en blocs titrés, sans repli (22 novembre 2026). Le corps défile ; les gestes
                sont une rangée fine sous le titre ; « Supprimer » reste au pied, toujours visible. -->
           <aside class="panel">
@@ -1966,10 +2096,10 @@
             {/if}
             <p class="muted">{t('supply.help')}</p>
             <h3>{t('supply.earthTitle')}</h3>
-            <label class="f">{t('supply.earth')}
-              <input type="text" inputmode="decimal" maxlength="6" placeholder={t('supply.earthUnknown')} value={sp.earth_ohm_x10 === null ? '' : String(sp.earth_ohm_x10 / 10).replace('.', ',')} onchange={(e) => setSupply({ earth_ohm_x10: ohmsX10(e.currentTarget.value) })} />
-            </label>
-            <p class="muted">{t('supply.earthHelp')}</p>
+            {@render earthField(false)}
+          {:else if selected?.t === 'earth'}
+            <h2>{t('target.earth')}</h2>
+            {@render earthField(true)}
           {:else if selected?.t === 'surge' && doc.surge}
             <h2>{t('target.surge')}</h2>
             <p class="muted">{t('surge.where')}</p>
@@ -2019,6 +2149,18 @@
             {:else}
               <p class="muted">{t('move.leadsHelp')}</p>
             {/if}
+            <h3>{t('preset.title')}</h3>
+            <div class="acts">
+              {#each [['sockets20a', 'preset.sockets20a'], ['lighting16a', 'preset.lighting16a'], ['dedicated20a', 'preset.dedicated20a'], ['dedicated32a', 'preset.dedicated32a']] as [preset, labelKey]}
+                <button onclick={async () => {
+                  const before = new Set(doc.circuits.map((c) => c.id));
+                  if (await run({ type: 'add_preset_circuit', differential: d.id, preset: preset as 'sockets20a' | 'lighting16a' | 'dedicated20a' | 'dedicated32a', name: t(labelKey) })) {
+                    const added = view!.document.circuits.find((c) => !before.has(c.id));
+                    if (added) { selected = { t: 'circuit', id: added.id }; flashOn(selected); }
+                  }
+                }}>{t(labelKey)}</button>
+              {/each}
+            </div>
           {:else if selBoard}
             {@const b = selBoard}
             <h2>{t('target.board')}</h2>
@@ -2052,6 +2194,7 @@
             <label class="f">{t('circuit.name')}
               <input value={c.name} onchange={(e) => run({ type: 'rename_circuit', circuit: c.id, name: e.currentTarget.value })} />
             </label>
+            <label class="chk"><input type="checkbox" checked={!!c.old_part} onchange={(e) => run({ type: 'set_old_part', circuit: c.id, on: e.currentTarget.checked })} /> {t('circuit.oldPart')}</label>
             <!-- Dans l'ordre du schéma : la protection (du différentiel au disjoncteur), puis le câble, puis le sous-tableau. -->
             <h3>{t('circuit.protection')}</h3>
             <!-- Une liste déroulante sur toute la largeur, le libellé au-dessus : avec plusieurs différentiels (300, 30,
@@ -2302,24 +2445,47 @@
 
       <!-- Barre d'état : la vérification à gauche, la vue à droite (docs/04-ux.md, « Structure de l'interface »). -->
       <footer class="status">
+        <div class="left">
         <div class="pin">
-          <button class="checks {worst}" aria-expanded={findingsOpen} title={t('status.findings')} onclick={() => { findingsOpen = !findingsOpen; helpOpen = false; }}>
+          <button class="checks {worst}" aria-expanded={findingsOpen} title={t('status.findings')} onclick={() => { findingsOpen = !findingsOpen; sourceFailed = null; helpOpen = false; }}>
             <i></i>{findingsText}
             <svg class="chev" class:open={findingsOpen} viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6" /></svg>
           </button>
           {#if findingsOpen}
             <div class="drawer" role="region" aria-label={t('findings.title')}>
               <h2>{t('findings.title')}</h2>
+              {#if sourceFailed}<p class="failed" role="alert">{t('rgie.openFailed')} <span class="url">{sourceFailed}</span></p>{/if}
               {#each view.findings as f}
-                <button class="finding" class:warn={f.severity === 'warning'} onclick={() => { findingsOpen = false; if (f.code.startsWith('missing_')) step = 'project'; else if (f.code === 'points_to_place') openStep('plan'); selected = f.circuit !== null ? { t: 'circuit', id: f.circuit } : f.differential !== null ? { t: 'differential', id: f.differential } : null; }}>
-                  <span>{t('finding.' + f.code, { letter: letterOf(f.circuit), value: f.value, limit: f.limit })}</span>
-                  <small>{f.reference ? t('findings.reference', { ref: reference(f.reference) }) : t('findings.consistency')}</small>
-                </button>
+                {@const fix = quickFix(f, doc)}
+                {@const art = articleOf(f, view.reference)}
+                {@const val = f.code.startsWith('earth_above_') ? (f.value / 10).toString().replace('.', ',') : f.value}
+                <div class="finding" class:warn={f.severity === 'warning'}>
+                  <button class="finding-go" onclick={() => { findingsOpen = false; if (f.code.startsWith('missing_')) step = 'project'; else if (f.code === 'points_to_place') openStep('plan'); else if (f.code.startsWith('earth_above_') && instView === 'list') listMore = true; selected = f.circuit !== null ? { t: 'circuit', id: f.circuit } : f.differential !== null ? { t: 'differential', id: f.differential } : f.code.startsWith('earth_above_') ? { t: 'earth', id: 0 } : null; }}>
+                    <span class="finding-msg">{t('finding.' + f.code, { letter: letterOf(f.circuit), value: val, limit: f.limit })}</span>
+                    <span class="finding-sol">{t(solutionKey(f), { value: val, limit: f.limit })}</span>
+                  </button>
+                  <div class="finding-foot">
+                    {#if art}
+                      <a class="finding-ref" href={art.url} target="_blank" rel="noopener noreferrer" onclick={(e) => followSource(e, art.url)}
+                        aria-label={t('rgie.readArticleLabel', { ref: reference(f.reference), page: art.page })}>{t('findings.reference', { ref: reference(f.reference) })} · {t('rgie.readArticle', { page: art.page })} ↗</a>
+                    {:else}
+                      <small>{f.reference ? t('findings.reference', { ref: reference(f.reference) }) : t('findings.consistency')}</small>
+                    {/if}
+                    {#if fix}
+                      {@const label = t(fix.labelKey, fix.params)}
+                      <button class="finding-act" onclick={() => applyQuickFix(fix.command, label)}>{label}</button>
+                    {/if}
+                  </div>
+                </div>
               {:else}
                 <p class="ok">{t('findings.none')}</p>
               {/each}
             </div>
           {/if}
+        </div>
+        <button class="checks ai" data-ai-toggle aria-expanded={aiOpen} title={t('ai.openTitle')} onclick={() => { aiOpen = !aiOpen; findingsOpen = false; helpOpen = false; }}>
+          <svg class="spark" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z" /></svg>{t('ai.open')}
+        </button>
         </div>
         {#if instView === 'schema'}
         <div class="tools">
@@ -2466,6 +2632,9 @@
   /* Barre d'état. */
   .status { display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 48px; padding: 0 12px; border-top: 1px solid var(--line); background: var(--panel); }
   .pin { position: relative; }
+  .status .left { display: flex; align-items: center; gap: 4px; }
+  .checks.ai .spark { width: 16px; height: 16px; fill: var(--accent); }
+  .checks.ai[aria-expanded='true'] { background: var(--hover); }
   .checks { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 10px; border-color: transparent; background: transparent; font-size: 14px; font-weight: 500; color: var(--text); }
   .checks i { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
   .checks.warn i { background: #d97706; }
@@ -2474,7 +2643,7 @@
   .checks.bad i { background: var(--err); }
   .checks .chev { width: 14px; height: 14px; fill: none; stroke: var(--muted); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transition: transform .12s ease; }
   .checks .chev.open { transform: rotate(180deg); }
-  .drawer { position: absolute; left: -4px; bottom: calc(100% + 10px); z-index: 15; width: 420px; max-height: min(60vh, 480px); overflow: auto; padding: 12px 20px 8px; border: 0; border-radius: var(--radius-lg); background: rgba(255, 255, 255, .86); backdrop-filter: blur(24px) saturate(1.7); -webkit-backdrop-filter: blur(24px) saturate(1.7); box-shadow: var(--glass-shadow); }
+  .drawer { position: absolute; left: -4px; bottom: calc(100% + 10px); z-index: 15; width: min(480px, calc(100vw - 32px)); max-height: min(65vh, 520px); overflow: auto; padding: 12px 20px 8px; border: 0; border-radius: var(--radius-lg); background: rgba(255, 255, 255, .94); backdrop-filter: blur(24px) saturate(1.7); -webkit-backdrop-filter: blur(24px) saturate(1.7); box-shadow: var(--glass-shadow); }
   .drawer h2 { margin-bottom: 4px; font-size: 13px; font-weight: 600; letter-spacing: 0; color: var(--text-2); }
   .tools { display: flex; align-items: center; gap: 8px; }
   .zoom { display: flex; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--panel); overflow: hidden; }
@@ -2529,7 +2698,7 @@
   .chk { display: flex; align-items: center; gap: 8px; min-height: 36px; }
   .unit { display: flex; align-items: center; gap: 6px; min-width: 0; }
   .unit input { width: 100%; min-width: 0; text-align: right; font-variant-numeric: tabular-nums; }
-  .unit input[aria-invalid="true"] { border-color: var(--err); }
+  label.f :global(input[aria-invalid="true"]), .unit input[aria-invalid="true"] { border-color: var(--err); }
   .bad { margin: 4px 0 8px; padding: 8px 10px; border-radius: var(--radius); background: var(--err-bg); color: var(--err); font-size: 14px; }
   .opts { margin: 12px 0; padding: 0; border: 0; }
   .opts legend { padding: 0; margin-bottom: 2px; font-size: 13px; font-weight: 500; color: var(--muted); }
@@ -2568,11 +2737,21 @@
   /* Ce qu'on déplace, sous le pointeur : son repère. */
   .tag { position: fixed; z-index: 30; margin: 14px 0 0 14px; padding: 4px 10px; border: 1.5px solid var(--accent); border-radius: var(--radius); background: #fff; font-size: 13px; font-weight: 600; white-space: nowrap; pointer-events: none; }
   /* Vérification : une liste, un point de couleur par ligne, pas de bloc coloré. */
-  .finding { position: relative; display: block; width: calc(100% + 40px); height: auto; margin: 0 -20px; padding: 10px 20px 10px 40px; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: transparent; font-weight: 400; text-align: left; color: var(--text); }
-  .finding::before { content: ""; position: absolute; left: 20px; top: 17px; width: 8px; height: 8px; border-radius: 50%; background: var(--err); }
+  .finding { position: relative; margin: 0 -20px; padding: 0; border-bottom: 1px solid var(--line); }
+  .finding::before { content: ""; position: absolute; left: 20px; top: 17px; width: 8px; height: 8px; border-radius: 50%; background: var(--err); pointer-events: none; }
   .finding.warn::before { background: #d97706; }
-  .finding:hover { background: var(--hover); }
-  .finding small { display: block; margin-top: 2px; font-size: 13px; color: var(--muted); }
+  .finding-go { display: block; width: 100%; height: auto; min-height: 0; padding: 10px 20px 6px 40px; border: 0; border-radius: 0; background: transparent; font-weight: 400; text-align: left; color: var(--text); }
+  .finding-go:hover { background: var(--hover); }
+  .finding-msg { display: block; font-size: 14px; line-height: 1.4; }
+  .finding-sol { display: block; margin-top: 3px; font-size: 13px; line-height: 1.4; color: var(--text-2); }
+  .finding-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding: 2px 20px 10px 40px; }
+  .finding-foot small { font-size: 12px; color: var(--muted); }
+  .finding-ref { font-size: 12px; color: var(--accent); text-decoration: none; }
+  .finding-ref:hover { text-decoration: underline; }
+  .finding-act { min-height: 30px; padding: 0 10px; font-size: 12px; font-weight: 600; color: var(--text); background: var(--panel); border-color: var(--line-strong); white-space: nowrap; }
+  .finding-act:hover { background: var(--hover); }
+  .drawer .failed { margin: 4px 0 8px; font-size: 13px; color: var(--warn); }
+  .drawer .url { user-select: all; word-break: break-all; }
   .ok { position: relative; margin: 0; padding: 8px 0 8px 20px; color: var(--text-2); }
   .ok::before { content: ""; position: absolute; left: 0; top: 15px; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
   /* Projet vide : une carte en bas du schéma, qui dit quoi faire et offre le bouton pour le faire (docs/04-ux.md). */

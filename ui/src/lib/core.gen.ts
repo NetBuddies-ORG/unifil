@@ -2,6 +2,70 @@
 
 
 /**
+ * A problem of the verification that a change brings (`added`) or solves.
+ */
+export type AiEffect = { added: boolean, severity: Severity, 
+/**
+ * The rule's article has been read in the official text (`Finding::verified`).
+ */
+verified: boolean, 
+/**
+ * The finding in words, from the interface's translations.
+ */
+sentence: string, 
+/**
+ * Its article ("5.2.1.2"); empty for a rule of consistency.
+ */
+reference: string, };
+
+
+/**
+ * One change of the answer, as the review list shows it.
+ */
+export type AiProposal = { 
+/**
+ * Its place in the answer, from 0: what `ApplyAi::accepted` lists.
+ */
+index: number, 
+/**
+ * The AI's explanation, plain text, one line: shown as text, never as HTML.
+ */
+why: string, 
+/**
+ * The command's type as written ("set_breaker"); empty when there is none.
+ */
+kind: string, 
+/**
+ * The change in words, from the interface's translations ("Circuit C : disjoncteur 16 A → 20 A").
+ */
+summary: string, status: AiStatus, 
+/**
+ * Only with `Status::Refused`.
+ */
+error: CoreError | null, 
+/**
+ * The element it acts on, or the one it creates, to select it on the diagram; `None` when it is gone.
+ */
+target: Target | null, 
+/**
+ * The circuit it touches ("Circuit B « Four »"), or the differential or board when it touches no circuit, to
+ * group the changes on screen; empty when it touches nothing known.
+ */
+group: string, 
+/**
+ * What it does to the verification, once the changes before it are made: problems it brings and problems it
+ * solves. Empty when it is not applied or changes nothing there.
+ */
+effects: Array<AiEffect>, };
+
+
+/**
+ * What became of one change of the answer.
+ */
+export type AiStatus = "ready" | "applied" | "skipped" | "gone" | "changed" | "not_allowed" | "unreadable" | "missing_ref" | "refused" | "no_effect";
+
+
+/**
  * A picture put under a level to trace over (format 13, `docs/adr/0018-fond-de-plan.md`). The picture itself is
  * kept beside the document (`picture::Pictures`), by `picture`, its key. Only shown on the screen, never printed.
  */
@@ -190,6 +254,11 @@ conduit?: string,
  */
 length_m: number | null, 
 /**
+ * Part whose construction started before 1/10/1981: carries the mention "partie ancienne" on the diagram
+ * (3.1.2.1 a, format 22). Written only when set.
+ */
+old_part?: boolean, 
+/**
  * The lines leaving its wire, in order (format 16; before, each point was a branch of its own).
  */
 branches: Array<Branch>, };
@@ -214,7 +283,13 @@ board: number, at: number,
 end: boolean, };
 
 
-export type Command = { "type": "set_network", network: Network, } | { "type": "add_differential", parent: number | null, board?: number | null, } | { "type": "insert_differential", parent: number | null, board?: number | null, at: number, } | { "type": "move_differential", differential: number, parent: number | null, at: number, } | { "type": "set_differential", differential: number, sensitivity_ma: number, kind: DifferentialType, rating_a: number, } | { "type": "rename_differential", differential: number, name: string, } | { "type": "remove_differential", differential: number, } | { "type": "add_circuit", differential: number, } | { "type": "insert_circuit", differential: number, at: number, } | { "type": "duplicate_circuit", circuit: number, } | { "type": "move_circuit", circuit: number, holder: number, at: number, } | { "type": "rename_circuit", circuit: number, name: string, } | { "type": "set_breaker", circuit: number, amps: number, } | { "type": "set_section", circuit: number, section_x10: number, } | { "type": "set_three_phase", circuit: number, on: boolean, } | { "type": "set_cable", circuit: number, cable: string, } | { "type": "set_laying", circuit: number, laying: string, } | { "type": "set_in_conduit", circuit: number, on: boolean, } | { "type": "set_curve", circuit: number, curve: Curve, } | { "type": "set_breaking_capacity", circuit: number, breaking_ka_x10: number, } | { "type": "set_rcbo", circuit: number, rcd: Rcd | null, } | { "type": "set_conductors", circuit: number, conductors: number | null, } | { "type": "set_protective_conductor", circuit: number, on: boolean, } | { "type": "set_fire_class", circuit: number, fire_class: string | null, } | { "type": "set_conduit", circuit: number, conduit: string | null, } | { "type": "set_length", circuit: number, length_m: number | null, } | { "type": "set_segment", branch: number, segment: Segment | null, } | { "type": "remove_circuit", circuit: number, } | { "type": "add_branch", circuit: number, kind: string, } | { "type": "insert_branch", circuit: number, kind: string, at: number, } | { "type": "move_branch", branch: number, circuit: number, at: number, } | { "type": "duplicate_branch", branch: number, } | { "type": "remove_branch", branch: number, } | { "type": "add_item", branch: number, kind: string, } | { "type": "insert_item", branch: number, kind: string, at: number, } | { "type": "move_item", point: number, branch: number, at: number, } | { "type": "detach_item", point: number, circuit: number, at: number, } | { "type": "move_group", point: number, branch: number, at: number, } | { "type": "detach_group", point: number, circuit: number, at: number, } | { "type": "remove_item", point: number, } | { "type": "set_quantity", point: number, quantity: number, } | { "type": "set_side_by_side", point: number, on: boolean, } | { "type": "set_per_box", point: number, per_box: number, } | { "type": "set_socket_option", point: number, option: string, on: boolean, } | { "type": "set_switch_kind", point: number, kind: string, } | { "type": "set_buttons", branch: number, buttons: number, } | { "type": "set_intermediates", point: number, intermediates: number, } | { "type": "set_split", point: number, split: number, } | { "type": "set_transformer", point: number, volts_in: number, volts_out: number, power_w: number, } | { "type": "set_note", point: number, note: string, } | { "type": "set_device", branch: number, device: string | null, } | { "type": "set_surge", on: boolean, } | { "type": "set_supply", supply: Supply, } | { "type": "add_board", circuit: number, name: string, } | { "type": "rename_board", board: number, name: string, } | { "type": "remove_board", board: number, } | { "type": "set_meta", field: string, value: string, } | { "type": "clear_client_address" } | { "type": "set_paper", a3: boolean, } | { "type": "set_milliamps", on: boolean, } | { "type": "add_wall", floor: number, x1: number, y1: number, x2: number, y2: number, kind: WallKind, } | { "type": "set_wall_kind", wall: number, kind: WallKind, } | { "type": "set_wall_length", wall: number, length_cm: number, } | { "type": "move_corner", floor: number, x: number, y: number, to_x: number, to_y: number, } | { "type": "remove_wall", wall: number, } | { "type": "add_room", floor: number, name: string, x: number, y: number, } | { "type": "rename_room", room: number, name: string, } | { "type": "move_room", room: number, x: number, y: number, } | { "type": "remove_room", room: number, } | { "type": "place", floor: number, what: Placed, x: number, y: number, angle: number, } | { "type": "add_point_on_plan", circuit: number, kind: string, floor: number, x: number, y: number, angle: number, } | { "type": "move_placement", placement: number, x: number, y: number, angle: number, } | { "type": "remove_placement", placement: number, } | { "type": "add_opening", wall: number, kind: OpeningKind, at: number, } | { "type": "move_opening", opening: number, wall: number, at: number, } | { "type": "set_opening_width", opening: number, width_cm: number, } | { "type": "flip_opening", opening: number, side: boolean, } | { "type": "remove_opening", opening: number, } | { "type": "add_stair", floor: number, x: number, y: number, } | { "type": "move_stair", stair: number, x: number, y: number, } | { "type": "set_stair", stair: number, width_cm: number, length_cm: number, angle: number, length2_cm: number, mirror: boolean, } | { "type": "set_stair_shape", stair: number, shape: StairShape, } | { "type": "remove_stair", stair: number, } | { "type": "add_furniture", floor: number, kind: string, x: number, y: number, } | { "type": "move_furniture", furniture: number, x: number, y: number, angle: number, } | { "type": "set_furniture_size", furniture: number, width_cm: number, depth_cm: number, } | { "type": "remove_furniture", furniture: number, } | { "type": "move_image", image: number, x: number, y: number, angle: number, } | { "type": "set_image", image: number, width_cm: number, mirror: boolean, } | { "type": "remove_image", image: number, } | { "type": "add_zone", floor: number, x: number, y: number, } | { "type": "move_zone", zone: number, x: number, y: number, angle: number, } | { "type": "set_zone", zone: number, width_cm: number, depth_cm: number, color: string, } | { "type": "remove_zone", zone: number, } | { "type": "place_background", floor: number, x: number, y: number, scale: number, angle: number, } | { "type": "scale_background", floor: number, x1: number, y1: number, x2: number, y2: number, length_cm: number, } | { "type": "remove_background", floor: number, } | { "type": "add_floor", name: string, after?: number | null, walls_from?: number | null, } | { "type": "rename_floor", floor: number, name: string, } | { "type": "move_floor", floor: number, up: boolean, } | { "type": "remove_floor", floor: number, };
+/**
+ * Ready-made circuit templates for fast entry on site.
+ */
+export type CircuitPreset = "sockets20a" | "lighting16a" | "dedicated20a" | "dedicated32a";
+
+
+export type Command = { "type": "set_network", network: Network, } | { "type": "add_differential", parent: number | null, board?: number | null, } | { "type": "insert_differential", parent: number | null, board?: number | null, at: number, } | { "type": "move_differential", differential: number, parent: number | null, at: number, } | { "type": "set_differential", differential: number, sensitivity_ma: number, kind: DifferentialType, rating_a: number, } | { "type": "rename_differential", differential: number, name: string, } | { "type": "remove_differential", differential: number, } | { "type": "add_circuit", differential: number, } | { "type": "add_preset_circuit", differential: number, preset: CircuitPreset, name: string, } | { "type": "set_old_part", circuit: number, on: boolean, } | { "type": "insert_circuit", differential: number, at: number, } | { "type": "duplicate_circuit", circuit: number, } | { "type": "move_circuit", circuit: number, holder: number, at: number, } | { "type": "rename_circuit", circuit: number, name: string, } | { "type": "set_breaker", circuit: number, amps: number, } | { "type": "set_section", circuit: number, section_x10: number, } | { "type": "set_three_phase", circuit: number, on: boolean, } | { "type": "set_cable", circuit: number, cable: string, } | { "type": "set_laying", circuit: number, laying: string, } | { "type": "set_in_conduit", circuit: number, on: boolean, } | { "type": "set_curve", circuit: number, curve: Curve, } | { "type": "set_breaking_capacity", circuit: number, breaking_ka_x10: number, } | { "type": "set_rcbo", circuit: number, rcd: Rcd | null, } | { "type": "set_conductors", circuit: number, conductors: number | null, } | { "type": "set_protective_conductor", circuit: number, on: boolean, } | { "type": "set_fire_class", circuit: number, fire_class: string | null, } | { "type": "set_conduit", circuit: number, conduit: string | null, } | { "type": "set_length", circuit: number, length_m: number | null, } | { "type": "set_segment", branch: number, segment: Segment | null, } | { "type": "remove_circuit", circuit: number, } | { "type": "add_branch", circuit: number, kind: string, } | { "type": "insert_branch", circuit: number, kind: string, at: number, } | { "type": "move_branch", branch: number, circuit: number, at: number, } | { "type": "duplicate_branch", branch: number, } | { "type": "remove_branch", branch: number, } | { "type": "add_item", branch: number, kind: string, } | { "type": "insert_item", branch: number, kind: string, at: number, } | { "type": "move_item", point: number, branch: number, at: number, } | { "type": "detach_item", point: number, circuit: number, at: number, } | { "type": "move_group", point: number, branch: number, at: number, } | { "type": "detach_group", point: number, circuit: number, at: number, } | { "type": "remove_item", point: number, } | { "type": "set_quantity", point: number, quantity: number, } | { "type": "set_side_by_side", point: number, on: boolean, } | { "type": "set_per_box", point: number, per_box: number, } | { "type": "set_socket_option", point: number, option: string, on: boolean, } | { "type": "set_switch_kind", point: number, kind: string, } | { "type": "set_buttons", branch: number, buttons: number, } | { "type": "set_intermediates", point: number, intermediates: number, } | { "type": "set_split", point: number, split: number, } | { "type": "set_transformer", point: number, volts_in: number, volts_out: number, power_w: number, } | { "type": "set_note", point: number, note: string, } | { "type": "set_device", branch: number, device: string | null, } | { "type": "set_surge", on: boolean, } | { "type": "set_supply", supply: Supply, } | { "type": "add_board", circuit: number, name: string, } | { "type": "rename_board", board: number, name: string, } | { "type": "remove_board", board: number, } | { "type": "set_meta", field: string, value: string, } | { "type": "clear_client_address" } | { "type": "set_paper", a3: boolean, } | { "type": "set_milliamps", on: boolean, } | { "type": "set_logo", logo?: Logo | null, } | { "type": "set_dossier_boards", on: boolean, } | { "type": "set_dossier_labels", on: boolean, } | { "type": "set_symbol_size", size: SymbolSize, } | { "type": "add_wall", floor: number, x1: number, y1: number, x2: number, y2: number, kind: WallKind, } | { "type": "set_wall_kind", wall: number, kind: WallKind, } | { "type": "set_wall_length", wall: number, length_cm: number, } | { "type": "move_corner", floor: number, x: number, y: number, to_x: number, to_y: number, } | { "type": "remove_wall", wall: number, } | { "type": "add_room", floor: number, name: string, x: number, y: number, } | { "type": "rename_room", room: number, name: string, } | { "type": "move_room", room: number, x: number, y: number, } | { "type": "remove_room", room: number, } | { "type": "place", floor: number, what: Placed, x: number, y: number, angle: number, } | { "type": "add_point_on_plan", circuit: number, kind: string, floor: number, x: number, y: number, angle: number, } | { "type": "move_placement", placement: number, x: number, y: number, angle: number, } | { "type": "remove_placement", placement: number, } | { "type": "add_opening", wall: number, kind: OpeningKind, at: number, } | { "type": "move_opening", opening: number, wall: number, at: number, } | { "type": "set_opening_width", opening: number, width_cm: number, } | { "type": "flip_opening", opening: number, side: boolean, } | { "type": "remove_opening", opening: number, } | { "type": "add_stair", floor: number, x: number, y: number, } | { "type": "move_stair", stair: number, x: number, y: number, } | { "type": "set_stair", stair: number, width_cm: number, length_cm: number, angle: number, length2_cm: number, mirror: boolean, } | { "type": "set_stair_shape", stair: number, shape: StairShape, } | { "type": "remove_stair", stair: number, } | { "type": "add_furniture", floor: number, kind: string, x: number, y: number, } | { "type": "move_furniture", furniture: number, x: number, y: number, angle: number, } | { "type": "set_furniture_size", furniture: number, width_cm: number, depth_cm: number, } | { "type": "remove_furniture", furniture: number, } | { "type": "move_image", image: number, x: number, y: number, angle: number, } | { "type": "set_image", image: number, width_cm: number, mirror: boolean, } | { "type": "remove_image", image: number, } | { "type": "add_zone", floor: number, x: number, y: number, } | { "type": "move_zone", zone: number, x: number, y: number, angle: number, } | { "type": "set_zone", zone: number, width_cm: number, depth_cm: number, color: string, } | { "type": "remove_zone", zone: number, } | { "type": "place_background", floor: number, x: number, y: number, scale: number, angle: number, } | { "type": "scale_background", floor: number, x1: number, y1: number, x2: number, y2: number, length_cm: number, } | { "type": "remove_background", floor: number, } | { "type": "add_floor", name: string, after?: number | null, walls_from?: number | null, } | { "type": "rename_floor", floor: number, name: string, } | { "type": "move_floor", floor: number, up: boolean, } | { "type": "remove_floor", floor: number, };
 
 
 /**
@@ -249,7 +324,7 @@ export type Contact = { x: number, y: number, };
 /**
  * Errors carry a stable code; the UI turns it into a translated sentence.
  */
-export type CoreError = { "code": "unknown_differential" } | { "code": "unknown_circuit" } | { "code": "unknown_board" } | { "code": "board_in_use" } | { "code": "too_many_boards" } | { "code": "unknown_point" } | { "code": "unknown_kind" } | { "code": "differential_too_deep" } | { "code": "differential_in_use" } | { "code": "invalid_value" } | { "code": "picture_not_supported" } | { "code": "picture_too_large" } | { "code": "bad_request" } | { "code": "not_a_project" } | { "code": "file_too_new" } | { "code": "file_damaged" } | { "code": "not_a_trikker_file" } | { "code": "file_too_large" } | { "code": "empty_template" } | { "code": "template_too_large" } | { "code": "unknown_plan_item" } | { "code": "already_placed" } | { "code": "unknown_branch" } | { "code": "branch_full" } | { "code": "circuit_full" } | { "code": "plan_full" } | { "code": "too_many_floors" } | { "code": "last_floor" };
+export type CoreError = { "code": "unknown_differential" } | { "code": "unknown_circuit" } | { "code": "unknown_board" } | { "code": "board_in_use" } | { "code": "too_many_boards" } | { "code": "unknown_point" } | { "code": "unknown_kind" } | { "code": "differential_too_deep" } | { "code": "differential_in_use" } | { "code": "invalid_value" } | { "code": "picture_not_supported" } | { "code": "picture_too_large" } | { "code": "bad_request" } | { "code": "not_a_project" } | { "code": "file_too_new" } | { "code": "file_damaged" } | { "code": "not_a_trikker_file" } | { "code": "file_too_large" } | { "code": "empty_template" } | { "code": "template_too_large" } | { "code": "unknown_plan_item" } | { "code": "already_placed" } | { "code": "unknown_branch" } | { "code": "branch_full" } | { "code": "circuit_full" } | { "code": "plan_full" } | { "code": "too_many_floors" } | { "code": "last_floor" } | { "code": "ai_answer_unreadable" } | { "code": "ai_answer_too_new" };
 
 
 /**
@@ -556,6 +631,12 @@ class: 'wire' | 'bus' | 'ghost' | 'frame', };
 
 
 /**
+ * Company logo printed in the title block (format 22): JPEG kept beside the document (`Engine.pictures`).
+ */
+export type Logo = { picture: string, width_px: number, height_px: number, };
+
+
+/**
  * White patch hiding the wire behind a symbol drawn on top of it.
  */
 export type Mask = { x: number, y: number, w: number, h: number, };
@@ -598,7 +679,24 @@ a3: boolean,
  * Sensitivities written in milliamperes ("Δ300mA") instead of amperes ("Δ0,3A"), on the diagram and the
  * sheets (format 21). Written only when set.
  */
-milliamps?: boolean, };
+milliamps?: boolean, 
+/**
+ * Company logo printed in the title block (format 22). JPEG kept beside the document.
+ */
+logo?: Logo | null, 
+/**
+ * Include DIN board front sheets in the printed dossier (format 22).
+ */
+dossier_boards?: boolean, 
+/**
+ * Include 1:1 DIN rail label strips in the printed dossier (format 22).
+ */
+dossier_labels?: boolean, 
+/**
+ * Size of the symbols on the position plan, on the screen and on paper (format 23). Written only when not
+ * the usual one.
+ */
+symbol_size?: SymbolSize, };
 
 
 /**
@@ -870,7 +968,12 @@ pdf_page_offset: number, rules: Array<Rule>,
 changes: Array<Change>, };
 
 
-export type Reply = { ok: boolean, error: CoreError | null, view: View, 
+export type Reply = { ok: boolean, error: CoreError | null, 
+/**
+ * Omitted on requests that only answer a file, picture or template list (`Save`, `Thumbnail`, `Picture`,
+ * `Pdf`, `ForAi`, `Trikker`, `Templates`, `SaveTemplate`, `RenameTemplate`).
+ */
+view?: View, 
 /**
  * The `.unifil` content in the reply to `Save`, the PDF to `Pdf`, the picture to `Thumbnail`.
  */
@@ -882,14 +985,18 @@ templates?: Array<Info>,
 /**
  * Only in the reply to `Trikker` and `OpenTrikker`: what the file says differently from the project.
  */
-report?: Array<Note>, };
+report?: Array<Note>, 
+/**
+ * Only in the reply to `ReadAi` and `ApplyAi`: each change of the answer and what became of it.
+ */
+ai?: Array<AiProposal>, };
 
 
 export type Request = { "op": "get" } | { "op": "apply", command: Command, } | { "op": "undo" } | { "op": "redo" } | { "op": "load", 
 /**
  * Kept as written, of any readable format: brought to the current one like a file (`file::from_value`).
  */
-document: unknown, pictures: { [key in string]: string }, } | { "op": "background", floor: number, data: string, } | { "op": "image", floor: number, data: string, x: number, y: number, } | { "op": "picture", key: string, } | { "op": "new", date: string, template?: string | null, template_file?: string | null, profile?: Profile | null, } | { "op": "duplicate", file: string, mode: 'version' | 'client', date: string, } | { "op": "thumbnail" } | { "op": "open", file: string, } | { "op": "import", file: string, } | { "op": "open_trikker", file: string, date: string, } | { "op": "save" } | { "op": "saved" } | { "op": "texts", texts: { [key in string]: string }, } | { "op": "show", screen: Screen, floor?: number, } | { "op": "pdf" } | { "op": "trikker", date: string, lang: string, } | { "op": "templates", personal: Array<Stored>, } | { "op": "save_template", name: string, } | { "op": "rename_template", file: string, name: string, };
+document: unknown, pictures: { [key in string]: string }, } | { "op": "background", floor: number, data: string, } | { "op": "image", floor: number, data: string, x: number, y: number, } | { "op": "logo", data?: string | null, } | { "op": "picture", key: string, } | { "op": "new", date: string, template?: string | null, template_file?: string | null, profile?: Profile | null, } | { "op": "duplicate", file: string, mode: 'version' | 'client', date: string, } | { "op": "thumbnail" } | { "op": "open", file: string, } | { "op": "import", file: string, } | { "op": "open_trikker", file: string, date: string, } | { "op": "save" } | { "op": "saved" } | { "op": "texts", texts: { [key in string]: string }, } | { "op": "show", screen: Screen, floor?: number, } | { "op": "pdf" } | { "op": "for_ai", goal: string, question: string, } | { "op": "read_ai", text: string, } | { "op": "apply_ai", text: string, accepted: Array<number>, } | { "op": "trikker", date: string, lang: string, } | { "op": "templates", personal: Array<Stored>, } | { "op": "save_template", name: string, } | { "op": "rename_template", file: string, name: string, };
 
 
 /**
@@ -931,7 +1038,11 @@ notes: Array<RowNote>,
 /**
  * Name of the sub-board this circuit feeds; empty for a final circuit.
  */
-feeds: string, };
+feeds: string, 
+/**
+ * Built before 1/10/1981 ("partie ancienne", RGIE 3.1.2.1 a).
+ */
+old_part: boolean, };
 
 
 export type RowNote = { label: string, note: string, };
@@ -1046,6 +1157,31 @@ modules: number, poles: number,
  * The letter of its circuit, for a breaker and a board device; empty otherwise.
  */
 letter: string, 
+/**
+ * What the label under it says: the name of the circuit or of the differential, as written; empty otherwise.
+ */
+name: string, 
+/**
+ * The number of a differential on its board, from 1, in the diagram's order; 0 otherwise.
+ */
+number: number, 
+/**
+ * What feeds it, for drawing the wires: a differential, or the board itself for what sits right on its supply
+ * (the head differentials, the surge arrester, the circuits on a sub-board's feed).
+ */
+holder: number, 
+/**
+ * Rated current of a differential or a breaker, in amperes; 0 otherwise.
+ */
+rating_a: number, 
+/**
+ * Sensitivity of a differential or of a breaker with its own residual current function, in mA; 0 otherwise.
+ */
+sensitivity_ma: number, 
+/**
+ * Cross-section of the cable leaving a breaker, in tenths of mm²; 0 otherwise.
+ */
+section_x10: number, 
 /**
  * What is written on its front, in the diagram's words: "C20", "40A Δ0,03A", "Type A".
  */
@@ -1217,11 +1353,18 @@ vertical: boolean,
 opts: string, };
 
 
+/**
+ * Size of the symbols on the position plan: three steps, chosen for the whole project (one dossier, one legend).
+ * Symbols are not to scale; a small dwelling or a crowded level reads better with another step.
+ */
+export type SymbolSize = "small" | "normal" | "large";
+
+
 export type Target = { 
 /**
- * "meter", "board", "differential", "circuit", "branch", "point" or "surge".
+ * "meter", "earth", "board", "differential", "circuit", "branch", "point" or "surge".
  */
-t: 'meter' | 'board' | 'differential' | 'circuit' | 'branch' | 'point' | 'surge', id: number, };
+t: 'meter' | 'earth' | 'board' | 'differential' | 'circuit' | 'branch' | 'point' | 'surge', id: number, };
 
 
 export type Text = { x: number, y: number, text: string, 
