@@ -7,6 +7,7 @@ use crate::catalog;
 pub type Id = u32;
 
 /// Supply network at the meter.
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Network {
@@ -53,6 +54,7 @@ impl Network {
 
 /// Type of a residual current device. AC is excluded (5.3.5.3 a); F is offered for a combined breaker, not
 /// named by the text (to be checked).
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum DifferentialType {
     A,
@@ -61,6 +63,7 @@ pub enum DifferentialType {
 }
 
 /// Tripping curve of a breaker. Livre 1 imposes none; figure 3.1 uses C everywhere.
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Curve {
     B,
@@ -71,6 +74,7 @@ pub enum Curve {
 
 /// The residual current function of a combined breaker (RCBO): one device, one circuit. The text treats it as a
 /// residual current device (4.4.4.2, 5.3.5.5 e).
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Rcd {
     pub sensitivity_ma: u32,
@@ -79,6 +83,7 @@ pub struct Rcd {
 
 /// A cable of its own for the stretch that leads to one point (a longer run to a remote point, through a junction
 /// box). Conductors and protective conductor follow the circuit's cable.
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Segment {
     /// One of `catalog::CABLES`.
@@ -96,6 +101,7 @@ pub struct Segment {
 
 /// Residual current device. `parent == None` means it sits at the head of its board: right after the meter
 /// for the main board, right after the feed for a sub-board.
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Differential {
     pub id: Id,
@@ -124,6 +130,7 @@ pub fn differential_name_ok(name: &str) -> bool {
 
 /// A distribution board (docs/adr/0010-tableaux.md). The main board comes right after the meter; a sub-board
 /// is fed by a circuit of another board, its feed, which then carries no point.
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Board {
     pub id: Id,
@@ -140,6 +147,7 @@ pub const MAX_BOARD_NAME: usize = 40;
 
 /// What comes in: the cable from the meter to the main board, and what the distribution system operator put
 /// there. Only the cable is asked by the RGIE (3.1.2.2 a); the meter and its breaker are outside Livre 1 (1.2.2).
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Supply {
     /// Cable from the meter to the main board: one of `catalog::CABLES`.
@@ -183,6 +191,7 @@ impl Supply {
 }
 
 /// The distribution system operator's cable from the street to the meter (outside Livre 1, 1.2.2).
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct StreetCable {
     /// One of `catalog::CABLES`.
@@ -238,6 +247,7 @@ fn default_laying() -> String {
 
 /// One element of a branch (`Branch::items`): a socket, a light, an appliance, or a control (switch, detector…)
 /// drawn on the branch before the lights and appliances it switches. It exists once; both views draw it.
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Point {
     pub id: Id,
@@ -443,6 +453,7 @@ pub const MAX_ITEMS: usize = 8;
 
 /// A line leaving the wire of its circuit, with its elements one after the other, as they are wired: a switch then
 /// the light it switches, a socket then the appliance plugged into it (figure 3.1). Never empty.
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Branch {
     pub id: Id,
@@ -685,6 +696,7 @@ impl Branch {
 }
 
 /// A circuit: one breaker, one cable, its branches. A circuit that feeds a sub-board (`Board::feed`) has none.
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Circuit {
     pub id: Id,
@@ -725,6 +737,7 @@ pub struct Circuit {
     pub fire_class: Option<String>,
     /// What the conduit is made of ("ICTA"), written before the cable: a key of `catalog::CONDUITS`. Only with a
     /// cable in a conduit (`in_conduit`); `None` when not stated, and then not written (format 20).
+    #[cfg_attr(test, ts(optional))]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conduit: Option<String>,
     /// Typed by hand, for the list of materials; not printed on the diagram.
@@ -821,6 +834,7 @@ impl Circuit {
 }
 
 /// What the title block of every sheet says (3.1.2.1 a). Dates come from the shell: the core has no clock.
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Meta {
     /// The address of the installation as one free line: what formats 4 to 10 wrote. `file::upgrade` shares it
@@ -1076,6 +1090,7 @@ pub const PLAN_MAX_CM: i32 = 10_000;
 
 /// What a wall is, which gives its thickness on the plan (format 14, `docs/adr/0019-murs-exterieurs-et-cloisons.md`).
 /// Older files have no type: their walls are partitions.
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WallKind {
@@ -1097,6 +1112,7 @@ impl WallKind {
 }
 
 /// A wall of the position plan, drawn segment by segment. Its ends are on its axis.
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Wall {
     pub id: Id,
@@ -1109,6 +1125,7 @@ pub struct Wall {
 }
 
 /// The name of a room, written on the plan where the user put it. Walls do not have to close around it.
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Room {
     pub id: Id,
@@ -1118,6 +1135,7 @@ pub struct Room {
 }
 
 /// What a symbol of the plan stands for. Nothing of the point is copied: the plan only says where it is.
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(tag = "t", rename_all = "snake_case")]
 pub enum Placed {
@@ -1137,6 +1155,7 @@ pub enum Placed {
 }
 
 /// A symbol on the plan; `x`, `y` is its centre.
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Placement {
     pub id: Id,
@@ -1148,6 +1167,7 @@ pub struct Placement {
     pub angle: u16,
 }
 
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum OpeningKind {
@@ -1157,6 +1177,7 @@ pub enum OpeningKind {
 }
 
 /// A door, a window or a garage door: a stretch of a wall, so it follows the wall wherever it goes.
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Opening {
     pub id: Id,
@@ -1172,6 +1193,7 @@ pub struct Opening {
 }
 
 /// The shape of a flight of stairs (format 12). Older files have straight stairs only.
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum StairShape {
@@ -1185,6 +1207,7 @@ pub enum StairShape {
 
 /// A flight of stairs; `x`, `y` is the centre of what it covers. At angle 0 the arrow (going up) leaves towards
 /// the top of the plan.
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Stair {
     pub id: Id,
@@ -1210,6 +1233,7 @@ pub struct Stair {
 /// A piece of furniture or a sanitary fitting, drawn on the plan to find one's way (format 12). Nothing of the
 /// installation: an electrical appliance is a point, never a piece of furniture (`plan::FURNITURE`).
 /// `x`, `y` is its centre; at angle 0 its back is towards the top of the plan.
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Furniture {
     pub id: Id,
@@ -1227,6 +1251,7 @@ pub struct Furniture {
 /// A picture laid on the plan (format 20, `docs/adr/0031-images-et-zones-du-plan.md`): a photo of a detail, a
 /// sketch. Unlike the background it is printed. The picture itself is kept beside the document, by its key; it is
 /// a JPEG, the only kind the dossier writes.
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PlanImage {
     pub id: Id,
@@ -1253,6 +1278,7 @@ impl PlanImage {
 
 /// A coloured zone of the plan (format 20): a rectangle filled with a light, half-transparent colour, to mark an
 /// area (a volume of a bathroom, a terrace). Printed under the symbols.
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Zone {
     pub id: Id,
@@ -1269,6 +1295,7 @@ pub struct Zone {
 
 /// A picture put under a level to trace over (format 13, `docs/adr/0018-fond-de-plan.md`). The picture itself is
 /// kept beside the document (`picture::Pictures`), by `picture`, its key. Only shown on the screen, never printed.
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Background {
     pub picture: String,
@@ -1286,6 +1313,7 @@ pub struct Background {
 
 /// One level of the dwelling. The list goes from the bottom of the house to its top; a level never named is
 /// shown as the ground floor.
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Floor {
     pub id: Id,
@@ -1303,6 +1331,7 @@ pub struct Floor {
     pub stairs: Vec<Stair>,
     #[serde(default)]
     pub furniture: Vec<Furniture>,
+    #[cfg_attr(test, ts(optional))]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub background: Option<Background>,
     /// Pictures laid on the plan and printed (format 20); not written while there is none.
@@ -1345,6 +1374,7 @@ impl Floor {
     }
 }
 
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Document {
     /// File format version, bumped on every breaking change of this structure.

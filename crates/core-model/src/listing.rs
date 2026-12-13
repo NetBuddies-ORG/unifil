@@ -7,6 +7,7 @@ use crate::layout::cable_text;
 use crate::model::*;
 
 /// One line per circuit. Names of kinds and of the laying are keys: the UI translates them.
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Row {
     /// The circuit of this line, the board it sits in and what it hangs on (a differential, or the sub-board
@@ -36,6 +37,7 @@ pub struct Row {
     pub feeds: String,
 }
 
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct RowNote {
     pub label: String,

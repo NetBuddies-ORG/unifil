@@ -30,3 +30,6 @@ pub mod trikker_read;
 pub use command::{Command, CoreError};
 pub use engine::{Engine, Reply, Request, Screen, View};
 pub use model::*;
+
+#[cfg(test)]
+mod typescript;

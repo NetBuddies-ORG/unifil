@@ -5,6 +5,7 @@
 use serde::Serialize;
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct Kind {
     pub key: &'static str,
     pub category: &'static str,
@@ -363,6 +364,7 @@ pub fn control_symbols(kind: &str) -> u32 {
 }
 
 /// Device sitting in the board, drawn on the feed of the point it drives.
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub struct Device {
     pub key: &'static str,
@@ -417,6 +419,7 @@ pub const FIRE_CLASSES: &[&str] = &["Aca", "B1ca", "B2ca", "Cca", "Dca", "Eca", 
 
 /// How a cable is laid (family C). `below`: marks drawn on the other side of the wire. Whether it runs in a conduit
 /// is a choice of its own (`Circuit::in_conduit`, format 21), offered when `conduit` says how to draw it.
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub struct Laying {
     pub key: &'static str,
@@ -428,6 +431,7 @@ pub struct Laying {
 
 /// The marks of a laying in a conduit. Only "embedded in a conduit" has a symbol of its own (C8); the others are the
 /// laying's marks with the circle of C4 beside them, a combination of ours explained in the legend (3.1.2.1 a).
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub struct ConduitMark {
     /// Drawn as `laying_{key}`.
@@ -493,6 +497,7 @@ pub fn laying_ok(laying: &str, in_conduit: bool) -> bool {
 /// What a cable's conduit is made of (format 20), written before the cable ("ICTA - XVB 3G2,5 Cca"). The Livre 1
 /// does not note it (3.1.2.2 a asks only the laying, C4 / C8): an extra piece of information, with no rule. `text`
 /// is printed as is in every language; "RIG" is explained in the legend (`legend_key`).
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub struct Conduit {
     pub key: &'static str,

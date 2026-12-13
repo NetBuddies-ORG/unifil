@@ -19,6 +19,7 @@ pub const ROW_MODULES: u32 = 13;
 pub const RESERVE_PERCENT: u32 = 20;
 
 /// What a place on the rail holds. Plain keys: the interface names them in its language.
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SlotKind {
@@ -34,6 +35,7 @@ pub enum SlotKind {
 }
 
 /// One device on the rail.
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Slot {
     pub kind: SlotKind,
@@ -58,6 +60,7 @@ pub struct Slot {
 }
 
 /// Free room on a row: `modules` free modules from `start`.
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct Spare {
     pub row: u32,
@@ -66,6 +69,7 @@ pub struct Spare {
 }
 
 /// The front of one board.
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct BoardFace {
     pub board: Id,

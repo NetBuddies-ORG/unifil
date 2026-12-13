@@ -12,17 +12,22 @@ use serde::Serialize;
 use crate::model::*;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct Labels {
+    #[cfg_attr(test, ts(type = "Record<string, string>"))]
     pub circuits: BTreeMap<Id, String>,
     /// Every element of every branch. A numbered point (`Role::Load`) has its own label. A control carries the
     /// labels of the lights it switches, in the order of their numbers, "A2, A3" (3.1.2.1 a speaks of one point;
     /// listing them is a choice of Unifil, to be checked), and none while it switches nothing. An appliance plugged
     /// into a socket carries the label of its socket.
+    #[cfg_attr(test, ts(type = "Record<string, string>"))]
     pub points: BTreeMap<Id, String>,
     /// Board names as written; empty for a main board left with its default name (the UI names it).
+    #[cfg_attr(test, ts(type = "Record<string, string>"))]
     pub boards: BTreeMap<Id, String>,
     /// The label of the push-buttons of a teleswitch, by branch: every point it drives (`Branch::driven`), in order,
     /// like a switch ("A1, A2"); empty while it drives nothing. Only for branches with a teleswitch.
+    #[cfg_attr(test, ts(type = "Record<string, string>"))]
     pub branches: BTreeMap<Id, String>,
 }
 

@@ -24,6 +24,7 @@ pub const VERSION: &str = "2.0.2.0";
 
 /// Something Unifil holds that the file says differently, or not at all: a key of the interface's texts
 /// (`trikker.<code>`) and the labels or names it concerns, in order, without repeats.
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Note {
     pub code: &'static str,

@@ -208,8 +208,7 @@ impl Canvas {
     /// Writes `text` with its baseline at (x, y), turned by `rotate` degrees (clockwise, as in SVG).
     fn text(
         &mut self,
-        x: f32,
-        y: f32,
+        position: (f32, f32),
         text: &str,
         size: f32,
         style: Style,
@@ -219,6 +218,7 @@ impl Canvas {
         if text.is_empty() {
             return;
         }
+        let (x, y) = position;
         let (s, c) = (rotate * PI / 180.0).sin_cos();
         let shift = match anchor {
             "middle" => -text_width(text, size, style) / 2.0,
@@ -315,7 +315,7 @@ impl Canvas {
                     self.line_to(x, oy + v[0]);
                 }
                 'Q' | 'T' => {
-                    let q = if cmd.to_ascii_uppercase() == 'Q' {
+                    let q = if cmd.eq_ignore_ascii_case(&'Q') {
                         let Some(v) = nums(&mut i, 4) else { break };
                         (ox + v[0], oy + v[1], ox + v[2], oy + v[3])
                     } else {
@@ -488,8 +488,7 @@ impl Canvas {
                         .and_then(|v| v.parse().ok())
                         .unwrap_or(11.0);
                     self.text(
-                        f("x"),
-                        f("y"),
+                        (f("x"), f("y")),
                         &content,
                         size,
                         style,
@@ -658,8 +657,7 @@ fn scene(c: &mut Canvas, scene: &Scene, texts: &Texts) {
         };
         let size = if t.bold { 13.0 } else { 11.0 };
         c.text(
-            t.x,
-            t.y,
+            (t.x, t.y),
             &text,
             size,
             style,
@@ -791,8 +789,7 @@ fn sheet(c: &mut Canvas, sheet: &Sheet, scenes: &[Scene], texts: &Texts, images:
                 c.save();
                 c.fill_color(color);
                 c.text(
-                    *x,
-                    *y,
+                    (*x, *y),
                     text,
                     *size,
                     if *bold { Style::Bold } else { Style::Regular },
@@ -1032,14 +1029,14 @@ mod tests {
     #[test]
     fn a_delta_is_taken_from_the_symbol_font() {
         let mut c = Canvas::default();
-        c.text(0.0, 0.0, "ΔI", 11.0, Style::Bold, "start", 0.0);
+        c.text((0.0, 0.0), "ΔI", 11.0, Style::Bold, "start", 0.0);
         assert!(c.out.contains("/F4 11 Tf (D) Tj") && c.out.contains("/F2 11 Tf (I) Tj"));
     }
 
     #[test]
     fn an_omega_is_taken_from_the_symbol_font() {
         let mut c = Canvas::default();
-        c.text(0.0, 0.0, "R = 25 Ω", 11.0, Style::Regular, "start", 0.0);
+        c.text((0.0, 0.0), "R = 25 Ω", 11.0, Style::Regular, "start", 0.0);
         assert!(c.out.contains("/F4 11 Tf (W) Tj"), "{}", c.out);
         assert_eq!(text_width("Ω", 1000.0, Style::Regular), 768.0);
     }

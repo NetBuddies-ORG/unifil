@@ -81,6 +81,7 @@ fn corners(x: i32, y: i32, w: i32, h: i32, angle: u16) -> Stroke {
 }
 
 /// A picture laid on the level, as drawn: its key (the interface asks for its content once), its corners.
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct ImageView {
     pub id: Id,
@@ -95,6 +96,7 @@ pub struct ImageView {
 }
 
 /// A coloured zone as drawn: its colour as `#rrggbb` beside its key.
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct ZoneView {
     pub id: Id,
@@ -295,6 +297,7 @@ pub fn tidy(doc: &mut Document) {
 /// How a symbol sets itself against a wall: `turn` degrees bring its wall side to the top of its box, and its
 /// centre then sits `offset_cm` from the face of the wall (format 14: walls have two thicknesses), that is
 /// half the wall's thickness plus `offset_cm` from its axis.
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub struct Mount {
     pub turn: u16,
@@ -479,6 +482,7 @@ pub fn valid(doc: &Document) -> bool {
     geometry && counts.iter().all(|(what, n)| *n <= wanted(doc, *what))
 }
 
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct WallView {
     pub id: Id,
@@ -493,6 +497,7 @@ pub struct WallView {
 }
 
 /// A symbol on the plan. `x`, `y` is its centre; `drawing` names its drawing in `View::symbols`.
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct ItemView {
     pub id: Id,
@@ -508,10 +513,12 @@ pub struct ItemView {
     pub angle: u16,
     pub mount: Option<Mount>,
     /// Text key of a word written by the symbol (`catalog::mention`): "spot".
+    #[cfg_attr(test, ts(optional))]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mention: Option<&'static str>,
     /// The free note of the point (`Point::note`), plain text; absent when empty. Written under the label on the
     /// printed plan.
+    #[serde(default)]
     #[serde(skip_serializing_if = "String::is_empty")]
     pub note: String,
     /// Where the label is written, from the centre, in symbol sizes, and how it is anchored there
@@ -545,6 +552,7 @@ pub type Stroke = Vec<[f32; 2]>;
 
 /// A door, a window or a garage door, ready to draw: the wall is erased from (`x1`, `y1`) to (`x2`, `y2`), then
 /// `lines` are drawn with a thin pen. The screen and the printed sheet draw the same lines.
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct OpeningView {
     pub id: Id,
@@ -563,6 +571,7 @@ pub struct OpeningView {
 
 /// A staircase, ready to draw: `outline` is the floor it covers (the place to click), `lines` its edge, its
 /// steps and the arrow that goes up.
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct StairView {
     pub id: Id,
@@ -580,6 +589,7 @@ pub struct StairView {
 
 /// A piece of furniture, ready to draw: `outline` is its footprint (the place to click), `lines` what is drawn
 /// with a thin pen, on the screen and on the printed sheet.
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct FurnitureView {
     pub id: Id,
@@ -594,6 +604,7 @@ pub struct FurnitureView {
 }
 
 /// What the list of the plan offers to put down: its usual size and its drawing in a 40 x 40 box.
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct FurnitureChoice {
     pub key: &'static str,
@@ -1042,6 +1053,7 @@ pub fn stair_views(floor: &Floor) -> Vec<StairView> {
 }
 
 /// Something of the installation that is not entirely on the plan yet.
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct ToPlace {
     pub what: Placed,
@@ -1050,9 +1062,11 @@ pub struct ToPlace {
     /// Text key of its name: `kind.<key>`, or `plan.board`.
     pub name: String,
     /// Text key of a word written by the symbol (`catalog::mention`): "spot".
+    #[cfg_attr(test, ts(optional))]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mention: Option<&'static str>,
     /// The free note of the point; absent when empty.
+    #[serde(default)]
     #[serde(skip_serializing_if = "String::is_empty")]
     pub note: String,
     pub remaining: u32,
@@ -1060,6 +1074,7 @@ pub struct ToPlace {
     pub mount: Option<Mount>,
 }
 
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub struct Bounds {
     pub x: i32,
@@ -1069,6 +1084,7 @@ pub struct Bounds {
 }
 
 /// One level, ready to draw: the screen and the printed sheet use the same data.
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct PlanScene {
     pub floor: Id,

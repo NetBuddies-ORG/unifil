@@ -8,6 +8,7 @@ use crate::model::*;
 use crate::plan;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum Severity {
     Error,
@@ -15,6 +16,7 @@ pub enum Severity {
 }
 
 /// A finding carries a stable code and its numbers; the UI builds the translated sentence.
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Finding {
     pub severity: Severity,
@@ -28,6 +30,7 @@ pub struct Finding {
 }
 
 /// The reference the rules come from, shown to the user as a mark of trust.
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub struct Reference {
     pub book: &'static str,
@@ -45,6 +48,7 @@ pub struct Reference {
 
 /// One entry of "Nouveautés". Title and summary are text keys (`change.<key>`, `change.<key>.text`).
 /// `verified`: read in the official text; otherwise the entry says it is to be checked.
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub struct Change {
     pub key: &'static str,
@@ -65,6 +69,7 @@ pub struct Change {
 
 /// One rule the core applies: its code (`finding.*` in the UI, `rule.*` for its short title), its article
 /// and whether that article was checked against the official text (`docs/01-domaine-rgie.md`).
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub struct Rule {
     pub code: &'static str,

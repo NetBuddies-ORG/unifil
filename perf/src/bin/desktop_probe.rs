@@ -16,6 +16,7 @@
 //!   its disappearance is the moment the interface called the shell.
 //! - "project open": with a `.unifil` argument, `startup` opens it (`open_path`: read, `open`, recent list,
 //!   thumbnail) then writes its path into `session.lock`.
+//!
 //! Neither signal sees the paint that follows in the web view: that part is not measured here.
 //!
 //! Memory: the main process plus the WebKit processes that appeared with it (WebContent, Networking, GPU), read

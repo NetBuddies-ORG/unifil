@@ -569,6 +569,8 @@ mod tests {
     use super::*;
     use crate::model::{Branch, Circuit, Differential, Point};
 
+    type FileEdit = Box<dyn Fn(&mut serde_json::Value)>;
+
     fn sample() -> Document {
         let mut doc = Document::new();
         let child = doc.differentials[1].id;
@@ -1306,7 +1308,7 @@ mod tests {
     #[test]
     fn a_file_breaking_an_invariant_is_damaged() {
         let doc = sample();
-        let cases: Vec<Box<dyn Fn(&mut serde_json::Value)>> = vec![
+        let cases: Vec<FileEdit> = vec![
             Box::new(|f| {
                 f["document"]["circuits"][0]["branches"][0]["items"][1]["kind"] = "toaster".into()
             }),
@@ -1945,7 +1947,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(read(&write(&doc)).unwrap(), doc);
-        let cases: Vec<Box<dyn Fn(&mut serde_json::Value)>> = vec![
+        let cases: Vec<FileEdit> = vec![
             // The same light twice while it exists once.
             Box::new(|f| {
                 let mut twin = f["document"]["floors"][0]["placements"][0].clone();

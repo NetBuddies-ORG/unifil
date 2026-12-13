@@ -47,17 +47,21 @@ const HEAD_FILL: &str = "#eef1f5";
 const ROW_LINE: &str = "#c9ced6";
 
 /// One printed sheet.
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Sheet {
     pub width: f32,
     pub height: f32,
     /// Where the diagram of `View::pages[page]` goes on this sheet, if it carries one.
+    #[cfg_attr(test, ts(optional))]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub diagram: Option<Placement>,
     pub items: Vec<Item>,
 }
 
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[cfg_attr(test, ts(rename = "DossierPlacement"))]
 pub struct Placement {
     pub page: usize,
     pub x: f32,
@@ -67,6 +71,7 @@ pub struct Placement {
 }
 
 /// What a sheet is made of, besides the diagram. Colours are `#rrggbb`.
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(tag = "t", rename_all = "snake_case")]
 pub enum Item {
@@ -94,6 +99,7 @@ pub enum Item {
         text: String,
         size: f32,
         bold: bool,
+        #[cfg_attr(test, ts(type = "'start' | 'middle' | 'end'"))]
         anchor: &'static str,
         color: &'static str,
         rotate: f32,
@@ -176,14 +182,12 @@ impl Page<'_> {
     }
     fn rect(
         &mut self,
-        x: f32,
-        y: f32,
-        w: f32,
-        h: f32,
+        bounds: (f32, f32, f32, f32),
         stroke: Option<&'static str>,
         fill: Option<&'static str>,
         width: f32,
     ) {
+        let (x, y, w, h) = bounds;
         self.items.push(Item::Rect {
             x,
             y,
@@ -286,7 +290,7 @@ pub fn sheets(doc: &Document, pages: &[Scene], rows: &[Row], texts: &Texts) -> V
         };
         p.text(34.0, 46.0, title, 17.0, true, INK);
         let (x0, y0) = (30.0, 62.0);
-        p.rect(x0, y0, AREA_W, ROW_H, None, Some(HEAD_FILL), 1.0);
+        p.rect((x0, y0, AREA_W, ROW_H), None, Some(HEAD_FILL), 1.0);
         for (j, head) in HEAD.iter().enumerate() {
             let text = fit(&p.t(head, &[]), 11.0, Style::Bold, column_w(j));
             p.text(x0 + COLS[j] + 6.0, y0 + 15.0, text, 11.0, true, INK);
@@ -306,10 +310,7 @@ pub fn sheets(doc: &Document, pages: &[Scene], rows: &[Row], texts: &Texts) -> V
             }
         }
         p.rect(
-            x0,
-            y0,
-            AREA_W,
-            ROW_H * (rows.len() + 1) as f32,
+            (x0, y0, AREA_W, ROW_H * (rows.len() + 1) as f32),
             Some(INK),
             None,
             1.0,
@@ -682,7 +683,7 @@ fn legend_rows(keys: &[String], texts: &Texts) -> Vec<Vec<(String, String, f32)>
 /// approved body, document.
 fn title_block(p: &mut Page, doc: &Document, n: usize, total: usize) {
     let meta = &doc.meta;
-    p.rect(20.0, 20.0, W - 40.0, H - 40.0, Some(INK), None, 1.5);
+    p.rect((20.0, 20.0, W - 40.0, H - 40.0), Some(INK), None, 1.5);
     let date = meta.date.split('-').rev().collect::<Vec<_>>().join("/");
     let voltage = format!(
         "{} : {}",
@@ -755,7 +756,7 @@ fn network_key(doc: &Document) -> &'static str {
 }
 
 fn cell(p: &mut Page, x: f32, w: f32, head: String, lines: Vec<String>) {
-    p.rect(x, CY, w, 114.0, Some(INK), None, 1.0);
+    p.rect((x, CY, w, 114.0), Some(INK), None, 1.0);
     let head = fit(&head.to_uppercase(), 9.5, Style::Regular, w - 16.0);
     p.text(x + 8.0, CY + 16.0, head, 9.5, false, CAPTION);
     for (i, line) in lines.into_iter().enumerate() {

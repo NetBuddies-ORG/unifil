@@ -41,23 +41,31 @@ const SYM_SCALE: f32 = 0.85;
 const DEVICE_W: f32 = 28.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct Target {
     /// "meter", "board", "differential", "circuit", "branch", "point" or "surge".
+    #[cfg_attr(
+        test,
+        ts(type = "'meter' | 'board' | 'differential' | 'circuit' | 'branch' | 'point' | 'surge'")
+    )]
     pub t: &'static str,
     pub id: Id,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct Line {
     pub x1: f32,
     pub y1: f32,
     pub x2: f32,
     pub y2: f32,
     /// "wire", "bus", "ghost" (dashed lead to a "+") or "frame" (thin, around a breaking capacity).
+    #[cfg_attr(test, ts(type = "'wire' | 'bus' | 'ghost' | 'frame'"))]
     pub class: &'static str,
 }
 
 /// Open contact of a breaker or differential, drawn from `y` (top) over 30 units.
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Contact {
     pub x: f32,
@@ -65,20 +73,24 @@ pub struct Contact {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct Text {
     pub x: f32,
     pub y: f32,
     pub text: String,
     /// "start", "middle" or "end".
+    #[cfg_attr(test, ts(type = "'start' | 'middle' | 'end'"))]
     pub anchor: &'static str,
     /// Written along a vertical wire, reading upwards.
     pub vertical: bool,
     pub bold: bool,
     /// Set instead of `text` for a cross-reference between sheets: the UI writes the translated sentence.
+    #[cfg_attr(test, ts(optional))]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub page_ref: Option<PageRef>,
     /// Set instead of `text` for a word of the interface written by a symbol (`catalog::mention`): the UI writes
     /// its translation, the PDF the one sent by `Request::Texts`.
+    #[cfg_attr(test, ts(optional))]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub key: Option<&'static str>,
 }
@@ -86,16 +98,20 @@ pub struct Text {
 /// "Continued on sheet n" (`to`) or "continued from sheet n"; `detail` names what continues (a differential).
 /// `key` replaces the usual sentence: "ref.board" (this feed goes to board `detail`, sheet n) or "ref.feed"
 /// (this board is fed by circuit `detail`, sheet n).
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct PageRef {
     pub to: bool,
     pub page: u32,
     pub detail: String,
+    #[cfg_attr(test, ts(type = "'ref.board' | 'ref.feed'"))]
+    #[cfg_attr(test, ts(optional))]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub key: Option<&'static str>,
 }
 
 /// Where a sheet ends, shown as a dashed line while editing.
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Break {
     pub x: f32,
@@ -104,6 +120,7 @@ pub struct Break {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct Symbol {
     pub x: f32,
     pub y: f32,
@@ -120,6 +137,7 @@ pub struct Symbol {
 }
 
 /// White patch hiding the wire behind a symbol drawn on top of it.
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Mask {
     pub x: f32,
@@ -129,6 +147,7 @@ pub struct Mask {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct Hit {
     pub x: f32,
     pub y: f32,
@@ -138,6 +157,7 @@ pub struct Hit {
 }
 
 /// A "+" where something can be connected.
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Plus {
     pub x: f32,
@@ -174,6 +194,7 @@ fn column_preview(x: f32, y: f32, r: f32, y_bottom: f32) -> Vec<Line> {
 
 /// A place in a circuit where a branch can be inserted (`Command::InsertBranch`) or dropped (`Command::MoveBranch`,
 /// `Command::DetachItem`): before the first branch, between two branches, or after the last one.
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Insert {
     pub x: f32,
@@ -187,6 +208,7 @@ pub struct Insert {
 
 /// A place on a branch where an element can be inserted (`Command::InsertItem`) or dropped (`Command::MoveItem`):
 /// before its first element, between two elements, or after the last one.
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct ItemInsert {
     pub x: f32,
@@ -198,12 +220,14 @@ pub struct ItemInsert {
     pub end: bool,
     /// What a switch added or dropped here would switch (`Branch::would_control`), for the screen to show it
     /// beforehand. Not written when empty: at the end of a branch, or before nothing a switch can switch.
+    #[serde(default)]
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub would_control: Vec<Id>,
 }
 
 /// A place on a bus where a circuit can be inserted (`Command::InsertCircuit`) or dropped (`Command::MoveCircuit`):
 /// before one of the circuits of `holder`, or after the last one.
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct CircuitInsert {
     pub x: f32,
@@ -220,6 +244,7 @@ pub struct CircuitInsert {
 /// A place where a differential can be inserted (`Command::InsertDifferential`) or dropped
 /// (`Command::MoveDifferential`): on the supply line among the head differentials of `board` (`parent == None`), or
 /// on a head's bus among the differentials under it.
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct DifferentialInsert {
     pub x: f32,
@@ -231,6 +256,7 @@ pub struct DifferentialInsert {
     pub end: bool,
 }
 
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Scene {
     pub width: f32,

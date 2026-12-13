@@ -6,6 +6,7 @@
 //! `file::read` like any file:
 //! - levels 2 to 4: there is no command to add a level (`docs/adr/0009-plan-de-position.md`: one level on screen);
 //! - the level names, for the same reason.
+//!
 //! Floor plan backgrounds do not exist in format 9 (`docs/adr/0003-fichier-unifil.md`): none is generated.
 
 use core_model::command::{apply, Command};
@@ -113,7 +114,7 @@ fn fill(doc: &mut Document, holder: Id, what: Use, nth_light: &mut u32) -> Id {
             // one in five behind a two-way chain.
             for i in 0..n {
                 *nth_light += 1;
-                let switch = if *nth_light % 5 == 0 {
+                let switch = if nth_light.is_multiple_of(5) {
                     "control_two_way"
                 } else {
                     "control_switch"

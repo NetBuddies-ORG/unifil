@@ -49,6 +49,7 @@ pub struct Template {
 }
 
 /// What the home screen shows of a template.
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Info {
     /// A key of `TEMPLATES`, or the shell's id of a personal template.
@@ -59,11 +60,13 @@ pub struct Info {
     /// `thumbnail::svg` of the template; empty for a personal template that cannot be read.
     pub thumbnail: String,
     /// Only for a personal template.
+    #[cfg_attr(test, ts(optional))]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub personal: Option<Personal>,
 }
 
 /// A personal template as the shell keeps it: its id (file name, storage key) and its content.
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Stored {
     pub id: String,
@@ -71,6 +74,7 @@ pub struct Stored {
 }
 
 /// What the home screen shows of a personal template besides `Info`.
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Personal {
     pub name: String,

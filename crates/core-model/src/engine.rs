@@ -24,6 +24,7 @@ use crate::thumbnail;
 
 /// What the person responsible for the work writes in every title block, kept by the shell
 /// ("Mes informations") and given to each new project.
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Profile {
     #[serde(default)]
@@ -47,6 +48,7 @@ pub struct Profile {
 
 /// The screens of the interface, as `Request::Show` names them. Only the plan, the dossier and the board view of
 /// the installation change the view.
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Screen {
@@ -61,6 +63,7 @@ pub enum Screen {
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum Request {
     Get,
@@ -75,6 +78,7 @@ pub enum Request {
     /// of the work stays.
     Load {
         /// Kept as written, of any readable format: brought to the current one like a file (`file::from_value`).
+        #[cfg_attr(test, ts(type = "unknown"))]
         document: serde_json::Value,
         #[serde(default)]
         pictures: BTreeMap<String, String>,
@@ -103,10 +107,13 @@ pub enum Request {
     /// responsible. All are part of the starting point: the new project is not `dirty`.
     New {
         date: String,
+        #[cfg_attr(test, ts(optional = nullable))]
         #[serde(default)]
         template: Option<String>,
+        #[cfg_attr(test, ts(optional = nullable))]
         #[serde(default)]
         template_file: Option<String>,
+        #[cfg_attr(test, ts(optional = nullable))]
         #[serde(default)]
         profile: Option<Profile>,
     },
@@ -114,6 +121,7 @@ pub enum Request {
     /// "client" (same installation drawing, title block emptied for another client). Clears the history.
     Duplicate {
         file: String,
+        #[cfg_attr(test, ts(type = "'version' | 'client'"))]
         mode: String,
         date: String,
     },
@@ -148,6 +156,7 @@ pub enum Request {
     /// document: no step, nothing to save.
     Show {
         screen: Screen,
+        #[cfg_attr(test, ts(optional))]
         #[serde(default)]
         floor: Option<Id>,
     },
@@ -179,6 +188,7 @@ pub enum Request {
 }
 
 /// Everything a view needs to draw itself; derived data is computed here, never in the UI.
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Debug, Serialize)]
 pub struct View {
     pub document: Document,
@@ -217,18 +227,22 @@ pub struct View {
     pub dirty: bool,
 }
 
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Debug, Serialize)]
 pub struct Reply {
     pub ok: bool,
     pub error: Option<CoreError>,
     pub view: View,
     /// The `.unifil` content in the reply to `Save`, the PDF to `Pdf`, the picture to `Thumbnail`.
+    #[cfg_attr(test, ts(optional))]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub file: Option<String>,
     /// Only in the reply to `Templates`.
+    #[cfg_attr(test, ts(optional))]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub templates: Option<Vec<templates::Info>>,
     /// Only in the reply to `Trikker` and `OpenTrikker`: what the file says differently from the project.
+    #[cfg_attr(test, ts(optional))]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub report: Option<Vec<crate::trikker::Note>>,
 }
