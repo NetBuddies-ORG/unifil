@@ -1,15 +1,13 @@
 // Gabarit de la page : aucun texte ici, tout vient de content/<langue>.json par `t` (une clé) ou `x` (un texte d'une liste).
 // Le fil (`.wire`, `.node`) et les repères sont un décor, masqué aux lecteurs d'écran : la page se lit sans eux.
 
-/** Le contact d'un disjoncteur, comme sur le schéma : le motif du logo, repris en tête de chaque départ. */
-const contact = `<svg class="contact" viewBox="0 0 24 40" aria-hidden="true" focusable="false"><path d="M16 0V8M16 34V40M16 34L6 10"/><circle cx="6" cy="10" r="2.6"/></svg>`;
 
 export function page({ t, x, c, site, img, schema, symbol, logo, links }) {
   const node = (n) => `<span class="node" aria-hidden="true"><i>${n}</i></span>`;
   const todo = links.appReady ? '' : ' data-todo="appUrl"';
   const tryButton = (label, cls = 'primary') => `<a class="button ${cls}" href="${links.app}"${todo}>${label}</a>`;
   const notifyButton = (label, cls = '') => `<a class="button ${cls}" href="${links.notify}">${label}</a>`;
-  const steps = c.steps.items, offers = c.offers.items;
+  const steps = c.steps.items;
 
   return `<!doctype html>
 <html lang="${site.lang}">
@@ -35,7 +33,6 @@ export function page({ t, x, c, site, img, schema, symbol, logo, links }) {
     <a class="brand" href="#" aria-label="${t('nav.logoAlt', { plain: true })}">${logo}<span>${x('{name}')}</span></a>
     <nav aria-label="${t('nav.label', { plain: true })}">
       <a href="#etapes">${t('nav.how')}</a>
-      <a href="#offres">${t('nav.offers')}</a>
       <a href="#questions">${t('nav.faq')}</a>
     </nav>
     <a class="button primary small" href="${links.app}"${todo} aria-label="${t('nav.try', { plain: true })}"><span class="wide">${t('nav.try')}</span><span class="narrow">${t('nav.tryShort')}</span></a>
@@ -112,30 +109,8 @@ export function page({ t, x, c, site, img, schema, symbol, logo, links }) {
     </div>
   </section>
 
-  <section id="offres" data-section>
-    ${node(5)}
-    <h2>${t('offers.title')}</h2>
-    <p class="sub">${t('offers.subtitle')}</p>
-    <div class="offers" data-reveal>
-      <div class="rail" aria-hidden="true"></div>
-      <ul aria-label="${t('offers.rail', { plain: true })}">
-        ${offers.map((o, i) => `<li class="offer offer--${o.key}">
-          <div class="offer__drop" aria-hidden="true">${contact}<i>${'ABC'[i]}</i></div>
-          <div class="offer__card">
-            <h3>${x(o.title)}</h3>
-            <p class="offer__lead">${x(o.lead)}</p>
-            <ul class="list list--now">${o.points.map((p) => `<li>${x(p)}</li>`).join('')}</ul>
-            ${o.action === 'try' ? tryButton(x(o.button)) : notifyButton(x(o.button))}
-            <p class="note">${x(o.note)}</p>
-          </div>
-        </li>`).join('\n        ')}
-      </ul>
-    </div>
-    <p class="plain">${t('offers.disclaimer')}</p>
-  </section>
-
   <section id="questions" data-section>
-    ${node(6)}
+    ${node(5)}
     <h2>${t('faq.title')}</h2>
     <div class="faq">
       ${c.faq.items.map((q) => `<details><summary>${x(q.q)}</summary><p>${x(q.a)}</p></details>`).join('\n      ')}
@@ -143,7 +118,7 @@ export function page({ t, x, c, site, img, schema, symbol, logo, links }) {
   </section>
 
   <section class="end" data-section>
-    ${node(7)}
+    ${node(6)}
     <h2>${t('end.title')}</h2>
     <p class="sub">${t('end.text')}</p>
     <div class="actions actions--row">

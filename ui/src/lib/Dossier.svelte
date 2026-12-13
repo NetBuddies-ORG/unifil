@@ -4,9 +4,9 @@
   import { t } from './i18n';
   import { symbolSvg } from './symbols.svelte';
   import Unifilaire from './Unifilaire.svelte';
-  import type { View } from './types';
+  import type { TrikkerNote, View } from './types';
 
-  let { view, busy, notice, message, onpaper, onfix, onpdf, onlicence }: {
+  let { view, busy, notice, message, onpaper, onfix, onpdf, ontrikker, report, onclosereport }: {
     view: View;
     /** Le PDF est en préparation. */
     busy: boolean;
@@ -16,8 +16,11 @@
     onpaper: (a3: boolean) => void;
     onfix: () => void;
     onpdf: () => void;
-    /** Desktop : ouvre « Ma licence ». Un client qui a payé mais pas collé sa clé le voit avant d'imprimer. */
-    onlicence?: () => void;
+    /** Produit le fichier Trikker (docs/adr/0029-export-trikker.md). */
+    ontrikker: () => void;
+    /** Ce que le dernier fichier Trikker dit autrement que le projet ; `null` : rien à montrer. */
+    report: TrikkerNote[] | null;
+    onclosereport: () => void;
   } = $props();
 
   const errors = $derived(view.findings.filter((f) => f.severity === 'error').length);
@@ -32,16 +35,30 @@
       <span class="state ok"><i></i>{t('dossier.ready')}</span>
     {/if}
     {#if message}<span class="state err" role="alert"><i></i>{message}</span>{:else if notice}<span class="state ok" role="status"><i></i>{notice}</span>{/if}
-    {#if onlicence && view.entitlements.watermark}
-      <span class="state free"><i></i>{t('dossier.free')}</span>
-      <button class="link" onclick={onlicence}>{t('dossier.enterLicence')}</button>
-    {/if}
     <span class="spacer"></span>
     <label>{t('dossier.paper')}
       <select value={view.document.meta.a3 ? 'A3' : 'A4'} onchange={(e) => onpaper(e.currentTarget.value === 'A3')}><option>A4</option><option>A3</option></select>
     </label>
+    <button disabled={busy} onclick={ontrikker}>{t('dossier.trikker')}</button>
     <button class="primary" disabled={busy} onclick={onpdf}>{busy ? t('dossier.pdfBusy') : t('dossier.pdf')}</button>
   </div>
+
+  {#if report}
+    <!-- Ce qu'il faut vérifier dans Trikker : le format n'est pas publié, certaines choses y sont dites autrement. -->
+    <section class="report" aria-labelledby="trikker-report">
+      <div class="rhead">
+        <h2 id="trikker-report">{t(report.length ? 'trikker.title' : 'trikker.none')}</h2>
+        <button class="link" onclick={onclosereport}>{t('trikker.close')}</button>
+      </div>
+      {#if report.length}
+        <ul>
+          {#each report as n (n.code)}
+            <li>{t('trikker.' + n.code)}{#if n.items.length}<span class="items"> · {n.items.join(', ')}</span>{/if}</li>
+          {/each}
+        </ul>
+      {/if}
+    </section>
+  {/if}
 
   <div class="pages">
     {#each view.sheets as sheet, i (i)}
@@ -55,7 +72,7 @@
           {:else if item.t === 'line'}
             <line x1={item.x1} y1={item.y1} x2={item.x2} y2={item.y2} stroke={item.color} stroke-width={item.width} />
           {:else if item.t === 'text'}
-            <text x={item.x} y={item.y} font-size={item.size} font-weight={item.bold ? 700 : 400} text-anchor={item.anchor} fill={item.color} opacity={item.alpha}
+            <text x={item.x} y={item.y} font-size={item.size} font-weight={item.bold ? 700 : 400} text-anchor={item.anchor} fill={item.color}
               transform={item.rotate ? `rotate(${item.rotate} ${item.x} ${item.y})` : undefined}>{item.text}</text>
           {:else if item.t === 'strokes'}
             <path d={item.lines.map((l) => 'M' + l.map((p) => p.join(' ')).join('L')).join('')} fill="none" stroke={item.color} stroke-width={item.width}
@@ -70,20 +87,24 @@
 </div>
 
 <style>
-  .wrap { display: grid; grid-template-rows: auto 1fr; min-height: 0; border-radius: var(--radius-lg); background: var(--panel); box-shadow: 0 0 0 1px var(--line); overflow: hidden; }
+  .wrap { display: flex; flex-direction: column; min-height: 0; border-radius: var(--radius-lg); background: var(--panel); box-shadow: 0 0 0 1px var(--line); overflow: hidden; }
   /* Barre d'outils du dossier : l'état à gauche, le format et l'unique action pleine à droite. */
   .bar { display: flex; align-items: center; gap: 16px; min-height: 48px; padding: 6px 24px; border-bottom: 1px solid var(--line); background: var(--panel); }
   .bar label { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; color: var(--muted); }
   .bar select { min-height: 32px; font-size: 13px; }
-  .bar button.primary { min-height: 32px; padding: 0 12px; font-size: 13px; }
+  .bar button { min-height: 32px; padding: 0 12px; font-size: 13px; }
+  .report { padding: 12px 24px 16px; border-bottom: 1px solid var(--line); background: var(--panel); max-height: 40vh; overflow: auto; }
+  .rhead { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+  .report h2 { margin: 0 0 8px; font-size: 14px; font-weight: 600; }
+  .report ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: 13px; color: var(--text-2); }
+  .report .items { color: var(--muted); }
   .spacer { flex: 1; }
   .state { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; color: var(--text-2); }
   .state i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
   .state.err i { background: var(--err); }
-  .state.free i { background: #d97706; }
   .link { min-height: 0; padding: 0; border: 0; background: transparent; color: var(--accent); font-size: 13px; font-weight: 600; }
   .link:hover { background: transparent; text-decoration: underline; }
-  .pages { overflow: auto; padding: 24px; }
+  .pages { flex: 1; min-height: 0; overflow: auto; padding: 24px; }
   .page { display: block; margin: 0 auto 20px; width: min(1000px, 100%); height: auto; aspect-ratio: 1123 / 794; background: #fff; border: 1px solid var(--line-strong); box-shadow: 0 1px 3px rgba(17, 24, 39, .06); }
   /* Même police que le PDF (Helvetica, ou ses équivalents métriques), pour que l'aperçu ne mente pas. */
   .page :global(svg text), .page text { font-family: Helvetica, Arial, "Liberation Sans", sans-serif; }

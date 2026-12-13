@@ -2,6 +2,7 @@
 
 - Date : 22 novembre 2026.
 - Statut : réalisé et vérifié en local (cœur, version web dans le navigateur sous macOS), 22 novembre 2026. La fenêtre desktop n'a pas été vérifiée à l'écran.
+- Remplacé en partie par : [ADR 0028](0028-minuterie-et-prise-commandee.md) (boutons de la minuterie), 30 novembre 2026.
 - Remplace : pour le bouton-poussoir, l'élément `control_pushbutton` de l'[ADR 0024](0024-interrupteurs-sur-le-fil.md) (posé dans la suite, en série avec les lampes).
 - Complète : [ADR 0024](0024-interrupteurs-sur-le-fil.md) (dérivations, télérupteur de dérivation), [ADR 0003](0003-fichier-unifil.md) (format 17 du fichier), [ADR 0009](0009-plan-de-position.md) (placements).
 
@@ -20,7 +21,7 @@ Séance de questions avec l'utilisateur, une à la fois (`/grill-me`), le 20 nov
 - **Ses boutons-poussoirs sont un nombre réglé sur lui**, de 1 à 10, 2 par défaut (couloir à deux accès). La dérivation ne contient que ce qu'il commande.
 - **Dessin** (écran et PDF) : le symbole E18 en tête de la dérivation, et les n boutons E13 dessinés en parallèle sur une petite branche reliée à lui.
 - **Plan de position** : n symboles E13 à placer, chacun au repère des points commandés (« A1, A2 »).
-- **La minuterie (E16) n'a pas de boutons** dans Unifil : un simple appareil de tableau. Le conseil « se commande par des boutons-poussoirs » ne vaut plus que pour le télérupteur.
+- ~~**La minuterie (E16) n'a pas de boutons**~~ — remplacé le 30 novembre 2026 par l'[ADR 0028](0028-minuterie-et-prise-commandee.md) : la minuterie porte de 0 à 10 boutons. Texte d'origine : dans Unifil, un simple appareil de tableau. Le conseil « se commande par des boutons-poussoirs » ne vaut plus que pour le télérupteur.
 - **L'élément « bouton-poussoir » de la suite disparaît** de la bibliothèque et des menus d'ajout.
 - **Format 17.** Un fichier de format 16 (et la copie de secours du navigateur) est converti à l'ouverture : un bouton-poussoir de la suite devient le nombre de boutons du télérupteur de sa dérivation, et ses symboles déjà placés gardent leur place et leur identifiant ; une dérivation qui n'avait pas de télérupteur en reçoit un ; l'élément quitte la suite, et les repères ne changent pas (un bouton-poussoir n'avait pas de numéro).
 - Un interrupteur dans la suite d'une dérivation à télérupteur reste permis, sans conseil.

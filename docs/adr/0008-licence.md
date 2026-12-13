@@ -1,7 +1,7 @@
 # ADR 0008 — Deux offres, et une licence pro signée, vérifiée sans réseau, dont les versions payées restent acquises
 
 - Date : 11 novembre 2026.
-- Statut : décidé ; lots 1 et 2 réalisés et vérifiés en local (macOS ; voir « Vérification » pour ce qui ne l'est pas), lots 3 et 4 à faire ; prix non fixé ; aucune clé de signature de production encore embarquée.
+- Statut : remplacé par [ADR 0027](0027-gratuit-sans-licence.md) le 26 novembre 2026 : Unifil est gratuit pour tous, sans licence. Texte gardé pour l'historique ; le mécanisme décrit ici a été retiré du code.
 - Remplace : le tableau « Offres et limites » de l'[ADR 0002](0002-cible-web.md) (trois offres, limite de circuits, offre étudiante vérifiée) ; la limite de modèles personnels de l'offre gratuite de l'[ADR 0007](0007-modeles-personnels.md) (3 au plus), retirée le 11 novembre 2026.
 - Complète : [ADR 0002](0002-cible-web.md), [ADR 0006](0006-sans-reseau.md), [ADR 0007](0007-modeles-personnels.md).
 

@@ -18,6 +18,10 @@
 //!
 //! Numbers do not change otherwise: a switch takes none.
 //!
+//! Format 19 (`docs/adr/0028-minuterie-et-prise-commandee.md`): the 2 x 230 V network, a 10 mA or 16 A residual
+//! current device, the pull-cord switch, the hob, the whirlpool bath, the push-buttons of a timer and the socket
+//! switched by the controls before it. A document of format 18 or older opens as it was (`to_19`).
+//!
 //! Format 18 (`docs/adr/0026-transformateur-et-texte-libre.md`): the transformer and a free note on each element.
 //! A document of format 17 or older opens as it was, with no note (`to_18`).
 //!
@@ -320,6 +324,35 @@ pub fn to_18(doc: &Value) -> Result<(), CoreError> {
         for item in branches.filter_map(|b| b.get("items").and_then(Value::as_array)).flatten() {
             let new = ["note", "volts_in", "volts_out", "power_w"].iter().any(|k| item.get(*k).is_some());
             if new || item.get("kind").and_then(Value::as_str) == Some("transformer") {
+                return Err(CoreError::FileDamaged);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Format 18 to 19: nothing changes; a timer keeps no push-button, a socket stays unswitched. As for `to_18`, what only
+/// format 19 writes is damage in an older document: the 2 x 230 V network, a residual current device of 10 mA or 16 A,
+/// a pull-cord switch, a hob, a whirlpool bath, a socket marked `controlled`, push-buttons on a timer.
+pub fn to_19(doc: &Value) -> Result<(), CoreError> {
+    if doc.get("network").and_then(Value::as_str) == Some("bi230") {
+        return Err(CoreError::FileDamaged);
+    }
+    let differentials = doc.get("differentials").and_then(Value::as_array).into_iter().flatten();
+    for d in differentials {
+        if d.get("sensitivity_ma").and_then(Value::as_u64) == Some(10) || d.get("rating_a").and_then(Value::as_u64) == Some(16) {
+            return Err(CoreError::FileDamaged);
+        }
+    }
+    let circuits = doc.get("circuits").and_then(Value::as_array).ok_or(CoreError::FileDamaged)?;
+    for b in circuits.iter().filter_map(|c| c.get("branches").and_then(Value::as_array)).flatten() {
+        let timer = b.get("device").and_then(Value::as_str) == Some("timer");
+        if timer && b.get("buttons").and_then(Value::as_u64).is_some_and(|n| n > 0) {
+            return Err(CoreError::FileDamaged);
+        }
+        for item in b.get("items").and_then(Value::as_array).into_iter().flatten() {
+            let new_kind = matches!(item.get("kind").and_then(Value::as_str), Some("hob" | "whirlpool" | "control_pull"));
+            if new_kind || item.get("controlled").is_some() {
                 return Err(CoreError::FileDamaged);
             }
         }

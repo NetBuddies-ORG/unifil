@@ -37,9 +37,9 @@ Assistant de démarrage, proposition de circuits, panneau « Prêt pour le contr
 
 ## Phase 4 — Mise sur le marché
 
-Installeurs signés pour les trois systèmes, mise à jour automatique, licence, site, bêta avec dix installateurs, corrections.
+Installeurs signés pour les trois systèmes, mise à jour automatique, site, bêta avec dix installateurs, corrections.
 
-Le site vitrine a été commencé en avance, le 12 novembre 2026 : une page en français, construite et vérifiée en local, non publiée, sans montant (`docs/adr/0020-site-vitrine.md`). Restent pour cette phase : les prix, la preuve de fin d'études pour la réduction, les mentions de l'éditeur, l'hébergement, le néerlandais et l'allemand.
+Le site vitrine a été commencé en avance, le 12 novembre 2026 : une page en français, construite et vérifiée en local, non publiée, sans montant (`docs/adr/0020-site-vitrine.md`). Restent pour cette phase : les mentions de l'éditeur, l'hébergement, le néerlandais et l'allemand.
 
 ## Ensuite
 
@@ -52,7 +52,7 @@ Décisions qui reviennent au porteur du projet :
 | # | Question | Pourquoi elle compte |
 |---|---|---|
 | 1 | Nom du produit et extension de fichier | Présents dans le code, les installeurs, le format |
-| 2 | ~~Modèle économique~~ Tranché le 11 novembre 2026 : offre gratuite + abonnement pro annuel à versions acquises (`docs/adr/0008-licence.md`). Reste ouvert : le prix | Détermine le système de licence et le positionnement face à l'abonnement de Trikker |
+| 2 | ~~Modèle économique~~ Tranché le 26 novembre 2026 : gratuit pour tous, sans licence (`docs/adr/0027-gratuit-sans-licence.md`), après deux offres décidées le 11 novembre (`docs/adr/0008-licence.md`, remplacée). Reste ouvert : le financement du projet | Détermine le système de licence et le positionnement face à l'abonnement de Trikker |
 | 3 | Code source ouvert ou fermé | Choix de licences des dépendances, stratégie communautaire |
 | 4 | Cible prioritaire : électriciens ou particuliers | Arbitre entre rapidité pour l'expert et guidage pour le novice |
 | 5 | Périmètre géographique : Belgique seule, ou Pays-Bas / France / Luxembourg ensuite | Le moteur de règles et les symboles doivent alors être conçus par pays dès le départ |
@@ -72,4 +72,4 @@ Décisions qui reviennent au porteur du projet :
 
 ## Ajout du 10/11/2026 : version web
 
-Une version web (palier gratuit et offre étudiante) s'ajoute à l'application desktop, sur la même base de code (`docs/adr/0002-cible-web.md`). Conséquence pour la phase 0 : le prototype doit compiler le cœur pour les deux cibles dès le départ. Questions ouvertes ajoutées : limites de chaque palier, compte ou non pour le gratuit, vérification du statut étudiant, offre professionnelle sur le web. Le 11 novembre 2026, l'ADR 0008 (`docs/adr/0008-licence.md`) les tranche, sauf l'offre pro sur le web : plus d'offre étudiante distincte, étudiants et écoles utilisent l'offre gratuite.
+Une version web (palier gratuit et offre étudiante) s'ajoute à l'application desktop, sur la même base de code (`docs/adr/0002-cible-web.md`). Conséquence pour la phase 0 : le prototype doit compiler le cœur pour les deux cibles dès le départ. Questions ouvertes ajoutées : limites de chaque palier, compte ou non pour le gratuit, vérification du statut étudiant, offre professionnelle sur le web. Le 11 novembre 2026, l'ADR 0008 (`docs/adr/0008-licence.md`) les tranche, sauf l'offre pro sur le web : plus d'offre étudiante distincte, étudiants et écoles utilisent l'offre gratuite. Le 26 novembre 2026, l'ADR 0027 retire l'offre pro : Unifil est gratuit pour tous.

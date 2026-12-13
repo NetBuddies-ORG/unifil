@@ -6,7 +6,7 @@
 //! `screen` (`Request::Show`, default `home`): the view carries the dossier on `dossier`, one level's plan on `plan`.
 //! Release mode of the workspace (`opt-level = "z"`, LTO): the same code generation as the shipped application.
 
-use core_model::{file, labels, layout, listing, dossier, plan, rules, symbols, pdf, Engine, Entitlements};
+use core_model::{file, labels, layout, listing, dossier, plan, rules, symbols, pdf, Engine};
 use std::hint::black_box;
 use std::time::{Duration, Instant};
 use unifil_perf::stats;
@@ -39,12 +39,11 @@ fn main() {
     let show = serde_json::json!({ "op": "show", "screen": screen }).to_string();
     let text = std::fs::read_to_string(&path).expect("read the fixture");
     let open = serde_json::json!({ "op": "open", "file": text }).to_string();
-    let free = Entitlements { watermark: true, holder: None };
 
     println!("fixture {path} ({} octets), {n} répétitions après {WARMUP} d'échauffement, écran {screen}", text.len());
 
     // Opening, as `open_path` in src-tauri: read the file from disk, then `open`, then the thumbnail of `remember`.
-    let mut e = Engine::new(free.clone());
+    let mut e = Engine::new();
     assert!(ok(&e.dispatch(&show)), "unknown screen {screen}");
     println!("lecture disque (read_to_string)    {}", time(n, || std::fs::read_to_string(&path).unwrap()));
     println!("file::read (analyse + validation)  {}", time(n, || file::read(&text).unwrap()));
@@ -70,7 +69,7 @@ fn main() {
     println!("  layout::unifilaire               {}", time(n, || layout::unifilaire(&doc, &lab)));
     println!("  layout::printed                  {}", time(n, || layout::printed(&doc, &lab)));
     println!("  listing::rows                    {}", time(n, || listing::rows(&doc, &lab)));
-    println!("  dossier::sheets                  {}", time(n, || dossier::sheets(&doc, &pages, &rows, &free, &texts)));
+    println!("  dossier::sheets                  {}", time(n, || dossier::sheets(&doc, &pages, &rows, &texts)));
     println!("  plan::scenes                     {}", time(n, || plan::scenes(&doc, &lab)));
     println!("  rules::check                     {}", time(n, || rules::check(&doc)));
     println!("  symbols::for_document            {}", time(n, || symbols::for_document(&doc)));
@@ -95,13 +94,13 @@ fn main() {
     println!("dispatch get                       {}", time(n, || e.dispatch(r#"{"op":"get"}"#)));
 
     // Saving and exporting.
-    let mut e = Engine::new(free.clone());
+    let mut e = Engine::new();
     assert!(ok(&e.dispatch(&show)));
     assert!(ok(&e.dispatch(&open)));
     println!("dispatch save (fichier + vue)      {}", time(n, || e.dispatch(r#"{"op":"save"}"#)));
     println!("file::write                        {}", time(n, || file::write(&doc)));
     println!("dispatch pdf (PDF + vue)           {}", time(n, || e.dispatch(r#"{"op":"pdf"}"#)));
-    println!("pdf::document seul                 {}", time(n, || pdf::document(&dossier::sheets(&doc, &pages, &rows, &free, &texts), &pages, &texts, doc.meta.a3, &doc.meta.address)));
+    println!("pdf::document seul                 {}", time(n, || pdf::document(&dossier::sheets(&doc, &pages, &rows, &texts), &pages, &texts, doc.meta.a3, &doc.meta.address)));
     // What src-tauri adds around the core: `export_pdf` and `remember` read the reply back as a `serde_json::Value`.
     println!("export_pdf : dispatch pdf + Value  {}", time(n, || serde_json::from_str::<serde_json::Value>(&e.dispatch(r#"{"op":"pdf"}"#)).unwrap()));
     println!("open_path : open + Value + vignette {}", time(n, || {

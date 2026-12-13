@@ -66,14 +66,10 @@ Le premier écran d'accueil (nouveau, ouvrir, liste des récents) faisait « gro
 - le glossaire (les règles appliquées sont sur la page « RGIE ») ;
 - la visite guidée de l'écran Installation, en 4 étapes.
 
-**Réglages.** Des onglets, comme Apprendre et RGIE (13 novembre 2026, demandé par l'utilisateur) : « Mes informations | Affichage | Ma licence | À propos ». « Ma licence » n'existe que sur desktop. Il n'y a plus de cartes encadrées : les rubriques d'un onglet sont séparées par un filet. Il y a une seule action pleine par onglet. L'icône de la barre latérale est une roue dentée, au même trait que les autres : l'ancien soleil se lisait comme de l'éclairage, voire du photovoltaïque, pour un électricien.
+**Réglages.** Des onglets, comme Apprendre et RGIE (13 novembre 2026, demandé par l'utilisateur) : « Mes informations | Affichage | À propos ». L'onglet « Ma licence » a été retiré le 26 novembre 2026 ([ADR 0027](0027-gratuit-sans-licence.md)). Il n'y a plus de cartes encadrées : les rubriques d'un onglet sont séparées par un filet. Il y a une seule action pleine par onglet. L'icône de la barre latérale est une roue dentée, au même trait que les autres : l'ancien soleil se lisait comme de l'éclairage, voire du photovoltaïque, pour un électricien.
 - **Mes informations :** responsable, qualité, TVA, adresse, écrits dans le cadre de chaque nouveau projet, qui n'est donc pas « modifié » à sa création. Onglet ouvert d'office.
 - **Affichage :** la langue, français et néerlandais (testversie) depuis le 13 novembre 2026 (`docs/04-ux.md`, « Langue »), puis la taille du texte, de 100 à 150 %, par le zoom natif de la webview sur desktop et le zoom CSS sur le web. Ces deux réglages s'appliquent tout de suite.
-- **Ma licence** (desktop, `docs/adr/0008-licence.md`) : une ligne d'état (offre pro et titulaire, licence trop ancienne, ou offre gratuite) et sa phrase d'explication.
-  - La zone pour coller une clé est ouverte d'office en offre gratuite.
-  - Sinon, elle se déplie par « Changer de licence », à côté de « Retirer la licence de cet ordinateur ».
-  - « Saisir ma licence », à l'étape Dossier, ouvre directement cet onglet.
-- **À propos :** la version, la cible et l'offre, la phase bêta (« gratuit pendant la bêta », sans « gratuit » sous une licence pro), l'auteur et son site, et la version du RGIE appliquée. Le bas de la colonne de l'accueil le résume : version, « Bêta gratuite », « Conçu par Alexian Moins » (17 novembre 2026). Simple annonce : l'offre ne change pas, le PDF sans licence garde sa mention ([ADR 0008](0008-licence.md)). Le site s'ouvre dans le navigateur du système (`open_author_site`, adresse fixée en Rust ; `ui/src/lib/about.ts`).
+- **À propos :** la version, la cible, la phase bêta (« Version bêta. », sans parler du prix depuis le 26 novembre 2026, [ADR 0027](0027-gratuit-sans-licence.md)), l'auteur et son site, et la version du RGIE appliquée. Le bas de la colonne de l'accueil le résume : version, « Bêta », « Conçu par Alexian Moins » (17 novembre 2026). Le site s'ouvre dans le navigateur du système (`open_author_site`, adresse fixée en Rust ; `ui/src/lib/about.ts`).
 
 **Ouvrir depuis le système.**
 - Glisser un `.unifil` sur la fenêtre : l'enveloppe reçoit le chemin ; le web lit le fichier glissé.

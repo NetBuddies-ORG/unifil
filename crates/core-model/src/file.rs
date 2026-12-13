@@ -239,6 +239,9 @@ fn parse(format: u32, mut value: serde_json::Value) -> Result<Document, CoreErro
     if format < 18 {
         crate::migrate::to_18(&value)?;
     }
+    if format < 19 {
+        crate::migrate::to_19(&value)?;
+    }
     let mut doc: Document = serde_json::from_value(value).map_err(|_| CoreError::FileDamaged)?;
     doc.format = format;
     upgrade(&mut doc)?;
@@ -398,8 +401,8 @@ pub fn validate(doc: &Document) -> Result<(), CoreError> {
                 (1..=MAX_ITEMS).contains(&b.items.len())
                     && b.segment.as_ref().is_none_or(segment_ok)
                     && b.device.as_deref().is_none_or(|key| catalog::device(key).is_some())
-                    // Push-buttons belong to a teleswitch, and a teleswitch has at least one.
-                    && if b.has_teleswitch() { (1..=crate::model::MAX_BUTTONS).contains(&b.buttons) } else { b.buttons == 0 }
+                    // Push-buttons belong to a teleswitch (at least one) or a timer (none in a format 18 file).
+                    && b.buttons_ok(b.buttons)
             });
         if !circuit_ok {
             return bad;
@@ -409,7 +412,7 @@ pub fn validate(doc: &Document) -> Result<(), CoreError> {
             let point_ok = (1..=8).contains(&p.quantity)
                 && (1..=4).contains(&p.per_box)
                 && (p.per_box == 1 || kind.socket)
-                && (kind.socket || p.default_socket_options())
+                && (kind.socket || p.default_socket_options() && !p.controlled)
                 && (!kind.switch || p.quantity == 1 && !p.side_by_side)
                 && p.note == p.note.trim()
                 && crate::command::clean_note(&p.note).is_ok()
@@ -708,15 +711,47 @@ mod tests {
         // Numbers are those of format 17: the appliance on the socket takes none.
         let l = crate::labels::compute(&doc);
         assert_eq!([l.points[&21].as_str(), l.points[&22].as_str(), l.points[&25].as_str(), l.points[&27].as_str(), l.points[&28].as_str()], ["A1", "A2", "A3", "A4", "A4"]);
-        // Written again it is of format 18, and reads back identical; no empty note, no zero value in the text.
+        // Written again it is of the current format, and reads back identical; no empty note, no zero value in the text.
         let text = write(&doc);
-        assert!(text.contains("\"format\": 18") && !text.contains("\"note\"") && !text.contains("volts_in") && !text.contains("power_w"), "empty fields are not written");
+        assert!(text.contains(&format!("\"format\": {FORMAT_VERSION}")) && !text.contains("\"note\"") && !text.contains("volts_in") && !text.contains("power_w"), "empty fields are not written");
         assert_eq!(read(&text).unwrap(), doc);
         // The browser's copy opens the same way.
         let stored = serde_json::from_str::<serde_json::Value>(FORMAT_17).unwrap()["document"].clone();
         let back = from_value(stored).unwrap();
         validate(&back).unwrap();
         assert_eq!(back, doc);
+    }
+
+    #[test]
+    fn a_format_18_file_opens_as_it_was_and_cannot_hold_what_only_format_19_writes() {
+        // A timer without push-buttons, a socket after a switch: unchanged, unswitched.
+        let mut doc = sample();
+        let b = doc.circuits[0].branches[0].id;
+        doc.branch_mut(b).unwrap().device = Some(String::from("timer"));
+        let as_18 = |doc: &Document, edit: fn(&mut serde_json::Value)| tamper(doc, |f| {
+            f["format"] = 18.into();
+            f["document"]["format"] = 18.into();
+            edit(f);
+        });
+        let back = read(&as_18(&doc, |_| {})).unwrap();
+        assert_eq!((back.format, back.circuits[0].branches[0].buttons), (FORMAT_VERSION, 0));
+        assert_eq!(back, doc);
+        for edit in [
+            (|f: &mut serde_json::Value| f["document"]["network"] = "bi230".into()) as fn(&mut serde_json::Value),
+            |f| f["document"]["differentials"][1]["sensitivity_ma"] = 10.into(),
+            |f| f["document"]["differentials"][1]["rating_a"] = 16.into(),
+            |f| f["document"]["circuits"][0]["branches"][0]["buttons"] = 1.into(),
+            |f| f["document"]["circuits"][0]["branches"][0]["items"][0]["kind"] = "control_pull".into(),
+            |f| f["document"]["circuits"][0]["branches"][0]["items"][1]["kind"] = "whirlpool".into(),
+            |f| f["document"]["circuits"][0]["branches"][0]["items"][1]["controlled"] = true.into(),
+        ] {
+            assert_eq!(read(&as_18(&doc, edit)).unwrap_err(), CoreError::FileDamaged);
+        }
+        // In the current format, push-buttons on a timer are read; a socket option on a light is damage.
+        doc.branch_mut(b).unwrap().buttons = 2;
+        assert_eq!(read(&write(&doc)).unwrap(), doc);
+        doc.circuits[0].branches[0].items[1].controlled = true;
+        assert_eq!(read(&write(&doc)).unwrap_err(), CoreError::FileDamaged);
     }
 
     #[test]

@@ -351,7 +351,7 @@ fn load_attach(kind: &str) -> (f32, f32) {
 /// Height of the contact of a switch symbol in its 40 x 40 box: the wire of the branch runs through it.
 fn control_cy(key: &str) -> f32 {
     match key {
-        "control_switch" | "control_bipolar" | "control_dimmer" => 28.0,
+        "control_switch" | "control_pull" | "control_bipolar" | "control_dimmer" => 28.0,
         "control_double" => 30.0,
         _ => 20.0,
     }
@@ -409,7 +409,25 @@ fn branch_geo(b: &Branch) -> (Vec<ItemGeo>, usize) {
 
 /// Lines taken by the branches of a circuit.
 fn circuit_rows(c: &Circuit) -> usize {
-    c.branches.iter().map(|b| branch_geo(b).1).sum()
+    branch_lines(c).last().map_or(0, |&(at, rows)| at + rows)
+}
+
+/// The first line of each branch and the lines it takes. A branch whose push-buttons stand above it starts one line
+/// lower when the branch above writes under its elements (a note, a transformer's values): the buttons would cover
+/// that text (seen on a timer under a noted branch, 30 November 2026).
+fn branch_lines(c: &Circuit) -> Vec<(usize, usize)> {
+    let mut at = 0;
+    let mut out = Vec::with_capacity(c.branches.len());
+    for (i, b) in c.branches.iter().enumerate() {
+        let writes_under = |b: &Branch| b.items.iter().any(|q| q.transformer_text().is_some() || !q.note.is_empty());
+        if i > 0 && b.has_buttons() && b.buttons > 0 && writes_under(&c.branches[i - 1]) {
+            at += 1;
+        }
+        let rows = branch_geo(b).1;
+        out.push((at, rows));
+        at += rows;
+    }
+    out
 }
 
 /// Push-buttons of a teleswitch: drawn at this scale (E13 is a circle of 12 in its 40 box), this far apart. At 0.4
@@ -425,7 +443,7 @@ const BUTTON_BUS: f32 = 22.0;
 
 /// Right end of the push-buttons of a teleswitch, from the circuit's wire; 0 without any.
 fn buttons_end(b: &Branch) -> f32 {
-    if b.has_teleswitch() && b.buttons > 0 { DEVICE_MID + (b.buttons - 1) as f32 * BUTTON_PITCH + 20.0 * BUTTON_SCALE } else { 0.0 }
+    if b.has_buttons() && b.buttons > 0 { DEVICE_MID + (b.buttons - 1) as f32 * BUTTON_PITCH + 20.0 * BUTTON_SCALE } else { 0.0 }
 }
 
 /// Right end of a branch's drawing, from the circuit's wire.
@@ -1044,7 +1062,7 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
         // An empty circuit still runs past its laying marks and cable name; its "+" then sits where the first point
         // will go. A feed runs down to the board it feeds.
         // The wire ends on the line of the last branch (the first line of a branch with two).
-        let lines: Vec<usize> = c.branches.iter().scan(0, |acc, b| { let at = *acc; *acc += branch_geo(b).1; Some(at) }).collect();
+        let lines: Vec<usize> = branch_lines(c).into_iter().map(|(at, _)| at).collect();
         let y_end = if fed.is_some() { Y_POINTS - 20.0 } else { lines.last().map_or(Y_POINTS - 34.0, |l| Y_POINTS + *l as f32 * ROW_H) };
         wire(&mut s, x, y_bus_of(c.differential), x, Y_BREAKER, "wire");
         s.contacts.push(Contact { x, y: Y_BREAKER });
@@ -1158,7 +1176,7 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
                 // The board device sits on the branch, between the circuit and its first element.
                 s.masks.push(Mask { x: x + 2.25, y: y - 6.0, w: 25.5, h: 12.0 });
                 s.symbols.push(Symbol { x, y: y - 15.0, scale: 0.75, kind: format!("device_{}", dev.key), inline: false, per_box: 1, vertical: false, opts: String::new() });
-                if br.has_teleswitch() && br.buttons > 0 {
+                if br.has_buttons() && br.buttons > 0 {
                     // Its push-buttons (E13) in parallel: a short wire up from the teleswitch to a line above the
                     // branch, the buttons standing on it side by side.
                     let (bx, bus) = (x + DEVICE_MID, y - BUTTON_BUS);
@@ -1541,6 +1559,25 @@ mod tests {
         doc.circuits[0].branches[0].device = None;
         doc.circuits[0].branches[0].buttons = 0;
         assert_eq!(two, col_width(&doc, &Col::Circuit(&doc.circuits[0])) + DEVICE_W);
+    }
+
+    #[test]
+    fn the_push_buttons_of_a_timer_stay_clear_of_the_note_of_the_branch_above() {
+        let mut doc = Document::new();
+        let child = doc.differentials[1].id;
+        let mut c = Circuit::new(10, child);
+        c.branches.push(Branch::new(30, vec![Point::new(11, "control_switch"), Point { note: "appliques LED hall".into(), ..Point::new(12, "wall_light") }]));
+        let mut timer = Branch::new(31, vec![Point::new(13, "light")]);
+        (timer.device, timer.buttons) = (Some("timer".into()), 1);
+        c.branches.push(timer);
+        doc.circuits.push(c);
+        let scene = unifilaire(&doc, &labels::compute(&doc));
+        let note = scene.texts.iter().find(|t| t.text == "appliques LED hall").unwrap().y;
+        let button = scene.symbols.iter().find(|s| s.kind == "control_pushbutton").unwrap();
+        assert!(button.y >= note + 2.0, "button top {} under the note at {note}", button.y);
+        // Without a note above, the branches keep their usual spacing.
+        doc.circuits[0].branches[0].items[1].note.clear();
+        assert_eq!(circuit_rows(&doc.circuits[0]), 2);
     }
 
     #[test]

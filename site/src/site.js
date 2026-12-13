@@ -37,7 +37,7 @@
     draw();
   }
 
-  // --- Ce qui se trace une fois en arrivant : le rail des offres, les cercles des deux vues, le schéma final. ---
+  // --- Ce qui se trace une fois en arrivant : les cercles des deux vues, le schéma final. ---
   once($$('[data-reveal]'), (el) => el.classList.add('in'));
   // Le schéma se trace de gauche à droite : chaque trait part un peu après son voisin de gauche.
   for (const svg of $$('[data-draw] svg')) {

@@ -33,7 +33,7 @@ Une application desktop légère qui permet de décrire une installation une seu
 | **QElectroTech** | Desktop libre, multi-OS | Gratuit | Multi-OS | Outil de dessin générique : pas de modèle d'installation, pas de lien entre les deux documents |
 | **Hagercad, eDesign** (fabricants) | Desktop / web | Non trouvé | Tableau et devis d'une marque | Pas de plan de position |
 
-Une saisie pour deux documents, la vérification des règles et le guidage ne distinguent plus le produit : plusieurs concurrents les ont. Ce qui le distingue encore : desktop hors-ligne sans compte ni activation en ligne, sur Windows, macOS et Linux, avec une licence non liée au PC et des versions acquises, et des règles citées avec leur article (à confirmer en essayant les concurrents). Ces informations sont à revérifier avant toute communication commerciale.
+Une saisie pour deux documents, la vérification des règles et le guidage ne distinguent plus le produit : plusieurs concurrents les ont. Ce qui le distingue encore : desktop hors-ligne sans compte ni activation en ligne, sur Windows, macOS et Linux, gratuit pour tous, et des règles citées avec leur article (à confirmer en essayant les concurrents). Ces informations sont à revérifier avant toute communication commerciale.
 
 ## Positionnement
 
@@ -58,7 +58,4 @@ Une saisie pour deux documents, la vérification des règles et le guidage ne di
 
 ## Modèle économique
 
-Décidé le 11 novembre 2026 (`docs/adr/0008-licence.md`), prix non fixé :
-
-- **Offre gratuite**, sur le web et le desktop : toutes les fonctions, mention « Non valable pour le contrôle » sur le PDF. Étudiants et écoles l'utilisent.
-- **Offre pro** : abonnement annuel, clé reçue par e-mail et vérifiée sans réseau, non liée à l'ordinateur. Les versions sorties pendant l'abonnement restent acquises.
+Décidé le 26 novembre 2026 (`docs/adr/0027-gratuit-sans-licence.md`) : Unifil est **gratuit pour tous**, sur le web et le desktop, avec toutes ses fonctions et un PDF complet, sans licence ni offre pro. Remplace les deux offres décidées le 11 novembre 2026 (`docs/adr/0008-licence.md`).

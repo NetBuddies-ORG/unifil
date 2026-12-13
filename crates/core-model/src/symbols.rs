@@ -151,7 +151,7 @@ fn fixed(key: &str) -> Option<String> {
         "battery" => r#"<path d="M5 20 H13 M13 9 V31 M19 14 V26 M25 9 V31 M31 14 V26 M31 20 H35"/>"#.into(),
         "wall_light" => r#"<path d="M8 12 L24 28 M24 12 L8 28 M32 6 V34"/>"#.into(),
         "fluorescent" => r#"<path d="M6 20 H34 M6 13 V27 M34 13 V27"/>"#.into(),
-        "cooker" => format!("{BOX}{}{}{}", dot(14.0, 14.0, 2.6), dot(26.0, 14.0, 2.6), dot(26.0, 26.0, 2.6)),
+        "cooker" | "hob" => format!("{BOX}{}{}{}", dot(14.0, 14.0, 2.6), dot(26.0, 14.0, 2.6), dot(26.0, 26.0, 2.6)),
         "oven" => format!(r#"{BOX}<path d="M7 12 H33"/>{}"#, dot(20.0, 24.0, 3.0)),
         "microwave" => format!(r#"{BOX}<path d="M12 14 q4 -4 8 0 t8 0 M12 20 q4 -4 8 0 t8 0 M12 26 q4 -4 8 0 t8 0"/>"#),
         "hood" => lab("HO"),
@@ -169,11 +169,14 @@ fn fixed(key: &str) -> Option<String> {
         "fan" => format!(r#"{BOX}<circle cx="15" cy="20" r="5"/><circle cx="25" cy="20" r="5"/>"#),
         "motor" => format!(r#"<circle cx="20" cy="20" r="13"/>{}"#, txt("M", 20.0, 25.0, 14.0)),
         "junction_box" => format!(r#"<circle cx="20" cy="20" r="12"/>{}"#, dot(20.0, 20.0, 3.5)),
-        "appliance" => BOX.into(),
+        // A whirlpool bath is drawn as the fixed appliance (G25); its name is written by it (`catalog::mention`).
+        "appliance" | "whirlpool" => BOX.into(),
         // Distribution board (B1): an elongated empty rectangle. Only the position plan draws it.
         "board" => r#"<rect x="4" y="12" width="32" height="16"/>"#.into(),
         // Switches and controls (family E), board devices, surge arrester.
         "control_switch" => INTER.into(),
+        // Pull-cord switch (E11): E1 with a barb, and the cord as a small arrow pointing down.
+        "control_pull" => format!(r#"{INTER}<path d="M29 8 L34 10.5 M34 10.5 V20 M32 17 L34 20.5 L36 17"/>"#),
         "control_bipolar" => format!(r#"{INTER}<path d="M29 8 L34 11 M27 11 L32 14"/>"#),
         "control_double" => r#"<circle cx="20" cy="30" r="4"/><path d="M18 26.5 L11 10 L6 12 M22 26.5 L29 10 L34 12"/>"#.into(),
         "control_two_way" => r#"<circle cx="20" cy="20" r="4"/><path d="M22.5 17 L30 7 L35 10 M17.5 23 L10 33 L5 30"/>"#.into(),

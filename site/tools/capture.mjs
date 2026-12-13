@@ -132,7 +132,7 @@ async function pass(scale) {
   await page.click('Dossier');
   await page.sleep(800);
   await save('dossier');
-  // Le bas de la première feuille : les cases du responsable et de l'organisme, avec la mention de l'offre gratuite.
+  // Le bas de la première feuille : les cases du responsable et de l'organisme.
   await page.eval(`document.querySelector('.pages .page')?.scrollIntoView({ block: 'end' })`);
   await page.sleep(300);
   await near('dossier', `document.querySelector('.pages .page')`, (r) => ({ x: r.x + r.width * 0.272 - 6, y: r.y + r.height - 432, width: 484, height: 440 }));

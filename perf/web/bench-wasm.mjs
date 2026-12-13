@@ -38,10 +38,9 @@ function time(label, f) {
 }
 
 const text = readFileSync(fixture, 'utf8');
-const free = JSON.stringify({ watermark: true, holder: null });
 console.log(`node ${process.version}, module WebAssembly initialisé en ${initMs.toFixed(1)} ms ; ${n} répétitions après ${WARMUP}`);
 
-const e = new WasmEngine(free);
+const e = new WasmEngine();
 if (!e.dispatch(JSON.stringify({ op: 'show', screen })).includes('"ok":true')) throw new Error(`unknown screen ${screen}`);
 console.log(`écran ${screen}`);
 const openReq = JSON.stringify({ op: 'open', file: text });

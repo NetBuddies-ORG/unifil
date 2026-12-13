@@ -566,11 +566,8 @@ fn sheet(c: &mut Canvas, sheet: &Sheet, scenes: &[Scene], texts: &Texts) {
                 c.op("S");
                 c.restore();
             }
-            Item::Text { x, y, text, size, bold, anchor, color, rotate, alpha } => {
+            Item::Text { x, y, text, size, bold, anchor, color, rotate } => {
                 c.save();
-                if *alpha < 1.0 {
-                    c.op("/GS1 gs"); // the watermark's transparency, the only one used
-                }
                 c.fill_color(color);
                 c.text(*x, *y, text, *size, if *bold { Style::Bold } else { Style::Regular }, anchor, *rotate);
                 c.restore();
@@ -606,9 +603,6 @@ fn sheet(c: &mut Canvas, sheet: &Sheet, scenes: &[Scene], texts: &Texts) {
     }
 }
 
-/// Opacity of the watermark (`Item::Text::alpha` below 1).
-const WATERMARK_ALPHA: f32 = 0.13;
-
 /// The whole dossier as a PDF file: one page per sheet, A4 or A3 landscape.
 pub fn document(sheets: &[Sheet], scenes: &[Scene], texts: &Texts, a3: bool, title: &str) -> String {
     // A4 is 297 x 210 mm, A3 420 x 297 mm, in points (1/72 inch).
@@ -622,10 +616,9 @@ pub fn document(sheets: &[Sheet], scenes: &[Scene], texts: &Texts, a3: bool, tit
         "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>".into(),
         "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Oblique /Encoding /WinAnsiEncoding >>".into(),
         "<< /Type /Font /Subtype /Type1 /BaseFont /Symbol >>".into(),
-        format!("<< /Type /ExtGState /ca {} >>", num(WATERMARK_ALPHA)),
         format!("<< /Title {} /Producer (Unifil) >>", literal(&title.chars().map(|ch| metrics::winansi(ch).unwrap_or(b'?')).collect::<Vec<u8>>())),
     ];
-    let resources = "<< /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R /F4 6 0 R >> /ExtGState << /GS1 7 0 R >> >>";
+    let resources = "<< /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R /F4 6 0 R >> >>";
     let mut kids = Vec::new();
     for s in sheets {
         let mut c = Canvas::default();
@@ -651,7 +644,7 @@ pub fn document(sheets: &[Sheet], scenes: &[Scene], texts: &Texts, a3: bool, tit
     for o in offsets {
         let _ = writeln!(out, "{o:010} 00000 n ");
     }
-    let _ = write!(out, "trailer\n<< /Size {} /Root 1 0 R /Info 8 0 R >>\nstartxref\n{xref}\n%%EOF\n", objects.len() + 1);
+    let _ = write!(out, "trailer\n<< /Size {} /Root 1 0 R /Info 7 0 R >>\nstartxref\n{xref}\n%%EOF\n", objects.len() + 1);
     out
 }
 
@@ -720,7 +713,7 @@ mod tests {
         let scenes = crate::layout::printed(&doc, &labels);
         let rows = crate::listing::rows(&doc, &labels);
         let texts = Texts::new();
-        let sheets = dossier::sheets(&doc, &scenes, &rows, &crate::engine::Entitlements { watermark: true, holder: None }, &texts);
+        let sheets = dossier::sheets(&doc, &scenes, &rows, &texts);
         let pdf = document(&sheets, &scenes, &texts, false, &doc.meta.address_line());
         assert!(pdf.is_ascii());
         assert!(pdf.starts_with("%PDF-1.4\n") && pdf.ends_with("%%EOF\n"));
@@ -733,7 +726,7 @@ mod tests {
             let offset: usize = line[..10].parse().unwrap();
             assert!(pdf[offset..].starts_with(&format!("{} 0 obj", i + 1)), "object {}", i + 1);
         }
-        assert_eq!(checked, 8 + 2 * sheets.len());
+        assert_eq!(checked, 7 + 2 * sheets.len());
         let startxref: usize = pdf.rsplit("startxref\n").next().unwrap().lines().next().unwrap().parse().unwrap();
         assert_eq!(startxref, xref);
         // Each stream declares its exact length.
@@ -742,26 +735,10 @@ mod tests {
             let len: usize = len.parse().unwrap();
             assert!(rest[len..].starts_with("\nendstream"));
         }
-        // The free offer: its mention in the title block of every sheet, and its mosaic drawn in strokes on each.
-        assert_eq!(pdf.matches("(NON VALABLE POUR LE CONTR\\324LE) Tj").count(), sheets.len());
-        assert!(pdf.matches("1 J 1 j").count() >= 4 * sheets.len(), "mosaic");
-        assert!(!pdf.contains("/GS1 gs"), "no layer of its own to delete");
+        // Every dossier is complete: no mention of an offer, no transparency.
+        assert!(!pdf.contains("NON VALABLE") && !pdf.contains("Version gratuite") && !pdf.contains("ExtGState"));
         // The address on two lines in the title block of every sheet.
         assert_eq!(pdf.matches("(Rue de l'\\311glise 3) Tj").count(), sheets.len());
         assert_eq!(pdf.matches("(4000 Li\\350ge) Tj").count(), sheets.len());
-    }
-
-    #[test]
-    fn the_pro_offer_prints_its_holder_and_no_watermark() {
-        let doc = crate::model::Document::new();
-        let labels = crate::labels::compute(&doc);
-        let scenes = crate::layout::printed(&doc, &labels);
-        let rows = crate::listing::rows(&doc, &labels);
-        let texts: Texts = [("block.licensed".to_string(), "Licence : {holder}".to_string())].into_iter().collect();
-        let pro = crate::engine::Entitlements { watermark: false, holder: Some("Dupont SRL".into()) };
-        let sheets = dossier::sheets(&doc, &scenes, &rows, &pro, &texts);
-        let pdf = document(&sheets, &scenes, &texts, false, &doc.meta.address_line());
-        assert_eq!(pdf.matches("(Licence : Dupont SRL) Tj").count(), sheets.len());
-        assert!(!pdf.contains("NON VALABLE") && !pdf.contains("Version gratuite"));
     }
 }

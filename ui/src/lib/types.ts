@@ -1,7 +1,7 @@
 // Miroir TypeScript des structures du cœur (crates/core-model). Le cœur fait foi.
 
 export type Id = number;
-export type Network = 'mono230' | 'tri230' | 'tri400_n';
+export type Network = 'mono230' | 'bi230' | 'tri230' | 'tri400_n';
 
 export type DifferentialType = 'A' | 'B' | 'F';
 export interface Differential { id: Id; sensitivity_ma: number; kind: DifferentialType; rating_a: number; parent: Id | null; board: Id }
@@ -28,14 +28,16 @@ export interface Supply {
  * `volts_in`, `volts_out` (1 à 1000 V) et `power_w` (1 à 20 000 W) : les trois valeurs d'un `transformer`, écrites sous son
  * symbole ; absents (0) pour tout autre genre. `note` : une courte note libre, une ligne de texte, 40 caractères au plus,
  * sans espace aux bouts ; absente quand elle est vide. Toujours du texte, jamais du HTML (docs/adr/0026-transformateur-et-texte-libre.md). */
-export interface Point { id: Id; kind: string; quantity: number; side_by_side: boolean; per_box: number; intermediates: number; split: number; earth: boolean; child_safe: boolean; waterproof: boolean; switched: boolean; volts_in?: number; volts_out?: number; power_w?: number; note?: string }
+export interface Point { id: Id; kind: string; quantity: number; side_by_side: boolean; per_box: number; intermediates: number; split: number; earth: boolean; child_safe: boolean; waterproof: boolean; switched: boolean; controlled?: boolean; volts_in?: number; volts_out?: number; power_w?: number; note?: string }
 /** Longueur maximale d'une note (`MAX_NOTE_CHARS`). */
 export const MAX_NOTE_CHARS = 40;
 /** Une dérivation : une ligne qui part du fil du circuit, ses éléments à la suite (jamais vide, 8 au plus). Le câble propre
  * et l'appareil de tableau sont ceux de la dérivation. `buttons` : boutons-poussoirs de son télérupteur (`device` vaut
- * `teleswitch`), de 1 à 10, 2 quand on le pose ; 0 sans télérupteur (docs/adr/0025-telerupteur-et-boutons-poussoirs.md). */
+ * `teleswitch`), de 1 à 10, 2 quand on le pose ; ou de sa minuterie (`timer`), de 0 à 10, 1 quand on la pose (format 19) ;
+ * 0 sans l'un ni l'autre (docs/adr/0025-telerupteur-et-boutons-poussoirs.md, docs/adr/0028-minuterie-et-prise-commandee.md). */
 export interface Branch { id: Id; items: Point[]; segment: Segment | null; device: string | null; buttons: number }
-export type SocketOption = 'earth' | 'child_safe' | 'waterproof' | 'switched';
+/** `controlled` (format 19) : commandée par l'interrupteur qui la précède sur la dérivation ; absent du fichier quand faux. */
+export type SocketOption = 'earth' | 'child_safe' | 'waterproof' | 'switched' | 'controlled';
 export interface Circuit {
   id: Id; name: string; differential: Id; breaker_a: number; section_x10: number; three_phase: boolean; cable: string; laying: string;
   curve: Curve; breaking_ka_x10: number; rcd: Rcd | null; conductors: number | null; protective: boolean; fire_class: string | null; length_m: number | null;
@@ -175,14 +177,6 @@ export interface Row { circuit: Id; board: Id; holder: Id; letter: string; name:
   /** Les notes libres des éléments du circuit, dans l'ordre, chacune avec le repère de son point (celui des points commandés pour une commande, vide si elle ne commande rien). */
   notes: { label: string; note: string }[]; feeds: string }
 
-/** Ce que donne l'offre (docs/adr/0008-licence.md) : la mention « non valable pour le contrôle » (gratuite) ou le
- * titulaire de la licence en pied de page (pro). Aucune limite de ce qu'on dessine, ouvre ou enregistre. */
-export interface Entitlements { watermark: boolean; holder: string | null }
-
-/** « Ma licence » (desktop) : `none` = offre gratuite ; `too_old` = vraie licence dont les mises à jour se sont
- * arrêtées avant cette version (offre gratuite). Dates `AAAA-MM-JJ` ; `release` : date de sortie de cette version. */
-export interface LicenceInfo { state: 'none' | 'pro' | 'too_old'; holder: string | null; issued: string | null; updates_until: string | null; release: string }
-
 /** « Mes informations » : ce que le responsable des travaux écrit dans chaque cartouche. */
 export interface Profile { responsible: string; quality: string; vat: string; street: string; house: string; postcode: string; city: string; country: string }
 export const emptyProfile = (): Profile => ({ responsible: '', quality: '', vat: '', street: '', house: '', postcode: '', city: '', country: '' });
@@ -204,9 +198,9 @@ export interface StoredTemplate { id: string; file: string }
 export type SheetItem =
   | { t: 'rect'; x: number; y: number; w: number; h: number; stroke: string | null; fill: string | null; width: number }
   | { t: 'line'; x1: number; y1: number; x2: number; y2: number; color: string; width: number }
-  | { t: 'text'; x: number; y: number; text: string; size: number; bold: boolean; anchor: 'start' | 'middle' | 'end'; color: string; rotate: number; alpha: number }
+  | { t: 'text'; x: number; y: number; text: string; size: number; bold: boolean; anchor: 'start' | 'middle' | 'end'; color: string; rotate: number }
   | { t: 'symbol'; x: number; y: number; scale: number; key: string; rotate: number }
-  /** Mosaïque de l'offre gratuite, en traits (mark.rs). */
+  /** Traits d'un même crayon : meubles et cloisons fines du plan de position. */
   | { t: 'strokes'; lines: [number, number][][]; color: string; width: number };
 export interface Sheet { width: number; height: number; diagram?: { page: number; x: number; y: number; w: number; h: number }; items: SheetItem[] }
 
@@ -236,7 +230,6 @@ export interface View {
   can_redo: boolean;
   /** Le document diffère du dernier fichier ouvert ou enregistré. */
   dirty: boolean;
-  entitlements: Entitlements;
 }
 
 export type Command =
@@ -362,7 +355,11 @@ export type Request =
   /** L'écran affiché : la vue ne porte le dossier (`sheets`, `pages`) et le plan (`plans`) que sur leur écran
    * (docs/adr/0015-vue-par-ecran.md). `floor` : le niveau du plan, le premier par défaut. N'est pas une étape. */
   | { op: 'show'; screen: 'home' | 'project' | 'installation' | 'plan' | 'dossier'; floor?: number }
-  | { op: 'pdf' };
+  | { op: 'pdf' }
+  /** Le projet au format de Trikker (`.trik`) dans `file`, et ce qui a été approché dans `report` (docs/adr/0029-export-trikker.md). */
+  | { op: 'trikker'; date: string; lang: string };
 
 export interface CoreErrorInfo { code: string }
-export interface Reply { ok: boolean; error: CoreErrorInfo | null; view: View; /** Contenu `.unifil` en réponse à `save`, PDF à `pdf`, miniature à `thumbnail`. */ file?: string; templates?: TemplateInfo[] }
+/** Une différence entre le projet et le fichier Trikker : une clé `trikker.<code>` et les repères concernés. */
+export interface TrikkerNote { code: string; items: string[] }
+export interface Reply { ok: boolean; error: CoreErrorInfo | null; view: View; /** Contenu `.unifil` en réponse à `save`, PDF à `pdf`, miniature à `thumbnail`. */ file?: string; templates?: TemplateInfo[]; /** Réponse à `trikker` : ce que le fichier dit autrement. */ report?: TrikkerNote[] }

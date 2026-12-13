@@ -1,0 +1,97 @@
+# Export vers Trikker : table de correspondance
+
+Décision : [ADR 0029](adr/0029-export-trikker.md). Code : `crates/core-model/src/trikker.rs`.
+
+Source : un fichier fait avec Trikker **2.0.2.0** (licence éducative), fourni par le porteur le 30 novembre 2026, lu par sa structure. Aucune donnée personnelle de ce fichier n'est reprise ici. Les noms entre guillemets sont ceux du format, pas des textes d'interface.
+
+Statut de chaque ligne :
+- **vu** : présent dans le fichier d'exemple, écrit de la même façon ;
+- **déduit** : nom ou valeur supposé d'après le format, jamais vu ;
+- **vérifié** : un fichier produit par Unifil a été ouvert dans Trikker et l'élément s'affiche correctement (à remplir par le porteur, avec la date et la version de Trikker).
+
+Au 30 novembre 2026, **aucune ligne n'est vérifiée**.
+
+## Fichier
+
+| Unifil | Trikker | Statut |
+|---|---|---|
+| — | `<?xml version="1.0" encoding="utf-8"?>`, fins de ligne LF, retrait de 2 espaces, éléments vides `<X />` | vu |
+| — | `Document` : `Version="2.0.2.0"`, `Datum` (date et heure ISO avec décalage), `VersieAutomatisch="V.AAAA-MM-JJ hh:mm:ss"`, `Taal` (fr, nl) | vu |
+| Ordre | `Installateur`, `Controleorganisme`, `Klant`, `Gebruiker`, `Grondplan`, `EmbeddedFileContents` (vide), `RootNodes` | vu |
+| Identifiants | GUID ; Unifil les dérive de ses `Id` (même projet, même fichier) | vu (forme) ; acceptation non vérifiée |
+| Réseau (1 x 230 V…) | non écrit : absent de l'exemple | — (signalé) |
+
+## En-tête
+
+| Unifil | Trikker | Statut |
+|---|---|---|
+| Responsable | `Installateur/@Naam`, `Gebruiker/@Naam` | `Gebruiker/@Naam` vu ; `Installateur/@Naam` déduit |
+| Légende de l'installateur | `Installateur/@Bijschrift` (« Schéma dessiné par : ») | vu |
+| Adresse du responsable | `Installateur/Adres` | élément vu ; champs déduits |
+| Organisme | `Controleorganisme/@Naam`, `Adres` | `Adres` vu ; `Naam` déduit |
+| Client, son adresse | `Klant/@Naam`, `Klant/Adres` | `Adres` vu ; `Naam` déduit |
+| Adresse de l'installation | `Klant/Werfadres`, légende `Klant/@PlaatsInstallatie` | vu |
+| Champs d'une adresse | `Straat`, `Huisnummer`, `Postcode`, `Gemeente`, `Land` | `Land` vu ; les autres déduits |
+
+## Schéma unifilaire
+
+L'arbre : chaque nœud a ses enfants dans `Children` ; un enfant est câblé ou commandé après son parent.
+
+| Unifil | Trikker | Statut |
+|---|---|---|
+| Départ du schéma | `RootNodes/StartNode` | vu |
+| Câble de la rue (`Supply.street`) | `Leiding` avant `Teller` | vu |
+| Compteur | `Teller` | vu |
+| Câble du compteur au tableau | `Leiding`, `Beschermingsgeleider="Nee"` | vu |
+| Câble : type, classe, section, conducteurs | `GeleiderType`, `Brandklasse`, `GeleiderDoorsnede` (« 2,5 »), `AantalGeleiders` | vu |
+| Câble sans conducteur de protection | `Beschermingsgeleider="Nee"` | vu |
+| Pose encastrée / en saillie / enterrée | `Plaatsing` `InWand` / `OpWand` / `Ondergronds` | vu |
+| Sous conduit | `InBuis="Ja"` | vu |
+| Pose aérienne | rien (signalé) | — |
+| Différentiel | `AutomatischeSchakelaar` avec `VerliesStroomsterkte`, `VerliesstroomschakelaarType="Type A"`, `NominaleStroomsterkte` ; enfant `Verdeelbord` qui porte ce qui est en aval | vu |
+| Disjoncteur de circuit | `AutomatischeSchakelaar` : `NaamKring`, `StartSubkring="Automatisch"`, `Kortsluitstroom` (A), `NominaleStroomsterkte`, `Uitschakelcurve` ; `<Width>14</Width>` | vu |
+| Disjoncteur différentiel | le même, avec `VerliesStroomsterkte` et `VerliesstroomschakelaarType` | déduit (relevé du 11 novembre 2026) |
+| Câble du circuit | `Leiding` enfant du disjoncteur ; ses enfants sont les dérivations | vu |
+| Câble propre d'une dérivation | `Leiding` enfant du câble du circuit | déduit |
+| Sous-tableau | `Verdeelbord` enfant du câble de son départ | vu (relevé du 11 novembre 2026) |
+| Prise de terre | `Aardingsstrip` → `Aarding`, dans le premier tableau | vu |
+| Interrupteur | `Schakelaar` → ce qu'il commande | vu |
+| Interrupteur bipolaire | `Schakelaar AantalPolen="Dubbelpolig"` | vu |
+| Va-et-vient | `Schakelaar Type="Wissel"` → `Schakelaar Type="Wissel"` → points | vu |
+| Permutateur (E9) | `Schakelaar` sans type, avec une note | approché (signalé) |
+| Double allumage, gradateur, tirette | `Schakelaar` sans type, avec une note | approché (signalé) |
+| Détecteur de mouvement | `Bewegingsdetector` → points | vu |
+| Minuterie et ses boutons | `Drukknop` (un par bouton, l'un dans l'autre) → `Relais Type="Minuterie"` → points | vu pour un bouton ; plusieurs boutons déduit (signalé) |
+| Télérupteur, autres appareils de tableau | `Relais` sans type, avec une note | approché (signalé) |
+| Prise commandée | enfant de l'interrupteur | vu |
+| Prise | `Contactdoos`, un nœud par boîtier ; `Aantal` `Twee` / `Drie` / `Vier` pour les prises du boîtier ; `Width` 6, 9, 12, 15 | `Twee`, `Vier` vus ; `Drie` déduit |
+| Prise étanche | `HalfWaterdicht="Ja"` | vu |
+| Terre, sécurité enfant, interrupteur intégré | non écrits (signalé) | — |
+| Appareil branché sur une prise | `Toestel` enfant de `Contactdoos` | vu |
+| Point lumineux, nombre | `Lichtpunt`, `Aantal` (chiffres) | vu |
+| Applique | `Wandverlichting="Ja"` | vu |
+| Spot, ruban LED, tube | `Type` `Spot` / `LEDStrip` / `TL` | vu |
+| Autres luminaires | `Lichtpunt` avec une note | approché (signalé) |
+| Lave-linge, sèche-linge, lave-vaisselle, four, cuisinière, frigo, micro-ondes | `Toestel Type` `Wasmachine`, `Droogkast`, `Vaatwasmachine`, `ElektrischeOven`, `Kookfornuis`, `Koelkast`, `Microgolfoven` | vu |
+| Autres appareils (radiateur, chauffe-eau, taque, bain à remous, transformateur…) | `Toestel` sans type, avec une note ; un nœud par appareil | approché (signalé) |
+| Boîte de dérivation | `Aftakkast` | vu |
+| Note d'un élément | `Nota` enfant : `Tekst`, `Width`, `Height="10"` | vu |
+
+## Plan de position
+
+| Unifil | Trikker | Statut |
+|---|---|---|
+| Niveau | `Grondplan/Pages/GrondplanPage` (un par niveau), puis `Muren` (vide), `GrondplanElementen`, `GrondplanNodes` | vu |
+| Unités | millimètres ; tous les niveaux décalés ensemble, 1 m de marge ; page d'au moins 22 000 × 15 000 | vu (unités, page) |
+| Mur (axe) | `Muur` `P1`, `P2` ; l'épaisseur n'est pas écrite (signalé) | vu |
+| Fenêtre | `Raam` `P1`, `P2` | vu |
+| Porte | `Deur Type="LinksDraaiend|RechtsDraaiend" Gespiegeld="Ja|Nee"` | vu ; correspondance avec le sens d'Unifil déduite (signalé) |
+| Porte de garage | `Garagepoort Gespiegeld` | vu |
+| Escalier droit | `Trap Breedte`, `P1` (pied), `P2` (tête) | vu ; sens déduit |
+| Escalier quart tournant | deux `Trap` | vu (deux volées dans l'exemple) |
+| Escalier hélicoïdal | une volée droite (signalé) | approché |
+| Meuble | `Vlak` (rectangle) `Breedte`, `Hoogte`, `Hoek`, `Transparantie`, `Center`, `KleurAsInt` | vu (signalé : l'exemple utilise des images) |
+| Fond de plan | `Figuur` `Breedte`, `Hoogte` (mm), `Hoek`, `FileName`, `ImageAsBase64`, `Center` | vu en PNG ; JPEG déduit (signalé) |
+| Nom de pièce | `Nota TekstGrootte="4"` dans un second `StartNode`, posé par `GrondplanNode` | vu |
+| Tableau | `VerdeelbordGrondplan` dans le second `StartNode`, posé par `GrondplanNode` | vu |
+| Symbole posé | `GrondplanNode` : `NodeId`, `Position` (mm), `Rotation` (radians) | vu ; sens de la rotation déduit (signalé) |

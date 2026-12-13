@@ -139,7 +139,7 @@ if (strict && site.appUrl) {
   try { url = new URL(site.appUrl); } catch { /* pas une adresse */ }
   if (!url || url.protocol !== 'https:' || ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) { console.error(`--strict : l'adresse de la version web doit être publique et en https (reçu : ${site.appUrl})`); process.exit(1); }
 }
-const links = { app: esc(site.appUrl || '#offres'), notify: esc(mailto), appReady: !!site.appUrl };
+const links = { app: esc(site.appUrl || '#etapes'), notify: esc(mailto), appReady: !!site.appUrl };
 
 // --- Écriture -----------------------------------------------------------------------------------------------------
 rmSync(dist, { recursive: true, force: true });

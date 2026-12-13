@@ -45,24 +45,6 @@ pub struct Profile {
     pub country: String,
 }
 
-/// What the current offer gives (`docs/adr/0008-licence.md`). The shell decides the values; the core only applies
-/// them and never limits what can be drawn, opened or saved.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Entitlements {
-    /// Print "not valid for inspection" on every sheet of the dossier (free offer).
-    pub watermark: bool,
-    /// The licence holder, printed at the foot of every sheet (pro offer).
-    #[serde(default)]
-    pub holder: Option<String>,
-}
-
-impl Entitlements {
-    /// The holder bounded like a title block field; an empty name is no name.
-    fn cleaned(self) -> Self {
-        Entitlements { holder: self.holder.map(|h| clean(&h)).filter(|h| !h.is_empty()), ..self }
-    }
-}
-
 /// The screens of the interface, as `Request::Show` names them. Only the plan and the dossier change the view.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -136,6 +118,10 @@ pub enum Request {
     },
     /// Answer the dossier as a PDF file (ASCII text) in `Reply::file`. Changes nothing.
     Pdf,
+    /// Answer the installation as a Trikker file (`.trik`, XML) in `Reply::file`, and what was approached in
+    /// `Reply::report` (`trikker::export`, `docs/adr/0029-export-trikker.md`). `date` (ISO date and time) and `lang`
+    /// come from the shell. Changes nothing.
+    Trikker { date: String, lang: String },
     /// Answer the templates with their pictures in `Reply::templates`: the built-in ones, then the personal
     /// ones the shell keeps (`personal`), each read and checked. Changes nothing.
     Templates {
@@ -182,7 +168,6 @@ pub struct View {
     pub can_redo: bool,
     /// The document differs from the last file opened or saved.
     pub dirty: bool,
-    pub entitlements: Entitlements,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -196,6 +181,9 @@ pub struct Reply {
     /// Only in the reply to `Templates`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub templates: Option<Vec<templates::Info>>,
+    /// Only in the reply to `Trikker`: what the file says differently from the project.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub report: Option<Vec<crate::trikker::Note>>,
 }
 
 const UNDO_DEPTH: usize = 100;
@@ -212,34 +200,35 @@ pub struct Engine {
     /// The document as last opened or saved, to tell whether there is something to save.
     saved: Document,
     texts: Texts,
-    entitlements: Entitlements,
     /// What the interface shows (`Request::Show`): the view is computed for it alone.
     screen: Screen,
     floor: Option<Id>,
     /// The pictures under the levels, by key, beside the document: never copied at each step. They are only
     /// added to while a project is open, so that undoing always finds the picture a level named.
     pictures: Pictures,
+    /// What the last `Trikker` request approached, handed to its reply.
+    report: Option<Vec<crate::trikker::Note>>,
+}
+
+impl Default for Engine {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl Engine {
-    pub fn new(entitlements: Entitlements) -> Self {
+    pub fn new() -> Self {
         Engine {
             doc: Document::new(),
             undo: Vec::new(),
             redo: Vec::new(),
             saved: Document::new(),
             texts: Texts::new(),
-            entitlements: entitlements.cleaned(),
             screen: Screen::default(),
             floor: None,
             pictures: Pictures::new(),
+            report: None,
         }
-    }
-
-    /// Another offer, at once (a licence key pasted, then checked by the shell). The document and its history
-    /// stay as they are. Not a `Request`: the interface cannot choose its own offer.
-    pub fn set_entitlements(&mut self, entitlements: Entitlements) {
-        self.entitlements = entitlements.cleaned();
     }
 
     pub fn document(&self) -> &Document {
@@ -253,7 +242,7 @@ impl Engine {
         // screen that draws them gets them.
         let (pages, sheets) = if self.screen == Screen::Dossier {
             let pages = layout::printed(&self.doc, &labels);
-            let sheets = dossier::sheets(&self.doc, &pages, &rows, &self.entitlements, &self.texts);
+            let sheets = dossier::sheets(&self.doc, &pages, &rows, &self.texts);
             (pages, sheets)
         } else {
             (Vec::new(), Vec::new())
@@ -284,7 +273,6 @@ impl Engine {
             can_undo: !self.undo.is_empty(),
             can_redo: !self.redo.is_empty(),
             dirty: self.doc != self.saved,
-            entitlements: self.entitlements.clone(),
         }
     }
 
@@ -431,8 +419,13 @@ impl Engine {
                 let labels = labels::compute(&self.doc);
                 let pages = layout::printed(&self.doc, &labels);
                 let rows = listing::rows(&self.doc, &labels);
-                let sheets = dossier::sheets(&self.doc, &pages, &rows, &self.entitlements, &self.texts);
+                let sheets = dossier::sheets(&self.doc, &pages, &rows, &self.texts);
                 return Ok(Some(pdf::document(&sheets, &pages, &self.texts, self.doc.meta.a3, &self.doc.meta.address_line())));
+            }
+            Request::Trikker { date, lang } => {
+                let (text, notes) = crate::trikker::export(&self.doc, &self.pictures, &self.texts, &date, &lang);
+                self.report = Some(notes);
+                return Ok(Some(text));
             }
         }
         Ok(None)
@@ -501,7 +494,8 @@ impl Engine {
             }
             Err(_) => (Some(CoreError::BadRequest), None, None),
         };
-        let reply = Reply { ok: error.is_none(), error, view: self.view(), file, templates };
+        let report = self.report.take();
+        let reply = Reply { ok: error.is_none(), error, view: self.view(), file, templates, report };
         serde_json::to_string(&reply).unwrap_or_else(|_| String::from("{\"ok\":false}"))
     }
 }
@@ -512,7 +506,7 @@ mod tests {
     use crate::model::*;
 
     fn engine() -> Engine {
-        Engine::new(Entitlements::default())
+        Engine::new()
     }
 
     fn show(e: &mut Engine, screen: Screen) {
@@ -782,45 +776,6 @@ mod tests {
             dossier::Item::Text { text, .. } => Some(text.clone()),
             _ => None,
         }).collect()
-    }
-
-    #[test]
-    fn the_free_offer_draws_without_limit_and_marks_every_sheet() {
-        let mut e = Engine::new(Entitlements { watermark: true, holder: None });
-        show(&mut e, Screen::Dossier);
-        for _ in 0..30 {
-            add_circuit(&mut e);
-        }
-        assert_eq!(e.document().circuits.len(), 30);
-        let sheets = e.view().sheets.len();
-        assert_eq!(sheet_texts(&e).iter().filter(|t| *t == "NON VALABLE POUR LE CONTRÔLE").count(), sheets);
-    }
-
-    #[test]
-    fn another_offer_applies_at_once_and_keeps_the_project() {
-        let mut e = Engine::new(Entitlements { watermark: true, holder: None });
-        show(&mut e, Screen::Dossier);
-        add_circuit(&mut e);
-        let doc = e.document().clone();
-        e.set_entitlements(Entitlements { watermark: false, holder: Some("  Électricité Dupont SRL  ".into()) });
-        assert_eq!(e.document(), &doc);
-        assert!(e.view().can_undo, "the history stays");
-        assert_eq!(e.view().entitlements.holder.as_deref(), Some("Électricité Dupont SRL"));
-        let texts = sheet_texts(&e);
-        assert!(!texts.iter().any(|t| t == "NON VALABLE POUR LE CONTRÔLE"));
-        assert_eq!(texts.iter().filter(|t| *t == "block.licensed").count(), e.view().sheets.len());
-        // A blank name prints nothing.
-        e.set_entitlements(Entitlements { watermark: false, holder: Some("   ".into()) });
-        assert_eq!(e.view().entitlements.holder, None);
-        assert!(!sheet_texts(&e).iter().any(|t| t == "block.licensed"));
-    }
-
-    #[test]
-    fn the_interface_cannot_choose_its_offer() {
-        let mut e = Engine::new(Entitlements { watermark: true, holder: None });
-        let reply = e.dispatch(r#"{"op":"entitlements","entitlements":{"watermark":false}}"#);
-        assert!(reply.contains("\"bad_request\""));
-        assert!(e.view().entitlements.watermark);
     }
 
     #[test]
@@ -1120,8 +1075,8 @@ mod tests {
     }
 
     #[test]
-    fn the_free_offer_keeps_templates_and_starts_from_any_of_them() {
-        let mut free = Engine::new(Entitlements { watermark: true, holder: None });
+    fn templates_have_no_limit_and_any_starts_a_project() {
+        let mut free = engine();
         let house = saved_template(&mut free, "Maison type");
         let circuits = free.document().circuits.len();
         // A former shell may still send how many templates it keeps: ignored.
@@ -1199,7 +1154,7 @@ mod tests {
         let labels = labels::compute(e.document());
         let pages = layout::printed(e.document(), &labels);
         let rows = listing::rows(e.document(), &labels);
-        let expected = dossier::sheets(e.document(), &pages, &rows, &e.entitlements, &e.texts);
+        let expected = dossier::sheets(e.document(), &pages, &rows, &e.texts);
         let view = e.view();
         assert!(!view.sheets.is_empty() && view.pages == pages);
         assert_eq!(serde_json::to_string(&view.sheets).unwrap(), serde_json::to_string(&expected).unwrap());

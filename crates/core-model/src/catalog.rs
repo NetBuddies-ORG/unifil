@@ -59,6 +59,9 @@ pub const KINDS: &[Kind] = &[
     Kind { dedicated: true, water: true, ..k("dishwasher", "kitchen", Some("G31")) },
     Kind { dedicated: true, fixed: true, ..k("oven", "kitchen", Some("G28")) },
     Kind { dedicated: true, fixed: true, ..k("cooker", "kitchen", Some("G26")) },
+    // A hob shares G26 with the cooker ("Cuisinière, taque de cuisson") and is named among the dedicated
+    // appliances (5.2.1.2).
+    Kind { dedicated: true, fixed: true, ..k("hob", "kitchen", Some("G26")) },
     Kind { fixed: true, ..k("hood", "kitchen", None) },
     Kind { fixed: true, ..k("fridge", "kitchen", Some("G32")) },
     Kind { fixed: true, ..k("microwave", "kitchen", Some("G27")) },
@@ -99,9 +102,13 @@ pub const KINDS: &[Kind] = &[
     Kind { fixed: true, ..k("valve", "other", None) },
     Kind { passive: true, ..k("junction_box", "other", Some("B4")) },
     Kind { fixed: true, high_power: true, ..k("appliance", "other", Some("G25")) },
+    // A whirlpool bath: no symbol of its own, the fixed appliance (G25) with its name written by it (`mention`).
+    // It uses water, hence behind 30 mA at most (4.2.4.3 b).
+    Kind { fixed: true, high_power: true, water: true, ..k("whirlpool", "other", Some("G25")) },
     // Controls (family E). The key is also the name of the drawing. A two-way switch (E7) is the whole chain:
     // E7, E9 x `Point::intermediates`, E7.
     Kind { switch: true, ..k("control_switch", "switches", Some("E1")) },
+    Kind { switch: true, ..k("control_pull", "switches", Some("E11")) },
     Kind { switch: true, ..k("control_bipolar", "switches", Some("E4")) },
     Kind { switch: true, ..k("control_double", "switches", Some("E6")) },
     Kind { switch: true, ..k("control_two_way", "switches", Some("E7")) },
@@ -113,6 +120,7 @@ pub const KINDS: &[Kind] = &[
 pub fn mention(kind: &str) -> Option<&'static str> {
     match kind {
         "spot" => Some("mention.spot"),
+        "whirlpool" => Some("mention.whirlpool"),
         _ => None,
     }
 }

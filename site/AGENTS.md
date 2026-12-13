@@ -19,7 +19,7 @@ Lire [../AGENTS.md](../AGENTS.md) et [../docs/adr/0020-site-vitrine.md](../docs/
 
 - Rien au présent qui n'existe pas dans l'application ; rien qui promette la conformité ou l'acceptation par un organisme ; aucun montant que le porteur n'a pas donné ; aucun concurrent nommé (ADR 0020).
 - Aucun texte dans le gabarit : passer par `t('clé')` ou `x(texte)`. Les espaces insécables sont posées par `build.mjs`.
-- Uniquement des captures réelles, refaites par `pnpm site:shots` quand l'application change. Les feuilles montrées gardent la mention de l'offre gratuite.
+- Uniquement des captures réelles, refaites par `pnpm site:shots` quand l'application change. Les feuilles montrées sont celles de l'application : sans mention, Unifil étant gratuit pour tous (`docs/adr/0027-gratuit-sans-licence.md`).
 - Aucun appel à un autre serveur, aucun cookie, aucun formulaire. La politique de contenu refuse les styles en ligne : une position calculée s'écrit en règle de style dans `build.mjs`, ou par `element.style.setProperty` dans `site.js`.
 - Mouvement : une fois, jamais sur un texte, rien d'automatique ; état final d'emblée avec `prefers-reduced-motion` ; la page reste complète sans script.
 - Texte courant de 17 px, rien sous 15 px, cibles de 44 px, un seul `h1`, lisible à 360 px, sans défilement de côté à aucune largeur, clair et sombre.

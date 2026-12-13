@@ -4,6 +4,7 @@
 - Statut : réalisé ; vérifié en local sur la version web (macOS). La fenêtre desktop n'a pas été vérifiée à l'écran (voir « Vérification »).
 - Remplace : rien.
 - Complète : [ADR 0003](0003-fichier-unifil.md) (enveloppe du fichier), [ADR 0005](0005-accueil.md) (section « Modèles »), [ADR 0002](0002-cible-web.md) (limites de l'offre web).
+- Offre : depuis le 26 novembre 2026, une seule offre, gratuite ([ADR 0027](0027-gratuit-sans-licence.md)).
 - Précisé par : [ADR 0009](0009-plan-de-position.md) — un modèle ne garde pas non plus le plan de position (murs, noms de pièces, positions).
 
 ## Contexte

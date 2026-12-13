@@ -18,8 +18,6 @@
     /** Desktop : reprendre, ou non, le travail de la copie de secours (docs/adr/0021-copie-de-secours.md). */
     resumeRecovery(): Promise<void>;
     discardRecovery(): Promise<void>;
-    /** La licence a changé (desktop) : redemander la vue, dont l'offre, au cœur. */
-    offerChanged(): Promise<void>;
   }
 </script>
 
@@ -49,18 +47,16 @@
     unclean: { path: string; name: string } | null;
     /** Projet dont les dernières modifications n'ont pas pu être écrites et attendent dans la copie de secours. */
     recovery?: string | null;
-    /** Section ouverte à l'arrivée (les modèles, depuis la carte d'un projet vide ; l'onglet « Ma licence » des
-     * réglages, pour saisir sa licence). */
-    start?: 'projects' | 'templates' | 'settings' | 'licence';
+    /** Section ouverte à l'arrivée (les modèles, depuis la carte d'un projet vide). */
+    start?: 'projects' | 'templates' | 'settings';
     actions: HomeActions;
   } = $props();
 
   type Section = 'projects' | 'templates' | 'learn' | 'rgie' | 'settings';
   // L'accueil est recréé à chaque retour : `start` ne compte qu'à l'arrivée.
   // svelte-ignore state_referenced_locally
-  let section = $state<Section>(start === 'licence' ? 'settings' : start);
-  // svelte-ignore state_referenced_locally
-  let settingsTab = $state<'profile' | 'display' | 'licence' | 'about'>(start === 'licence' ? 'licence' : 'profile');
+  let section = $state<Section>(start);
+  let settingsTab = $state<'profile' | 'display' | 'about'>('profile');
   let learnTab = $state<'prepare' | 'symbols' | 'glossary'>('prepare');
   let rgieTab = $state<'news' | 'rules'>('news');
 
@@ -124,8 +120,8 @@
       <span class="grow"></span>
       {@render item('settings')}
     </nav>
-    <!-- Version, phase et auteur, en petit (17 novembre 2026). « gratuite » disparaît sous une licence pro. -->
-    <p class="ver"><span class="mono">{__APP_VERSION__}</span>{#if BETA} · {t(view.entitlements.watermark ? 'home.betaFree' : 'home.beta')}{/if}<br />{t('home.author', { name: AUTHOR })}</p>
+    <!-- Version, phase et auteur, en petit (17 novembre 2026). -->
+    <p class="ver"><span class="mono">{__APP_VERSION__}</span>{#if BETA} · {t('home.beta')}{/if}<br />{t('home.author', { name: AUTHOR })}</p>
   </aside>
 
   <main class="body">
@@ -145,7 +141,7 @@
         {:else if section === 'rgie'}
           <Rgie {view} bind:tab={rgieTab} openSource={(url) => bridge.openSource(url)} />
         {:else}
-          <Settings {bridge} {view} onoffer={actions.offerChanged} bind:tab={settingsTab} />
+          <Settings {bridge} {view} bind:tab={settingsTab} />
         {/if}
       </div>
     {/if}

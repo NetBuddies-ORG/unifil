@@ -81,7 +81,7 @@ Base commune : un **petit cercle** d'où part un **trait oblique** ; les variant
 | E8 | Va-et-vient bipolaire | E7 avec deux barbes à chaque extrémité | ● | ● | |
 | E9 | Commutateur intermédiaire (multidirections) | Cercle au centre de quatre traits en X, une barbe à chaque extrémité | ● | ● | ● |
 | E10 | Gradateur | E1, petit triangle au bout du trait ⚠ | ● | ● | ● |
-| E11 | Unipolaire à tirette | E1, barbe et petite flèche vers le bas | ● | ● | |
+| E11 | Unipolaire à tirette | E1, barbe et petite flèche vers le bas | ● | ● | ● |
 | E12 | Unipolaire à lampe de signalisation | E1 avec une barbe, relié par un tiret à un cercle barré d'une croix | ● | ● | |
 | E13 | Bouton-poussoir | Deux cercles concentriques | ● | ● | ● |
 | E14 | Bouton-poussoir à lampe témoin | Cercle contenant un petit cercle barré d'une croix | ● | ● | |
@@ -142,8 +142,8 @@ Base commune : un trait horizontal qui descend à angle droit sur un **demi-cerc
 | G22 | Chauffage à accumulation avec ventilateur | Rectangle contenant un petit G20 et le signe ∞ | ● | ● | ● |
 | G23 | Chauffe-eau électrique | Cercle rayé verticalement | ● | ● | ● |
 | G24 | Chauffe-eau à accumulation | G23 dans un second cercle | ● | ● | ● |
-| G25 | Appareil électrodomestique fixe (général) | Carré vide au bout du trait | ● | ● | ● |
-| G26 | Cuisinière, taque de cuisson | Carré contenant trois points pleins | ● | ● | ● |
+| G25 | Appareil électrodomestique fixe (général) | Carré vide au bout du trait ; sert aussi au bain à remous, son nom écrit à côté (ADR 0028) | ● | ● | ● |
+| G26 | Cuisinière, taque de cuisson | Carré contenant trois points pleins ; deux genres, cuisinière et taque (ADR 0028) | ● | ● | ● |
 | G27 | Four à micro-ondes | Carré contenant trois ondes | ● | ● | ● |
 | G28 | Four électrique | Carré avec un bandeau en haut et un point plein | ● | ● | ● |
 | G29 | Lave-linge | Carré contenant un cercle avec un point plein | ● | ● | ● |

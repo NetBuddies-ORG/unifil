@@ -3,7 +3,7 @@
     "lang": "fr",
     "name": "Unifil",
     "appUrl": "",
-    "email": "",
+    "email": "alexian.moins@outlook.com",
     "publisher": "",
     "company": "",
     "address": "",
@@ -18,7 +18,6 @@
     "skip": "Aller au contenu",
     "label": "Sections de la page",
     "how": "Comment ça marche",
-    "offers": "Offres",
     "faq": "Questions",
     "try": "Essayer dans le navigateur",
     "tryShort": "Essayer",
@@ -32,7 +31,7 @@
     ],
     "subtitle": "Le schéma unifilaire et le plan de position d’une installation domestique, dans un dossier PDF pour préparer le contrôle.",
     "primary": "Essayer dans le navigateur",
-    "primaryNote": "Gratuit, sans compte. Le PDF porte la mention « Non valable pour le contrôle ».",
+    "primaryNote": "Gratuit, sans compte.",
     "secondary": "Me prévenir de la sortie",
     "secondaryNote": "Pour l’application à installer. Ce bouton ouvre votre messagerie.",
     "phoneNote": "{name} se travaille sur un ordinateur : gardez cette page pour plus tard.",
@@ -69,7 +68,7 @@
         "title": "Dossier",
         "text": "Enregistrez le PDF : schéma, liste des circuits, plan de position et cadre à signer.",
         "shot": "dossier",
-        "alt": "Étape Dossier : une feuille du schéma avec son cadre. La feuille porte la mention « Non valable pour le contrôle » de la version gratuite."
+        "alt": "Étape Dossier : une feuille du schéma avec son cadre, et la case de l’organisme agréé prête pour sa signature."
       }
     ]
   },
@@ -121,60 +120,15 @@
     "soon": [
       "L’application à installer, pour Windows, macOS et Linux.",
       "Le néerlandais, puis l’allemand.",
-      "Davantage de symboles : alarme, parlophonie, domotique.",
-      "La licence pour les dossiers à présenter au contrôle."
+      "Davantage de symboles : alarme, parlophonie, domotique."
     ]
-  },
-  "offers": {
-    "title": "Trois situations, un même outil",
-    "subtitle": "Aucun prix n’est encore fixé. Voici ce qui est décidé.",
-    "rail": "Les trois offres",
-    "items": [
-      {
-        "key": "free",
-        "title": "Gratuit, pour tous",
-        "lead": "Toutes les fonctions, sans limite de circuits. Étudiants et écoles compris.",
-        "points": [
-          "Rien à prouver, aucun compte.",
-          "Le PDF porte la mention « Non valable pour le contrôle »."
-        ],
-        "button": "Essayer dans le navigateur",
-        "action": "try",
-        "note": "Disponible dès aujourd’hui."
-      },
-      {
-        "key": "after",
-        "title": "L’année après les études",
-        "lead": "Une réduction sur la licence, l’année qui suit la fin de vos études.",
-        "points": [
-          "Pour ceux qui deviennent indépendants ou entrent dans le monde du travail.",
-          "La même licence que les indépendants."
-        ],
-        "button": "Me prévenir de la sortie",
-        "action": "notify",
-        "note": "Conditions à venir : le montant et la preuve demandée ne sont pas fixés."
-      },
-      {
-        "key": "pro",
-        "title": "Licence indépendant",
-        "lead": "Pour un dossier à présenter au contrôle : le PDF sort sans la mention, avec votre nom en pied de page.",
-        "points": [
-          "Abonnement annuel, pour l’application à installer.",
-          "Une clé reçue par e-mail : ni compte ni connexion."
-        ],
-        "button": "Me prévenir de la sortie",
-        "action": "notify",
-        "note": "Prix annoncé au lancement."
-      }
-    ],
-    "disclaimer": "{name} aide à préparer le dossier. Seul l’organisme agréé décide si l’installation est conforme."
   },
   "faq": {
     "title": "Questions fréquentes",
     "items": [
       {
         "q": "Puis-je présenter mon dossier au contrôle ?",
-        "a": "Pas avec la version gratuite : la mention figure sur chaque feuille, à la place de la signature de l’organisme agréé. Il faudra la licence, prévue avec l’application à installer, qui n’est pas encore sortie. Même sans la mention, c’est l’organisme agréé qui juge le dossier et l’installation."
+        "a": "Le PDF ne porte aucune mention : chaque feuille garde la case de l’organisme agréé, avec son nom et la place pour sa signature. C’est l’organisme agréé qui juge le dossier et l’installation."
       },
       {
         "q": "{name} garantit-il que mon installation est conforme ?",
@@ -191,10 +145,6 @@
       {
         "q": "Où mon travail est-il gardé ?",
         "a": "Dans votre navigateur, sur votre ordinateur : rien n’est envoyé. Téléchargez le fichier du projet pour le garder en sécurité."
-      },
-      {
-        "q": "Comment fonctionnera la licence ?",
-        "a": "Vous recevrez une clé par e-mail et vous la collerez dans l’application : c’est tout. Elle n’est pas liée à un ordinateur, vous changez de PC sans rien demander. Les versions sorties pendant votre abonnement restent à vous, même si vous arrêtez."
       },
       {
         "q": "Quand sort l’application à installer ?",

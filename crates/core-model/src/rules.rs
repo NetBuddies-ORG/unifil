@@ -117,6 +117,7 @@ pub const REFERENCE: Reference = Reference {
 /// An entry that was not read in the official text stays `verified: false` and says so on screen; the summaries
 /// (`change.*` texts) only say what was read.
 pub const CHANGES: &[Change] = &[
+    Change { key: "unifil_timer_controlled_socket", kind: "unifil", date: "2026-11-30", in_force: None, reference: "3.1.2.1 a, 3.1.2.2 a, 4.2.4.3 b, 5.2.1.2, tableau 2.23 E et G", source: "Unifil", url: "", verified: true, rule: None },
     Change { key: "unifil_transformer_note", kind: "unifil", date: "2026-11-22", in_force: None, reference: "3.1.2.1 a, 3.1.2.2 a, tableau 2.23 H", source: "Unifil", url: "", verified: true, rule: None },
     Change { key: "unifil_teleswitch_buttons", kind: "unifil", date: "2026-11-22", in_force: None, reference: "3.1.2.2 a, 3.1.2.3 a, tableau 2.23 E", source: "Unifil", url: "", verified: true, rule: None },
     Change { key: "unifil_controlled_appliances", kind: "unifil", date: "2026-11-20", in_force: None, reference: "5.3.3.1 a.2, 5.3.3.2 d, tableau 2.23 E", source: "Unifil", url: "", verified: true, rule: None },

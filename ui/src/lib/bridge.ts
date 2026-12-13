@@ -4,7 +4,7 @@
 
 import { emptyProfile } from './types';
 import { AUTHOR_SITE } from './about';
-import type { Document, Entitlements, LicenceInfo, Profile, Reply, Request, StoredTemplate, TemplateInfo } from './types';
+import type { Document, Profile, Reply, Request, StoredTemplate, TemplateInfo, TrikkerNote } from './types';
 
 /** Le projet ouvert : la réponse du cœur et le nom de son fichier (`null` sur le web). */
 export interface Project { reply: Reply; name: string | null }
@@ -106,6 +106,9 @@ export interface CoreBridge {
   /** Produit le PDF du dossier. Desktop : l'enregistre où l'utilisateur choisit et renvoie le nom du fichier
    * (`null` s'il annule). Web : le télécharge et renvoie `null`. */
   exportPdf(stem: string): Promise<string | null>;
+  /** Produit le fichier Trikker (`.trik`) du projet. Desktop : l'enregistre où l'utilisateur choisit ; `null` s'il annule.
+   * Web : le télécharge (`name` vaut `null`). `report` : ce qui a été approché (docs/adr/0029-export-trikker.md). */
+  exportTrikker(stem: string, date: string, lang: string): Promise<{ name: string | null; report: TrikkerNote[] } | null>;
   /** Web : miniature du schéma du projet du navigateur. */
   thumbnail(): Promise<string>;
   /** Taille de toute l'interface, de 1 à 1,5. */
@@ -115,16 +118,7 @@ export interface CoreBridge {
   openSource(url: string): Promise<void>;
   /** Ouvre le site de l'auteur (`AUTHOR_SITE`, about.ts) dans le navigateur. */
   openAuthorSite(): Promise<void>;
-  /** Desktop : la licence de cet ordinateur (docs/adr/0008-licence.md). La clé est vérifiée par Rust, qui donne
-   * l'offre au cœur ; l'interface ne fait que la transmettre, puis redemande la vue. */
-  licence?(): Promise<LicenceInfo>;
-  /** Refusée (`licence_not_recognised`) si ce n'est pas une licence d'Unifil : la licence déjà là reste. */
-  setLicence?(key: string): Promise<LicenceInfo>;
-  removeLicence?(): Promise<LicenceInfo>;
 }
-
-// Offre gratuite du web : toutes les fonctions, la mention sur chaque feuille du dossier (docs/adr/0008-licence.md).
-const FREE_WEB: Entitlements = { watermark: true, holder: null };
 
 // Ancienne place du document du web, avant IndexedDB ; encore utilisée si IndexedDB est refusé
 // (docs/adr/0021-copie-de-secours.md). Un document présent ici est toujours le plus récent : on n'y écrit que
@@ -230,20 +224,18 @@ async function desktop(): Promise<CoreBridge> {
       return o && project(o);
     },
     exportPdf: (stem) => call<string | null>('export_pdf', { stem }),
+    exportTrikker: (stem, date, lang) => call<{ name: string | null; report: TrikkerNote[] } | null>('export_trikker', { stem, date, lang }),
     thumbnail: async () => (await send({ op: 'thumbnail' })).file ?? '',
     setZoom: (scale) => call<void>('set_zoom', { scale }),
     openSource: (url) => call<void>('open_source', { url }),
     openAuthorSite: () => call<void>('open_author_site'),
-    licence: () => call<LicenceInfo>('licence'),
-    setLicence: (key) => call<LicenceInfo>('set_licence', { key }),
-    removeLicence: () => call<LicenceInfo>('remove_licence'),
   };
 }
 
 async function web(): Promise<CoreBridge> {
   const wasm = await import('./core-wasm/core.js');
   await wasm.default();
-  const engine = new wasm.WasmEngine(JSON.stringify(FREE_WEB));
+  const engine = new wasm.WasmEngine();
   const call = (request: Request) => JSON.parse(engine.dispatch(JSON.stringify(request))) as Reply;
 
   // Sur le web, le travail est gardé dans le navigateur ; le fichier `.unifil` se télécharge et s'ouvre à la demande.
@@ -445,6 +437,12 @@ async function web(): Promise<CoreBridge> {
       if (pdf === undefined) throw new FileError('pdf_write_failed');
       download(pdf, stem + '.pdf', 'application/pdf');
       return null;
+    },
+    exportTrikker: async (stem, date, lang) => {
+      const reply = call({ op: 'trikker', date, lang });
+      if (reply.file === undefined) throw new FileError('file_write_failed');
+      download(reply.file, stem + '.trik', 'application/octet-stream');
+      return { name: null, report: reply.report ?? [] };
     },
     thumbnail: async () => call({ op: 'thumbnail' }).file ?? '',
     // Le zoom CSS agrandit toute la page ; les navigateurs actuels le reportent sur les coordonnées des clics.

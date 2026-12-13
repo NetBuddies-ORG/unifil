@@ -64,7 +64,7 @@ pub fn compute(doc: &Document) -> Labels {
                     out.points.insert(p.id, text);
                 }
             }
-            if b.has_teleswitch() {
+            if b.has_buttons() {
                 let driven: Vec<String> = b.driven().iter().filter_map(|id| out.points.get(id).cloned()).collect();
                 out.branches.insert(b.id, driven.join(", "));
             }

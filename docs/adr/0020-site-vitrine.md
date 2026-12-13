@@ -3,7 +3,8 @@
 - Date : 12 novembre 2026.
 - Statut : décidé ; lot 1 (une page en français) réalisé et vérifié en local (Windows 11, Edge sans fenêtre : voir « Vérification »), allégé et refait pour le téléphone le même jour sur retour du porteur ; **non publié** ; montants, preuve de fin d'études, adresse de contact et mentions de l'éditeur non fixés.
 - Remplace : rien.
-- Complète : [ADR 0002](0002-cible-web.md) (la version web est ce que le site fait essayer), [ADR 0008](0008-licence.md) (offres), [ADR 0005](0005-accueil.md) (système visuel), [ADR 0006](0006-sans-reseau.md) (aucun appel réseau).
+- Section « Ce que le site dit des offres » et règle de la mention sur les feuilles montrées remplacées le 26 novembre 2026 par l'[ADR 0027](0027-gratuit-sans-licence.md) : le site n'annonce plus d'offres, les feuilles montrées n'ont plus de mention.
+- Complète : [ADR 0002](0002-cible-web.md) (la version web est ce que le site fait essayer), [ADR 0008](0008-licence.md) (offres, remplacée), [ADR 0005](0005-accueil.md) (système visuel), [ADR 0006](0006-sans-reseau.md) (aucun appel réseau).
 
 ## Contexte
 

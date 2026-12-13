@@ -30,7 +30,7 @@ Contraintes : module WebAssembly sous 1,5 Mo (ADR 0002 ; 332 Ko avant ce changem
 - Polices : les polices standard du PDF (Helvetica, Helvetica-Bold, Helvetica-Oblique pour les renvois, Symbol pour « Δ »), en codage WinAnsi. Les largeurs viennent des fichiers de métrique d'Adobe (`metrics.rs`, généré par `docs/outils/gen_metrics.py`) : centrage et coupure du texte exacts, à l'écran comme dans le PDF. Un caractère hors WinAnsi s'imprime « ? ».
 - Le sous-ensemble SVG des symboles est interprété : `path` (M, L, H, V, Q, T, A, Z, absolus et relatifs ; arcs et courbes quadratiques convertis en courbes de Bézier cubiques), `circle`, `rect`, `text`, `g transform`.
 - Flux non compressés et chaînes échappées : le fichier est de l'ASCII pur, qui voyage tel quel dans la réponse JSON (`Reply.file`) sur les deux cibles.
-- Filigrane de l'offre gratuite : transparence par un état graphique (`/ca 0.13`).
+- ~~Filigrane de l'offre gratuite : transparence par un état graphique (`/ca 0.13`).~~ Retiré le 26 novembre 2026 ([ADR 0027](0027-gratuit-sans-licence.md)) : le PDF n'a plus aucune transparence.
 
 **Enveloppes.** Desktop : commande Tauri `export_pdf`, fenêtre « Enregistrer » (filtre PDF, par défaut à côté du projet, nom du projet), écriture atomique. Web : téléchargement. Le bouton « Enregistrer le PDF » remplace « Imprimer » ; l'impression passe par le lecteur de PDF.
 

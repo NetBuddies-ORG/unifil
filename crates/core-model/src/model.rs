@@ -12,6 +12,9 @@ pub type Id = u32;
 pub enum Network {
     /// Single-phase 230 V.
     Mono230,
+    /// Two phases of a 3 x 230 V network, no neutral: two live conductors like `Mono230`, written "2 x 230 V"
+    /// (format 19).
+    Bi230,
     /// Three-phase 3 x 230 V, no neutral.
     Tri230,
     /// Three-phase 3 x 400 V + N.
@@ -22,13 +25,13 @@ impl Network {
     /// Number of poles of the protective devices on this network.
     pub fn poles(self) -> u8 {
         match self {
-            Network::Mono230 => 2,
+            Network::Mono230 | Network::Bi230 => 2,
             Network::Tri230 => 3,
             Network::Tri400N => 4,
         }
     }
     pub fn is_three_phase(self) -> bool {
-        !matches!(self, Network::Mono230)
+        !matches!(self, Network::Mono230 | Network::Bi230)
     }
     /// Conductors of a three-phase cable, earth included.
     pub fn three_phase_conductors(self) -> u8 {
@@ -41,6 +44,7 @@ impl Network {
     pub fn text(self) -> &'static str {
         match self {
             Network::Mono230 => "1 x 230 V",
+            Network::Bi230 => "2 x 230 V",
             Network::Tri230 => "3 x 230 V",
             Network::Tri400N => "3 x 400 V + N",
         }
@@ -229,6 +233,11 @@ pub struct Point {
     /// Built-in two-pole switch (F7).
     #[serde(default)]
     pub switched: bool,
+    /// Switched by the controls right before it on its branch (an outside socket behind a two-pole switch): it then
+    /// belongs to their group (`Branch::groups`) and they carry its label. Off by default, so a socket after a switch
+    /// stays unswitched as before format 19. Not part of its drawing (`socket_flags`); not written while off.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub controlled: bool,
     /// Voltage in, voltage out (in volts) and rated power of a `transformer` (H1: "Uprim/Usec, Pn"), written under
     /// its symbol; 0 for anything else, and then not written in the file (format 18).
     #[serde(default, skip_serializing_if = "is_zero_u16")]
@@ -270,7 +279,7 @@ pub fn transformer_ok(volts_in: u16, volts_out: u16, power_w: u32) -> bool {
 impl Point {
     pub fn new(id: Id, kind: &str) -> Self {
         let (volts_in, volts_out, power_w) = if kind == "transformer" { (DEFAULT_VOLTS_IN, DEFAULT_VOLTS_OUT, DEFAULT_POWER_W) } else { (0, 0, 0) };
-        Point { id, kind: kind.to_string(), quantity: 1, side_by_side: false, per_box: 1, intermediates: 0, split: 1, earth: true, child_safe: true, waterproof: false, switched: false, volts_in, volts_out, power_w, note: String::new() }
+        Point { id, kind: kind.to_string(), quantity: 1, side_by_side: false, per_box: 1, intermediates: 0, split: 1, earth: true, child_safe: true, waterproof: false, switched: false, controlled: false, volts_in, volts_out, power_w, note: String::new() }
     }
 
     pub fn is_transformer(&self) -> bool {
@@ -380,15 +389,39 @@ pub struct Branch {
 pub const MAX_BUTTONS: u8 = 10;
 /// Push-buttons of a teleswitch just put on a branch: a corridor with two entrances.
 pub const DEFAULT_BUTTONS: u8 = 2;
+/// Push-buttons of a timer just put on a branch: a toilet, one button (format 19).
+pub const DEFAULT_TIMER_BUTTONS: u8 = 1;
 
 impl Branch {
     pub fn new(id: Id, items: Vec<Point>) -> Self {
         Branch { id, items, segment: None, device: None, buttons: 0 }
     }
 
-    /// Whether its board device is a teleswitch, which has push-buttons.
+    /// Whether its board device is a teleswitch, which always has push-buttons.
     pub fn has_teleswitch(&self) -> bool {
         self.device.as_deref() == Some("teleswitch")
+    }
+
+    /// Whether its board device is a timer, which may have push-buttons (format 19; none before, still allowed).
+    pub fn has_timer(&self) -> bool {
+        self.device.as_deref() == Some("timer")
+    }
+
+    /// Whether its board device can carry push-buttons (`buttons`): a teleswitch or a timer.
+    pub fn has_buttons(&self) -> bool {
+        self.has_teleswitch() || self.has_timer()
+    }
+
+    /// The push-buttons its board device accepts: 1 to `MAX_BUTTONS` on a teleswitch, 0 to `MAX_BUTTONS` on a
+    /// timer (a format 18 timer has none), none on anything else.
+    pub fn buttons_ok(&self, buttons: u8) -> bool {
+        if self.has_teleswitch() {
+            (1..=MAX_BUTTONS).contains(&buttons)
+        } else if self.has_timer() {
+            buttons <= MAX_BUTTONS
+        } else {
+            buttons == 0
+        }
     }
 
     /// What its board device (a teleswitch, a timer) drives: everything on it that a switch could switch, in order.
@@ -432,6 +465,12 @@ impl Branch {
         role.numbered() && catalog::kind(&self.items[i].kind).is_some_and(|k| k.light || !(k.socket || k.passive || k.switch || k.source))
     }
 
+    /// Whether the element at `i` joins the group of the controls before it: what `switchable` says, and a socket
+    /// marked `controlled` (format 19). A board device (teleswitch, timer) still drives only what is `switchable`.
+    fn controllable(&self, role: Role, i: usize) -> bool {
+        self.switchable(role, i) || role == Role::Load && self.items[i].controlled && catalog::kind(&self.items[i].kind).is_some_and(|k| k.socket)
+    }
+
     /// Where each group stands on the branch, in order. A control followed by nothing it can switch makes a group
     /// that switches nothing.
     pub fn spans(&self) -> Vec<Span> {
@@ -449,7 +488,7 @@ impl Branch {
                 i += 1;
             }
             let controls_end = i;
-            while i < n && self.switchable(roles[i], i) {
+            while i < n && self.controllable(roles[i], i) {
                 i += 1;
             }
             out.push(Span { start, controls_end, end: i });
@@ -500,7 +539,7 @@ impl Branch {
         let mut out = Vec::new();
         while j < n {
             let role = if j == at && matches!(roles[j], Role::Plugged { .. }) { Role::Load } else { roles[j] };
-            if !self.switchable(role, j) {
+            if !self.controllable(role, j) {
                 break;
             }
             out.push(self.items[j].id);
@@ -1029,6 +1068,10 @@ pub struct Document {
     pub floors: Vec<Floor>,
 }
 
+/// 19 (30 November 2026): the 2 x 230 V network (`Network::Bi230`), residual current devices of 10 mA and 16 A, the
+/// pull-cord switch (`control_pull`, E11), the hob (`hob`) and the whirlpool bath (`whirlpool`), push-buttons on a
+/// timer (`Branch::buttons`, 0 allowed) and a socket switched by the controls before it (`Point::controlled`). A format
+/// 18 file opens as it was (`migrate::to_19`); `docs/adr/0028-minuterie-et-prise-commandee.md`.
 /// 18 (22 November 2026): the transformer (`transformer`, with `Point::volts_in`, `volts_out`, `power_w`; what stands
 /// behind it is not counted, `Role::Behind`) and a free note on each element (`Point::note`). A format 17 file
 /// opens as it was: no note, no transformer (`migrate::to_18`).
@@ -1068,7 +1111,7 @@ pub struct Document {
 /// level: every point is still to place.
 /// 5 (11 November 2026): socket options on a point. A format 4 file opens as it was: its sockets get the
 /// default options (earth and child protection), which is how they were drawn.
-pub const FORMAT_VERSION: u32 = 18;
+pub const FORMAT_VERSION: u32 = 19;
 
 /// A differential, or a sub-board's feed: what a circuit hangs on, and what a differential sits under.
 #[derive(Clone, Copy, Debug, PartialEq)]

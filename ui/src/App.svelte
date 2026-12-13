@@ -19,7 +19,7 @@
   import CircuitTable from './lib/CircuitTable.svelte';
   import AddSlots, { type Mark } from './lib/AddSlots.svelte';
   import { MAX_NOTE_CHARS } from './lib/types';
-  import type { Branch, Circuit, Command, Curve, Differential, DifferentialType, Kind, Network, Placed, Point, Reply, Scene, Segment, Supply, Target, View, SocketOption } from './lib/types';
+  import type { Branch, Circuit, Command, Curve, Differential, DifferentialType, Kind, Network, Placed, Point, Reply, Scene, Segment, Supply, Target, View, SocketOption, TrikkerNote } from './lib/types';
   import { floorsOf } from './lib/cross';
 
   const BREAKERS = [10, 16, 20, 25, 32, 40, 50, 63, 80, 100];
@@ -72,9 +72,9 @@
     const v = { volts_in: p.volts_in ?? 230, volts_out: p.volts_out ?? 12, power_w: p.power_w ?? 60 };
     run({ type: 'set_transformer', point: p.id, ...v, [field === 'in' ? 'volts_in' : field === 'out' ? 'volts_out' : 'power_w']: n });
   }
-  const SENSITIVITIES = [30, 100, 300];
-  const RATINGS = [25, 40, 63];
-  const NETWORKS: Network[] = ['mono230', 'tri230', 'tri400_n'];
+  const SENSITIVITIES = [10, 30, 100, 300];
+  const RATINGS = [16, 25, 40, 63];
+  const NETWORKS: Network[] = ['mono230', 'bi230', 'tri230', 'tri400_n'];
   // « Voir tous les symboles » du menu d'ajout ; les commandes (`switches`) y ont leur propre rangée, toujours visible.
   const CATEGORIES = ['sockets', 'lighting', 'kitchen', 'heating', 'energy', 'signal', 'other'];
   const SOCKET_OPTIONS: SocketOption[] = ['earth', 'child_safe', 'waterproof', 'switched'];
@@ -192,6 +192,8 @@
   // PDF du dossier : produit par le cœur, enregistré par l'enveloppe.
   let pdfBusy = $state(false);
   let pdfNotice = $state('');
+  /** Ce que le dernier fichier Trikker dit autrement que le projet ; `null` tant qu'aucun n'a été produit. */
+  let trikkerReport = $state<TrikkerNote[] | null>(null);
   // Fermeture anormale signalée par l'enveloppe au lancement (desktop).
   let unclean = $state<{ path: string; name: string } | null>(null);
   // Desktop : projet dont les dernières modifications attendent dans la copie de secours (docs/adr/0021-copie-de-secours.md).
@@ -252,8 +254,8 @@
 
   /** Retour à l'accueil : le projet en cours est d'abord écrit dans son fichier, puis refermé. */
   /** Section de l'accueil à l'arrivée : « Mes projets », ou les modèles depuis la carte d'un projet vide. */
-  let homeStart = $state<'projects' | 'templates' | 'settings' | 'licence'>('projects');
-  async function goHome(start: 'projects' | 'templates' | 'settings' | 'licence' = 'projects') {
+  let homeStart = $state<'projects' | 'templates' | 'settings'>('projects');
+  async function goHome(start: 'projects' | 'templates' | 'settings' = 'projects') {
     homeStart = start;
     await flush();
     await bridge?.home().catch(() => {});
@@ -263,6 +265,7 @@
     findingsOpen = false;
     message = '';
     pdfNotice = '';
+    trikkerReport = null;
     screen = 'home';
     await loadRecents();
   }
@@ -470,9 +473,6 @@
       recovery = null;
       await bridge?.discardRecovery?.().catch(() => {});
     },
-    offerChanged: async () => {
-      if (bridge) view = keep((await bridge.send({ op: 'get' })).view);
-    },
   };
 
   // Glisser un fichier .unifil sur la fenêtre. Desktop : l'enveloppe reçoit le chemin et ouvre le projet.
@@ -509,6 +509,31 @@
     try {
       const name = await bridge.exportPdf(fileName ?? (view?.address || defaultName()));
       if (name) pdfNotice = t('dossier.pdfSaved', { name });
+    } catch (e) {
+      message = fileError(e);
+    } finally {
+      pdfBusy = false;
+    }
+  }
+
+  /** La date et l'heure locales, avec leur décalage, comme Trikker les écrit (« 2026-11-30T18:45:00+01:00 »). */
+  function localStamp(d = new Date()): string {
+    const p = (n: number) => String(Math.abs(n)).padStart(2, '0');
+    const off = -d.getTimezoneOffset();
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}${off < 0 ? '-' : '+'}${p(Math.trunc(off / 60))}:${p(off % 60)}`;
+  }
+
+  async function exportTrikker() {
+    if (!bridge || pdfBusy) return;
+    pdfBusy = true;
+    pdfNotice = '';
+    message = '';
+    try {
+      const done = await bridge.exportTrikker(fileName ?? (view?.address || defaultName()), localStamp(), locale.code);
+      if (done) {
+        trikkerReport = done.report;
+        pdfNotice = done.name ? t('dossier.trikkerSaved', { name: done.name }) : t('dossier.trikkerDownloaded');
+      }
     } catch (e) {
       message = fileError(e);
     } finally {
@@ -1646,16 +1671,17 @@
       {#each (view?.devices ?? []).filter((d) => !d.light_only || d.key === b.device || b.items.some(switchable)) as d}<option value={d.key}>{t('kind.device_' + d.key)}</option>{/each}
     </select>
   </label>
-  {#if b.device === 'teleswitch'}
-    <!-- Les boutons-poussoirs du télérupteur : un nombre réglé sur lui, dessinés en parallèle au-dessus de la dérivation
-         et placés un à un sur le plan (docs/adr/0025-telerupteur-et-boutons-poussoirs.md). Des boutons de 1 à 10, comme
-         les intermédiaires du va-et-vient : on voit tous les choix, sans rien taper. -->
+  {#if b.device === 'teleswitch' || b.device === 'timer'}
+    <!-- Les boutons-poussoirs du télérupteur ou de la minuterie : un nombre réglé sur lui, dessinés en parallèle au-dessus
+         de la dérivation et placés un à un sur le plan (docs/adr/0025-telerupteur-et-boutons-poussoirs.md,
+         docs/adr/0028-minuterie-et-prise-commandee.md). Des boutons de 1 à 10, comme les intermédiaires du va-et-vient :
+         on voit tous les choix, sans rien taper. Une minuterie peut n'en avoir aucun (0), comme avant le format 19. -->
     <fieldset class="opts">
       <legend>{t('branch.buttons')}</legend>
       <div class="choice five">
-        {#each [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as n}<button class:on={b.buttons === n} aria-pressed={b.buttons === n} onclick={() => { if (b.buttons !== n) run({ type: 'set_buttons', branch: b.id, buttons: n }); }}>{n}</button>{/each}
+        {#each b.device === 'timer' ? [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10] : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as n}<button class:on={b.buttons === n} aria-pressed={b.buttons === n} onclick={() => { if (b.buttons !== n) run({ type: 'set_buttons', branch: b.id, buttons: n }); }}>{n}</button>{/each}
       </div>
-      <p class="muted">{t('branch.buttonsHelp')}</p>
+      <p class="muted">{t(b.device === 'timer' ? 'branch.buttonsHelpTimer' : 'branch.buttonsHelp')}</p>
     </fieldset>
   {/if}
 {/snippet}
@@ -1720,8 +1746,8 @@
     background={(floor, data) => send({ op: 'background', floor, data })}
     picture={async (key) => (await bridge!.send({ op: 'picture', key })).file ?? ''} />
 {:else if step === 'dossier'}
-  <Dossier {view} busy={pdfBusy} notice={pdfNotice} {message} onpdf={exportPdf}
-    onlicence={bridge.target === 'desktop' ? () => goHome('licence') : undefined}
+  <Dossier {view} busy={pdfBusy} notice={pdfNotice} {message} onpdf={exportPdf} ontrikker={exportTrikker} report={trikkerReport}
+    onclosereport={() => (trikkerReport = null)}
     onpaper={(a3) => { pdfNotice = ''; run({ type: 'set_paper', a3 }); }} onfix={() => (step = 'installation')} />
 {:else}
   <main class:withlib={instView !== 'list'}>
@@ -1816,7 +1842,7 @@
             </label>
             <label class="chk"><input type="checkbox" checked={doc.surge} onchange={(e) => run({ type: 'set_surge', on: e.currentTarget.checked })} /> {t('surge.add')}</label>
             {@const sp = doc.supply}
-            {@const live = doc.network === 'mono230' ? 2 : doc.network === 'tri230' ? 3 : 4}
+            {@const live = doc.network === 'mono230' || doc.network === 'bi230' ? 2 : doc.network === 'tri230' ? 3 : 4}
             <h3>{t('supply.title')}</h3>
             <label class="f">{t('supply.cable')}
               <select value={sp.cable} onchange={(e) => setSupply({ cable: e.currentTarget.value })}>
@@ -1992,7 +2018,7 @@
                 {#each BREAKING as x}<option value={x}>{ka(x)}</option>{/each}
               </select>
             </label>
-            {#if doc.network !== 'mono230'}
+            {#if doc.network !== 'mono230' && doc.network !== 'bi230'}
               <label class="chk"><input type="checkbox" checked={c.three_phase} onchange={(e) => run({ type: 'set_three_phase', circuit: c.id, on: e.currentTarget.checked })} /> {t('circuit.threePhase')}</label>
             {/if}
             {#if !fed}
@@ -2155,6 +2181,11 @@
                   {#each SOCKET_OPTIONS as option}
                     <label class="chk"><input type="checkbox" checked={p[option]} onchange={(e) => run({ type: 'set_socket_option', point: p.id, option, on: e.currentTarget.checked })} /> {t('socket.' + option)}</label>
                   {/each}
+                  <!-- Commandée par l'interrupteur juste avant elle (prise extérieure derrière un interrupteur bipolaire) :
+                       proposé seulement quand un interrupteur la précède (docs/adr/0028-minuterie-et-prise-commandee.md). -->
+                  {#if pi > 0 && kindOf(pb.items[pi - 1].kind)?.switch || p.controlled}
+                    <label class="chk"><input type="checkbox" checked={!!p.controlled} onchange={(e) => run({ type: 'set_socket_option', point: p.id, option: 'controlled', on: e.currentTarget.checked })} /> {t('socket.controlled')}</label>
+                  {/if}
                 </fieldset>
               {/if}
               {#if !k?.dedicated}
@@ -2209,7 +2240,6 @@
               {:else}
                 <p class="ok">{t('findings.none')}</p>
               {/each}
-              {#if view.entitlements.watermark}<p class="muted note">{t('offer.watermark')}</p>{/if}
             </div>
           {/if}
         </div>

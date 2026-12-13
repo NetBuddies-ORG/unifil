@@ -3,7 +3,7 @@
 //!
 //! `cargo run --release -p unifil-perf --bin gen_reference`
 
-use core_model::{file, Engine, Entitlements};
+use core_model::{file, Engine};
 
 fn main() {
     let path = std::env::args().nth(1).unwrap_or_else(|| format!("{}/fixtures/reference.unifil", env!("CARGO_MANIFEST_DIR")));
@@ -11,7 +11,7 @@ fn main() {
     let text = file::write(&doc);
     let back = file::read(&text).unwrap_or_else(|e| panic!("the core refuses the reference project: {e:?}"));
     assert_eq!(back, doc);
-    let mut engine = Engine::new(Entitlements { watermark: true, holder: None });
+    let mut engine = Engine::new();
     // The sheets are only composed on the dossier screen (docs/adr/0015-vue-par-ecran.md).
     engine.dispatch(r#"{"op":"show","screen":"dossier"}"#);
     let reply = engine.dispatch(&serde_json::json!({ "op": "open", "file": text }).to_string());

@@ -12,7 +12,6 @@ pub mod file;
 pub mod labels;
 pub mod layout;
 pub mod listing;
-pub mod mark;
 mod metrics;
 mod migrate;
 pub mod model;
@@ -23,7 +22,8 @@ pub mod rules;
 pub mod symbols;
 pub mod templates;
 pub mod thumbnail;
+pub mod trikker;
 
 pub use command::{Command, CoreError};
-pub use engine::{Engine, Entitlements, Reply, Request, Screen, View};
+pub use engine::{Engine, Reply, Request, Screen, View};
 pub use model::*;

@@ -1,6 +1,6 @@
 # Unifil
 
-Schéma unifilaire et plan de position d'une installation électrique belge (RGIE, Livre 1), avec export d'un dossier pour le contrôle. Une seule base de code, deux cibles : **application desktop** (Windows, macOS, Linux) et **version web** (offre gratuite). Offres et licence : `docs/adr/0008-licence.md`.
+Schéma unifilaire et plan de position d'une installation électrique belge (RGIE, Livre 1), avec export d'un dossier pour le contrôle. Une seule base de code, deux cibles : **application desktop** (Windows, macOS, Linux) et **version web**. Gratuit pour tous, sans licence (`docs/adr/0027-gratuit-sans-licence.md`).
 
 Contexte, règles métier et décisions : `CLAUDE.md` et le dossier `docs/`. Maquette interactive qui a servi à valider le parcours : `maquette/`.
 
@@ -66,7 +66,6 @@ Ce que le prototype fait, sur les deux cibles avec le même cœur et la même in
 - options d'une prise (contact de terre, sécurité enfant, étanche, interrupteur intégré) : le symbole suit à l'écran et dans le PDF, une prise sans terre est signalée, une combinaison hors tableau officiel passe en légende ;
 - plan de position (`docs/adr/0009-plan-de-position.md`) : un niveau, murs tracés segment par segment avec leur mesure, noms de pièces, liste « À placer » tenue par le cœur (tableau, points, interrupteurs), mêmes repères que l'unifilaire, signalement de ce qui reste à placer, sélection croisée avec l'unifilaire (« Voir sur le plan », « Voir dans le schéma ») ;
 - dossier paginé (A4 ou A3) : feuilles du schéma, légende, liste des circuits, plan de position à une échelle ronde, cartouche ; composé par le cœur et exporté en PDF vectoriel par le cœur, identique à l'aperçu (`docs/adr/0004-pdf-vectoriel.md`) ;
-- offre appliquée par le cœur (`docs/adr/0008-licence.md`) : version web gratuite, sans limite, avec la mention « Non valable pour le contrôle » sur chaque feuille ; desktop en offre gratuite tant qu'aucune licence n'est collée dans Réglages > « Ma licence » (clé signée, vérifiée sans réseau ; les clés s'émettent avec l'outil `unifil-license`, aucune clé de signature de production n'existe encore) ;
 - sous-tableaux alimentés par un circuit d'un autre tableau, sur trois niveaux, une feuille par tableau dans le dossier, et câble d'arrivée du compteur au tableau principal (`docs/adr/0010-tableaux.md`) ;
 - détail de la protection et du câble d'un circuit (courbe, pouvoir de coupure, disjoncteur différentiel, conducteurs, conducteur de protection, classe feu, longueur) et câble propre à un point (`docs/adr/0011-cable-et-protection.md`) ;
 - une lampe commandée par l'interrupteur d'une autre lampe (« A2, A3 »), va-et-vient avec 0 à 4 interrupteurs intermédiaires dessinés un par un (`docs/adr/0012-interrupteurs.md`) ;

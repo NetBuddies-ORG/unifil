@@ -123,6 +123,7 @@ Le nom du client, l'EAN, le logo, le n° de procès-verbal et la liaison à la t
 | Thème clair, contraste élevé, taille d'interface réglable | V1 |
 | Mise à jour automatique signée, avec mise à jour séparée des règles et symboles | V1 |
 | Symboles personnalisés avec légende | V1.x |
+| Export vers Trikker (`.trik`), dans un seul sens | Fait le 30 novembre 2026, ouverture dans Trikker à vérifier ([ADR 0029](adr/0029-export-trikker.md), `docs/08-export-trikker.md`) |
 | Import de fichiers Trikker | À étudier (format propriétaire, faisabilité et légalité à évaluer) |
 | Synchronisation cloud, travail à plusieurs | Plus tard |
 

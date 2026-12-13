@@ -102,8 +102,8 @@ pub enum Command {
     /// Another kind of control for a control (a switch becomes a two-way switch…): its symbols on the plan stay
     /// as far as they go. Its intermediates and outputs go back to their defaults.
     SetSwitchKind { point: Id, kind: String },
-    /// Push-buttons of the teleswitch of `branch`, 1 to `MAX_BUTTONS`. Fewer push-buttons take the extra E13 off the
-    /// plan in the same step. Refused on a branch without a teleswitch.
+    /// Push-buttons of the teleswitch (1 to `MAX_BUTTONS`) or of the timer (0 to `MAX_BUTTONS`) of `branch`. Fewer
+    /// push-buttons take the extra E13 off the plan in the same step. Refused on a branch without either.
     SetButtons { branch: Id, buttons: u8 },
     /// Intermediate switches of a `control_two_way`: 0 (a plain pair) to `MAX_INTERMEDIATES`. Fewer intermediates
     /// take the extra E9 off the plan in the same step.
@@ -116,8 +116,8 @@ pub enum Command {
     /// The free note of any element (`clean_note`): at most `MAX_NOTE_CHARS` characters, one line, no control
     /// character; spaces at either end are dropped; an empty note takes it away.
     SetNote { point: Id, note: String },
-    /// `None` removes the board device of the branch. A teleswitch comes with `DEFAULT_BUTTONS` push-buttons, and
-    /// they go with it.
+    /// `None` removes the board device of the branch. A teleswitch comes with `DEFAULT_BUTTONS` push-buttons, a timer
+    /// with `DEFAULT_TIMER_BUTTONS`; one replacing the other keeps them; they go with the device.
     SetDevice { branch: Id, device: Option<String> },
     SetSurge { on: bool },
     /// Everything that comes in, set at once (`supply_ok`): the cable from the meter to the main board and, when
@@ -307,7 +307,8 @@ pub enum CoreError {
     LastFloor,
 }
 
-pub const SOCKET_OPTIONS: [&str; 4] = ["earth", "child_safe", "waterproof", "switched"];
+/// `controlled` (format 19) is not part of the drawing: the switch before the socket says it.
+pub const SOCKET_OPTIONS: [&str; 5] = ["earth", "child_safe", "waterproof", "switched", "controlled"];
 /// Up to 100 A for the feed of a sub-board (table 4.11 goes to 125 A for 35 mm²).
 pub const BREAKERS_A: [u32; 10] = [10, 16, 20, 25, 32, 40, 50, 63, 80, 100];
 pub const SECTIONS_X10: [u32; 8] = [15, 25, 40, 60, 100, 160, 250, 350];
@@ -337,7 +338,8 @@ pub fn supply_ok(s: &Supply) -> bool {
 pub const MAX_BOARDS: usize = 10;
 /// Boards fed one from another below the main board: three levels of sub-boards.
 pub const MAX_BOARD_DEPTH: usize = 3;
-pub const SENSITIVITIES_MA: [u32; 3] = [30, 100, 300];
+/// 10 mA for a wet room device such as a whirlpool bath (format 19).
+pub const SENSITIVITIES_MA: [u32; 4] = [10, 30, 100, 300];
 /// Sensitivities of the residual current function of a combined breaker.
 pub const RCBO_SENSITIVITIES_MA: [u32; 4] = [10, 30, 100, 300];
 /// Breaking capacities offered, in tenths of kA: 3 kA at least in a dwelling (5.3.5.5 e), so nothing lower is offered.
@@ -345,7 +347,8 @@ pub const BREAKING_KA_X10: [u32; 4] = [30, 45, 60, 100];
 /// Conductors of a cable, protective conductor included.
 pub const CONDUCTORS: std::ops::RangeInclusive<u8> = 2..=5;
 pub const MAX_LENGTH_M: u32 = 1_000;
-pub const DIFF_RATINGS_A: [u32; 3] = [25, 40, 63];
+/// 16 A for a 10 mA device in front of one appliance (format 19). A head differential still needs 40 A (5.3.5.3 a).
+pub const DIFF_RATINGS_A: [u32; 4] = [16, 25, 40, 63];
 
 /// Applies `cmd` to `doc`. On error the caller must discard `doc` (the engine works on a copy).
 pub fn apply(doc: &mut Document, cmd: &Command) -> Result<(), CoreError> {
@@ -621,6 +624,7 @@ pub fn apply(doc: &mut Document, cmd: &Command) -> Result<(), CoreError> {
                 "child_safe" => &mut p.child_safe,
                 "waterproof" => &mut p.waterproof,
                 "switched" => &mut p.switched,
+                "controlled" => &mut p.controlled,
                 _ => return Err(CoreError::InvalidValue),
             };
             *slot = *on;
@@ -646,7 +650,7 @@ pub fn apply(doc: &mut Document, cmd: &Command) -> Result<(), CoreError> {
         }
         Command::SetButtons { branch, buttons } => {
             let b = doc.branch_mut(*branch).ok_or(CoreError::UnknownBranch)?;
-            if !(1..=MAX_BUTTONS).contains(buttons) || !b.has_teleswitch() {
+            if !b.has_buttons() || !b.buttons_ok(*buttons) {
                 return Err(CoreError::InvalidValue);
             }
             b.buttons = *buttons;
@@ -687,12 +691,17 @@ pub fn apply(doc: &mut Document, cmd: &Command) -> Result<(), CoreError> {
             if dev.is_some_and(|d| d.light_only) && !b.has_switchable() {
                 return Err(CoreError::InvalidValue);
             }
-            let was = b.has_teleswitch();
+            let before = b.buttons;
             b.device = device.clone();
-            b.buttons = match (was, b.has_teleswitch()) {
-                (true, true) => b.buttons,
-                (false, true) => DEFAULT_BUTTONS,
-                _ => 0,
+            // A teleswitch keeps the buttons of a timer it replaces, and the other way round, when it accepts them.
+            b.buttons = if !b.has_buttons() {
+                0
+            } else if before > 0 && b.buttons_ok(before) {
+                before
+            } else if b.has_teleswitch() {
+                DEFAULT_BUTTONS
+            } else {
+                DEFAULT_TIMER_BUTTONS
             };
         }
         Command::SetSurge { on } => doc.surge = *on,
@@ -2137,10 +2146,16 @@ mod tests {
         }
         run(&mut doc, Command::SetButtons { branch: br, buttons: 10 });
         assert_eq!(file::read(&file::write(&doc)).unwrap(), doc);
+        // A timer replacing the teleswitch keeps its push-buttons (format 19), and may have none.
         run(&mut doc, Command::SetDevice { branch: br, device: Some("timer".into()) });
+        assert_eq!(doc.branch(br).unwrap().buttons, 10);
+        run(&mut doc, Command::SetButtons { branch: br, buttons: 0 });
         assert_eq!((doc.branch(br).unwrap().buttons, crate::plan::placed(&doc, button)), (0, 0));
-        assert_eq!(apply(&mut doc, &Command::SetButtons { branch: br, buttons: 2 }), Err(CoreError::InvalidValue));
+        assert_eq!(apply(&mut doc, &Command::SetButtons { branch: br, buttons: 11 }), Err(CoreError::InvalidValue));
+        assert_eq!(file::read(&file::write(&doc)).unwrap(), doc);
+        // A teleswitch replacing a timer without buttons gets its default ones.
         run(&mut doc, Command::SetDevice { branch: br, device: Some("teleswitch".into()) });
+        assert_eq!(doc.branch(br).unwrap().buttons, DEFAULT_BUTTONS);
         run(&mut doc, Command::SetButtons { branch: br, buttons: 4 });
         run(&mut doc, Command::SetDevice { branch: br, device: Some("teleswitch".into()) });
         assert_eq!(doc.branch(br).unwrap().buttons, 4, "set again, it keeps its buttons");
@@ -2245,7 +2260,7 @@ mod tests {
         assert_eq!(file::read(&file::write(&doc)).unwrap(), doc);
         assert!(doc.circuits.iter().flat_map(|c| c.items()).filter(|p| !p.is_transformer()).all(|p| (p.volts_in, p.volts_out, p.power_w) == (0, 0, 0)));
         // One step: the engine puts everything back (the snapshot is the whole document).
-        let mut e = crate::engine::Engine::new(crate::engine::Entitlements::default());
+        let mut e = crate::engine::Engine::new();
         e.handle(crate::engine::Request::Load { document: serde_json::to_value(&before).unwrap(), pictures: Default::default() }).unwrap();
         e.handle(crate::engine::Request::Apply { command: Command::SetTransformer { point: tr, volts_in: 230, volts_out: 5, power_w: 10 } }).unwrap();
         e.handle(crate::engine::Request::Undo).unwrap();
@@ -2373,9 +2388,12 @@ mod tests {
         let copy = doc.circuit(c).unwrap().branches[1].clone();
         assert_eq!((copy.items.len(), copy.device.as_deref()), (2, Some("timer")));
         assert_ne!(copy.id, br);
-        // A timer has no push-buttons in Unifil.
-        assert_eq!(copy.buttons, 0);
-        assert_eq!(apply(&mut doc, &Command::SetButtons { branch: copy.id, buttons: 3 }), Err(CoreError::InvalidValue));
+        // A timer comes with one push-button (format 19), kept by its copy, and may have up to `MAX_BUTTONS`.
+        assert_eq!(copy.buttons, DEFAULT_TIMER_BUTTONS);
+        run(&mut doc, Command::SetButtons { branch: copy.id, buttons: 3 });
+        assert_eq!(doc.branch(copy.id).unwrap().buttons, 3);
+        let mut labels = crate::labels::compute(&doc);
+        assert!(!labels.branches.remove(&copy.id).unwrap_or_default().is_empty(), "its buttons carry the label of the light");
         run(&mut doc, Command::RemoveBranch { branch: br });
         assert_eq!(doc.circuit(c).unwrap().branches.len(), 1);
         // A timer drives lights only.
@@ -2576,5 +2594,80 @@ mod tests {
         let full = doc.clone();
         assert_eq!(apply(&mut doc, &Command::AddFloor { name: "Trop".into(), after: None, walls_from: None }), Err(CoreError::TooManyFloors));
         assert_eq!(doc, full);
+    }
+
+    // Format 19 (docs/adr/0028-minuterie-et-prise-commandee.md).
+
+    #[test]
+    fn the_2x230_network_behaves_as_single_phase_and_is_written_as_such() {
+        let mut doc = Document::new();
+        run(&mut doc, Command::SetNetwork { network: Network::Tri400N });
+        let c = circuit(&mut doc, child(&Document::new()), Some("socket"));
+        run(&mut doc, Command::SetThreePhase { circuit: c, on: true });
+        run(&mut doc, Command::SetNetwork { network: Network::Bi230 });
+        assert!(!doc.circuit(c).unwrap().three_phase, "no three-phase circuit on two phases");
+        assert_eq!((doc.network.poles(), doc.network.is_three_phase(), doc.network.text()), (2, false, "2 x 230 V"));
+        assert_eq!(apply(&mut doc, &Command::SetThreePhase { circuit: c, on: true }), Err(CoreError::InvalidValue));
+        assert_eq!(file::read(&file::write(&doc)).unwrap(), doc);
+    }
+
+    #[test]
+    fn a_10ma_16a_residual_current_device_is_accepted_below_the_head_only() {
+        let mut doc = Document::new();
+        let d = child(&doc);
+        run(&mut doc, Command::SetDifferential { differential: d, sensitivity_ma: 10, kind: DifferentialType::A, rating_a: 16 });
+        let c = circuit(&mut doc, d, Some("whirlpool"));
+        assert!(!codes(&doc).iter().any(|c| c.starts_with("needs_30ma") || c.starts_with("head_rating")), "{:?}", codes(&doc));
+        assert_eq!(file::read(&file::write(&doc)).unwrap(), doc);
+        // At the head it is too small (5.3.5.3 a).
+        let head = doc.differentials[0].id;
+        run(&mut doc, Command::SetDifferential { differential: head, sensitivity_ma: 300, kind: DifferentialType::A, rating_a: 16 });
+        assert!(codes(&doc).contains(&"head_rating_too_low"));
+        // A whirlpool bath uses water: behind 300 mA only it needs 30 mA (4.2.4.3 b).
+        run(&mut doc, Command::SetDifferential { differential: head, sensitivity_ma: 300, kind: DifferentialType::A, rating_a: 63 });
+        run(&mut doc, Command::MoveCircuit { circuit: c, holder: head, at: 0 });
+        assert!(codes(&doc).contains(&"needs_30ma"));
+        for (ma, a) in [(20, 40), (30, 20)] {
+            assert_eq!(apply(&mut doc, &Command::SetDifferential { differential: d, sensitivity_ma: ma, kind: DifferentialType::A, rating_a: a }), Err(CoreError::InvalidValue));
+        }
+    }
+
+    #[test]
+    fn a_pull_cord_switch_switches_like_a_switch_and_a_hob_stays_alone() {
+        let mut doc = Document::new();
+        let (c, br, ids) = wired(&mut doc, &["control_pull", "wall_light"]);
+        let g = &doc.branch(br).unwrap().groups()[0];
+        assert_eq!((g.controls.clone(), g.out1.clone()), (vec![ids[0]], vec![ids[1]]));
+        let l = labels::compute(&doc);
+        assert_eq!(l.points[&ids[0]], l.points[&ids[1]], "the pull-cord switch carries the label of its light");
+        assert!(crate::symbols::upright("control_pull", 1).contains("V20"), "drawn as E11, with its cord");
+        let hob = circuit(&mut doc, child(&Document::new()), Some("hob"));
+        assert!(!codes(&doc).contains(&"dedicated_not_alone"));
+        run(&mut doc, Command::AddBranch { circuit: hob, kind: "oven".into() });
+        assert!(codes(&doc).contains(&"dedicated_not_alone"), "a hob is alone on its circuit (5.2.1.2)");
+        assert_eq!(catalog::mention("whirlpool"), Some("mention.whirlpool"));
+        let _ = c;
+    }
+
+    #[test]
+    fn a_socket_is_switched_by_the_switch_before_it_only_when_marked() {
+        let mut doc = Document::new();
+        let (_, br, ids) = wired(&mut doc, &["control_bipolar", "socket"]);
+        assert!(doc.branch(br).unwrap().groups()[0].out1.is_empty(), "unmarked, as before format 19");
+        assert!(codes(&doc).contains(&"switch_controls_nothing"));
+        run(&mut doc, Command::SetSocketOption { point: ids[1], option: "controlled".into(), on: true });
+        assert_eq!(doc.branch(br).unwrap().groups()[0].out1, vec![ids[1]]);
+        assert!(!codes(&doc).contains(&"switch_controls_nothing"));
+        let l = labels::compute(&doc);
+        assert_eq!(l.points[&ids[0]], l.points[&ids[1]], "the switch carries the label of its socket");
+        assert_eq!(doc.point(ids[1]).unwrap().socket_flags(), "ec", "not part of the drawing");
+        assert_eq!(file::read(&file::write(&doc)).unwrap(), doc);
+        // A board device still drives lights only: a teleswitch is refused on a branch with a controlled socket alone.
+        let (_, sb, sids) = wired(&mut doc, &["socket"]);
+        run(&mut doc, Command::SetSocketOption { point: sids[0], option: "controlled".into(), on: true });
+        assert_eq!(apply(&mut doc, &Command::SetDevice { branch: sb, device: Some("teleswitch".into()) }), Err(CoreError::InvalidValue));
+        // Only a socket takes the option.
+        let (_, _, lids) = wired(&mut doc, &["control_switch", "light"]);
+        assert_eq!(apply(&mut doc, &Command::SetSocketOption { point: lids[1], option: "controlled".into(), on: true }), Err(CoreError::InvalidValue));
     }
 }

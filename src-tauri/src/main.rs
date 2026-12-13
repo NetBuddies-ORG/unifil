@@ -18,7 +18,7 @@ use core_model::engine::Profile;
 use core_model::file::{MAX_FILE_BYTES, MAX_TEMPLATE_BYTES};
 use core_model::rules::{CHANGES, REFERENCE};
 use core_model::templates::MAX_PERSONAL;
-use core_model::{Engine, Entitlements};
+use core_model::Engine;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tauri::{AppHandle, DragDropEvent, Emitter, Manager, RunEvent, State, WindowEvent};
@@ -49,14 +49,6 @@ const TEMPLATE_EXTENSION: &str = "json";
 /// be deleted), so that files dropped in the folder cannot exhaust the memory.
 const TEMPLATES_BUDGET: u64 = 20 * 1024 * 1024;
 const MAX_THUMB_BYTES: u64 = 2 * 1024 * 1024;
-/// The licence key pasted by the user, as text (docs/adr/0008-licence.md). Never a `.key` file: those are secret
-/// signing keys, which never reach this app.
-const LICENCE: &str = "licence.txt";
-/// The release date of this version, written by hand with the version number at each release
-/// (docs/adr/0008-licence.md). A licence gives the pro offer to every version released on or before its end of
-/// updates; the computer's clock plays no part.
-const RELEASE_DATE: &str = "2026-11-22";
-
 /// The open project: every project is a file, written again after each change (no "save?" question).
 /// `path` is reserved as soon as the project starts; the file appears with the first change.
 struct Project {
@@ -450,86 +442,6 @@ fn profile(app: &AppHandle) -> Profile {
     config_file(app, PROFILE).and_then(|f| fs::read_to_string(f).ok()).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
 }
 
-/// What « Ma licence » shows.
-#[derive(Debug, PartialEq, Serialize)]
-struct LicenceView {
-    /// `none` (free offer), `pro`, or `too_old` (a real licence whose updates ended before this version: free offer).
-    state: &'static str,
-    holder: Option<String>,
-    issued: Option<String>,
-    updates_until: Option<String>,
-    release: &'static str,
-}
-
-/// The licence in `text` (the stored file), if it is one; anything else is no licence.
-fn licence_from(text: Option<&str>) -> Option<core_license::Licence> {
-    text.and_then(|t| core_license::read(t, core_license::PRODUCTION_KEYS).ok())
-}
-
-fn licence_view(licence: Option<&core_license::Licence>) -> LicenceView {
-    let state = match licence {
-        None => "none",
-        Some(l) if l.covers(RELEASE_DATE) => "pro",
-        Some(_) => "too_old",
-    };
-    LicenceView {
-        state,
-        holder: licence.map(|l| l.holder.clone()),
-        issued: licence.map(|l| l.issued.clone()),
-        updates_until: licence.map(|l| l.updates_until.clone()),
-        release: RELEASE_DATE,
-    }
-}
-
-/// The stored licence; a missing, oversized or unreadable file is no licence (free offer, nothing else refused).
-fn stored_licence(app: &AppHandle) -> Option<core_license::Licence> {
-    let file = config_file(app, LICENCE)?;
-    let size = fs::metadata(&file).ok()?.len();
-    if size > core_license::MAX_TEXT as u64 {
-        return None;
-    }
-    licence_from(fs::read_to_string(file).ok().as_deref())
-}
-
-/// Gives the core the offer of the stored licence, at launch and after each change. The interface never chooses it.
-fn apply_licence(app: &AppHandle) -> LicenceView {
-    let licence = stored_licence(app);
-    if let Ok(mut project) = app.state::<AppState>().project.lock() {
-        project.engine.set_entitlements(core_license::entitlements(licence.as_ref(), RELEASE_DATE));
-    }
-    licence_view(licence.as_ref())
-}
-
-#[tauri::command]
-fn licence(app: AppHandle) -> LicenceView {
-    licence_view(stored_licence(&app).as_ref())
-}
-
-/// A key pasted in « Ma licence ». Kept only if it is a licence signed by Unifil (even one for older versions, to
-/// say so); otherwise refused, and the licence already there stays.
-#[tauri::command]
-fn set_licence(app: AppHandle, key: String) -> Result<LicenceView, String> {
-    if licence_from(Some(&key)).is_none() {
-        return Err(String::from("licence_not_recognised"));
-    }
-    let text: String = key.chars().filter(|c| !c.is_whitespace()).collect();
-    let file = config_file(&app, LICENCE).ok_or_else(|| String::from("licence_write_failed"))?;
-    write_atomic(&file, &text).map_err(|_| String::from("licence_write_failed"))?;
-    Ok(apply_licence(&app))
-}
-
-/// « Retirer la licence de cet ordinateur »: back to the free offer. The key can be pasted again from the e-mail.
-#[tauri::command]
-fn remove_licence(app: AppHandle) -> Result<LicenceView, String> {
-    if let Some(file) = config_file(&app, LICENCE) {
-        match fs::remove_file(file) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(String::from("licence_write_failed")),
-            _ => {}
-        }
-    }
-    Ok(apply_licence(&app))
-}
-
 /// A new project, in a new file of the documents folder (`Projet 2026-11-11 (2).unifil`), from a template
 /// (built-in: its key; personal: its id) or empty, with the person's profile in its title block.
 #[tauri::command]
@@ -737,6 +649,30 @@ async fn export_pdf(app: AppHandle, state: State<'_, AppState>, stem: String) ->
     let path = with_extension(path, "pdf");
     write_atomic(&path, &pdf).map_err(|_| String::from("pdf_write_failed"))?;
     Ok(path.file_name().map(|n| n.to_string_lossy().into_owned()))
+}
+
+/// Writes the installation as a Trikker file where the user chooses (by default next to the project), one way only
+/// (docs/adr/0029-export-trikker.md). `date` and `lang` come from the interface. Answers the name of the file written
+/// and what the file says differently, or `None` if the user cancelled.
+#[tauri::command]
+async fn export_trikker(app: AppHandle, state: State<'_, AppState>, stem: String, date: String, lang: String) -> Result<Option<Value>, String> {
+    let (text, report, dir) = {
+        let mut project = lock(&state)?;
+        let request = serde_json::json!({ "op": "trikker", "date": date, "lang": lang }).to_string();
+        let reply: Value = serde_json::from_str(&project.engine.dispatch(&request)).map_err(|_| String::from("file_write_failed"))?;
+        let text = reply["file"].as_str().ok_or_else(|| String::from("file_write_failed"))?.to_string();
+        (text, reply["report"].clone(), project.path.as_deref().and_then(Path::parent).map(Path::to_path_buf))
+    };
+    let dir = match dir {
+        Some(dir) => dir,
+        None => default_folder(&app)?,
+    };
+    let chosen = app.dialog().file().add_filter("Trikker", &["trik"]).set_directory(dir).set_file_name(format!("{}.trik", clean_stem(&stem))).blocking_save_file();
+    let Some(path) = chosen.and_then(|p| p.into_path().ok()) else { return Ok(None) };
+    let path = with_extension(path, "trik");
+    write_atomic(&path, &text).map_err(|_| String::from("file_write_failed"))?;
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
+    Ok(Some(serde_json::json!({ "name": name, "report": report })))
 }
 
 /// Asks the core for the file content, writes it, then tells the core it is saved.
@@ -985,22 +921,17 @@ fn stays_in_app(url: &tauri::Url) -> bool {
 }
 
 fn main() {
-    // Free offer until the stored licence is read, before the window shows anything (`setup` below).
-    let engine = Engine::new(Entitlements { watermark: true, holder: None });
+    let engine = Engine::new();
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri::plugin::Builder::<tauri::Wry>::new("stay-in-app").on_navigation(|_webview, url| stays_in_app(url)).build())
         .manage(AppState { project: Mutex::new(Project { engine, path: None }), pending: Mutex::new(project_argument()), ready: Mutex::new(false), recovery_mine: Mutex::new(false) })
         .invoke_handler(tauri::generate_handler![
             dispatch, startup, home, recent_projects, open_recent, forget_recent, pin_recent, rename_recent, duplicate_recent,
-            reveal_recent, locate_recent, open_source, set_zoom, get_profile, set_profile, new_project, open_project, save_project, save_project_as, export_pdf,
-            list_templates, save_template, rename_template, delete_template, open_author_site, licence, set_licence, remove_licence,
+            reveal_recent, locate_recent, open_source, set_zoom, get_profile, set_profile, new_project, open_project, save_project, save_project_as, export_pdf, export_trikker,
+            list_templates, save_template, rename_template, delete_template, open_author_site,
             resume_recovery, discard_recovery
         ])
-        .setup(|app| {
-            apply_licence(app.handle());
-            Ok(())
-        })
         .on_window_event(|window, event| match event {
             WindowEvent::CloseRequested { .. } => {
                 let app = window.app_handle();
@@ -1066,29 +997,6 @@ mod tests {
         ] {
             assert!(!is_source(&url), "{url}");
         }
-    }
-
-    #[test]
-    fn the_release_date_is_a_date() {
-        assert!(core_license::is_date(RELEASE_DATE), "RELEASE_DATE: YYYY-MM-DD");
-    }
-
-    #[test]
-    fn without_a_licence_the_desktop_is_free_and_says_so() {
-        for stored in [None, Some(""), Some("bonjour"), Some("UNIFIL1-AAAA"), Some("{\"watermark\":false}")] {
-            let licence = licence_from(stored);
-            assert_eq!(licence, None, "{stored:?}");
-            assert_eq!(core_license::entitlements(licence.as_ref(), RELEASE_DATE), Entitlements { watermark: true, holder: None });
-            assert_eq!(licence_view(None).state, "none");
-        }
-    }
-
-    #[test]
-    fn a_licence_is_pro_for_this_version_or_too_old() {
-        let licence = |until: &str| core_license::Licence { key_id: 1, id: "ab".into(), holder: "Dupont".into(), issued: "2026-01-01".into(), updates_until: until.into() };
-        let pro = licence_view(Some(&licence(RELEASE_DATE)));
-        assert_eq!((pro.state, pro.holder.as_deref()), ("pro", Some("Dupont")));
-        assert_eq!(licence_view(Some(&licence("2000-01-01"))).state, "too_old");
     }
 
     #[test]

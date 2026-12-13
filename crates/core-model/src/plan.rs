@@ -184,7 +184,7 @@ pub fn wanted(doc: &Document, what: Placed) -> u32 {
         Placed::Board { board } => u32::from(doc.board(board).is_some()),
         Placed::Point { point } => doc.point(point).filter(|p| catalog::kind(&p.kind).is_some()).map_or(0, |p| if p.is_control() { catalog::control_symbols(&p.kind) } else { p.quantity }),
         Placed::Intermediate { point } => doc.point(point).filter(|p| p.kind == "control_two_way").map_or(0, |p| p.intermediates as u32),
-        Placed::Button { branch } => doc.branch(branch).filter(|b| b.has_teleswitch()).map_or(0, |b| b.buttons as u32),
+        Placed::Button { branch } => doc.branch(branch).filter(|b| b.has_buttons()).map_or(0, |b| b.buttons as u32),
     }
 }
 

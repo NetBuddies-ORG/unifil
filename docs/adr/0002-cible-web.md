@@ -3,7 +3,7 @@
 - **Statut :** proposé (à confirmer par le prototype de la phase 0)
 - **Date :** 2026-11-10
 - **Complète :** ADR 0001
-- **Section « Offres et limites » remplacée par :** [ADR 0008](0008-licence.md) (11 novembre 2026)
+- **Section « Offres et limites » remplacée par :** [ADR 0008](0008-licence.md) (11 novembre 2026), elle-même remplacée par [ADR 0027](0027-gratuit-sans-licence.md) (26 novembre 2026) : une seule offre, gratuite, sur les deux cibles
 
 ## Contexte
 

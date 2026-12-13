@@ -23,11 +23,12 @@ Lire [README.md](README.md), [docs/03-architecture.md](docs/03-architecture.md) 
 | Phases et questions ouvertes | `docs/05-roadmap.md` |
 | Relevé des symboles et figures officiels | `docs/06-symboles-rgie.md`, images dans `docs/reference/rgie-livre1-v07/` |
 | Écarts relevés par rapport à Trikker | `docs/07-releve-trikker.md` |
+| Export vers Trikker : correspondance des éléments | `docs/08-export-trikker.md` |
 | Décisions d'architecture | `docs/adr/` |
 
 ## Produit
 
-Application pour dessiner le **schéma unifilaire** et le **plan de position** d'une installation électrique belge (RGIE / AREI, Livre 1) et exporter un **dossier PDF** prêt pour le contrôle. Deux cibles sur une seule base de code (`docs/adr/0002-cible-web.md`) : application desktop Tauri (Windows, macOS, Linux) et version web en WebAssembly (offre gratuite). Deux offres, gratuite et pro, la pro par une licence signée vérifiée sans réseau (`docs/adr/0008-licence.md`). Utilisateurs peu à l'aise avec l'informatique : la simplicité prime.
+Application pour dessiner le **schéma unifilaire** et le **plan de position** d'une installation électrique belge (RGIE / AREI, Livre 1) et exporter un **dossier PDF** prêt pour le contrôle. Deux cibles sur une seule base de code (`docs/adr/0002-cible-web.md`) : application desktop Tauri (Windows, macOS, Linux) et version web en WebAssembly. Gratuit pour tous, sans licence ni offre pro (`docs/adr/0027-gratuit-sans-licence.md`). Utilisateurs peu à l'aise avec l'informatique : la simplicité prime.
 
 ## Direction
 
@@ -65,8 +66,7 @@ Documentation, instructions et interface en français. Code, identifiants et mes
 
 ## Sécurité
 
-- Aucun compte, aucun serveur, aucune authentification à ce jour : le document vit sur la machine (desktop) ou dans le navigateur (web, IndexedDB ; `docs/adr/0021-copie-de-secours.md`). L'offre (mention sur le PDF) est appliquée par le cœur ; côté web elle reste contournable, limite assumée dans `docs/adr/0002-cible-web.md` et `docs/adr/0008-licence.md`.
-- La clé privée qui signe les licences ne vit jamais dans le dépôt, un journal ou un exemple ; seules les clés publiques sont embarquées (`docs/adr/0008-licence.md`).
+- Aucun compte, aucun serveur, aucune authentification à ce jour : le document vit sur la machine (desktop) ou dans le navigateur (web, IndexedDB ; `docs/adr/0021-copie-de-secours.md`).
 - Un document chargé (fichier, copie de secours, stockage du navigateur) est une donnée non fiable : le cœur le valide, l'interface n'injecte jamais son contenu comme HTML.
 - Aucun secret dans le code, les exemples, les journaux ou la documentation. Ne jamais lire ni afficher `.env`, `.env.local`, `secrets.json`, certificats de signature (`*.pfx`, `*.p12`, `*.pem`, `*.key`).
 - Pas de publication (crates.io, npm, release, tag) dans le cadre d'une simple vérification.
@@ -75,12 +75,11 @@ Documentation, instructions et interface en français. Code, identifiants et mes
 
 ## Validation
 
-Depuis la racine. `.github/workflows/ci.yml` (écrit le 12 novembre 2026) lance les lignes Cœur, Licence, Cible web et Cible desktop (Windows, macOS, Linux) à chaque push sur `main` et à chaque pull request ; il ne publie ni ne déploie rien. Le site vitrine n'y est pas vérifié.
+Depuis la racine. `.github/workflows/ci.yml` (écrit le 12 novembre 2026) lance les lignes Cœur, Cible web et Cible desktop (Windows, macOS, Linux) à chaque push sur `main` et à chaque pull request ; il ne publie ni ne déploie rien. Le site vitrine n'y est pas vérifié.
 
 | Zone | Commandes |
 | --- | --- |
 | Cœur | `pnpm test` (= `cargo test -p core-model`) |
-| Licence (brique et outil) | `cargo test -p core-license -p license-tool` |
 | Cible web (cœur en WebAssembly + interface) | `pnpm build:web` |
 | Cible desktop | `cargo build -p unifil-desktop`, `cargo test -p unifil-desktop` (dont l'absence d'accès réseau, `docs/adr/0006-sans-reseau.md`) |
 | Site vitrine | `pnpm site:build`, puis `pnpm site:check` avec `site/dist` servi sur `127.0.0.1:4175` (`site/AGENTS.md`) |
@@ -91,7 +90,7 @@ Un changement d'interface se vérifie aussi à l'écran (`pnpm dev:web`, `pnpm d
 
 - Branche principale : `main`. Un push déclenche la vérification (`.github/workflows/ci.yml`), aucun déploiement. Une branche par sujet.
 - Pas de `git commit`, `git push`, tag ni publication sans demande explicite de l'utilisateur.
-- Installeurs desktop : `.github/workflows/release.yml` (écrit le 12 novembre 2026, jamais exécuté à cette date). Lancé à la main, il construit les installeurs sans rien publier ; sur un tag `v<version>` poussé par l'utilisateur, il les attache à une release en brouillon, que l'utilisateur publie lui-même. Installeurs non signés. Avant un tag : même numéro dans `src-tauri/tauri.conf.json`, `package.json`, `ui/package.json` et `Cargo.toml` (le workflow le vérifie), et `RELEASE_DATE` à jour (`src-tauri/AGENTS.md`, non vérifié par le workflow).
+- Installeurs desktop : `.github/workflows/release.yml` (écrit le 12 novembre 2026, jamais exécuté à cette date). Lancé à la main, il construit les installeurs sans rien publier ; sur un tag `v<version>` poussé par l'utilisateur, il les attache à une release en brouillon, que l'utilisateur publie lui-même. Installeurs non signés. Avant un tag : même numéro dans `src-tauri/tauri.conf.json`, `package.json`, `ui/package.json` et `Cargo.toml` (le workflow le vérifie).
 - Messages de commit en anglais, à l'impératif, sujet court (« Add circuit listing to the dossier »).
 
 ## Documentation
