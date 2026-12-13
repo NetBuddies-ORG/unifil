@@ -482,6 +482,7 @@ const fr: Record<string, string> = {
   'zoom.reset': 'Revenir à 100 %',
   'zoom.fit': 'Tout voir',
   'zoom.fitTitle': 'Voir tout le schéma (Maj + 1)',
+  'minimap.label': 'Mini-carte du schéma',
   'help.label': 'Se déplacer dans le schéma',
   'help.wheel': 'Molette : monter, descendre',
   'help.zoom': 'Ctrl + molette, ou pincer : zoomer',

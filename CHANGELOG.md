@@ -17,3 +17,4 @@ Première entrée du journal : état courant du prototype, sans tag ni publicati
 ### Modifié
 
 - La CI vérifie aussi le formatage et les avertissements Clippy ; `App.svelte` délègue désormais caméra, menu contextuel et rappel web à des modules/composants dédiés.
+- Le zoom du schéma accélère progressivement quand on est loin, reste borné, et une mini-carte permet de retrouver une zone hors écran.

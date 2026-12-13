@@ -22,8 +22,9 @@
   import WebReminder from './lib/WebReminder.svelte';
   import ContextMenu from './lib/ContextMenu.svelte';
   import ProjectHeader from './lib/ProjectHeader.svelte';
+  import Minimap from './lib/Minimap.svelte';
   import { STEPS, type ProjectStep } from './lib/steps';
-  import { fitCamera, scenePoint, zoomCameraAt } from './lib/camera';
+  import { clampCamera, fitCamera, minZoom, scenePoint, zoomCameraAt, zoomSpeed, ZOOM_MAX, type Camera } from './lib/camera';
   import { MAX_DIFFERENTIAL_NAME, MAX_NOTE_CHARS } from './lib/types';
   import type { Branch, Circuit, Command, Curve, Differential, DifferentialType, Kind, Network, Placed, Point, Reply, Scene, Segment, Supply, Target, View, SocketOption, TrikkerNote } from './lib/types';
   import { floorsOf } from './lib/cross';
@@ -137,6 +138,7 @@
   let cam = $state<{ x: number; y: number; k: number } | null>(null);
   let viewport = $state<HTMLElement | null>(null);
   let pan: { x: number; y: number; cx: number; cy: number; moved: boolean } | null = null;
+  let panActive = $state(false);
   let spaceHeld = false;
   let swallowClick = false;
   // Cadrage : « Tout voir » se refait tout seul (schéma agrandi, fenêtre redimensionnée) tant que
@@ -1119,7 +1121,14 @@
   function takeView() { cancelAnimationFrame(camAnim); camGoal = null; autoFit = false; }
   /** Largeur visible du schéma : le volet de réglages, qui flotte dessus, en cache la droite. La bibliothèque est une
    * colonne à côté du schéma (22 novembre 2026) : elle ne cache rien. */
-  const roomW = () => (viewport?.clientWidth ?? 0) - (panelOpen ? PANEL_W : 0);
+  const roomW = () => Math.max(0, (viewport?.clientWidth ?? 0) - (panelOpen ? PANEL_W : 0));
+  const currentMinZoom = () => view && viewport
+    ? minZoom(view.scene, { width: roomW(), height: viewport.clientHeight }, FIT_PAD)
+    : 0.25;
+  const currentZoom = () => camGoal?.k ?? cam?.k ?? 1;
+  const boundedCamera = (camera: Camera) => view && viewport
+    ? clampCamera(camera, view.scene, { width: roomW(), height: viewport.clientHeight })
+    : camera;
   function fit(animate = true) {
     if (!viewport || !view) return;
     const { width: w, height: h } = view.scene;
@@ -1133,7 +1142,7 @@
     takeView();
     const r = viewport.getBoundingClientRect();
     const px = (cx ?? r.left + roomW() / 2) - r.left, py = (cy ?? r.top + r.height / 2) - r.top;
-    moveTo(zoomCameraAt(base, factor, px, py), animate);
+    moveTo(boundedCamera(zoomCameraAt(base, factor, px, py, currentMinZoom(), ZOOM_MAX)), animate);
   }
   /** Amène un élément dans la partie visible (hors du volet de réglages), sans changer le zoom. */
   function ensureVisible(target: Target) {
@@ -1154,7 +1163,7 @@
     if (y1 + dy < m) dy = m - y1;
     if (!dx && !dy) return;
     autoFit = false;
-    moveTo({ ...c, x: c.x + dx, y: c.y + dy });
+    moveTo(boundedCamera({ ...c, x: c.x + dx, y: c.y + dy }));
   }
   // À l'arrivée sur le schéma (depuis le plan ou une autre étape), « Tout voir », puis l'élément choisi ramené à la vue.
   $effect(() => { if (viewport && view && !cam) { fit(false); untrack(() => { if (selected) ensureVisible(selected); }); } });
@@ -1176,7 +1185,7 @@
       vpRect = el.getBoundingClientRect();
       const dw = el.clientWidth - w;
       w = el.clientWidth;
-      untrack(() => { if (!cam) return; if (autoFit) fit(false); else if (dw) cam = { ...cam, x: cam.x + dw / 2 }; });
+      untrack(() => { if (!cam) return; if (autoFit) fit(false); else if (dw) cam = boundedCamera({ ...cam, x: cam.x + dw / 2 }); });
     });
     ro.observe(el);
     return () => ro.disconnect();
@@ -1192,8 +1201,11 @@
       e.preventDefault();
       popover = null;
       ctx = null;
-      if (e.ctrlKey || e.metaKey) zoomAt(Math.exp(-e.deltaY * 0.002), e.clientX, e.clientY);
-      else { takeView(); cam = { ...cam, x: cam.x - (e.shiftKey ? e.deltaY : e.deltaX), y: cam.y - (e.shiftKey ? 0 : e.deltaY) }; }
+      if (e.ctrlKey || e.metaKey) {
+        const speed = zoomSpeed(currentZoom(), currentMinZoom());
+        zoomAt(Math.exp(-e.deltaY * 0.002 * speed), e.clientX, e.clientY);
+      }
+      else { takeView(); cam = boundedCamera({ ...cam, x: cam.x - (e.shiftKey ? e.deltaY : e.deltaX), y: cam.y - (e.shiftKey ? 0 : e.deltaY) }); }
     };
     el.addEventListener('wheel', onwheel, { passive: false });
     return () => el.removeEventListener('wheel', onwheel);
@@ -1204,6 +1216,7 @@
     const onElement = (e.target as Element).closest('[data-t], .empty, .toast, .remind');
     if (e.button === 1 || (e.button === 0 && (spaceHeld || e.ctrlKey || !onElement))) {
       pan = { x: e.clientX, y: e.clientY, cx: cam.x, cy: cam.y, moved: false };
+      panActive = true;
       e.preventDefault();
       return;
     }
@@ -1431,7 +1444,7 @@
     if (pan && cam) {
       const dx = e.clientX - pan.x, dy = e.clientY - pan.y;
       if (Math.abs(dx) + Math.abs(dy) > 3) pan.moved = true;
-      if (pan.moved) { takeView(); cam = { ...cam, x: pan.cx + dx, y: pan.cy + dy }; }
+      if (pan.moved) { takeView(); cam = boundedCamera({ ...cam, x: pan.cx + dx, y: pan.cy + dy }); }
       return;
     }
     if (move) {
@@ -1485,13 +1498,11 @@
     if (p.x < left || p.x > right || p.y < r.top || p.y > r.bottom) return;
     const push = (d: number) => (d < EDGE ? EDGE_SPEED * (1 - d / EDGE) : 0);
     let dx = push(p.x - left) - push(right - p.x), dy = push(p.y - r.top) - push(r.bottom - p.y);
-    // Pas plus loin que le bord du schéma : une fois son bord visible, la vue s'arrête.
-    const w = (view?.scene.width ?? 0) * cam.k, h = (view?.scene.height ?? 0) * cam.k;
-    if ((dx > 0 && cam.x >= FIT_PAD) || (dx < 0 && cam.x + w <= roomW() - FIT_PAD)) dx = 0;
-    if ((dy > 0 && cam.y >= FIT_PAD) || (dy < 0 && cam.y + h <= r.height - FIT_PAD)) dy = 0;
     if (!dx && !dy) return;
+    const next = boundedCamera({ ...cam, x: cam.x + dx, y: cam.y + dy });
+    if (next.x === cam.x && next.y === cam.y) return;
     takeView();
-    cam = { ...cam, x: cam.x + dx, y: cam.y + dy };
+    cam = next;
     // La vue a bougé sous le pointeur immobile : l'endroit visé change.
     if (move?.active) move = { ...move, drop: moveDrop(move.what, move.x, move.y) };
     else dragTarget();
@@ -1501,6 +1512,7 @@
     if (pan) {
       if (pan.moved) { swallowClick = true; setTimeout(() => (swallowClick = false), 0); }
       pan = null;
+      panActive = false;
       return;
     }
     stopEdgeScroll();
@@ -1837,6 +1849,10 @@
             </div>
             <AddSlots scene={view.scene} {cam} {pointer} rail={railSlot} open={slotOpen} shown={slotShown} preview={slotPreview} label={slotLabel} short={slotShort} over={drag?.over ?? null} active={popover?.at === undefined ? popover?.target ?? null : null}
               moving={!!drag?.active || !!move?.active} hidePlus={!!move?.active} {lineMark} {insertLabel} {itemMark} {itemInsertLabel} {circuitMark} {circuitInsertLabel} {diffMark} oninsertdiff={insertDifferential} {holderBranch} {diffBranch} onhover={hoverBranch} room={(vpRect?.width ?? 0) - (panelOpen ? PANEL_W : 0)} onadd={openAdd} oninsertcircuit={insertCircuit} />
+            {#if !panActive && !drag?.active && !move?.active && (view.scene.width * cam.k > roomW() + 1 || view.scene.height * cam.k > viewport.clientHeight + 1)}
+              <Minimap scene={view.scene} camera={cam} roomWidth={roomW()} roomHeight={viewport.clientHeight} label={t('minimap.label')}
+                onmove={(next) => { takeView(); cam = boundedCamera(next); }} />
+            {/if}
           {/if}
           {#if cam && startDiff && !drag?.active}
             <div class="empty" role="note" style:left="calc(50% - {(panelOpen ? PANEL_W : 0) / 2}px)">
@@ -2308,9 +2324,9 @@
         {#if instView === 'schema'}
         <div class="tools">
           <div class="zoom">
-            <button title={t('zoom.out')} aria-label={t('zoom.out')} disabled={!cam} onclick={() => zoomAt(0.8, undefined, undefined, true)}>−</button>
+            <button title={t('zoom.out')} aria-label={t('zoom.out')} disabled={!cam} onclick={() => zoomAt(1 / 1.25 ** zoomSpeed(currentZoom(), currentMinZoom()), undefined, undefined, true)}>−</button>
             <button title={t('zoom.reset')} disabled={!cam} onclick={() => zoomAt(1 / cam!.k, undefined, undefined, true)}>{Math.round((cam?.k ?? 1) * 100)} %</button>
-            <button title={t('zoom.in')} aria-label={t('zoom.in')} disabled={!cam} onclick={() => zoomAt(1.25, undefined, undefined, true)}>+</button>
+            <button title={t('zoom.in')} aria-label={t('zoom.in')} disabled={!cam} onclick={() => zoomAt(1.25 ** zoomSpeed(currentZoom(), currentMinZoom()), undefined, undefined, true)}>+</button>
             <button title={t('zoom.fitTitle')} disabled={!cam} onclick={() => fit()}>{t('zoom.fit')}</button>
           </div>
           <div class="pin">

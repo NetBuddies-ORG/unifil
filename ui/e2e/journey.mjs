@@ -84,13 +84,37 @@ try {
   await waitFor('!document.querySelector(".emptyactions")', 'the first circuit');
   await waitFor('!!document.querySelector("button[aria-label=\\"Annuler\\"]:not(:disabled)")', 'undo becoming available');
 
+  await click(`(() => { const b = document.querySelector('button[aria-label="Zoomer"]'); if (!b) return false; for (let i = 0; i < 16; i++) b.click(); return true; })()`, 'zooming in');
+  await waitFor('!!document.querySelector(".minimap svg .visible")', 'the minimap');
+  await sleep(300);
+  const minimapHasViewport = await page.evaluate('(() => { const r = document.querySelector(".minimap svg .visible"); return !!r && Number(r.getAttribute("width")) > 0 && Number(r.getAttribute("height")) > 0; })()');
+  if (!minimapHasViewport) throw new Error('The minimap has no visible-area rectangle');
+  const beforeMinimapClick = await page.evaluate('(() => { const svg = document.querySelector(".minimap svg"); const rect = svg.getBoundingClientRect(); const area = svg.querySelector(".visible"); return { x: rect.left + rect.width * 0.8, y: rect.top + rect.height * 0.8, areaX: Number(area.getAttribute("x")), areaY: Number(area.getAttribute("y")) }; })()');
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: beforeMinimapClick.x, y: beforeMinimapClick.y });
+  await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: beforeMinimapClick.x, y: beforeMinimapClick.y, button: 'left', clickCount: 1 });
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: beforeMinimapClick.x, y: beforeMinimapClick.y, button: 'left', clickCount: 1 });
+  await sleep(300);
+  const afterMinimapClick = await page.evaluate('(() => { const area = document.querySelector(".minimap svg .visible"); return { x: Number(area.getAttribute("x")), y: Number(area.getAttribute("y")) }; })()');
+  if (Math.abs(afterMinimapClick.x - beforeMinimapClick.areaX) + Math.abs(afterMinimapClick.y - beforeMinimapClick.areaY) < 1) {
+    throw new Error('Clicking the minimap did not move the visible-area rectangle');
+  }
+
+  await click(`(() => { const b = document.querySelector('button[aria-label="Dézoomer"]'); if (!b) return false; for (let i = 0; i < 80; i++) b.click(); return true; })()`, 'zooming out to the limit');
+  await sleep(300);
+  const zoomAtLimit = await page.evaluate('Number(document.querySelector(".zoom button:nth-child(2)")?.textContent.replace(/\\D/g, ""))');
+  if (!(zoomAtLimit > 0)) throw new Error(`Zoom has no positive lower bound: ${zoomAtLimit}`);
+  await click(`(() => { const b = document.querySelector('button[aria-label="Dézoomer"]'); if (!b) return false; for (let i = 0; i < 5; i++) b.click(); return true; })()`, 'checking the zoom lower bound');
+  await sleep(300);
+  const zoomAfterExtraSteps = await page.evaluate('Number(document.querySelector(".zoom button:nth-child(2)")?.textContent.replace(/\\D/g, ""))');
+  if (zoomAfterExtraSteps !== zoomAtLimit) throw new Error(`Zoom lower bound moved: ${zoomAtLimit} → ${zoomAfterExtraSteps}`);
+
   await click(`(() => { const b = document.querySelector('button[aria-label="Annuler"]'); if (!b || b.disabled) return false; b.click(); return true; })()`, 'undo');
   await waitFor('!!document.querySelector(".emptyactions")', 'undoing the circuit');
   await click(`(() => { const b = document.querySelector('button[aria-label="Dossier"]'); if (!b || b.disabled) return false; b.click(); return true; })()`, 'Dossier');
   await waitFor('document.querySelectorAll(".wrap .pages svg.page").length > 0', 'the dossier pages');
 
   if (consoleErrors.length) throw new Error(`Browser console errors:\n${consoleErrors.join('\n')}`);
-  console.log('Journey passed: new project → add circuit → undo → dossier pages.');
+  console.log('Journey passed: new project → add circuit → adaptive zoom and minimap → undo → dossier pages.');
 } finally {
   await page?.close();
   await browser.close();

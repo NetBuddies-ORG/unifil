@@ -481,6 +481,7 @@ export const nl: Record<string, string> = {
   'zoom.reset': 'Terug naar 100 %',
   'zoom.fit': 'Alles tonen',
   'zoom.fitTitle': 'Het hele schema tonen (Shift + 1)',
+  'minimap.label': 'Overzicht van het schema',
   'help.label': 'Bewegen in het schema',
   'help.wheel': 'Scrollwiel: omhoog, omlaag',
   'help.zoom': 'Ctrl + scrollwiel, of knijpen: zoomen',
