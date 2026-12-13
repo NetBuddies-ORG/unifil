@@ -463,6 +463,11 @@ fn differential_texts(doc: &Document, d: &Differential) -> [String; 2] {
     [format!("{}/{}A", d.rating_a, fr(d.sensitivity_ma as f32 / 1000.0)), format!("Type {:?} · {}P", d.kind, doc.network.poles())]
 }
 
+/// The widest text written by a differential: its two lines and its name (format 20).
+fn differential_widest(doc: &Document, d: &Differential) -> f32 {
+    differential_texts(doc, d).iter().map(|t| text_w(t)).fold(text_w(&d.name), f32::max)
+}
+
 /// Width of a line of the diagram's small text, from the Helvetica widths of the PDF, widened by a tenth for the
 /// screen's font (Inter, 11.5 px): enough to keep texts apart, not to place them.
 fn text_w(text: &str) -> f32 {
@@ -477,7 +482,7 @@ fn col_width(doc: &Document, col: &Col) -> f32 {
     match col {
         // A differential with nothing under it yet: its column holds its texts, clear of the next one.
         Col::Empty(holder) => doc.differential(*holder).map_or(COL_W, |d| {
-            let widest = differential_texts(doc, d).iter().map(|t| text_w(t)).fold(0.0, f32::max);
+            let widest = differential_widest(doc, d);
             COL_W.max(8.0 + widest + TEXT_GAP)
         }),
         Col::Circuit(c) => {
@@ -511,8 +516,13 @@ fn cable_words(cable: &str, conductors: u8, protective: bool, section_x10: u32, 
     }
 }
 
+/// The cable of a circuit, after the material of its conduit when stated: "ICTA - XVB 3G2,5 Cca" (format 20).
 pub fn cable_text(doc: &Document, c: &Circuit) -> String {
-    cable_words(&c.cable, conductors(doc, c), c.protective, c.section_x10, c.fire_class.as_deref())
+    let words = cable_words(&c.cable, conductors(doc, c), c.protective, c.section_x10, c.fire_class.as_deref());
+    match c.conduit.as_deref().and_then(catalog::conduit) {
+        Some(m) => format!("{} - {words}", m.text),
+        None => words,
+    }
 }
 
 /// The cable of the stretch leading to a point that has one of its own; conductors follow the circuit.
@@ -639,7 +649,7 @@ fn supply_geo(doc: &Document) -> SupplyGeo {
             // then down to the main bus. The earth hangs from the bus, left of the first circuit.
             let x_surge = doc.surge.then_some(free);
             let x_contact = free + if doc.surge { 14.0 } else { 0.0 };
-            let widest = differential_texts(doc, d).iter().map(|t| text_w(t)).fold(0.0, f32::max);
+            let widest = differential_widest(doc, d);
             let lead = X0.max(x_contact + 42.0).max(x_contact + widest + 10.0);
             geo(text_below, lead - 36.0, x_surge, Some(x_contact), lead)
         }
@@ -893,6 +903,9 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
                 symbol(&mut s, cx - 5.0, Y_SUPPLY - 20.0, 1.0, "contact");
                 text(&mut s, cx, Y_SUPPLY + 20.0, rating, "start", false, false);
                 text(&mut s, cx, Y_SUPPLY + 33.0, kind, "start", false, false);
+                if !d.name.is_empty() {
+                    text(&mut s, cx, Y_SUPPLY + 46.0, d.name.clone(), "start", true, false);
+                }
                 s.hits.push(Hit { x: cx - 6.0, y: Y_SUPPLY - 18.0, w: x + 20.0 - (cx - 6.0), h: Y_BUS_HEAD - Y_SUPPLY + 16.0, target: Target { t: "differential", id } });
             }
             if heads_here.is_empty() {
@@ -961,7 +974,11 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
             wire(s, x, y_top, x, y_bus, "wire");
         } else if here {
             match span.diff {
-                Some(_) => {
+                Some(d) => {
+                    // Its name above its rating, as figure 3.1 writes "DIFF 1" by its differentials (format 20).
+                    if !d.name.is_empty() {
+                        text(s, x + 8.0, y_top + 7.0, d.name.clone(), "start", true, false);
+                    }
                     wire(s, x, y_top, x, y_top + 8.0, "wire");
                     s.contacts.push(Contact { x, y: y_top + 8.0 });
                     wire(s, x, y_top + 38.0, x, y_bus, "wire");
@@ -1147,7 +1164,7 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
                     let feed = if inline { (count - 1) as f32 * advance + 5.1 } else { into };
                     wire(&mut s, x + lead, yy, gx + feed, yy, "wire");
                     for r in 0..count {
-                        s.symbols.push(Symbol { x: gx + r as f32 * advance, y: yy - 17.0, scale: SYM_SCALE, kind: p.kind.clone(), inline, per_box: p.per_box.clamp(1, 4), vertical: false, opts: if inline { p.socket_flags() } else { String::new() } });
+                        s.symbols.push(Symbol { x: gx + r as f32 * advance, y: yy - 17.0, scale: SYM_SCALE, kind: p.kind.clone(), inline, per_box: p.per_box.clamp(1, 4), vertical: false, opts: if inline { p.socket_flags() } else if p.waterproof && p.is_light() { crate::symbols::WATERPROOF.into() } else { String::new() } });
                     }
                     if p.quantity > 1 && count == 1 {
                         text(&mut s, gx + 30.0 + extra, yy - 12.0, format!("x{}", p.quantity), "start", false, false);
@@ -1262,6 +1279,9 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
         for d in c.branches.iter().filter_map(|b| b.device.as_deref().and_then(catalog::device)).filter(|d| d.official.is_none()) {
             note(format!("device_{}", d.key));
         }
+        if let Some(key) = c.conduit.as_deref().and_then(catalog::conduit).and_then(|m| m.legend_key) {
+            note(key.to_string());
+        }
         for p in c.items() {
             if catalog::kind(&p.kind).is_some_and(|k| k.official.is_none()) {
                 note(p.kind.clone());
@@ -1269,6 +1289,10 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
             // A socket combining options the table only shows alone is a symbol of ours.
             if catalog::kind(&p.kind).is_some_and(|k| k.socket) && !crate::symbols::official_socket(&p.socket_flags()) {
                 note(crate::symbols::socket_legend_key(&p.socket_flags()));
+            }
+            // A waterproof light carries the "h" that the table keeps for sockets (format 20).
+            if p.waterproof && p.is_light() {
+                note(crate::symbols::name(&p.kind, false, 1, crate::symbols::WATERPROOF));
             }
         }
     }
@@ -1292,7 +1316,7 @@ mod tests {
         let mut doc = Document::new();
         let head = doc.differentials[0].id;
         let main = doc.main_board();
-        doc.differentials.insert(1, Differential { id: 50, sensitivity_ma: 30, kind: DifferentialType::A, rating_a: 40, parent: Some(head), board: main });
+        doc.differentials.insert(1, Differential { id: 50, sensitivity_ma: 30, kind: DifferentialType::A, rating_a: 40, parent: Some(head), board: main, name: String::new() });
         let scene = unifilaire(&doc, &labels::compute(&doc));
         let x = |id: Id| scene.hits.iter().find(|h| h.target == Target { t: "differential", id }).unwrap().x + 26.0;
         let next = x(doc.differentials[2].id);
@@ -1349,7 +1373,7 @@ mod tests {
     fn a_wide_diagram_is_cut_between_differentials_with_cross_references() {
         let mut doc = Document::new();
         let (head, child) = (doc.differentials[0].id, doc.differentials[1].id);
-        doc.differentials.push(Differential { id: 50, sensitivity_ma: 30, kind: DifferentialType::A, rating_a: 40, parent: Some(head), board: doc.main_board() });
+        doc.differentials.push(Differential { id: 50, sensitivity_ma: 30, kind: DifferentialType::A, rating_a: 40, parent: Some(head), board: doc.main_board(), name: String::new() });
         for i in 0..8 {
             doc.circuits.push(Circuit::new(100 + i, child));
             doc.circuits.push(Circuit::new(200 + i, 50));

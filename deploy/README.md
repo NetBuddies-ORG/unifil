@@ -96,6 +96,32 @@ cd /srv/unifil && mv app app.old && mv app.new app && mv site site.old && mv sit
 
 Revenir en arrière : garder `app.old` et `site.old` au lieu de les supprimer, et refaire l'échange dans l'autre sens.
 
+## Cloudflare Pages (version web seule)
+
+Choix du porteur, 13 décembre 2026 : une première version web sur Cloudflare Pages, sans serveur à entretenir. Le site vitrine reste à part. Proposition jamais exécutée à cette date.
+
+Ce qui part : le dossier `ui/dist`, construit sur le poste de travail (Cloudflare n'a ni Rust ni `wasm-pack`), avec `deploy/cloudflare/_headers`, qui porte les mêmes en-têtes que le bloc `app-unifil.alexianmoins.be` du `Caddyfile`. Le dépôt GitHub n'est pas relié à Cloudflare : son emplacement ne change rien.
+
+Une fois :
+
+1. Un compte Cloudflare, avec la zone `alexianmoins.be`.
+2. Lancer `./deploy/cloudflare.sh`. Wrangler ouvre le navigateur pour se connecter, puis propose de créer le projet `unifil`.
+3. Dans le tableau de bord : Workers & Pages → `unifil` → Custom domains → `app-unifil.alexianmoins.be`. Cloudflare crée l'enregistrement DNS et le certificat. Ce nom ne doit pas pointer en même temps vers le VPS.
+4. SSL/TLS → Edge Certificates → « Always Use HTTPS » activé, pour que `http://` redirige vers `https://`.
+
+À chaque version, depuis la racine du dépôt, une fois la CI verte et les changements commités :
+
+```bash
+./deploy/cloudflare.sh
+```
+
+Revenir en arrière : Workers & Pages → `unifil` → Deployments → choisir une version précédente → « Rollback ».
+
+À savoir :
+
+- **L'adresse en `.pages.dev`** sert aussi l'application, mais les projets des utilisateurs restent dans le navigateur, pour l'adresse où ils ont été faits. Ne donner que `app-unifil.alexianmoins.be`. `_headers` demande aux moteurs de recherche de ne pas indexer l'adresse en `.pages.dev`.
+- **Données de visite** : Cloudflare tient des statistiques de trafic. L'hébergeur et ces données sont à citer dans les mentions du site (`docs/adr/0020-site-vitrine.md`).
+
 ## Vérifier après la mise en ligne
 
 - Les deux adresses s'ouvrent en https, et `http://` redirige vers `https://`.

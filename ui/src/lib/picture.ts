@@ -32,7 +32,7 @@ function declaredSize(b: Uint8Array): [number, number] | null {
 }
 
 /** L'image choisie, réduite, en base64 (sans l'en-tête `data:`). */
-export async function shrink(file: File): Promise<string> {
+export async function shrink(file: File, maxSide = MAX_SIDE): Promise<string> {
   if (file.type !== 'image/jpeg' && file.type !== 'image/png') throw new FileError('picture_not_supported');
   if (file.size > MAX_SOURCE_BYTES) throw new FileError('picture_too_large');
   // L'en-tête se lit dans le premier demi-mégaoctet (les données EXIF d'une photo le précèdent parfois).
@@ -46,7 +46,7 @@ export async function shrink(file: File): Promise<string> {
   } catch {
     throw new FileError('picture_not_supported');
   }
-  const k = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height));
+  const k = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.round(bitmap.width * k));
   canvas.height = Math.max(1, Math.round(bitmap.height * k));

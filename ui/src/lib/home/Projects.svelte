@@ -166,6 +166,8 @@
     <header class="topbar">
       <h1>{t('home.projects')}</h1>
       <button class="quiet" onclick={actions.open}>{t('file.open')}</button>
+      <!-- Toujours un nouveau projet : sur le web, seulement quand celui du navigateur est téléchargé ou vide. -->
+      <button class="quiet" disabled={!canNew} title={canNew ? undefined : t('home.webNewHint')} onclick={actions.openTrikker}>{t('file.openTrikker')}</button>
       <!-- Une seule action pleine par écran : sans projet, c'est le bouton du milieu de la page. -->
       <button class:primary={!nothingYet} disabled={!canNew} title={canNew ? undefined : t('home.webNewHint')} onclick={() => actions.create(null)}>{t('file.new')}</button>
     </header>

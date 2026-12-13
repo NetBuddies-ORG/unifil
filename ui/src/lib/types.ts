@@ -4,7 +4,10 @@ export type Id = number;
 export type Network = 'mono230' | 'bi230' | 'tri230' | 'tri400_n';
 
 export type DifferentialType = 'A' | 'B' | 'F';
-export interface Differential { id: Id; sensitivity_ma: number; kind: DifferentialType; rating_a: number; parent: Id | null; board: Id }
+/** `name` (format 20) : un nom libre, 40 caractères au plus, jamais une majuscule seule ; absent quand il est vide. */
+export interface Differential { id: Id; sensitivity_ma: number; kind: DifferentialType; rating_a: number; parent: Id | null; board: Id; name?: string }
+/** Longueur maximale du nom d'un différentiel (`MAX_DIFFERENTIAL_NAME`). */
+export const MAX_DIFFERENTIAL_NAME = 40;
 export type Curve = 'B' | 'C' | 'D';
 /** La fonction différentielle d'un disjoncteur différentiel (un appareil, un circuit). */
 export interface Rcd { sensitivity_ma: number; kind: DifferentialType }
@@ -42,6 +45,8 @@ export interface Circuit {
   id: Id; name: string; differential: Id; breaker_a: number; section_x10: number; three_phase: boolean; cable: string; laying: string;
   curve: Curve; breaking_ka_x10: number; rcd: Rcd | null; conductors: number | null; protective: boolean; fire_class: string | null; length_m: number | null;
   branches: Branch[];
+  /** Matériau du tube (format 20), une clé de `View.conduits`, seulement pour une pose sous tube ; absent sinon. */
+  conduit?: string | null;
 }
 export interface Meta { street: string; house: string; postcode: string; city: string; country: string; client: string; client_street: string; client_house: string; client_postcode: string; client_city: string; client_country: string; responsible: string; quality: string; vat: string; responsible_street: string; responsible_house: string; responsible_postcode: string; responsible_city: string; responsible_country: string; organism: string; number: string; version: string; date: string; a3: boolean }
 // Plan de position : tout est en centimètres entiers, de 0 à 10 000 (plan.rs, model.rs).
@@ -65,7 +70,12 @@ export interface Furniture { id: Id; kind: string; x: number; y: number; width_c
 /** Une image sous le niveau, pour décalquer (docs/adr/0018-fond-de-plan.md). L'image elle-même est gardée à part, par sa clé
  * `picture` ; `x`, `y` : son centre sur le plan (cm) ; `scale` : centimètres par pixel ; `angle` : degrés, sens horaire. */
 export interface Background { picture: string; width_px: number; height_px: number; x: number; y: number; scale: number; angle: number }
-export interface Floor { id: Id; name: string; walls: Wall[]; rooms: Room[]; placements: Placement[]; openings: Opening[]; stairs: Stair[]; furniture: Furniture[]; background?: Background }
+/** Une image posée sur le plan et imprimée (format 20) : un JPEG gardé à part, par sa clé ; `x`, `y` : son centre (cm) ;
+ * `width_cm` : sa largeur, sa hauteur suit l'image ; `angle` : degrés, sens horaire ; `mirror` : retournée. */
+export interface PlanImage { id: Id; picture: string; width_px: number; height_px: number; x: number; y: number; width_cm: number; angle: number; mirror: boolean }
+/** Une zone colorée du plan (format 20), à demi transparente, imprimée ; `color` : une clé de `PlanScene.zone_colors`. */
+export interface Zone { id: Id; x: number; y: number; width_cm: number; depth_cm: number; angle: number; color: string }
+export interface Floor { id: Id; name: string; walls: Wall[]; rooms: Room[]; placements: Placement[]; openings: Opening[]; stairs: Stair[]; furniture: Furniture[]; background?: Background; images?: PlanImage[]; zones?: Zone[] }
 export interface Document { format: number; next_id: Id; meta: Meta; network: Network; supply: Supply; surge: boolean; boards: Board[]; differentials: Differential[]; circuits: Circuit[]; floors: Floor[] }
 
 /** Un niveau du plan prêt à dessiner (plan.rs) : l'écran et la feuille imprimée partent des mêmes données. */
@@ -92,6 +102,11 @@ export interface PlanScene {
   furniture_choices: FurnitureChoice[];
   /** Le fond du niveau, sans son contenu : l'image se demande une fois (`op: 'picture'`). */
   background: Background | null;
+  /** Images et zones du niveau (format 20) ; `corners` : les quatre coins tournés ; `fill` : la couleur en `#rrggbb`. */
+  images: (PlanImage & { height_cm: number; corners: Stroke })[];
+  zones: (Zone & { fill: string; corners: Stroke })[];
+  /** Les couleurs qu'une zone peut prendre : clé, `#rrggbb`. */
+  zone_colors: [string, string][];
   items: PlanItem[];
   to_place: ToPlace[];
   /** Comment un nouveau point de ce type se colle au mur, avant d'exister (ajout depuis le plan) ; absent : posé librement. */
@@ -224,6 +239,8 @@ export interface View {
   devices: Device[];
   cables: string[];
   layings: Laying[];
+  /** Matériaux de tube (format 20) : `text` s'écrit devant le câble ; `legend_key` : expliqué en légende. */
+  conduits: { key: string; text: string; legend_key: string | null }[];
   reference: Reference;
   findings: Finding[];
   can_undo: boolean;
@@ -325,6 +342,15 @@ export type Command =
   | { type: 'move_furniture'; furniture: Id; x: number; y: number; angle: number }
   | { type: 'set_furniture_size'; furniture: Id; width_cm: number; depth_cm: number }
   | { type: 'remove_furniture'; furniture: Id }
+  | { type: 'move_image'; image: Id; x: number; y: number; angle: number }
+  | { type: 'set_image'; image: Id; width_cm: number; mirror: boolean }
+  | { type: 'remove_image'; image: Id }
+  | { type: 'add_zone'; floor: Id; x: number; y: number }
+  | { type: 'move_zone'; zone: Id; x: number; y: number; angle: number }
+  | { type: 'set_zone'; zone: Id; width_cm: number; depth_cm: number; color: string }
+  | { type: 'remove_zone'; zone: Id }
+  | { type: 'rename_differential'; differential: Id; name: string }
+  | { type: 'set_conduit'; circuit: Id; conduit: string | null }
   | { type: 'place_background'; floor: Id; x: number; y: number; scale: number; angle: number }
   | { type: 'scale_background'; floor: Id; x1: number; y1: number; x2: number; y2: number; length_cm: number }
   | { type: 'remove_background'; floor: Id };
@@ -339,6 +365,8 @@ export type Request =
   | { op: 'load'; document: unknown; pictures?: Record<string, string> }
   /** Met une image (JPEG ou PNG en base64) sous le niveau, en une étape annulable. */
   | { op: 'background'; floor: Id; data: string }
+  /** Pose une image JPEG (base64) sur le plan, centrée en (x, y), imprimée (format 20), en une étape annulable. */
+  | { op: 'image'; floor: Id; data: string; x: number; y: number }
   /** Répond l'image gardée sous cette clé, en adresse `data:` dans `file`. */
   | { op: 'picture'; key: string }
   | { op: 'new'; date: string; template?: string | null; template_file?: string | null; profile?: Profile | null }
@@ -349,6 +377,8 @@ export type Request =
   | { op: 'rename_template'; file: string; name: string }
   | { op: 'open'; file: string }
   | { op: 'import'; file: string }
+  /** Un nouveau projet à partir d'un fichier Trikker (docs/adr/0030-import-trikker.md) ; ce qui a été approché est dans `report`. */
+  | { op: 'open_trikker'; file: string; date: string }
   | { op: 'save' }
   | { op: 'saved' }
   | { op: 'texts'; texts: Record<string, string> }
@@ -362,4 +392,4 @@ export type Request =
 export interface CoreErrorInfo { code: string }
 /** Une différence entre le projet et le fichier Trikker : une clé `trikker.<code>` et les repères concernés. */
 export interface TrikkerNote { code: string; items: string[] }
-export interface Reply { ok: boolean; error: CoreErrorInfo | null; view: View; /** Contenu `.unifil` en réponse à `save`, PDF à `pdf`, miniature à `thumbnail`. */ file?: string; templates?: TemplateInfo[]; /** Réponse à `trikker` : ce que le fichier dit autrement. */ report?: TrikkerNote[] }
+export interface Reply { ok: boolean; error: CoreErrorInfo | null; view: View; /** Contenu `.unifil` en réponse à `save`, PDF à `pdf`, miniature à `thumbnail`. */ file?: string; templates?: TemplateInfo[]; /** Réponse à `trikker` et à `open_trikker` : ce que le fichier dit autrement. */ report?: TrikkerNote[] }

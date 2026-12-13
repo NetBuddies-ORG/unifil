@@ -77,6 +77,9 @@ pub enum Request {
     /// Puts a picture (JPEG or PNG, in base64) under a level to trace over, as an undoable step
     /// (`docs/adr/0018-fond-de-plan.md`). The picture is checked and kept beside the document.
     Background { floor: Id, data: String },
+    /// Lay a JPEG picture given in base64 on a level, centred on (x, y), printed (format 20). The interface turns
+    /// any picture into a JPEG first: the dossier writes no other kind.
+    Image { floor: Id, data: String, x: i32, y: i32 },
     /// Answer a picture kept beside the document as a `data:` address in `Reply::file`. Changes nothing.
     Picture { key: String },
     /// Start a project. `date` comes from the shell (the core has no clock). Clears the history.
@@ -102,6 +105,10 @@ pub enum Request {
     Open { file: String },
     /// Replace the current content with a `.unifil` file, as an undoable step (web: one project at a time).
     Import { file: String },
+    /// Start a new project from a Trikker file (`.trik`, `trikker_read::read`, `docs/adr/0030-import-trikker.md`):
+    /// never in place of the open one. Clears the history; what was approached is in `Reply::report`. The project
+    /// counts as unsaved (`dirty`): nothing of it is in a `.unifil` file yet. `date` comes from the shell.
+    OpenTrikker { file: String, date: String },
     /// Answer the `.unifil` content of the document in `Reply::file`. Changes nothing.
     Save,
     /// The shell has written the file: the document is no longer `dirty`.
@@ -161,6 +168,8 @@ pub struct View {
     pub devices: &'static [Device],
     pub cables: &'static [&'static str],
     pub layings: &'static [Laying],
+    /// Materials of a conduit, offered for a laying in a conduit (format 20).
+    pub conduits: &'static [catalog::Conduit],
     /// The RGIE version and the rules applied, shown on the home screen.
     pub reference: crate::rules::Reference,
     pub findings: Vec<Finding>,
@@ -181,7 +190,7 @@ pub struct Reply {
     /// Only in the reply to `Templates`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub templates: Option<Vec<templates::Info>>,
-    /// Only in the reply to `Trikker`: what the file says differently from the project.
+    /// Only in the reply to `Trikker` and `OpenTrikker`: what the file says differently from the project.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub report: Option<Vec<crate::trikker::Note>>,
 }
@@ -206,7 +215,7 @@ pub struct Engine {
     /// The pictures under the levels, by key, beside the document: never copied at each step. They are only
     /// added to while a project is open, so that undoing always finds the picture a level named.
     pictures: Pictures,
-    /// What the last `Trikker` request approached, handed to its reply.
+    /// What the last `Trikker` or `OpenTrikker` request approached, handed to its reply.
     report: Option<Vec<crate::trikker::Note>>,
 }
 
@@ -267,6 +276,7 @@ impl Engine {
             devices: catalog::DEVICES,
             cables: catalog::CABLES,
             layings: catalog::LAYINGS,
+            conduits: catalog::CONDUITS,
             reference: REFERENCE,
             labels,
             findings: rules::check(&self.doc),
@@ -284,19 +294,15 @@ impl Engine {
             Request::Background { floor, data } => {
                 let (key, p) = picture::check(&data)?;
                 let command = Command::SetBackground { floor, picture: key.clone(), width_px: p.width, height_px: p.height };
-                // Two different pictures with the same key (FNV is no proof): refused, never mixed up.
-                if self.pictures.get(&key).is_some_and(|kept| kept.data != p.data) {
+                self.keep_picture(&key, p, &command)?;
+            }
+            Request::Image { floor, data, x, y } => {
+                let (key, p) = picture::check(&data)?;
+                if p.mime != "image/jpeg" {
                     return Err(CoreError::PictureNotSupported);
                 }
-                let total: usize = self.pictures.values().map(|p| p.data.len()).sum();
-                if !self.pictures.contains_key(&key) && total + p.data.len() > picture::MAX_PICTURES_B64 {
-                    return Err(CoreError::PictureTooLarge);
-                }
-                // Checked against the document first: a level that does not exist keeps no picture.
-                apply(&mut self.doc.clone(), &command)?;
-                self.pictures.entry(key).or_insert(p);
-                self.apply(&command)?;
-                self.prune_pictures();
+                let command = Command::AddImage { floor, picture: key.clone(), width_px: p.width, height_px: p.height, x, y };
+                self.keep_picture(&key, p, &command)?;
             }
             Request::Picture { key } => return self.pictures.get(&key).map(|p| Some(p.data_url())).ok_or(CoreError::UnknownPlanItem),
             Request::Undo => {
@@ -313,10 +319,12 @@ impl Engine {
                 let mut document = file::from_value(document)?;
                 // Picture by picture: a damaged one costs only the background of its level.
                 let pictures: Pictures = pictures.into_iter().filter_map(|(k, d)| file::picture_ok(&k, &d).map(|p| (k, p))).collect();
+                let lost = |key: &str, w: u32, h: u32| pictures.get(key).is_none_or(|p| (p.width, p.height) != (w, h));
                 for f in &mut document.floors {
-                    if f.background.as_ref().is_some_and(|b| pictures.get(&b.picture).is_none_or(|p| (p.width, p.height) != (b.width_px, b.height_px))) {
+                    if f.background.as_ref().is_some_and(|b| lost(&b.picture, b.width_px, b.height_px)) {
                         f.background = None;
                     }
+                    f.images.retain(|i| !lost(&i.picture, i.width_px, i.height_px));
                 }
                 file::validate(&document)?;
                 self.undo.clear();
@@ -369,6 +377,7 @@ impl Engine {
                         // title block: another client gets none of the backgrounds.
                         for f in &mut doc.floors {
                             f.background = None;
+                            f.images.clear();
                         }
                         // Another client, another house: its earth has not been measured yet.
                         doc.supply.earth_ohm_x10 = None;
@@ -391,6 +400,14 @@ impl Engine {
                 let (doc, pictures) = file::read_project(&file)?;
                 self.switch_to(doc);
                 self.pictures = pictures;
+            }
+            Request::OpenTrikker { file, date } => {
+                let (mut doc, notes) = crate::trikker_read::read(&file)?;
+                doc.meta.date = clean(&date);
+                self.switch_to(doc);
+                // Something to save: the project exists in no file yet.
+                self.saved = Document::new();
+                self.report = Some(notes);
             }
             Request::Import { file } => {
                 let (doc, pictures) = file::read_project(&file)?;
@@ -420,7 +437,7 @@ impl Engine {
                 let pages = layout::printed(&self.doc, &labels);
                 let rows = listing::rows(&self.doc, &labels);
                 let sheets = dossier::sheets(&self.doc, &pages, &rows, &self.texts);
-                return Ok(Some(pdf::document(&sheets, &pages, &self.texts, self.doc.meta.a3, &self.doc.meta.address_line())));
+                return Ok(Some(pdf::document(&sheets, &pages, &self.texts, self.doc.meta.a3, &self.doc.meta.address_line(), &self.pictures)));
             }
             Request::Trikker { date, lang } => {
                 let (text, notes) = crate::trikker::export(&self.doc, &self.pictures, &self.texts, &date, &lang);
@@ -444,13 +461,31 @@ impl Engine {
         Ok(())
     }
 
+    /// Keeps a checked picture and applies the command that shows it.
+    fn keep_picture(&mut self, key: &str, p: picture::Picture, command: &Command) -> Result<(), CoreError> {
+        // Two different pictures with the same key (FNV is no proof): refused, never mixed up.
+        if self.pictures.get(key).is_some_and(|kept| kept.data != p.data) {
+            return Err(CoreError::PictureNotSupported);
+        }
+        let total: usize = self.pictures.values().map(|p| p.data.len()).sum();
+        if !self.pictures.contains_key(key) && total + p.data.len() > picture::MAX_PICTURES_B64 {
+            return Err(CoreError::PictureTooLarge);
+        }
+        // Checked against the document first: a level that does not exist keeps no picture.
+        apply(&mut self.doc.clone(), command)?;
+        self.pictures.entry(key.to_string()).or_insert(p);
+        self.apply(command)?;
+        self.prune_pictures();
+        Ok(())
+    }
+
     /// Keeps only the pictures that the document or a step of its history still shows, so that importing file
     /// after file does not pile them up in memory. Undoing still finds every picture it needs.
     fn prune_pictures(&mut self) {
         let shown: std::collections::HashSet<&str> = std::iter::once(&self.doc)
             .chain(&self.undo)
             .chain(&self.redo)
-            .flat_map(|d| d.floors.iter().filter_map(|f| f.background.as_ref().map(|b| b.picture.as_str())))
+            .flat_map(|d| d.floors.iter().flat_map(|f| f.pictures().into_iter().map(|(k, _, _)| k)))
             .collect();
         let keep: std::collections::HashSet<String> = shown.into_iter().map(String::from).collect();
         self.pictures.retain(|k, _| keep.contains(k));
@@ -928,6 +963,26 @@ mod tests {
     }
 
     #[test]
+    fn a_trikker_file_opens_as_a_new_unsaved_project_with_its_report() {
+        let mut e = engine();
+        add_circuit(&mut e);
+        let file = crate::trikker_read::tests::SAMPLE.to_string();
+        let reply: serde_json::Value = serde_json::from_str(&e.dispatch(&serde_json::json!({ "op": "open_trikker", "file": file, "date": "2026-12-13" }).to_string())).unwrap();
+        assert_eq!(reply["ok"], true);
+        assert!(reply["report"].as_array().is_some_and(|r| r.iter().any(|n| n["code"] == "network")));
+        assert_eq!(e.document().meta.date, "2026-12-13");
+        assert_eq!(e.document().circuits.len(), 3);
+        let v = e.view();
+        assert!(v.dirty, "nothing of it is in a file yet");
+        assert!(!v.can_undo, "undoing never brings back the project before");
+        // A file that is not one leaves the project as it was.
+        let before = e.document().clone();
+        let reply: serde_json::Value = serde_json::from_str(&e.dispatch(r#"{"op":"open_trikker","file":"<x/>","date":"d"}"#)).unwrap();
+        assert_eq!(reply["error"]["code"], "not_a_trikker_file");
+        assert_eq!(e.document(), &before);
+    }
+
+    #[test]
     fn a_refused_file_leaves_the_project_untouched() {
         let mut e = engine();
         add_circuit(&mut e);
@@ -1305,6 +1360,47 @@ mod tests {
         assert!(b.x >= 0.0 && b.y >= 0.0, "{b:?}");
         let text = e.handle(Request::Save).unwrap().unwrap();
         assert!(file::read(&text).is_ok());
+    }
+
+    #[test]
+    fn a_picture_and_a_zone_laid_on_the_plan_are_printed_and_kept_in_the_file() {
+        let mut e = engine();
+        let floor = e.document().floors[0].id;
+        let jpeg = crate::picture::tests::jpeg(400, 200);
+        // Only a JPEG: the interface converts any other picture first.
+        let png = crate::picture::tests::png(400, 200);
+        assert_eq!(e.handle(Request::Image { floor, data: png, x: 500, y: 500 }).unwrap_err(), CoreError::PictureNotSupported);
+        e.handle(Request::Image { floor, data: jpeg, x: 500, y: 500 }).unwrap();
+        let image = e.document().floors[0].images[0].clone();
+        assert_eq!((image.width_cm, image.height_cm()), (200, 100));
+        e.handle(Request::Apply { command: Command::SetImage { image: image.id, width_cm: 300, mirror: true } }).unwrap();
+        e.handle(Request::Apply { command: Command::MoveImage { image: image.id, x: 600, y: 400, angle: 90 } }).unwrap();
+        assert_eq!(e.handle(Request::Apply { command: Command::SetImage { image: image.id, width_cm: 5, mirror: false } }).unwrap_err(), CoreError::InvalidValue);
+        e.handle(Request::Apply { command: Command::AddZone { floor, x: 300, y: 300 } }).unwrap();
+        let zone = e.document().floors[0].zones[0].id;
+        e.handle(Request::Apply { command: Command::SetZone { zone, width_cm: 250, depth_cm: 120, color: "blue".into() } }).unwrap();
+        assert_eq!(e.handle(Request::Apply { command: Command::SetZone { zone, width_cm: 250, depth_cm: 120, color: "pink".into() } }).unwrap_err(), CoreError::InvalidValue);
+        // A level is printed once something is placed on it.
+        let board = e.document().boards[0].id;
+        e.handle(Request::Apply { command: Command::Place { floor, what: Placed::Board { board }, x: 100, y: 100, angle: 0 } }).unwrap();
+        e.handle(Request::Show { screen: Screen::Plan, floor: Some(floor) }).unwrap();
+        let plan = &e.view().plans[0];
+        assert_eq!((plan.images.len(), plan.zones.len(), plan.zones[0].fill), (1, 1, "#7fb0e6"));
+        // Printed: the JPEG once, as an image; the zone half-transparent.
+        let pdf = e.handle(Request::Pdf).unwrap().unwrap();
+        assert!(pdf.contains("/Subtype /Image") && pdf.contains("/Filter [/ASCIIHexDecode /DCTDecode]") && pdf.contains("/Im1 Do"));
+        assert!(pdf.contains("/ca 0.5") && pdf.contains("/GZ gs"));
+        // Saved with its picture, read back the same.
+        let file = e.handle(Request::Save).unwrap().unwrap();
+        let (back, pictures) = file::read_project(&file).unwrap();
+        assert_eq!((back.floors[0].images.len(), pictures.len()), (1, 1));
+        // Undone, then removed: the picture goes once no step shows it.
+        e.handle(Request::Apply { command: Command::RemoveImage { image: image.id } }).unwrap();
+        assert!(e.document().floors[0].images.is_empty());
+        e.handle(Request::Undo).unwrap();
+        assert_eq!(e.document().floors[0].images.len(), 1);
+        // Only the engine lays a picture.
+        assert!(e.dispatch(r#"{"op":"apply","command":{"type":"add_image","floor":1,"picture":"0123456789abcdef","width_px":10,"height_px":10,"x":0,"y":0}}"#).contains("bad_request"));
     }
 
     #[test]

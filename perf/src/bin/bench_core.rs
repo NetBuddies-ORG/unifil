@@ -100,7 +100,7 @@ fn main() {
     println!("dispatch save (fichier + vue)      {}", time(n, || e.dispatch(r#"{"op":"save"}"#)));
     println!("file::write                        {}", time(n, || file::write(&doc)));
     println!("dispatch pdf (PDF + vue)           {}", time(n, || e.dispatch(r#"{"op":"pdf"}"#)));
-    println!("pdf::document seul                 {}", time(n, || pdf::document(&dossier::sheets(&doc, &pages, &rows, &texts), &pages, &texts, doc.meta.a3, &doc.meta.address)));
+    println!("pdf::document seul                 {}", time(n, || pdf::document(&dossier::sheets(&doc, &pages, &rows, &texts), &pages, &texts, doc.meta.a3, &doc.meta.address, &Default::default())));
     // What src-tauri adds around the core: `export_pdf` and `remember` read the reply back as a `serde_json::Value`.
     println!("export_pdf : dispatch pdf + Value  {}", time(n, || serde_json::from_str::<serde_json::Value>(&e.dispatch(r#"{"op":"pdf"}"#)).unwrap()));
     println!("open_path : open + Value + vignette {}", time(n, || {

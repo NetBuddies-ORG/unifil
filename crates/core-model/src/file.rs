@@ -79,8 +79,8 @@ pub fn write_project(doc: &Document, pictures: &Pictures) -> String {
     let used: BTreeMap<&str, &str> = doc
         .floors
         .iter()
-        .filter_map(|f| f.background.as_ref())
-        .filter_map(|b| pictures.get_key_value(&b.picture).map(|(k, p)| (k.as_str(), p.data.as_str())))
+        .flat_map(|f| f.pictures())
+        .filter_map(|(key, _, _)| pictures.get_key_value(key).map(|(k, p)| (k.as_str(), p.data.as_str())))
         .collect();
     let out = FileOut { app: APP, format: FORMAT_VERSION, kind: None, name: None, document: doc, pictures: used };
     serde_json::to_string_pretty(&out).expect("a document always serialises")
@@ -117,9 +117,7 @@ pub fn picture_ok(key: &str, data: &str) -> Option<picture::Picture> {
 
 /// Every picture a level shows is there, with the size the level was given.
 pub fn validate_pictures(doc: &Document, pictures: &Pictures) -> Result<(), CoreError> {
-    let ok = doc.floors.iter().filter_map(|f| f.background.as_ref()).all(|b| {
-        pictures.get(&b.picture).is_some_and(|p| (p.width, p.height) == (b.width_px, b.height_px))
-    });
+    let ok = doc.floors.iter().flat_map(|f| f.pictures()).all(|(key, w, h)| pictures.get(key).is_some_and(|p| (p.width, p.height) == (w, h)));
     if ok { Ok(()) } else { Err(CoreError::FileDamaged) }
 }
 
@@ -183,6 +181,8 @@ pub fn blank_plan(doc: &mut Document) {
         f.stairs.clear();
         f.furniture.clear();
         f.background = None;
+        f.images.clear();
+        f.zones.clear();
     }
 }
 
@@ -241,6 +241,9 @@ fn parse(format: u32, mut value: serde_json::Value) -> Result<Document, CoreErro
     }
     if format < 19 {
         crate::migrate::to_19(&value)?;
+    }
+    if format < 20 {
+        crate::migrate::to_20(&value)?;
     }
     let mut doc: Document = serde_json::from_value(value).map_err(|_| CoreError::FileDamaged)?;
     doc.format = format;
@@ -331,6 +334,7 @@ pub fn validate(doc: &Document) -> Result<(), CoreError> {
         .chain(doc.floors.iter().flat_map(|f| {
             std::iter::once(f.id).chain(f.walls.iter().map(|w| w.id)).chain(f.rooms.iter().map(|r| r.id)).chain(f.placements.iter().map(|p| p.id))
                 .chain(f.openings.iter().map(|o| o.id)).chain(f.stairs.iter().map(|s| s.id)).chain(f.furniture.iter().map(|m| m.id))
+                .chain(f.images.iter().map(|i| i.id)).chain(f.zones.iter().map(|z| z.id))
         }))
         .all(|id| id < doc.next_id && ids.insert(id));
     if !ids_ok || !plan::valid(doc) {
@@ -367,7 +371,8 @@ pub fn validate(doc: &Document) -> Result<(), CoreError> {
 
     let main = doc.main_board();
     for d in &doc.differentials {
-        if !SENSITIVITIES_MA.contains(&d.sensitivity_ma) || !DIFF_RATINGS_A.contains(&d.rating_a) || doc.board(d.board).is_none() {
+        let name_ok = crate::command::clean_name(&d.name, crate::model::MAX_DIFFERENTIAL_NAME).is_ok_and(|n| n == d.name) && crate::model::differential_name_ok(&d.name);
+        if !name_ok || !SENSITIVITIES_MA.contains(&d.sensitivity_ma) || !DIFF_RATINGS_A.contains(&d.rating_a) || doc.board(d.board).is_none() {
             return bad;
         }
         // Two levels at most: a child hangs under a head differential of the same board.
@@ -394,6 +399,7 @@ pub fn validate(doc: &Document) -> Result<(), CoreError> {
             && c.rcd.is_none_or(|r| RCBO_SENSITIVITIES_MA.contains(&r.sensitivity_ma) && doc.fed_board(c.id).is_none())
             && c.conductors.is_none_or(|n| CONDUCTORS.contains(&n))
             && c.fire_class.as_deref().is_none_or(|f| catalog::FIRE_CLASSES.contains(&f))
+            && c.conduit.as_deref().is_none_or(|m| catalog::conduit(m).is_some() && catalog::laying(&c.laying).is_some_and(|l| l.conduit))
             && length_ok(c.length_m)
             && c.branches.len() <= crate::command::MAX_BRANCHES
             && c.branches.iter().all(|b| {
@@ -412,7 +418,8 @@ pub fn validate(doc: &Document) -> Result<(), CoreError> {
             let point_ok = (1..=8).contains(&p.quantity)
                 && (1..=4).contains(&p.per_box)
                 && (p.per_box == 1 || kind.socket)
-                && (kind.socket || p.default_socket_options() && !p.controlled)
+                // Socket options belong to sockets; a light may only be waterproof (format 20).
+                && (kind.socket || p.earth && p.child_safe && !p.switched && !p.controlled && (!p.waterproof || kind.light))
                 && (!kind.switch || p.quantity == 1 && !p.side_by_side)
                 && p.note == p.note.trim()
                 && crate::command::clean_note(&p.note).is_ok()
@@ -1018,8 +1025,44 @@ mod tests {
     #[test]
     fn socket_options_on_another_point_are_a_damaged_file() {
         let doc = sample();
-        let text = tamper(&doc, |f| f["document"]["circuits"][0]["branches"][0]["items"][1]["waterproof"] = true.into());
-        assert_eq!(read(&text).unwrap_err(), CoreError::FileDamaged);
+        // A light may be waterproof (format 20), nothing else; a switch not even that.
+        let wet = tamper(&doc, |f| f["document"]["circuits"][0]["branches"][0]["items"][1]["waterproof"] = true.into());
+        assert!(read(&wet).is_ok());
+        for edit in [
+            (|f: &mut serde_json::Value| f["document"]["circuits"][0]["branches"][0]["items"][1]["earth"] = false.into()) as fn(&mut serde_json::Value),
+            |f| f["document"]["circuits"][0]["branches"][0]["items"][0]["waterproof"] = true.into(),
+        ] {
+            assert_eq!(read(&tamper(&doc, edit)).unwrap_err(), CoreError::FileDamaged);
+        }
+    }
+
+    #[test]
+    fn a_format_19_file_opens_as_it_was_and_cannot_hold_what_only_format_20_writes() {
+        let doc = sample();
+        let as_19 = |edit: fn(&mut serde_json::Value)| tamper(&doc, |f| {
+            f["format"] = 19.into();
+            f["document"]["format"] = 19.into();
+            edit(f);
+        });
+        assert_eq!(read(&as_19(|_| {})).unwrap(), doc);
+        for edit in [
+            (|f: &mut serde_json::Value| f["document"]["differentials"][1]["name"] = "RDC".into()) as fn(&mut serde_json::Value),
+            |f| f["document"]["circuits"][0]["conduit"] = "icta".into(),
+            |f| f["document"]["circuits"][0]["branches"][0]["items"][1]["waterproof"] = true.into(),
+            |f| f["document"]["circuits"][0]["branches"][0]["items"][1]["kind"] = "beacon".into(),
+            |f| f["document"]["circuits"][0]["branches"][0]["items"][0]["kind"] = "control_dimmer_bipolar".into(),
+            |f| f["document"]["floors"][0]["zones"] = serde_json::json!([]),
+            |f| f["document"]["floors"][0]["images"] = serde_json::json!([]),
+        ] {
+            assert_eq!(read(&as_19(edit)).unwrap_err(), CoreError::FileDamaged);
+        }
+        // In the current format: a material without a conduit laying, a lone capital as a name are damage.
+        for edit in [
+            (|f: &mut serde_json::Value| f["document"]["circuits"][0]["conduit"] = "icta".into()) as fn(&mut serde_json::Value),
+            |f| f["document"]["differentials"][1]["name"] = "B".into(),
+        ] {
+            assert_eq!(read(&tamper(&doc, edit)).unwrap_err(), CoreError::FileDamaged);
+        }
     }
 
     /// What format 6 and older wrote: no board, no supply, differentials without their board.

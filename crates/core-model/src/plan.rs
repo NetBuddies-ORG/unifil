@@ -12,7 +12,7 @@ use serde::Serialize;
 
 use crate::catalog;
 use crate::labels::Labels;
-use crate::model::{Background, WallKind, Document, Floor, Furniture, Id, Opening, OpeningKind, Placed, Room, Stair, StairShape, Wall, PLAN_MAX_CM};
+use crate::model::{Background, WallKind, Document, Floor, Furniture, Id, Opening, OpeningKind, Placed, PlanImage, Room, Stair, StairShape, Wall, Zone, PLAN_MAX_CM};
 use crate::symbols;
 
 /// Size of a symbol's box on the plan. Symbols are not to scale: they stay readable whatever the dwelling.
@@ -36,6 +36,79 @@ pub const SPIRAL_CM: i32 = 140;
 pub const MAX_FURNITURE: usize = 300;
 /// Bounds of a piece of furniture, both ways.
 pub const FURNITURE_CM: (i32, i32) = (20, 1_000);
+/// Pictures and coloured zones of one level (format 20), and their sides (a zone both ways, a picture its width).
+pub const MAX_IMAGES: usize = 30;
+pub const MAX_ZONES: usize = 200;
+pub const IMAGE_CM: (i32, i32) = (20, 3_000);
+pub const ZONE_CM: (i32, i32) = (20, 3_000);
+/// Width of a picture just laid on the plan, and size of a new zone.
+pub const DEFAULT_IMAGE_CM: i32 = 200;
+pub const DEFAULT_ZONE_CM: (i32, i32) = (200, 150);
+
+/// The colours a zone may take, light enough for the symbols to stay readable through them, half-transparent.
+/// The key is stored; the colour is the same on the screen and on paper.
+pub const ZONE_COLORS: &[(&str, &str)] = &[("yellow", "#f2d35c"), ("blue", "#7fb0e6"), ("green", "#8fcf94"), ("red", "#ec8f8f"), ("grey", "#b9b9b9")];
+
+pub fn zone_color(key: &str) -> Option<&'static str> {
+    ZONE_COLORS.iter().find(|(k, _)| *k == key).map(|(_, hex)| *hex)
+}
+
+/// A side of a picture or of a zone, within bounds.
+pub fn side_ok(cm: i32, bounds: (i32, i32)) -> bool {
+    (bounds.0..=bounds.1).contains(&cm)
+}
+
+/// The four corners of a rectangle centred on (x, y), turned by `angle` degrees clockwise.
+fn corners(x: i32, y: i32, w: i32, h: i32, angle: u16) -> Stroke {
+    let at = placed_at(x, y, angle);
+    let (hw, hh) = (w as f32 / 2.0, h as f32 / 2.0);
+    [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]].into_iter().map(at).collect()
+}
+
+/// A picture laid on the level, as drawn: its key (the interface asks for its content once), its corners.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct ImageView {
+    pub id: Id,
+    pub picture: String,
+    pub x: i32,
+    pub y: i32,
+    pub width_cm: i32,
+    pub height_cm: i32,
+    pub angle: u16,
+    pub mirror: bool,
+    pub corners: Stroke,
+}
+
+/// A coloured zone as drawn: its colour as `#rrggbb` beside its key.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct ZoneView {
+    pub id: Id,
+    pub x: i32,
+    pub y: i32,
+    pub width_cm: i32,
+    pub depth_cm: i32,
+    pub angle: u16,
+    pub color: String,
+    pub fill: &'static str,
+    pub corners: Stroke,
+}
+
+pub fn image_views(floor: &Floor) -> Vec<ImageView> {
+    floor
+        .images
+        .iter()
+        .map(|i: &PlanImage| ImageView { id: i.id, picture: i.picture.clone(), x: i.x, y: i.y, width_cm: i.width_cm, height_cm: i.height_cm(), angle: i.angle, mirror: i.mirror, corners: corners(i.x, i.y, i.width_cm, i.height_cm(), i.angle) })
+        .collect()
+}
+
+pub fn zone_views(floor: &Floor) -> Vec<ZoneView> {
+    floor
+        .zones
+        .iter()
+        .map(|z: &Zone| ZoneView { id: z.id, x: z.x, y: z.y, width_cm: z.width_cm, depth_cm: z.depth_cm, angle: z.angle, color: z.color.clone(), fill: zone_color(&z.color).unwrap_or("#b9b9b9"), corners: corners(z.x, z.y, z.width_cm, z.depth_cm, z.angle) })
+        .collect()
+}
+
 /// Depth of a step as drawn; the real one is not asked.
 const STEP_CM: f32 = 25.0;
 
@@ -239,6 +312,10 @@ pub fn valid(doc: &Document) -> bool {
             && f.furniture.len() <= MAX_FURNITURE
             && f.furniture.iter().all(|m| in_plan(m.x, m.y) && furniture_kind(&m.kind).is_some() && furniture_size_ok(m.width_cm, m.depth_cm) && m.angle < 360)
             && f.background.as_ref().is_none_or(background_ok)
+            && f.images.len() <= MAX_IMAGES
+            && f.images.iter().all(|i| in_plan(i.x, i.y) && crate::picture::is_key(&i.picture) && side_ok(i.width_cm, IMAGE_CM) && i.angle < 360 && i.width_px > 0 && i.height_px > 0 && side_ok(i.height_cm(), IMAGE_CM))
+            && f.zones.len() <= MAX_ZONES
+            && f.zones.iter().all(|z| in_plan(z.x, z.y) && side_ok(z.width_cm, ZONE_CM) && side_ok(z.depth_cm, ZONE_CM) && z.angle < 360 && zone_color(&z.color).is_some())
             && f.openings.iter().all(|o| match o.kind {
                 OpeningKind::Door => true,
                 OpeningKind::Garage => o.flip & 1 == 0,
@@ -685,6 +762,10 @@ pub struct PlanScene {
     pub furniture_choices: Vec<FurnitureChoice>,
     /// The picture under the level, without its content: the interface asks for it once (`Request::Picture`).
     pub background: Option<Background>,
+    /// Pictures and coloured zones laid on the level, printed (format 20), and the colours a zone may take.
+    pub images: Vec<ImageView>,
+    pub zones: Vec<ZoneView>,
+    pub zone_colors: Vec<(&'static str, &'static str)>,
     pub items: Vec<ItemView>,
     pub to_place: Vec<ToPlace>,
     /// How a new point of each kind that hangs on a wall sets itself against it, before the point exists: a
@@ -703,9 +784,7 @@ fn drawing(doc: &Document, what: Placed) -> (String, String) {
         Placed::Board { .. } => (String::from("board"), String::from("plan.board")),
         Placed::Point { point } => match doc.point(point) {
             Some(p) => {
-                let flags = p.socket_flags();
-                let opts = if p.kind == "socket" { flags.as_str() } else { symbols::DEFAULT_SOCKET };
-                (symbols::name(&p.kind, false, p.per_box, opts), format!("kind.{}", p.kind))
+                (symbols::name(&p.kind, false, p.per_box, &symbols::opts_of(p)), format!("kind.{}", p.kind))
             }
             None => (String::from("appliance"), String::from("kind.appliance")),
         },
@@ -772,7 +851,10 @@ pub fn bounds_with(floor: &Floor, margin: i32) -> Bounds {
     let (mut xs, mut ys): (Vec<i32>, Vec<i32>) = (xs.collect(), ys.collect());
     // A door swings out of its wall, and stairs and furniture have a size: their lines count too.
     let (openings, stairs, furniture) = (opening_views(floor), stair_views(floor), furniture_views(floor));
-    let lines = openings.iter().flat_map(|o| o.lines.iter()).chain(stairs.iter().flat_map(|s| s.lines.iter())).chain(furniture.iter().flat_map(|m| m.lines.iter()));
+    // Pictures and zones are printed (format 20): the sheet holds them whole.
+    let (images, zones) = (image_views(floor), zone_views(floor));
+    let lines = openings.iter().flat_map(|o| o.lines.iter()).chain(stairs.iter().flat_map(|s| s.lines.iter())).chain(furniture.iter().flat_map(|m| m.lines.iter()))
+        .chain(images.iter().map(|i| &i.corners)).chain(zones.iter().map(|z| &z.corners));
     for [x, y] in lines.flatten() {
         xs.extend([x.floor() as i32, x.ceil() as i32]);
         ys.extend([y.floor() as i32, y.ceil() as i32]);
@@ -788,7 +870,7 @@ pub fn bounds_with(floor: &Floor, margin: i32) -> Bounds {
 fn with_background(b: Bounds, floor: &Floor) -> Bounds {
     let Some(bg) = &floor.background else { return b };
     let corners = background_corners(bg);
-    let empty = floor.walls.is_empty() && floor.rooms.is_empty() && floor.placements.is_empty() && floor.openings.is_empty() && floor.stairs.is_empty() && floor.furniture.is_empty();
+    let empty = floor.walls.is_empty() && floor.rooms.is_empty() && floor.placements.is_empty() && floor.openings.is_empty() && floor.stairs.is_empty() && floor.furniture.is_empty() && floor.images.is_empty() && floor.zones.is_empty();
     let (mut x0, mut y0, mut x1, mut y1) = if empty { (f64::MAX, f64::MAX, f64::MIN, f64::MIN) } else { (b.x as f64, b.y as f64, (b.x + b.w) as f64, (b.y + b.h) as f64) };
     for [x, y] in corners {
         (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y));
@@ -807,6 +889,8 @@ pub fn legend(doc: &Document, floor: &Floor) -> Vec<String> {
         let Some(kind) = catalog::kind(&point.kind) else { continue };
         let key = if kind.socket && !symbols::official_socket(&point.socket_flags()) {
             symbols::socket_legend_key(&point.socket_flags())
+        } else if point.waterproof && kind.light {
+            symbols::name(&point.kind, false, 1, symbols::WATERPROOF)
         } else if kind.official.is_none() {
             point.kind.clone()
         } else {
@@ -853,6 +937,9 @@ pub fn scene(doc: &Document, labels: &Labels, floor: &Floor) -> PlanScene {
         furniture: furniture_views(floor),
         furniture_choices: furniture_choices(),
         background: floor.background.clone(),
+        images: image_views(floor),
+        zones: zone_views(floor),
+        zone_colors: ZONE_COLORS.to_vec(),
         items,
         remaining: to_place.iter().map(|t| t.remaining).sum(),
         to_place,

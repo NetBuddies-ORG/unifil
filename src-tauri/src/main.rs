@@ -569,6 +569,30 @@ async fn open_project(app: AppHandle, state: State<'_, AppState>) -> Result<Opti
     open_path(&app, &state, path).map(Some)
 }
 
+/// Starts a new project from a Trikker file chosen by the user (docs/adr/0030-import-trikker.md): the project in
+/// progress is written first and never replaced. The new project goes to a new `.unifil` file of the default
+/// folder, named after the Trikker file; what was approached is in the reply's `report`. `None`: the user cancelled.
+#[tauri::command]
+async fn open_trikker(app: AppHandle, state: State<'_, AppState>, date: String) -> Result<Option<Opened>, String> {
+    let dir = default_folder(&app)?;
+    let mut dialog = app.dialog().file().add_filter("Trikker", &["trik"]);
+    if dir.is_dir() {
+        dialog = dialog.set_directory(&dir);
+    }
+    let Some(source) = dialog.blocking_pick_file().and_then(|p| p.into_path().ok()) else { return Ok(None) };
+    let text = read_file(&source)?;
+    let stem = source.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let mut project = lock(&state)?;
+    save_if_dirty(&app, &mut project);
+    let reply = project.engine.dispatch(&json!({ "op": "open_trikker", "file": text, "date": date }).to_string());
+    if ok(&reply) {
+        let path = free_path(&dir, &clean_stem(&stem));
+        mark_open(&app, &path);
+        project.path = Some(path);
+    }
+    Ok(Some(answer(&app, &project, reply)))
+}
+
 /// Opens a project file: the one in progress is written first.
 fn open_path(app: &AppHandle, state: &State<'_, AppState>, path: PathBuf) -> Answer {
     let text = read_file(&path)?;
@@ -928,7 +952,7 @@ fn main() {
         .manage(AppState { project: Mutex::new(Project { engine, path: None }), pending: Mutex::new(project_argument()), ready: Mutex::new(false), recovery_mine: Mutex::new(false) })
         .invoke_handler(tauri::generate_handler![
             dispatch, startup, home, recent_projects, open_recent, forget_recent, pin_recent, rename_recent, duplicate_recent,
-            reveal_recent, locate_recent, open_source, set_zoom, get_profile, set_profile, new_project, open_project, save_project, save_project_as, export_pdf, export_trikker,
+            reveal_recent, locate_recent, open_source, set_zoom, get_profile, set_profile, new_project, open_project, open_trikker, save_project, save_project_as, export_pdf, export_trikker,
             list_templates, save_template, rename_template, delete_template, open_author_site,
             resume_recovery, discard_recovery
         ])

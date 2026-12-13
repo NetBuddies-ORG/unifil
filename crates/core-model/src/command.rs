@@ -31,6 +31,9 @@ pub enum Command {
     /// it stays a head (two levels at most).
     MoveDifferential { differential: Id, parent: Option<Id>, at: u32 },
     SetDifferential { differential: Id, sensitivity_ma: u32, kind: DifferentialType, rating_a: u32 },
+    /// The free name of a differential (`clean_name`): at most `MAX_DIFFERENTIAL_NAME` characters, one line; an
+    /// empty name takes it away.
+    RenameDifferential { differential: Id, name: String },
     /// Only an empty differential can go, and one must remain.
     RemoveDifferential { differential: Id },
     /// `differential`: a differential, or a sub-board to hang the circuit right on its feed.
@@ -60,6 +63,9 @@ pub enum Command {
     SetProtectiveConductor { circuit: Id, on: bool },
     /// One of `catalog::FIRE_CLASSES`, or `None` when not stated.
     SetFireClass { circuit: Id, fire_class: Option<String> },
+    /// One of `catalog::CONDUITS`, or `None` when not stated. Only on a circuit laid in a conduit; a laying out of
+    /// a conduit (`SetLaying`) takes it away in the same step.
+    SetConduit { circuit: Id, conduit: Option<String> },
     /// Metres, from 1 to `MAX_LENGTH_M`; `None` when not known.
     SetLength { circuit: Id, length_m: Option<u32> },
     /// A cable of its own for the branch; `None` goes back to the circuit's cable.
@@ -97,7 +103,8 @@ pub enum Command {
     SetQuantity { point: Id, quantity: u32 },
     SetSideBySide { point: Id, on: bool },
     SetPerBox { point: Id, per_box: u8 },
-    /// `option` is one of `SOCKET_OPTIONS`. Only sockets have options.
+    /// `option` is one of `SOCKET_OPTIONS`. Only sockets have options, except "waterproof", which a light has too
+    /// (format 20).
     SetSocketOption { point: Id, option: String, on: bool },
     /// Another kind of control for a control (a switch becomes a two-way switch…): its symbols on the plan stay
     /// as far as they go. Its intermediates and outputs go back to their defaults.
@@ -230,6 +237,21 @@ pub enum Command {
     },
     SetFurnitureSize { furniture: Id, width_cm: i32, depth_cm: i32 },
     RemoveFurniture { furniture: Id },
+    /// Lays the picture `picture` on the level, `DEFAULT_IMAGE_CM` wide, centred on (x, y): printed (format 20,
+    /// `docs/adr/0031-images-et-zones-du-plan.md`). Only the engine sends it, once the picture is checked and kept.
+    #[serde(skip)]
+    AddImage { floor: Id, picture: String, width_px: u32, height_px: u32, x: i32, y: i32 },
+    /// Moves and turns a picture of the plan: its centre, degrees clockwise (0 to 359).
+    MoveImage { image: Id, x: i32, y: i32, angle: u16 },
+    /// Its width on the plan (`plan::IMAGE_CM`); its height follows the picture. `mirror` draws it the other way.
+    SetImage { image: Id, width_cm: i32, mirror: bool },
+    RemoveImage { image: Id },
+    /// A coloured zone of `plan::DEFAULT_ZONE_CM`, centred on (x, y), in the first colour of `plan::ZONE_COLORS`.
+    AddZone { floor: Id, x: i32, y: i32 },
+    MoveZone { zone: Id, x: i32, y: i32, angle: u16 },
+    /// Its size both ways (`plan::ZONE_CM`) and its colour, a key of `plan::ZONE_COLORS`.
+    SetZone { zone: Id, width_cm: i32, depth_cm: i32, color: String },
+    RemoveZone { zone: Id },
     /// Puts the picture `picture` under the level (`docs/adr/0018-fond-de-plan.md`), over the drawing already
     /// there. Only the engine sends it, once the picture is checked and kept: never read from a request.
     #[serde(skip)]
@@ -284,6 +306,9 @@ pub enum CoreError {
     FileTooNew,
     /// The file is a Unifil project but its content is invalid or truncated.
     FileDamaged,
+    /// The file is not a Trikker file that Unifil can read (`trikker_read`): another file, a truncated one, or one
+    /// with a document type or entities.
+    NotATrikkerFile,
     /// The file is larger than `file::MAX_FILE_BYTES`.
     FileTooLarge,
     /// A personal template needs at least one circuit.
@@ -455,6 +480,13 @@ pub fn apply(doc: &mut Document, cmd: &Command) -> Result<(), CoreError> {
             c.differential = *holder;
             doc.circuits.insert(slot, c);
         }
+        Command::RenameDifferential { differential, name } => {
+            let name = clean_name(name, crate::model::MAX_DIFFERENTIAL_NAME)?;
+            if !crate::model::differential_name_ok(&name) {
+                return Err(CoreError::InvalidValue);
+            }
+            doc.differentials.iter_mut().find(|d| d.id == *differential).ok_or(CoreError::UnknownDifferential)?.name = name;
+        }
         Command::RenameCircuit { circuit, name } => {
             doc.circuit_mut(*circuit).ok_or(CoreError::UnknownCircuit)?.name = name.trim().chars().take(60).collect();
         }
@@ -483,8 +515,20 @@ pub fn apply(doc: &mut Document, cmd: &Command) -> Result<(), CoreError> {
             doc.circuit_mut(*circuit).ok_or(CoreError::UnknownCircuit)?.cable = cable.clone();
         }
         Command::SetLaying { circuit, laying } => {
-            catalog::laying(laying).ok_or(CoreError::InvalidValue)?;
-            doc.circuit_mut(*circuit).ok_or(CoreError::UnknownCircuit)?.laying = laying.clone();
+            let l = catalog::laying(laying).ok_or(CoreError::InvalidValue)?;
+            let c = doc.circuit_mut(*circuit).ok_or(CoreError::UnknownCircuit)?;
+            c.laying = laying.clone();
+            if !l.conduit {
+                c.conduit = None;
+            }
+        }
+        Command::SetConduit { circuit, conduit } => {
+            let c = doc.circuit_mut(*circuit).ok_or(CoreError::UnknownCircuit)?;
+            let in_conduit = catalog::laying(&c.laying).is_some_and(|l| l.conduit);
+            if conduit.as_deref().is_some_and(|m| !in_conduit || catalog::conduit(m).is_none()) {
+                return Err(CoreError::InvalidValue);
+            }
+            c.conduit = conduit.clone();
         }
         Command::SetCurve { circuit, curve } => doc.circuit_mut(*circuit).ok_or(CoreError::UnknownCircuit)?.curve = *curve,
         Command::SetBreakingCapacity { circuit, breaking_ka_x10 } => {
@@ -616,7 +660,8 @@ pub fn apply(doc: &mut Document, cmd: &Command) -> Result<(), CoreError> {
         }
         Command::SetSocketOption { point, option, on } => {
             let p = doc.point_mut(*point).ok_or(CoreError::UnknownPoint)?;
-            if !catalog::kind(&p.kind).is_some_and(|k| k.socket) {
+            let kind = catalog::kind(&p.kind);
+            if !kind.is_some_and(|k| k.socket || k.light && option == "waterproof") {
                 return Err(CoreError::InvalidValue);
             }
             let slot = match option.as_str() {
@@ -1062,6 +1107,73 @@ pub fn apply(doc: &mut Document, cmd: &Command) -> Result<(), CoreError> {
             let f = doc.floors.iter_mut().find(|f| f.furniture.iter().any(|m| m.id == *furniture)).ok_or(CoreError::UnknownPlanItem)?;
             f.furniture.retain(|m| m.id != *furniture);
         }
+        Command::AddImage { floor, picture, width_px, height_px, x, y } => {
+            if !plan::in_plan(*x, *y) || !crate::picture::is_key(picture) || *width_px == 0 || *height_px == 0 {
+                return Err(CoreError::InvalidValue);
+            }
+            let id = doc.fresh_id();
+            let f = floor_mut(doc, *floor)?;
+            if f.images.len() >= plan::MAX_IMAGES {
+                return Err(CoreError::PlanFull);
+            }
+            // A very tall picture gets narrower, so that its height stays within bounds.
+            let tall = (plan::IMAGE_CM.1 as i64 * *width_px as i64 / *height_px as i64) as i32;
+            let width_cm = plan::DEFAULT_IMAGE_CM.min(tall).max(plan::IMAGE_CM.0);
+            let image = PlanImage { id, picture: picture.clone(), width_px: *width_px, height_px: *height_px, x: *x, y: *y, width_cm, angle: 0, mirror: false };
+            if !plan::side_ok(image.height_cm(), plan::IMAGE_CM) {
+                return Err(CoreError::InvalidValue);
+            }
+            f.images.push(image);
+        }
+        Command::MoveImage { image, x, y, angle } => {
+            if !plan::in_plan(*x, *y) || *angle >= 360 {
+                return Err(CoreError::InvalidValue);
+            }
+            let i = image_mut(doc, *image)?;
+            (i.x, i.y, i.angle) = (*x, *y, *angle);
+        }
+        Command::SetImage { image, width_cm, mirror } => {
+            let i = image_mut(doc, *image)?;
+            let next = PlanImage { width_cm: *width_cm, mirror: *mirror, ..i.clone() };
+            if !plan::side_ok(next.width_cm, plan::IMAGE_CM) || !plan::side_ok(next.height_cm(), plan::IMAGE_CM) {
+                return Err(CoreError::InvalidValue);
+            }
+            *i = next;
+        }
+        Command::RemoveImage { image } => {
+            let f = doc.floors.iter_mut().find(|f| f.images.iter().any(|i| i.id == *image)).ok_or(CoreError::UnknownPlanItem)?;
+            f.images.retain(|i| i.id != *image);
+        }
+        Command::AddZone { floor, x, y } => {
+            if !plan::in_plan(*x, *y) {
+                return Err(CoreError::InvalidValue);
+            }
+            let id = doc.fresh_id();
+            let f = floor_mut(doc, *floor)?;
+            if f.zones.len() >= plan::MAX_ZONES {
+                return Err(CoreError::PlanFull);
+            }
+            let (w, d) = plan::DEFAULT_ZONE_CM;
+            f.zones.push(Zone { id, x: *x, y: *y, width_cm: w, depth_cm: d, angle: 0, color: plan::ZONE_COLORS[0].0.to_string() });
+        }
+        Command::MoveZone { zone, x, y, angle } => {
+            if !plan::in_plan(*x, *y) || *angle >= 360 {
+                return Err(CoreError::InvalidValue);
+            }
+            let z = zone_mut(doc, *zone)?;
+            (z.x, z.y, z.angle) = (*x, *y, *angle);
+        }
+        Command::SetZone { zone, width_cm, depth_cm, color } => {
+            if !plan::side_ok(*width_cm, plan::ZONE_CM) || !plan::side_ok(*depth_cm, plan::ZONE_CM) || plan::zone_color(color).is_none() {
+                return Err(CoreError::InvalidValue);
+            }
+            let z = zone_mut(doc, *zone)?;
+            (z.width_cm, z.depth_cm, z.color) = (*width_cm, *depth_cm, color.clone());
+        }
+        Command::RemoveZone { zone } => {
+            let f = doc.floors.iter_mut().find(|f| f.zones.iter().any(|z| z.id == *zone)).ok_or(CoreError::UnknownPlanItem)?;
+            f.zones.retain(|z| z.id != *zone);
+        }
     }
     // An opening lives in its wall: it goes with it, and stays inside it when the wall gets shorter.
     plan::tidy(doc);
@@ -1146,6 +1258,14 @@ fn stair_mut(doc: &mut Document, id: Id) -> Result<&mut Stair, CoreError> {
     doc.floors.iter_mut().flat_map(|f| f.stairs.iter_mut()).find(|s| s.id == id).ok_or(CoreError::UnknownPlanItem)
 }
 
+fn image_mut(doc: &mut Document, id: Id) -> Result<&mut PlanImage, CoreError> {
+    doc.floors.iter_mut().flat_map(|f| f.images.iter_mut()).find(|i| i.id == id).ok_or(CoreError::UnknownPlanItem)
+}
+
+fn zone_mut(doc: &mut Document, id: Id) -> Result<&mut Zone, CoreError> {
+    doc.floors.iter_mut().flat_map(|f| f.zones.iter_mut()).find(|z| z.id == id).ok_or(CoreError::UnknownPlanItem)
+}
+
 fn furniture_mut(doc: &mut Document, id: Id) -> Result<&mut Furniture, CoreError> {
     doc.floors.iter_mut().flat_map(|f| f.furniture.iter_mut()).find(|m| m.id == id).ok_or(CoreError::UnknownPlanItem)
 }
@@ -1206,7 +1326,7 @@ fn add_differential(doc: &mut Document, parent: Option<Id>, board: Option<Id>) -
     let has_300 = doc.differentials.iter().any(|d| d.parent.is_none() && d.board == main && d.sensitivity_ma > 30);
     let sensitivity_ma = if parent.is_some() || has_300 || board != main { 30 } else { 300 };
     let id = doc.fresh_id();
-    doc.differentials.push(Differential { id, sensitivity_ma, kind: DifferentialType::A, rating_a: 40, parent, board });
+    doc.differentials.push(Differential { id, sensitivity_ma, kind: DifferentialType::A, rating_a: 40, parent, board, name: String::new() });
     Ok(())
 }
 
@@ -1240,11 +1360,16 @@ fn circuit_slot(doc: &Document, holder: Id, at: usize) -> Option<usize> {
 /// control character (a line break, a tab, an escape…) or a line or paragraph separator is refused, never
 /// replaced: the note is plain text, never anything else.
 pub fn clean_note(note: &str) -> Result<String, CoreError> {
-    let note = note.trim();
-    if note.chars().count() > MAX_NOTE_CHARS || note.chars().any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}')) {
+    clean_name(note, MAX_NOTE_CHARS)
+}
+
+/// A short free text of one line: spaces at either end dropped, at most `max` characters, no control character.
+pub fn clean_name(text: &str, max: usize) -> Result<String, CoreError> {
+    let text = text.trim();
+    if text.chars().count() > max || text.chars().any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}')) {
         return Err(CoreError::InvalidValue);
     }
-    Ok(note.to_string())
+    Ok(text.to_string())
 }
 
 /// Most branches on one circuit.
@@ -1519,6 +1644,91 @@ mod tests {
         assert!(codes(&doc).is_empty(), "{:?}", codes(&doc));
     }
 
+    /// A house of a real project: the 300 mA head, a sub-board for the floor with a 30 mA at its head, and under it
+    /// a sub-board for the bathroom with a 10 mA at its head. Three levels of residual current devices, through
+    /// sub-boards.
+    #[test]
+    fn three_levels_of_differentials_go_through_sub_boards() {
+        let mut doc = Document::new();
+        let head = doc.differentials[0].id;
+        let (_, floor) = sub_board(&mut doc, head, "Étage");
+        run(&mut doc, Command::AddDifferential { parent: None, board: Some(floor) });
+        let d30 = doc.differentials.last().unwrap().id;
+        circuit(&mut doc, d30, Some("socket"));
+        let (_, bath) = sub_board(&mut doc, d30, "Salle de bain");
+        run(&mut doc, Command::AddDifferential { parent: None, board: Some(bath) });
+        let d10 = doc.differentials.last().unwrap().id;
+        run(&mut doc, Command::SetDifferential { differential: d10, sensitivity_ma: 10, kind: DifferentialType::A, rating_a: 40 });
+        let bath_sockets = circuit(&mut doc, d10, Some("socket"));
+        let ups: Vec<u32> = doc.upstream(doc.circuit(bath_sockets).unwrap()).iter().map(|d| d.sensitivity_ma).collect();
+        assert_eq!(ups, vec![10, 30, 300]);
+        assert!(codes(&doc).is_empty(), "{:?}", codes(&doc));
+    }
+
+    #[test]
+    fn a_differential_takes_a_name_but_never_a_lone_capital() {
+        let mut doc = Document::new();
+        let d = child(&doc);
+        run(&mut doc, Command::RenameDifferential { differential: d, name: "  RDC ".into() });
+        assert_eq!(doc.differential(d).unwrap().name, "RDC");
+        for bad in ["B", "x".repeat(41).as_str(), "RDC\nétage"] {
+            assert_eq!(apply(&mut doc, &Command::RenameDifferential { differential: d, name: bad.into() }), Err(CoreError::InvalidValue), "{bad}");
+        }
+        let scene = layout::unifilaire(&doc, &labels::compute(&doc));
+        assert!(scene.texts.iter().any(|t| t.text == "RDC"), "written by it");
+        let back = file::read(&file::write(&doc)).unwrap();
+        assert_eq!(back.differential(d).unwrap().name, "RDC");
+        run(&mut doc, Command::RenameDifferential { differential: d, name: String::new() });
+        assert!(serde_json::to_value(doc.differential(d).unwrap()).unwrap().get("name").is_none(), "not written while empty");
+    }
+
+    #[test]
+    fn a_conduit_material_needs_a_laying_in_a_conduit_and_goes_before_the_cable() {
+        let mut doc = Document::new();
+        let c = circuit(&mut doc, child_of_new(), Some("socket"));
+        assert_eq!(apply(&mut doc, &Command::SetConduit { circuit: c, conduit: Some("icta".into()) }), Err(CoreError::InvalidValue), "embedded, not in a conduit");
+        run(&mut doc, Command::SetLaying { circuit: c, laying: "conduit_embedded".into() });
+        assert_eq!(apply(&mut doc, &Command::SetConduit { circuit: c, conduit: Some("pvc".into()) }), Err(CoreError::InvalidValue));
+        run(&mut doc, Command::SetConduit { circuit: c, conduit: Some("icta".into()) });
+        run(&mut doc, Command::SetFireClass { circuit: c, fire_class: Some("Cca".into()) });
+        assert_eq!(layout::cable_text(&doc, doc.circuit(c).unwrap()), "ICTA - XVB 3G2,5 Cca");
+        run(&mut doc, Command::SetConduit { circuit: c, conduit: Some("rigid".into()) });
+        assert!(layout::unifilaire(&doc, &labels::compute(&doc)).legend.contains(&"conduit_rigid".to_string()), "RIG explained");
+        run(&mut doc, Command::SetLaying { circuit: c, laying: "surface".into() });
+        assert_eq!(doc.circuit(c).unwrap().conduit, None, "out of a conduit, no material");
+    }
+
+    #[test]
+    fn a_light_can_be_waterproof_and_is_then_explained_in_the_legend() {
+        let mut doc = Document::new();
+        let c = circuit(&mut doc, child_of_new(), Some("spot"));
+        let p = doc.circuit(c).unwrap().points()[0].id;
+        run(&mut doc, Command::SetSocketOption { point: p, option: "waterproof".into(), on: true });
+        assert_eq!(apply(&mut doc, &Command::SetSocketOption { point: p, option: "earth".into(), on: false }), Err(CoreError::InvalidValue), "only waterproof");
+        let scene = layout::unifilaire(&doc, &labels::compute(&doc));
+        assert!(scene.symbols.iter().any(|s| s.kind == "spot" && s.opts == "w"));
+        assert!(scene.legend.contains(&"spot:w".to_string()));
+        assert!(crate::symbols::for_document(&doc).get("spot:w").is_some_and(|d| d.contains(">h</text>")));
+        assert_eq!(file::read(&file::write(&doc)).unwrap(), doc);
+        // A switch cannot be waterproof.
+        let s = circuit(&mut doc, child_of_new(), Some("control_switch"));
+        let sw = doc.circuit(s).unwrap().branches[0].items[0].id;
+        assert_eq!(apply(&mut doc, &Command::SetSocketOption { point: sw, option: "waterproof".into(), on: true }), Err(CoreError::InvalidValue));
+    }
+
+    #[test]
+    fn the_bipolar_dimmer_and_the_beacon_are_in_the_catalogue() {
+        let mut doc = Document::new();
+        let c = circuit(&mut doc, child_of_new(), Some("beacon"));
+        let b = doc.circuit(c).unwrap().branches[0].id;
+        run(&mut doc, Command::InsertItem { branch: b, kind: "control_dimmer_bipolar".into(), at: 0 });
+        let scene = layout::unifilaire(&doc, &labels::compute(&doc));
+        assert!(scene.legend.contains(&"control_dimmer_bipolar".to_string()));
+        assert!(!scene.legend.contains(&"beacon".to_string()), "a light point (G1) with its word");
+        assert!(scene.texts.iter().any(|t| t.key == Some("mention.beacon")));
+        assert!(!codes(&doc).contains(&"light_without_switch"), "{:?}", codes(&doc));
+    }
+
     #[test]
     fn eight_final_circuits_per_30ma_count_those_of_sub_boards() {
         let build = |in_sub: usize, own_30: bool| {
@@ -1660,7 +1870,7 @@ mod tests {
             // A differential under a parent of another board.
             Box::new(move |d| {
                 let parent = d.differentials[0].id;
-                d.differentials.push(Differential { id: 901, sensitivity_ma: 30, kind: DifferentialType::A, rating_a: 40, parent: Some(parent), board });
+                d.differentials.push(Differential { id: 901, sensitivity_ma: 30, kind: DifferentialType::A, rating_a: 40, parent: Some(parent), board, name: String::new() });
             }),
             // Two boards with the same name.
             Box::new(|d| {

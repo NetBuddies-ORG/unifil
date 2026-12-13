@@ -77,7 +77,7 @@ fn key(bytes: &[u8]) -> String {
 }
 
 /// Standard base64, with padding, without line breaks. `None` for anything else.
-fn decode(text: &str) -> Option<Vec<u8>> {
+pub(crate) fn decode(text: &str) -> Option<Vec<u8>> {
     let t = text.as_bytes();
     if t.is_empty() || t.len() % 4 != 0 {
         return None;
@@ -124,6 +124,12 @@ fn png_size(b: &[u8]) -> Option<(u32, u32)> {
 
 /// Width and height from the frame header of a JPEG file, walking its segments.
 fn jpeg_size(b: &[u8]) -> Option<(u32, u32)> {
+    jpeg_frame(b).map(|(w, h, _)| (w, h))
+}
+
+/// Width, height and number of colour components of a JPEG, from its frame header: what the dossier needs to
+/// write it into the PDF as is (`pdf.rs`), without decoding it.
+pub(crate) fn jpeg_frame(b: &[u8]) -> Option<(u32, u32, u8)> {
     if b.len() < 4 || b[0] != 0xff || b[1] != 0xd8 {
         return None;
     }
@@ -148,12 +154,12 @@ fn jpeg_size(b: &[u8]) -> Option<(u32, u32)> {
         }
         // Start of frame (baseline, progressive…), but not DHT, JPG or DAC.
         if (0xc0..=0xcf).contains(&marker) && ![0xc4, 0xc8, 0xcc].contains(&marker) {
-            if i + 9 > b.len() {
+            if i + 10 > b.len() {
                 return None;
             }
             let h = u16::from_be_bytes([b[i + 5], b[i + 6]]) as u32;
             let w = u16::from_be_bytes([b[i + 7], b[i + 8]]) as u32;
-            return Some((w, h));
+            return Some((w, h, b[i + 9]));
         }
         i += 2 + len;
     }
@@ -185,7 +191,7 @@ pub(crate) mod tests {
         encode(&b)
     }
 
-    fn jpeg(w: u16, h: u16) -> String {
+    pub(crate) fn jpeg(w: u16, h: u16) -> String {
         let mut b = vec![0xff, 0xd8, 0xff, 0xe0, 0, 4, 0, 0, 0xff, 0xc0, 0, 11, 8];
         b.extend_from_slice(&h.to_be_bytes());
         b.extend_from_slice(&w.to_be_bytes());

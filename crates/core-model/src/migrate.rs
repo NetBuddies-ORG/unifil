@@ -359,3 +359,31 @@ pub fn to_19(doc: &Value) -> Result<(), CoreError> {
     }
     Ok(())
 }
+
+/// Format 19 to 20: nothing moves. A file that says it is older cannot hold what only format 20 writes (the name of a
+/// differential, the material of a conduit, a waterproof light, the bipolar dimmer, the beacon, pictures and zones on
+/// the plan): such a file is damaged, not repaired.
+pub fn to_20(doc: &Value) -> Result<(), CoreError> {
+    let differentials = doc.get("differentials").and_then(Value::as_array).into_iter().flatten();
+    if differentials.into_iter().any(|d| d.get("name").is_some()) {
+        return Err(CoreError::FileDamaged);
+    }
+    let circuits = doc.get("circuits").and_then(Value::as_array).ok_or(CoreError::FileDamaged)?;
+    if circuits.iter().any(|c| c.get("conduit").is_some()) {
+        return Err(CoreError::FileDamaged);
+    }
+    for b in circuits.iter().filter_map(|c| c.get("branches").and_then(Value::as_array)).flatten() {
+        for item in b.get("items").and_then(Value::as_array).into_iter().flatten() {
+            let kind = item.get("kind").and_then(Value::as_str).unwrap_or_default();
+            let wet_light = kind != "socket" && item.get("waterproof").and_then(Value::as_bool) == Some(true);
+            if wet_light || matches!(kind, "beacon" | "control_dimmer_bipolar") {
+                return Err(CoreError::FileDamaged);
+            }
+        }
+    }
+    let floors = doc.get("floors").and_then(Value::as_array).into_iter().flatten();
+    if floors.into_iter().any(|f| f.get("images").is_some() || f.get("zones").is_some()) {
+        return Err(CoreError::FileDamaged);
+    }
+    Ok(())
+}

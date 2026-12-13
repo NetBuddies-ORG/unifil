@@ -1,6 +1,6 @@
-# Export vers Trikker : table de correspondance
+# Export vers Trikker et lecture d'un fichier Trikker : table de correspondance
 
-Décision : [ADR 0029](adr/0029-export-trikker.md). Code : `crates/core-model/src/trikker.rs`.
+Décisions : [ADR 0029](adr/0029-export-trikker.md) (export), [ADR 0030](adr/0030-import-trikker.md) (lecture, `crates/core-model/src/trikker_read.rs`, schéma unifilaire seulement au 13 décembre 2026 ; la même table sert dans les deux sens). Code : `crates/core-model/src/trikker.rs`.
 
 Source : un fichier fait avec Trikker **2.0.2.0** (licence éducative), fourni par le porteur le 30 novembre 2026, lu par sa structure. Aucune donnée personnelle de ce fichier n'est reprise ici. Les noms entre guillemets sont ceux du format, pas des textes d'interface.
 
@@ -47,8 +47,11 @@ L'arbre : chaque nœud a ses enfants dans `Children` ; un enfant est câblé ou 
 | Câble sans conducteur de protection | `Beschermingsgeleider="Nee"` | vu |
 | Pose encastrée / en saillie / enterrée | `Plaatsing` `InWand` / `OpWand` / `Ondergronds` | vu |
 | Sous conduit | `InBuis="Ja"` | vu |
+| Tube ICTA (format 20) | `MateriaalKarakteristiek="ICTA"` après `InBuis` | vu (fichier du 13 décembre 2026) |
+| Tube rigide (format 20) | rien (signalé) | — |
 | Pose aérienne | rien (signalé) | — |
 | Différentiel | `AutomatischeSchakelaar` avec `VerliesStroomsterkte`, `VerliesstroomschakelaarType="Type A"`, `NominaleStroomsterkte` ; enfant `Verdeelbord` qui porte ce qui est en aval | vu |
+| Nom d'un différentiel (format 20) | `NaamKring` en premier attribut | vu (fichier du 13 décembre 2026) |
 | Disjoncteur de circuit | `AutomatischeSchakelaar` : `NaamKring`, `StartSubkring="Automatisch"`, `Kortsluitstroom` (A), `NominaleStroomsterkte`, `Uitschakelcurve` ; `<Width>14</Width>` | vu |
 | Disjoncteur différentiel | le même, avec `VerliesStroomsterkte` et `VerliesstroomschakelaarType` | déduit (relevé du 11 novembre 2026) |
 | Câble du circuit | `Leiding` enfant du disjoncteur ; ses enfants sont les dérivations | vu |
@@ -58,11 +61,13 @@ L'arbre : chaque nœud a ses enfants dans `Children` ; un enfant est câblé ou 
 | Interrupteur | `Schakelaar` → ce qu'il commande | vu |
 | Interrupteur bipolaire | `Schakelaar AantalPolen="Dubbelpolig"` | vu |
 | Va-et-vient | `Schakelaar Type="Wissel"` → `Schakelaar Type="Wissel"` → points | vu |
-| Permutateur (E9) | `Schakelaar` sans type, avec une note | approché (signalé) |
-| Double allumage, gradateur, tirette | `Schakelaar` sans type, avec une note | approché (signalé) |
+| Permutateur (E9) | `Schakelaar Type="Kruis"` entre les deux `Wissel` | vu (fichier du 13 décembre 2026) |
+| Variateur, variateur bipolaire, tirette | `Schakelaar` avec `Dimmer="Ja"`, `AantalPolen="Dubbelpolig"`, `Trekschakelaar="Ja"`, et une note | vu (fichier du 13 décembre 2026) |
+| Double allumage | `Schakelaar` sans type, avec une note | approché (signalé) |
 | Détecteur de mouvement | `Bewegingsdetector` → points | vu |
 | Minuterie et ses boutons | `Drukknop` (un par bouton, l'un dans l'autre) → `Relais Type="Minuterie"` → points | vu pour un bouton ; plusieurs boutons déduit (signalé) |
-| Télérupteur, autres appareils de tableau | `Relais` sans type, avec une note | approché (signalé) |
+| Télérupteur, interrupteur horaire | `Relais Type="Impulsschakelaar"`, `Relais Type="Tijdschakelaar"` | vu (fichier du 13 décembre 2026) |
+| Autres appareils de tableau | `Relais` sans type, avec une note | approché (signalé) |
 | Prise commandée | enfant de l'interrupteur | vu |
 | Prise | `Contactdoos`, un nœud par boîtier ; `Aantal` `Twee` / `Drie` / `Vier` pour les prises du boîtier ; `Width` 6, 9, 12, 15 | `Twee`, `Vier` vus ; `Drie` déduit |
 | Prise étanche | `HalfWaterdicht="Ja"` | vu |
@@ -71,9 +76,13 @@ L'arbre : chaque nœud a ses enfants dans `Children` ; un enfant est câblé ou 
 | Point lumineux, nombre | `Lichtpunt`, `Aantal` (chiffres) | vu |
 | Applique | `Wandverlichting="Ja"` | vu |
 | Spot, ruban LED, tube | `Type` `Spot` / `LEDStrip` / `TL` | vu |
+| Lampe de balisage (format 20) | `Lichtpunt Type="Signalisatielamp"` | vu (fichier du 13 décembre 2026) |
+| Luminaire étanche (format 20) | `Lichtpunt HalfWaterdicht="Ja"`, juste après `Id` | vu (fichier du 13 décembre 2026) |
 | Autres luminaires | `Lichtpunt` avec une note | approché (signalé) |
 | Lave-linge, sèche-linge, lave-vaisselle, four, cuisinière, frigo, micro-ondes | `Toestel Type` `Wasmachine`, `Droogkast`, `Vaatwasmachine`, `ElektrischeOven`, `Kookfornuis`, `Koelkast`, `Microgolfoven` | vu |
-| Autres appareils (radiateur, chauffe-eau, taque, bain à remous, transformateur…) | `Toestel` sans type, avec une note ; un nœud par appareil | approché (signalé) |
+| Surgélateur, ventilateur | `Toestel Type` `Diepvriezer`, `Ventilator` | vu (fichier du 13 décembre 2026) |
+| Radiateur, boiler (G24), moteur, transformateur | éléments propres : `Verwarmingstoestel`, `Boiler`, `Motor`, `Transformator` | vu (fichier du 13 décembre 2026) ; à la lecture, `Boiler` devient G24 et est signalé (G23 ou G24 ?) |
+| Autres appareils (chauffe-eau, taque, bain à remous…) | `Toestel` sans type, avec une note ; un nœud par appareil | approché (signalé) |
 | Boîte de dérivation | `Aftakkast` | vu |
 | Note d'un élément | `Nota` enfant : `Tekst`, `Width`, `Height="10"` | vu |
 
@@ -92,6 +101,8 @@ L'arbre : chaque nœud a ses enfants dans `Children` ; un enfant est câblé ou 
 | Escalier hélicoïdal | une volée droite (signalé) | approché |
 | Meuble | `Vlak` (rectangle) `Breedte`, `Hoogte`, `Hoek`, `Transparantie`, `Center`, `KleurAsInt` | vu (signalé : l'exemple utilise des images) |
 | Fond de plan | `Figuur` `Breedte`, `Hoogte` (mm), `Hoek`, `FileName`, `ImageAsBase64`, `Center` | vu en PNG ; JPEG déduit (signalé) |
+| Image du plan (format 20) | `Figuur`, comme le fond, `Gespiegeld="Ja"` après `Hoogte` quand elle est retournée | vu (9 images, toutes en PNG) ; JPEG déduit (signalé) |
+| Zone colorée (format 20) | `Vlak` `Transparantie="50"`, `KleurAsInt` (couleur ARGB en entier signé) | vu (11 zones) ; nos couleurs déduites |
 | Nom de pièce | `Nota TekstGrootte="4"` dans un second `StartNode`, posé par `GrondplanNode` | vu |
 | Tableau | `VerdeelbordGrondplan` dans le second `StartNode`, posé par `GrondplanNode` | vu |
 | Symbole posé | `GrondplanNode` : `NodeId`, `Position` (mm), `Rotation` (radians) | vu ; sens de la rotation déduit (signalé) |

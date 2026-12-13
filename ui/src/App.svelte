@@ -18,7 +18,7 @@
   import Unifilaire from './lib/Unifilaire.svelte';
   import CircuitTable from './lib/CircuitTable.svelte';
   import AddSlots, { type Mark } from './lib/AddSlots.svelte';
-  import { MAX_NOTE_CHARS } from './lib/types';
+  import { MAX_DIFFERENTIAL_NAME, MAX_NOTE_CHARS } from './lib/types';
   import type { Branch, Circuit, Command, Curve, Differential, DifferentialType, Kind, Network, Placed, Point, Reply, Scene, Segment, Supply, Target, View, SocketOption, TrikkerNote } from './lib/types';
   import { floorsOf } from './lib/cross';
 
@@ -194,6 +194,9 @@
   let pdfNotice = $state('');
   /** Ce que le dernier fichier Trikker dit autrement que le projet ; `null` tant qu'aucun n'a été produit. */
   let trikkerReport = $state<TrikkerNote[] | null>(null);
+  /** Ce qu'un fichier Trikker ouvert disait autrement que le projet obtenu (docs/adr/0030-import-trikker.md) ; `null`
+   * une fois refermé, ou quand le projet ne vient pas de Trikker. */
+  let importReport = $state<TrikkerNote[] | null>(null);
   // Fermeture anormale signalée par l'enveloppe au lancement (desktop).
   let unclean = $state<{ path: string; name: string } | null>(null);
   // Desktop : projet dont les dernières modifications attendent dans la copie de secours (docs/adr/0021-copie-de-secours.md).
@@ -266,6 +269,7 @@
     message = '';
     pdfNotice = '';
     trikkerReport = null;
+    importReport = null;
     screen = 'home';
     await loadRecents();
   }
@@ -410,6 +414,12 @@
     }
   }
   const openProject = () => fileAction((b) => b.open(), enter('installation'));
+  /** Un nouveau projet à partir d'un fichier Trikker, puis la liste de ce qu'il faut vérifier. */
+  const openTrikker = () => fileAction(async (b) => {
+    const project = await b.openTrikker(today());
+    if (project?.reply.ok) importReport = project.reply.report ?? [];
+    return project;
+  }, enter('installation'));
   const openRecent = (path: string) => fileAction((b) => b.openRecent!(path), enter('installation'));
   /** Rend vrai si la copie a bien été écrite (ou téléchargée). */
   const saveCopy = async () => {
@@ -438,6 +448,7 @@
     create: (template) => newProject(template),
     createPersonal: newFromPersonal,
     open: openProject,
+    openTrikker,
     openRecent,
     duplicate: (r, mode) => {
       const v = Number(r.version) || 1;
@@ -1733,6 +1744,24 @@
      À l'étape Installation, il se pose sur le schéma, à gauche du volet de réglages. -->
 <div class="remindwrap">{#if remind && screen === 'project' && step !== 'installation'}{@render reminder()}{/if}</div>
 
+{#if importReport && screen === 'project'}
+  <!-- Après l'ouverture d'un fichier Trikker : ce que le fichier disait autrement, une fois, jusqu'à « Fermer ». -->
+  <section class="import glass" aria-labelledby="import-report">
+    <div class="ihead">
+      <h2 id="import-report">{t(importReport.length ? 'trikkerImport.title' : 'trikkerImport.none')}</h2>
+      <button class="link" onclick={() => (importReport = null)}>{t('trikker.close')}</button>
+    </div>
+    {#if importReport.length}
+      <p>{t('trikkerImport.intro')}</p>
+      <ul>
+        {#each importReport as n (n.code)}
+          <li>{t('trikkerImport.' + n.code)}{#if n.items.length}<span class="items"> · {n.items.join(', ')}</span>{/if}</li>
+        {/each}
+      </ul>
+    {/if}
+  </section>
+{/if}
+
 <div class="content" class:proj={screen === 'project'}>
 {#if !view || !doc || !bridge}
   <p class="loading">{t('loading')}</p>
@@ -1744,6 +1773,7 @@
   <Plan {view} {run} {message} bind:floorId={planFloor} {selected} onselect={(target) => (selected = target)} onshow={showInSchema}
     arrive={planPlace} onplaced={() => (planPlace = null)} onadded={(key) => { pushRecentKind(key); recent = recentKinds(); }}
     background={(floor, data) => send({ op: 'background', floor, data })}
+    image={(floor, data, x, y) => send({ op: 'image', floor, data, x, y })}
     picture={async (key) => (await bridge!.send({ op: 'picture', key })).file ?? ''} />
 {:else if step === 'dossier'}
   <Dossier {view} busy={pdfBusy} notice={pdfNotice} {message} onpdf={exportPdf} ontrikker={exportTrikker} report={trikkerReport}
@@ -1931,6 +1961,14 @@
               <button disabled={!nudgeDrop(me, -1)} onclick={() => nudge(me, -1)}>{t('move.up')}</button>
               <button disabled={!nudgeDrop(me, 1)} onclick={() => nudge(me, 1)}>{t('move.down')}</button>
             </div>
+            <!-- Un nom libre (« Étage », « Salle de bain »), écrit à côté du différentiel ; jamais une majuscule seule,
+                 qui se confondrait avec la lettre d'un circuit. -->
+            <label class="f wide">{t('differential.name')}
+              <input value={d.name ?? ''} maxlength={MAX_DIFFERENTIAL_NAME} placeholder={t('differential.namePlaceholder')}
+                onchange={async (e) => { const el = e.currentTarget; if (!(await run({ type: 'rename_differential', differential: d.id, name: el.value }))) el.value = d.name ?? ''; }}
+                onkeydown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
+            </label>
+            <p class="muted">{t('differential.nameHelp')}</p>
             <label class="f">{t('differential.sensitivity')}
               <select value={d.sensitivity_ma} onchange={(e) => run({ type: 'set_differential', differential: d.id, sensitivity_ma: +e.currentTarget.value, kind: d.kind, rating_a: d.rating_a })}>
                 {#each SENSITIVITIES as s}<option value={s}>{s} mA</option>{/each}
@@ -2068,6 +2106,15 @@
                 </select>
               </span>
             </label>
+            <!-- Le matériau du tube, écrit devant le câble (« ICTA - XVB 3G2,5 ») : seulement pour une pose sous tube. -->
+            {#if view.layings.find((l) => l.key === c.laying)?.conduit}
+              <label class="f">{t('circuit.conduit')}
+                <select value={c.conduit ?? ''} onchange={(e) => run({ type: 'set_conduit', circuit: c.id, conduit: e.currentTarget.value || null })}>
+                  <option value="">{t('conduit.none')}</option>
+                  {#each view.conduits as m (m.key)}<option value={m.key}>{t('conduit.' + m.key)}</option>{/each}
+                </select>
+              </label>
+            {/if}
             <label class="chk"><input type="checkbox" checked={c.protective} onchange={(e) => run({ type: 'set_protective_conductor', circuit: c.id, on: e.currentTarget.checked })} /> {t('circuit.protective')}</label>
             <label class="f">{t('circuit.fire')}
               <select value={c.fire_class ?? ''} onchange={(e) => run({ type: 'set_fire_class', circuit: c.id, fire_class: e.currentTarget.value || null })}>
@@ -2188,6 +2235,10 @@
                   {/if}
                 </fieldset>
               {/if}
+              <!-- Un luminaire étanche porte un « h » à côté de son symbole, expliqué en légende. -->
+              {#if k?.light}
+                <label class="chk"><input type="checkbox" checked={p.waterproof} onchange={(e) => run({ type: 'set_socket_option', point: p.id, option: 'waterproof', on: e.currentTarget.checked })} /> {t('light.waterproof')}</label>
+              {/if}
               {#if !k?.dedicated}
                 <label class="f">{k?.socket ? t('point.boxes') : t('point.quantity')}
                   <select value={p.quantity} onchange={(e) => run({ type: 'set_quantity', point: p.id, quantity: +e.currentTarget.value })}>
@@ -2200,7 +2251,7 @@
               {/if}
             {/if}
             {@render noteField(p)}
-            {#if k?.official === null || (pb.device && view.devices.find((d) => d.key === pb.device)?.official === null) || (k?.socket && view.scene.legend.includes('socket/1:' + SOCKET_OPTIONS.filter((o) => p[o]).map((o) => SOCKET_LETTER[o]).join('')))}<p class="muted">{t('point.legend')}</p>{/if}
+            {#if k?.official === null || (k?.light && p.waterproof) || (pb.device && view.devices.find((d) => d.key === pb.device)?.official === null) || (k?.socket && view.scene.legend.includes('socket/1:' + SOCKET_OPTIONS.filter((o) => p[o]).map((o) => SOCKET_LETTER[o]).join('')))}<p class="muted">{t('point.legend')}</p>{/if}
             <!-- Le câble et l'appareil de tableau sont ceux de toute la dérivation : dit comme tel. -->
             <h3>{t('branch.settings')}</h3>
             {#if pb.items.length > 1}
@@ -2411,6 +2462,14 @@
   .steps .badge.warn { color: var(--warn); }
   .steps .badge.warn::before { background: #d97706; }
   .remindwrap { position: relative; z-index: 25; height: 0; }
+  .import { position: fixed; z-index: 30; top: calc(var(--bar) + 2 * var(--gap)); left: 50%; transform: translateX(-50%); width: min(560px, calc(100vw - 32px)); max-height: 60vh; overflow: auto; padding: 12px 16px 16px; border-radius: var(--radius-lg); }
+  .import .ihead { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+  .import h2 { margin: 0 0 8px; font-size: 14px; font-weight: 600; }
+  .import p { margin: 0 0 8px; font-size: 13px; color: var(--text-2); }
+  .import ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: 13px; color: var(--text-2); }
+  .import .items { color: var(--muted); }
+  .import .link { min-height: 0; padding: 0; border: 0; background: transparent; color: var(--accent); font-size: 13px; font-weight: 600; }
+  .import .link:hover { background: transparent; text-decoration: underline; }
   .remind { position: absolute; z-index: 7; top: 8px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; padding: 4px 4px 4px 14px; border: 1px solid #ecd9a8; border-radius: var(--radius); background: #fdf6e3; color: #5c3d00; font-size: 13px; width: max-content; max-width: min(640px, calc(100vw - 32px)); animation: remind-in .2s ease-out; }
   @keyframes remind-in { from { opacity: 0; transform: translate(-50%, -6px); } }
   @media (prefers-reduced-motion: reduce) { .remind { animation: none; } }

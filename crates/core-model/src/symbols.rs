@@ -66,6 +66,22 @@ const PITCH: f64 = 10.0;
 /// Options of a new socket: earth contact and child protection (symbol F6).
 pub const DEFAULT_SOCKET: &str = "ec";
 
+/// The options of a waterproof light (format 20): its drawing carries the "h" of F3. The table 2.23 has no
+/// waterproof light, so the drawing is explained in the legend.
+pub const WATERPROOF: &str = "w";
+
+/// What a point puts after its kind in the name of its drawing: a socket its options, a waterproof light `w`,
+/// anything else nothing (the default socket options, which name no variant).
+pub fn opts_of(p: &crate::model::Point) -> String {
+    if p.kind == "socket" {
+        p.socket_flags()
+    } else if p.waterproof && p.is_light() {
+        WATERPROOF.into()
+    } else {
+        DEFAULT_SOCKET.into()
+    }
+}
+
 /// The socket for `per_box` outlets and the options in `opts` (`Point::socket_flags`): `e` draws the earth
 /// bar (F4), `c` the child-protection ticks (F5), `s` the lever of a built-in two-pole switch (F7).
 /// The watertight letter (F3) is text and is added by the callers, so that it is never rotated.
@@ -116,7 +132,8 @@ fn fixed(key: &str) -> Option<String> {
         "rcbo" => format!(r#"<path d="M16 4 V10 M16 36 V30 L7 10"/>{}{}{}"#, dot(7.0, 10.0, 2.6), txt("C", 29.0, 17.0, 10.0), txt("ΔI", 29.0, 30.0, 10.0)),
         "data_socket" => r#"<path d="M6 20 H18 M27 10 H18 V30 H27"/>"#.into(),
         // A spot is drawn as a light point (G1); the word "spot" is written by it (`catalog::mention`).
-        "light" | "spot" => r#"<path d="M10 10 L30 30 M30 10 L10 30"/>"#.into(),
+        // A beacon too (G1), with the word "balise" (advice of the RGIE expert, 13 December 2026).
+        "light" | "spot" | "beacon" => r#"<path d="M10 10 L30 30 M30 10 L10 30"/>"#.into(),
         "fluorescent_triple" => r#"<path d="M6 12 V28 M34 12 V28 M6 16 H34 M6 20 H34 M6 24 H34"/>"#.into(),
         // No official symbol (legend): the tube of G3 as a thin strip with its diodes.
         "led_strip" => format!(r#"<rect x="5" y="15" width="30" height="10"/>{}{}{}"#, dot(11.0, 20.0, 2.0), dot(20.0, 20.0, 2.0), dot(29.0, 20.0, 2.0)),
@@ -155,6 +172,8 @@ fn fixed(key: &str) -> Option<String> {
         "oven" => format!(r#"{BOX}<path d="M7 12 H33"/>{}"#, dot(20.0, 24.0, 3.0)),
         "microwave" => format!(r#"{BOX}<path d="M12 14 q4 -4 8 0 t8 0 M12 20 q4 -4 8 0 t8 0 M12 26 q4 -4 8 0 t8 0"/>"#),
         "hood" => lab("HO"),
+        // The code of a rigid conduit written before a cable, explained in the legend (`catalog::CONDUITS`).
+        "conduit_rigid" => lab("RIG"),
         "dishwasher" => format!(r##"{BOX}<path d="M7 7 L33 33 M33 7 L7 33"/><circle cx="20" cy="20" r="5" fill="#fff"/>"##),
         "fridge" => format!("{BOX}{}", ast(20.0, 20.0, 9.0)),
         "washing_machine" => format!(r#"{BOX}<circle cx="20" cy="20" r="9"/>{}"#, dot(20.0, 20.0, 3.0)),
@@ -182,6 +201,9 @@ fn fixed(key: &str) -> Option<String> {
         "control_two_way" => r#"<circle cx="20" cy="20" r="4"/><path d="M22.5 17 L30 7 L35 10 M17.5 23 L10 33 L5 30"/>"#.into(),
         "control_intermediate" => r#"<circle cx="20" cy="20" r="4"/><path d="M22.5 17 L30 7 L35 10 M17.5 23 L10 33 L5 30 M17.5 17 L10 7 L5 10 M22.5 23 L30 33 L35 30"/>"#.into(),
         "control_dimmer" => r#"<circle cx="14" cy="28" r="4"/><path d="M17 25 L26 12 M26 12 L35 7 V16 Z"/>"#.into(),
+        // Bipolar dimmer: not in table 2.23 (legend). The triangle of E10 at the end of the stroke, the two barbs of
+        // E4 just below it on the same stroke (advice of the RGIE expert, 13 December 2026).
+        "control_dimmer_bipolar" => r#"<circle cx="14" cy="28" r="4"/><path d="M17 25 L26 12 M26 12 L35 7 V16 Z M23.2 16 L28.2 19 M21.2 19 L26.2 22"/>"#.into(),
         "control_pushbutton" => r#"<circle cx="20" cy="20" r="12"/><circle cx="20" cy="20" r="4"/>"#.into(),
         "control_detector" => format!(r#"<rect x="10" y="4" width="20" height="32"/><path d="M10 26 H30 M16 10 A6 6 0 0 1 16 20 M21 8 A8.5 8.5 0 0 1 21 22"/>{}"#, txt("IR", 20.0, 34.0, 7.0)),
         "device_teleswitch" => format!(r#"{LONG}<path d="M9 23 H14 V18 M26 18 V23 H31"/>"#),
@@ -212,7 +234,9 @@ pub fn upright(kind: &str, per_box: u8) -> String {
 /// `upright`, with the socket options of a point.
 pub fn upright_with(kind: &str, per_box: u8, opts: &str) -> String {
     if kind != "socket" {
-        return fixed(kind).or_else(|| fixed("appliance")).unwrap_or_default();
+        let drawing = fixed(kind).or_else(|| fixed("appliance")).unwrap_or_default();
+        // A waterproof light: the "h" of F3 at the same place, top right (legend, 3.1.2.1 a).
+        return if opts == WATERPROOF { format!("{drawing}{}", txt("h", 35.0, 9.0, 10.0)) } else { drawing };
     }
     let h = BAR + RY + PITCH * (per_box.clamp(1, 4) - 1) as f64 - STEM;
     let f = (30.0 / h).min(1.0);
@@ -247,6 +271,11 @@ pub fn socket_legend_key(opts: &str) -> String {
     name("socket", false, 1, opts)
 }
 
+/// The kind behind the legend key of a waterproof light (`light:w`), if `key` is one.
+pub fn waterproof_legend_kind(key: &str) -> Option<&str> {
+    key.strip_suffix(":w").filter(|k| !k.starts_with("socket"))
+}
+
 /// The options behind a `socket_legend_key`, if `key` is one.
 pub fn socket_legend_opts(key: &str) -> Option<&str> {
     key.strip_prefix("socket/1:")
@@ -260,7 +289,10 @@ pub fn for_legend(key: &str) -> String {
             let (outlets, opts) = rest.split_once(':').unwrap_or((rest, DEFAULT_SOCKET));
             upright_with("socket", outlets.parse().unwrap_or(1), opts)
         }
-        None => upright(key, 1),
+        None => match waterproof_legend_kind(key) {
+            Some(kind) => upright_with(kind, 1, WATERPROOF),
+            None => upright(key, 1),
+        },
     }
 }
 
@@ -268,7 +300,7 @@ pub fn for_legend(key: &str) -> String {
 /// `inline:socket/n` (along the wire); with `:flags` appended when its options are not the default ones.
 pub fn name(kind: &str, inline: bool, per_box: u8, opts: &str) -> String {
     if kind != "socket" {
-        return kind.to_string();
+        return if opts == WATERPROOF { format!("{kind}:{WATERPROOF}") } else { kind.to_string() };
     }
     let n = per_box.clamp(1, 4);
     let variant = if opts == DEFAULT_SOCKET { String::new() } else { format!(":{opts}") };
@@ -308,6 +340,9 @@ pub fn for_document(doc: &crate::model::Document) -> BTreeMap<String, String> {
         out.entry(name("socket", true, p.per_box, &opts)).or_insert_with(|| on_diagram("socket", true, p.per_box, &opts));
         out.entry(name("socket", false, p.per_box, &opts)).or_insert_with(|| upright_with("socket", p.per_box, &opts));
         out.entry(socket_legend_key(&opts)).or_insert_with(|| upright_with("socket", 1, &opts));
+    }
+    for p in doc.circuits.iter().flat_map(|c| c.items()).filter(|p| p.waterproof && p.is_light()) {
+        out.entry(name(&p.kind, false, 1, WATERPROOF)).or_insert_with(|| upright_with(&p.kind, 1, WATERPROOF));
     }
     out
 }

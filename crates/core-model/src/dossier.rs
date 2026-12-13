@@ -71,6 +71,11 @@ pub enum Item {
     Symbol { x: f32, y: f32, scale: f32, key: String, rotate: f32 },
     /// Polylines drawn with one pen: the furniture and the thin walls of a position plan.
     Strokes { lines: Vec<Vec<[f32; 2]>>, color: &'static str, width: f32 },
+    /// A coloured zone of a position plan: a polygon filled half-transparent (format 20).
+    Zone { points: Vec<[f32; 2]>, fill: &'static str },
+    /// A picture laid on a position plan, by its key (format 20): centred on (x, y), `w` by `h`, turned by `rotate`
+    /// degrees clockwise, drawn the other way round when `mirror`.
+    Image { x: f32, y: f32, w: f32, h: f32, rotate: f32, mirror: bool, picture: String },
 }
 
 /// The translation of `key` with `{name}` replaced, or the key itself when the interface did not give it.
@@ -230,6 +235,14 @@ fn plan_drawing(p: &mut Page, floor: &crate::model::Floor, scene: &plan::PlanSce
     let at = |x: i32, y: i32| (ox + x as f32 * k, oy + y as f32 * k);
 
     let on_sheet = |lines: &[plan::Stroke]| lines.iter().map(|l| l.iter().map(|[x, y]| [ox + x * k, oy + y * k]).collect()).collect::<Vec<Vec<[f32; 2]>>>();
+    // Pictures, then coloured zones, under the drawing of the building (format 20).
+    for i in &scene.images {
+        let (x, y) = at(i.x, i.y);
+        p.items.push(Item::Image { x, y, w: i.width_cm as f32 * k, h: i.height_cm as f32 * k, rotate: i.angle as f32, mirror: i.mirror, picture: i.picture.clone() });
+    }
+    for z in &scene.zones {
+        p.items.push(Item::Zone { points: z.corners.iter().map(|[x, y]| [ox + x * k, oy + y * k]).collect(), fill: z.fill });
+    }
     // Furniture, thinner and lighter, under everything else: it only helps to find one's way (format 12).
     let furniture: Vec<Vec<[f32; 2]>> = scene.furniture.iter().flat_map(|m| on_sheet(&m.lines)).collect();
     if !furniture.is_empty() {
@@ -311,6 +324,9 @@ fn cells(row: &Row, texts: &Texts) -> Vec<String> {
 /// What a legend entry says: the name of the symbol, or for a socket combining options « Prise : » followed by
 /// the options that are on (texts `socket.*` of the interface, in lower case).
 fn legend_name(key: &str, texts: &Texts) -> String {
+    if let Some(kind) = crate::symbols::waterproof_legend_kind(key) {
+        return format!("{} : {}", tr(texts, &format!("kind.{kind}"), &[]), tr(texts, "legend.socket.waterproof", &[]));
+    }
     let Some(opts) = crate::symbols::socket_legend_opts(key) else { return tr(texts, &format!("kind.{key}"), &[]) };
     let options: Vec<String> = [('e', "earth"), ('c', "child_safe"), ('w', "waterproof"), ('s', "switched")]
         .iter()

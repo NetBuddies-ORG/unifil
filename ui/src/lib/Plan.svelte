@@ -16,9 +16,11 @@
   // Sélection croisée : `selected` est l'élément choisi des deux étapes, tenu par `App.svelte` ; `onselect` le change,
   // `onshow` ouvre le schéma sur lui. `arrive` : ce qu'on prend dans « À placer » en arrivant (`onplaced` une fois pris).
   // `onadded` : un point vient d'être ajouté depuis le plan (« utilisés récemment », partagé avec l'étape Installation).
-  let { view, run, message, floorId = $bindable(null), background, picture, selected, onselect, onshow, arrive, onplaced, onadded }: {
+  // `image` : pose une image imprimée sur le plan (requête `image`, format 20).
+  let { view, run, message, floorId = $bindable(null), background, image, picture, selected, onselect, onshow, arrive, onplaced, onadded }: {
     view: View; run: (command: Command) => Promise<boolean>; message: string; floorId?: number | null;
-    background: (floor: number, data: string) => Promise<boolean>; picture: (key: string) => Promise<string>;
+    background: (floor: number, data: string) => Promise<boolean>; image: (floor: number, data: string, x: number, y: number) => Promise<boolean>;
+    picture: (key: string) => Promise<string>;
     selected: Target | null; onselect: (target: Target | null) => void; onshow: (target: Target) => void;
     arrive: Placed | null; onplaced: () => void; onadded: (kind: string) => void;
   } = $props();
@@ -135,6 +137,45 @@
     // Une image introuvable laisse simplement le fond vide : le reste du plan se dessine.
     if (key && !(key in urls)) untrack(() => picture(key).then((u) => { if (u) urls = { ...urls, [key]: u }; }, () => undefined));
   });
+  // Les images posées sur le plan (format 20), demandées de même, une fois chacune.
+  $effect(() => {
+    for (const key of plan?.images.map((i) => i.picture) ?? []) {
+      if (!(key in urls)) untrack(() => picture(key).then((u) => { if (u) urls = { ...urls, [key]: u }; }, () => undefined));
+    }
+  });
+  let imageInput = $state<HTMLInputElement>();
+  /** Le centre de ce que l'écran montre, sur la grille : là où se pose une image ou une zone. */
+  const middle = (): P => (cam ? { x: grid(cam.x + w / cam.k / 2), y: grid(cam.y + h / cam.k / 2) } : { x: MAX / 2, y: MAX / 2 });
+  async function importImage(e: Event) {
+    const input = e.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file || !plan) return;
+    localError = ''; reading = true;
+    try {
+      // Plus petite qu'un fond : elle est imprimée et voyage dans le PDF.
+      const data = await shrink(file, 1600);
+      const c = middle();
+      if (await image(plan.floor, data, c.x, c.y)) {
+        const added = current()?.images.at(-1);
+        choose('select');
+        sel = added ? { t: 'image', id: added.id } : null;
+      }
+    } catch (err) {
+      localError = t('error.' + (err instanceof FileError ? err.code : 'picture_not_supported'));
+    } finally {
+      reading = false;
+    }
+  }
+  async function addZone() {
+    if (!plan) return;
+    const c = middle();
+    if (await run({ type: 'add_zone', floor: plan.floor, x: c.x, y: c.y })) {
+      const added = current()?.zones.at(-1);
+      choose('select');
+      sel = added ? { t: 'zone', id: added.id } : null;
+    }
+  }
   let hidden = $state<number[]>([]);
   const bgHidden = $derived(!!floor && hidden.includes(floor.id));
   let gauge = $state<{ a: P; b: P | null; text: string } | null>(null);
@@ -183,12 +224,12 @@
   let ghost = $state<Spot | null>(null);
   /** Où l'ouverture de l'outil en cours se poserait. */
   let aim = $state<Slot | null>(null);
-  let sel = $state<{ t: 'item' | 'wall' | 'room' | 'opening' | 'stair' | 'furniture'; id: number } | null>(null);
+  let sel = $state<{ t: 'item' | 'wall' | 'room' | 'opening' | 'stair' | 'furniture' | 'image' | 'zone'; id: number } | null>(null);
   let naming = $state<{ x: number; y: number; name: string } | null>(null);
   let space = $state(false);
   type Drag =
     | { t: 'pan'; x0: number; y0: number; cx: number; cy: number }
-    | { t: 'item' | 'room' | 'stair' | 'furniture'; id: number; dx: number; dy: number; x: number; y: number; angle: number; moved: boolean }
+    | { t: 'item' | 'room' | 'stair' | 'furniture' | 'image' | 'zone'; id: number; dx: number; dy: number; x: number; y: number; angle: number; moved: boolean }
     | { t: 'opening'; id: number; width: number; slot: Slot | null; moved: boolean }
     | { t: 'background'; x0: number; y0: number; bx: number; by: number; x: number; y: number; moved: boolean }
     | { t: 'corner'; fx: number; fy: number; x: number; y: number; moved: boolean }
@@ -204,6 +245,8 @@
   const selOpening = $derived(sel?.t === 'opening' ? plan?.openings.find((i) => i.id === sel!.id) : undefined);
   const selStair = $derived(sel?.t === 'stair' ? plan?.stairs.find((i) => i.id === sel!.id) : undefined);
   const selFurniture = $derived(sel?.t === 'furniture' ? plan?.furniture.find((i) => i.id === sel!.id) : undefined);
+  const selImage = $derived(sel?.t === 'image' ? plan?.images.find((i) => i.id === sel!.id) : undefined);
+  const selZone = $derived(sel?.t === 'zone' ? plan?.zones.find((i) => i.id === sel!.id) : undefined);
   const armedEntry = $derived(plan?.to_place.find((e) => same(e.what, armed)));
 
   // Sélection croisée (docs/adr/0009-plan-de-position.md) : un point, un tableau, et une dérivation à télérupteur, dont
@@ -447,7 +490,7 @@
   }
 
   /** Clic sur un élément du plan : on le choisit et on peut le glisser. Hors de l'outil « Sélectionner », le clic va au plan. */
-  function pick(e: PointerEvent, t: 'item' | 'wall' | 'room' | 'stair' | 'furniture', id: number, x = 0, y = 0, angle = 0) {
+  function pick(e: PointerEvent, t: 'item' | 'wall' | 'room' | 'stair' | 'furniture' | 'image' | 'zone', id: number, x = 0, y = 0, angle = 0) {
     if (tool !== 'select' || armed || space || e.button !== 0 || !cam) return;
     e.stopPropagation();
     sel = { t, id };
@@ -480,7 +523,7 @@
       const id = drag.id, mount = plan?.items.find((i) => i.id === id)?.mount ?? null;
       const s = stick({ x: p.x + drag.dx, y: p.y + drag.dy }, mount, e.shiftKey, drag.angle);
       if (s.x !== drag.x || s.y !== drag.y || s.angle !== drag.angle) { drag.x = s.x; drag.y = s.y; drag.angle = s.angle; drag.moved = true; }
-    } else if (drag?.t === 'room' || drag?.t === 'stair' || drag?.t === 'furniture') {
+    } else if (drag?.t === 'room' || drag?.t === 'stair' || drag?.t === 'furniture' || drag?.t === 'image' || drag?.t === 'zone') {
       const x = grid(p.x + drag.dx), y = grid(p.y + drag.dy);
       if (x !== drag.x || y !== drag.y) { drag.x = x; drag.y = y; drag.moved = true; }
     } else if (drag?.t === 'background') {
@@ -508,6 +551,8 @@
       else if (d.t === 'room' && d.moved) await run({ type: 'move_room', room: d.id, x: d.x, y: d.y });
       else if (d.t === 'stair' && d.moved) await run({ type: 'move_stair', stair: d.id, x: d.x, y: d.y });
       else if (d.t === 'furniture' && d.moved) await run({ type: 'move_furniture', furniture: d.id, x: d.x, y: d.y, angle: d.angle });
+      else if (d.t === 'image' && d.moved) await run({ type: 'move_image', image: d.id, x: d.x, y: d.y, angle: d.angle });
+      else if (d.t === 'zone' && d.moved) await run({ type: 'move_zone', zone: d.id, x: d.x, y: d.y, angle: d.angle });
       else if (d.t === 'background' && d.moved && bg) await run({ type: 'place_background', floor: plan.floor, x: d.x, y: d.y, scale: bg.scale, angle: bg.angle });
       else if (d.t === 'opening' && d.moved && d.slot) await run({ type: 'move_opening', opening: d.id, wall: d.slot.wall, at: d.slot.at });
       else if (d.t === 'corner' && d.moved) await run({ type: 'move_corner', floor: plan.floor, x: d.fx, y: d.fy, to_x: d.x, to_y: d.y });
@@ -547,7 +592,8 @@
     if (!s) return;
     const command: Command = s.t === 'item' ? { type: 'remove_placement', placement: s.id } : s.t === 'wall' ? { type: 'remove_wall', wall: s.id }
       : s.t === 'opening' ? { type: 'remove_opening', opening: s.id } : s.t === 'stair' ? { type: 'remove_stair', stair: s.id }
-      : s.t === 'furniture' ? { type: 'remove_furniture', furniture: s.id } : { type: 'remove_room', room: s.id };
+      : s.t === 'furniture' ? { type: 'remove_furniture', furniture: s.id } : s.t === 'image' ? { type: 'remove_image', image: s.id }
+      : s.t === 'zone' ? { type: 'remove_zone', zone: s.id } : { type: 'remove_room', room: s.id };
     if (await run(command)) { sel = null; if (s.t === 'item') share(null); }
   }
   const centimetres = (text: string) => Math.round(parseFloat(text.replace(',', '.')) * 100);
@@ -573,6 +619,21 @@
     const width_cm = change.width === undefined ? m.width_cm : centimetres(change.width), depth_cm = change.depth === undefined ? m.depth_cm : centimetres(change.depth);
     if (Number.isFinite(width_cm) && Number.isFinite(depth_cm)) run({ type: 'set_furniture_size', furniture: m.id, width_cm, depth_cm });
   }
+  /** Change la largeur, le sens ou l'orientation de l'image choisie ; sa hauteur suit l'image. */
+  function setImage(change: { width?: string; mirror?: boolean; turn?: boolean }) {
+    const i = selImage;
+    if (!i) return;
+    if (change.turn) { run({ type: 'move_image', image: i.id, x: i.x, y: i.y, angle: (i.angle + 90) % 360 }); return; }
+    const width_cm = change.width === undefined ? i.width_cm : centimetres(change.width);
+    if (Number.isFinite(width_cm)) run({ type: 'set_image', image: i.id, width_cm, mirror: change.mirror ? !i.mirror : i.mirror });
+  }
+  function setZone(change: { width?: string; depth?: string; color?: string; turn?: boolean }) {
+    const z = selZone;
+    if (!z) return;
+    if (change.turn) { run({ type: 'move_zone', zone: z.id, x: z.x, y: z.y, angle: (z.angle + 90) % 360 }); return; }
+    const width_cm = change.width === undefined ? z.width_cm : centimetres(change.width), depth_cm = change.depth === undefined ? z.depth_cm : centimetres(change.depth);
+    if (Number.isFinite(width_cm) && Number.isFinite(depth_cm)) run({ type: 'set_zone', zone: z.id, width_cm, depth_cm, color: change.color ?? z.color });
+  }
   function turnItem() {
     const i = selItem;
     if (i) run({ type: 'move_placement', placement: i.id, x: i.x, y: i.y, angle: (i.angle + 90) % 360 });
@@ -593,7 +654,7 @@
   }
 
   // Ce qui est glissé se dessine où il est tenu, avant que le cœur ne l'enregistre.
-  const held = (t: 'item' | 'room' | 'stair' | 'furniture', id: number, x: number, y: number, angle = 0): Spot => (drag && drag.t === t && drag.id === id && drag.moved ? { x: drag.x, y: drag.y, angle: drag.angle } : { x, y, angle });
+  const held = (t: 'item' | 'room' | 'stair' | 'furniture' | 'image' | 'zone', id: number, x: number, y: number, angle = 0): Spot => (drag && drag.t === t && drag.id === id && drag.moved ? { x: drag.x, y: drag.y, angle: drag.angle } : { x, y, angle });
   /** L'emplacement montré en aperçu : celui de l'outil, ou celui de l'ouverture qu'on glisse. */
   const slot = $derived(drag?.t === 'opening' ? (drag.moved ? drag.slot : null) : aim);
   const end = (x: number, y: number): P => (drag?.t === 'corner' && drag.moved && x === drag.fx && y === drag.fy ? { x: drag.x, y: drag.y } : { x, y });
@@ -601,7 +662,7 @@
 
   // Colonne de gauche, comme la bibliothèque de l'étape Installation : des sections repliables, une seule
   // ouverte à la fois. Un clic sur une ligne prend l'outil ou l'élément ; « Sélectionner » est l'état par défaut.
-  type Group = 'place' | 'add' | 'background' | 'build' | 'openings' | 'furniture';
+  type Group = 'place' | 'add' | 'background' | 'build' | 'openings' | 'furniture' | 'extras';
   const GROUPS: { key: Exclude<Group, 'place'>; tools: Tool[] }[] = [
     { key: 'build', tools: ['wall', 'partition', 'stair', 'room'] },
     { key: 'openings', tools: ['door', 'window', 'garage'] },
@@ -851,6 +912,21 @@
               {/each}
             {/if}
           </section>
+          <!-- Images et zones colorées (format 20) : imprimées, contrairement au fond de plan. -->
+          <section>
+            <button class="cat" class:open={open === 'extras'} aria-expanded={open === 'extras'} onclick={() => toggle('extras')}>
+              <svg class="chev" class:open={open === 'extras'} viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>{t('plan.group.extras')}
+            </button>
+            {#if open === 'extras'}
+              <p class="note">{t('plan.extras.note')}</p>
+              <button class="row tool" disabled={reading} onclick={() => imageInput?.click()}>
+                {@render bgIcon('import')}<span class="what">{t(reading ? 'plan.bg.reading' : 'plan.image.add')}</span>
+              </button>
+              <button class="row tool" onclick={addZone}>
+                <svg viewBox="0 0 40 40" aria-hidden="true"><rect class="zoneicon" x="7" y="10" width="26" height="20" rx="2" /></svg><span class="what">{t('plan.zone.add')}</span>
+              </button>
+            {/if}
+          </section>
         </div>
       </aside>
     {:else}
@@ -885,6 +961,23 @@
             <image class="bg" class:adjusting={tool === 'adjust'} href={urls[bg.picture]} x={cx - bw / 2} y={cy - bh / 2} width={bw} height={bh}
               preserveAspectRatio="none" transform="rotate({bg.angle} {cx} {cy})" />
           {/if}
+
+          <!-- Les images posées et les zones colorées (format 20), imprimées : sous les murs et les symboles. -->
+          {#each plan.images as im (im.id)}
+            {@const p = held('image', im.id, im.x, im.y, im.angle)}
+            <g class="image" class:on={sel?.t === 'image' && sel.id === im.id} transform="translate({p.x} {p.y}) rotate({im.angle}) scale({im.mirror ? -1 : 1} 1)"
+              onpointerdown={(e) => pick(e, 'image', im.id, im.x, im.y, im.angle)}>
+              {#if urls[im.picture]}
+                <image href={urls[im.picture]} x={-im.width_cm / 2} y={-im.height_cm / 2} width={im.width_cm} height={im.height_cm} preserveAspectRatio="none" />
+              {/if}
+              <rect class="frame" x={-im.width_cm / 2} y={-im.height_cm / 2} width={im.width_cm} height={im.height_cm} />
+            </g>
+          {/each}
+          {#each plan.zones as z (z.id)}
+            {@const p = held('zone', z.id, z.x, z.y, z.angle)}
+            <polygon class="zone" class:on={sel?.t === 'zone' && sel.id === z.id} fill={z.fill} transform="translate({p.x - z.x} {p.y - z.y})"
+              points={z.corners.map((c) => c.join(',')).join(' ')} onpointerdown={(e) => pick(e, 'zone', z.id, z.x, z.y, z.angle)} />
+          {/each}
 
           <!-- Les meubles, en trait fin gris, sous tout le reste : de simples repères. -->
           {#each plan.furniture as m (m.id)}
@@ -975,7 +1068,7 @@
           {/if}
         </svg>
 
-        {#if !plan.walls.length && !plan.items.length && !plan.rooms.length && !plan.stairs.length && !plan.furniture.length && !(bg && !bgHidden) && !wallFrom && !armed && tool === 'select'}
+        {#if !plan.walls.length && !plan.items.length && !plan.rooms.length && !plan.stairs.length && !plan.furniture.length && !plan.images.length && !plan.zones.length && !(bg && !bgHidden) && !wallFrom && !armed && tool === 'select'}
           <!-- Un écran vide offre le bouton pour commencer (docs/04-ux.md, « Vide »). Dès qu'un outil est pris, il s'efface. -->
           <div class="empty">
             <b>{t('plan.empty')}</b><span>{t('plan.emptyText')}</span>
@@ -1014,7 +1107,7 @@
             <button class="plain" onclick={() => setBackgroundAngle(bg!.angle + 90)}>{t('plan.turn')}</button>
             <button class="plain" onclick={() => choose('select')}>{t('plan.bg.done')}</button>
           </div>
-        {:else if selItem || selWall || selRoom || selOpening || selStair || selFurniture}
+        {:else if selItem || selWall || selRoom || selOpening || selStair || selFurniture || selImage || selZone}
           <!-- svelte-ignore a11y_no_static_element_interactions -->
           <div class="card" onpointerdown={(e) => e.stopPropagation()}>
             {#if selItem}
@@ -1092,6 +1185,41 @@
               <p>{t('plan.furnitureHelp')}</p>
               <button class="plain" onclick={() => setFurniture({ turn: true })}>{t('plan.turn')}</button>
               <button class="danger" onclick={removeSelected}>{t('plan.removeFurniture')}</button>
+            {:else if selImage}
+              <h2>{t('plan.image')}</h2>
+              {#key selImage.id + ':' + selImage.width_cm}
+                <label>{t('plan.width')}
+                  <input inputmode="decimal" value={metres(selImage.width_cm)} onchange={(e) => setImage({ width: e.currentTarget.value })}
+                    onkeydown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
+                </label>
+              {/key}
+              <p>{t('plan.imageHelp')}</p>
+              <div class="pair">
+                <button class="plain" onclick={() => setImage({ turn: true })}>{t('plan.turn')}</button>
+                <button class="plain" aria-pressed={selImage.mirror} onclick={() => setImage({ mirror: true })}>{t('plan.mirror')}</button>
+              </div>
+              <button class="danger" onclick={removeSelected}>{t('plan.removeImage')}</button>
+            {:else if selZone}
+              <h2>{t('plan.zone')}</h2>
+              <div class="swatches" role="group" aria-label={t('plan.zoneColor')}>
+                {#each plan?.zone_colors ?? [] as [key, hex] (key)}
+                  <button class:on={selZone.color === key} aria-pressed={selZone.color === key} title={t('plan.color.' + key)} aria-label={t('plan.color.' + key)}
+                    onclick={() => setZone({ color: key })}><i style="background: {hex}"></i></button>
+                {/each}
+              </div>
+              {#key selZone.id + ':' + selZone.width_cm + ':' + selZone.depth_cm}
+                <label>{t('plan.width')}
+                  <input inputmode="decimal" value={metres(selZone.width_cm)} onchange={(e) => setZone({ width: e.currentTarget.value })}
+                    onkeydown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
+                </label>
+                <label>{t('plan.depth')}
+                  <input inputmode="decimal" value={metres(selZone.depth_cm)} onchange={(e) => setZone({ depth: e.currentTarget.value })}
+                    onkeydown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
+                </label>
+              {/key}
+              <p>{t('plan.zoneHelp')}</p>
+              <button class="plain" onclick={() => setZone({ turn: true })}>{t('plan.turn')}</button>
+              <button class="danger" onclick={removeSelected}>{t('plan.removeZone')}</button>
             {:else if selWall}
               <h2>{t('plan.wall')}</h2>
               <div class="shapes" role="group" aria-label={t('plan.wallKind')}>
@@ -1140,6 +1268,7 @@
   </div>
 
   <input class="file" type="file" accept="image/jpeg,image/png" tabindex="-1" aria-hidden="true" bind:this={fileInput} onchange={importPicture} />
+  <input class="file" type="file" accept="image/jpeg,image/png" tabindex="-1" aria-hidden="true" bind:this={imageInput} onchange={importImage} />
 
   <footer class="status">
     {#if plan}
@@ -1255,6 +1384,16 @@
   .row.warn { color: var(--err); }
   .row:disabled { opacity: .5; }
   /* Meubles : gris et fins, cliquables sur toute leur emprise. */
+  .image .frame { fill: none; stroke: transparent; vector-effect: non-scaling-stroke; stroke-width: 2px; }
+  .image.on .frame { stroke: var(--accent); }
+  .stage:not(.draw) .image, .stage:not(.draw) .zone { cursor: pointer; }
+  .zone { fill-opacity: .5; stroke: none; }
+  .zone.on { stroke: var(--accent); stroke-width: 2px; vector-effect: non-scaling-stroke; }
+  .zoneicon { fill: #f2d35c; fill-opacity: .6; stroke: currentColor; }
+  .swatches { display: flex; gap: 8px; }
+  .swatches button { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border-radius: var(--radius); }
+  .swatches button i { width: 20px; height: 20px; border-radius: 50%; }
+  .swatches button.on { box-shadow: 0 0 0 2px var(--accent); }
   .furniture polygon { fill: #fff; fill-opacity: .01; stroke: none; }
   .furniture .thin { stroke: #9aa3b0; stroke-width: 1px; }
   .furniture.on polygon { fill: var(--accent-bg); fill-opacity: .6; }

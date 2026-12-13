@@ -103,6 +103,20 @@ pub struct Differential {
     /// The board it sits in. Before format 7 there was only one board (`file::upgrade`).
     #[serde(default)]
     pub board: Id,
+    /// Free name ("RDC"), written by it on the diagram and in the list of circuits; `MAX_DIFFERENTIAL_NAME`
+    /// characters at most, one line. Empty by default, and then not written (format 20).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
+}
+
+/// Longest name of a differential.
+pub const MAX_DIFFERENTIAL_NAME: usize = 40;
+
+/// A name a differential may carry: never a lone capital letter, which would read as the letter of a circuit
+/// (3.1.2.1 a; advice of the RGIE expert, 13 December 2026).
+pub fn differential_name_ok(name: &str) -> bool {
+    let mut chars = name.chars();
+    !matches!((chars.next(), chars.next()), (Some(c), None) if c.is_uppercase())
 }
 
 /// A distribution board (docs/adr/0010-tableaux.md). The main board comes right after the meter; a sub-board
@@ -595,6 +609,10 @@ pub struct Circuit {
     /// Reaction to fire class (table 4.6): one of `catalog::FIRE_CLASSES`; `None` when not stated.
     #[serde(default)]
     pub fire_class: Option<String>,
+    /// What the conduit is made of ("ICTA"), written before the cable: a key of `catalog::CONDUITS`. Only with a
+    /// laying in a conduit (`Laying::conduit`); `None` when not stated, and then not written (format 20).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conduit: Option<String>,
     /// Typed by hand, for the list of materials; not printed on the diagram.
     #[serde(default)]
     pub length_m: Option<u32>,
@@ -623,6 +641,7 @@ impl Circuit {
             conductors: None,
             protective: true,
             fire_class: None,
+            conduit: None,
             length_m: None,
             branches: vec![],
         }
@@ -999,6 +1018,49 @@ pub struct Furniture {
     pub angle: u16,
 }
 
+/// A picture laid on the plan (format 20, `docs/adr/0031-images-et-zones-du-plan.md`): a photo of a detail, a
+/// sketch. Unlike the background it is printed. The picture itself is kept beside the document, by its key; it is
+/// a JPEG, the only kind the dossier writes.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PlanImage {
+    pub id: Id,
+    pub picture: String,
+    /// Size of the picture, in pixels, as checked when it was imported.
+    pub width_px: u32,
+    pub height_px: u32,
+    /// Its centre on the plan, in centimetres.
+    pub x: i32,
+    pub y: i32,
+    /// Its width on the plan; its height follows the picture (`height_cm`).
+    pub width_cm: i32,
+    /// Degrees, clockwise (0 to 359).
+    pub angle: u16,
+    /// Drawn the other way round, left to right.
+    pub mirror: bool,
+}
+
+impl PlanImage {
+    pub fn height_cm(&self) -> i32 {
+        ((self.width_cm as i64 * self.height_px as i64) / self.width_px.max(1) as i64).max(1) as i32
+    }
+}
+
+/// A coloured zone of the plan (format 20): a rectangle filled with a light, half-transparent colour, to mark an
+/// area (a volume of a bathroom, a terrace). Printed under the symbols.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Zone {
+    pub id: Id,
+    /// Its centre, in centimetres.
+    pub x: i32,
+    pub y: i32,
+    pub width_cm: i32,
+    pub depth_cm: i32,
+    /// Degrees, clockwise (0 to 359).
+    pub angle: u16,
+    /// A key of `plan::ZONE_COLORS`.
+    pub color: String,
+}
+
 /// A picture put under a level to trace over (format 13, `docs/adr/0018-fond-de-plan.md`). The picture itself is
 /// kept beside the document (`picture::Pictures`), by `picture`, its key. Only shown on the screen, never printed.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -1037,11 +1099,23 @@ pub struct Floor {
     pub furniture: Vec<Furniture>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub background: Option<Background>,
+    /// Pictures laid on the plan and printed (format 20); not written while there is none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<PlanImage>,
+    /// Coloured zones (format 20); not written while there is none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub zones: Vec<Zone>,
 }
 
 impl Floor {
+    /// Every picture the level shows, with the size it was imported at: its background, then the pictures laid
+    /// on it (format 20).
+    pub fn pictures(&self) -> Vec<(&str, u32, u32)> {
+        self.background.iter().map(|b| (b.picture.as_str(), b.width_px, b.height_px)).chain(self.images.iter().map(|i| (i.picture.as_str(), i.width_px, i.height_px))).collect()
+    }
+
     pub fn new(id: Id) -> Self {
-        Floor { id, name: String::new(), walls: vec![], rooms: vec![], placements: vec![], openings: vec![], stairs: vec![], furniture: vec![], background: None }
+        Floor { id, name: String::new(), walls: vec![], rooms: vec![], placements: vec![], openings: vec![], stairs: vec![], furniture: vec![], background: None, images: vec![], zones: vec![] }
     }
 }
 
@@ -1068,6 +1142,10 @@ pub struct Document {
     pub floors: Vec<Floor>,
 }
 
+/// 20 (13 December 2026): the name of a differential (`Differential::name`), the material of a cable's conduit
+/// (`Circuit::conduit`), a waterproof light (`Point::waterproof` on a light), the bipolar dimmer
+/// (`control_dimmer_bipolar`), the signal lamp (`signal_light`), and pictures and coloured zones laid on the plan
+/// (`Floor::images`, `Floor::zones`). A format 19 file opens as it was (`migrate::to_20`).
 /// 19 (30 November 2026): the 2 x 230 V network (`Network::Bi230`), residual current devices of 10 mA and 16 A, the
 /// pull-cord switch (`control_pull`, E11), the hob (`hob`) and the whirlpool bath (`whirlpool`), push-buttons on a
 /// timer (`Branch::buttons`, 0 allowed) and a socket switched by the controls before it (`Point::controlled`). A format
@@ -1111,7 +1189,7 @@ pub struct Document {
 /// level: every point is still to place.
 /// 5 (11 November 2026): socket options on a point. A format 4 file opens as it was: its sockets get the
 /// default options (earth and child protection), which is how they were drawn.
-pub const FORMAT_VERSION: u32 = 19;
+pub const FORMAT_VERSION: u32 = 20;
 
 /// A differential, or a sub-board's feed: what a circuit hangs on, and what a differential sits under.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1139,9 +1217,9 @@ impl Document {
         let main = doc.fresh_id();
         doc.boards.push(Board { id: main, name: String::new(), feed: None });
         let head = doc.fresh_id();
-        doc.differentials.push(Differential { id: head, sensitivity_ma: 300, kind: DifferentialType::A, rating_a: 40, parent: None, board: main });
+        doc.differentials.push(Differential { id: head, sensitivity_ma: 300, kind: DifferentialType::A, rating_a: 40, parent: None, board: main, name: String::new() });
         let child = doc.fresh_id();
-        doc.differentials.push(Differential { id: child, sensitivity_ma: 30, kind: DifferentialType::A, rating_a: 40, parent: Some(head), board: main });
+        doc.differentials.push(Differential { id: child, sensitivity_ma: 30, kind: DifferentialType::A, rating_a: 40, parent: Some(head), board: main, name: String::new() });
         let floor = doc.fresh_id();
         doc.floors.push(Floor::new(floor));
         doc

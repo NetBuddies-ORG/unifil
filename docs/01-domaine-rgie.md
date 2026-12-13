@@ -99,6 +99,8 @@ Le plan indique la position (3.1.2.3 a, p. 65) ✅ : des tableaux de répartitio
 
 Le tracé des canalisations n'est pas dans cette liste ✅.
 
+Unifil permet d'ajouter au plan des images (photo d'un détail, croquis) et des zones de couleur à demi transparentes (par exemple les volumes d'une salle de bain), imprimées sous les symboles (format 20, 13 décembre 2026, `docs/adr/0031-images-et-zones-du-plan.md`). Le RGIE ne les demande pas ; elles ne remplacent aucune mention exigée et ne comptent dans aucune règle.
+
 ## 5. Repérage
 
 Texte de 3.1.2.1 a, p. 61 ✅ :

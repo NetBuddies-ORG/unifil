@@ -23,6 +23,7 @@ pub mod symbols;
 pub mod templates;
 pub mod thumbnail;
 pub mod trikker;
+pub mod trikker_read;
 
 pub use command::{Command, CoreError};
 pub use engine::{Engine, Reply, Request, Screen, View};

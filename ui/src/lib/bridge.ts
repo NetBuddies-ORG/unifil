@@ -97,6 +97,10 @@ export interface CoreBridge {
   newProject(date: string, stem: string, template?: string | null, personal?: string | null): Promise<Project>;
   /** Ouvre un fichier choisi par l'utilisateur ; `null` s'il annule. */
   open(): Promise<Project | null>;
+  /** Un nouveau projet à partir d'un fichier Trikker choisi par l'utilisateur (docs/adr/0030-import-trikker.md) ;
+   * `null` s'il annule. Desktop : dans un nouveau fichier, nommé comme le fichier Trikker ; le projet en cours est déjà
+   * enregistré. Web : remplace celui du navigateur. Ce qui a été approché est dans `reply.report`. */
+  openTrikker(date: string): Promise<Project | null>;
   /** Web : ouvre un fichier glissé sur la page. */
   openFile?(file: File): Promise<Project>;
   /** Desktop : écrit le projet dans son fichier (appelé peu après chaque changement). Web : rien à faire. */
@@ -163,7 +167,8 @@ const pictures = <T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => I
 const readDocument = () => store<unknown>(DOCUMENT_STORE, 'readonly', (s) => s.get(DOCUMENT_KEY)).then((v) => (typeof v === 'string' ? v : null));
 const writeDocument = (text: string) => store(DOCUMENT_STORE, 'readwrite', (s) => s.put(text, DOCUMENT_KEY));
 /** Les clés des images que montrent les niveaux du document. */
-const shownPictures = (doc: Document) => doc.floors.flatMap((f) => (f.background ? [f.background.picture] : []));
+// Le fond de chaque niveau et les images posées sur son plan (format 20).
+const shownPictures = (doc: Document) => doc.floors.flatMap((f) => [...(f.background ? [f.background.picture] : []), ...(f.images ?? []).map((i) => i.picture)]);
 
 export async function createBridge(): Promise<CoreBridge> {
   if ('__TAURI_INTERNALS__' in window) return desktop();
@@ -218,6 +223,10 @@ async function desktop(): Promise<CoreBridge> {
       const o = await call<Opened | null>('open_project');
       return o && project(o);
     },
+    openTrikker: async (date) => {
+      const o = await call<Opened | null>('open_trikker', { date });
+      return o && project(o);
+    },
     save: async () => project(await call<Opened>('save_project')),
     saveAs: async (stem) => {
       const o = await call<Opened | null>('save_project_as', { stem });
@@ -241,7 +250,7 @@ async function web(): Promise<CoreBridge> {
   // Sur le web, le travail est gardé dans le navigateur ; le fichier `.unifil` se télécharge et s'ouvre à la demande.
   // On ne réécrit le stockage qu'après une requête qui change le document : une lecture, les traductions ou le PDF
   // ne doivent jamais écraser le projet gardé (ils arrivent parfois avant sa reprise).
-  const CHANGES: Request['op'][] = ['apply', 'undo', 'redo', 'new', 'import', 'background'];
+  const CHANGES: Request['op'][] = ['apply', 'undo', 'redo', 'new', 'import', 'open_trikker', 'background', 'image'];
 
   // Le navigateur garde-t-il le projet ? Faux quand IndexedDB et `localStorage` ont tous deux refusé : l'interface
   // le dit tant que dure le problème (rien ne se perd en silence).
@@ -291,7 +300,7 @@ async function web(): Promise<CoreBridge> {
   };
   const send = async (request: Request) => {
     const reply = call(request);
-    if (reply.ok && (request.op === 'new' || request.op === 'import')) {
+    if (reply.ok && (request.op === 'new' || request.op === 'import' || request.op === 'open_trikker')) {
       // Une image restée là n'est qu'une copie de trop : on ne bloque pas le projet pour elle.
       await forgetPictures(reply.view.document).catch(() => undefined);
     }
@@ -425,6 +434,12 @@ async function web(): Promise<CoreBridge> {
       return file ? importFile(file) : null;
     },
     openFile: importFile,
+    openTrikker: async (date) => {
+      const file = await pickFile('.trik');
+      if (!file) return null;
+      if (file.size > MAX_FILE_BYTES) throw new FileError('file_too_large');
+      return { reply: await send({ op: 'open_trikker', file: await file.text(), date }), name: null };
+    },
     save: async () => ({ reply: call({ op: 'get' }), name: null }),
     saveAs: async (stem) => {
       const text = call({ op: 'save' }).file;
@@ -498,11 +513,11 @@ async function storeDocument(text: string): Promise<boolean> {
   }
 }
 
-function pickFile(): Promise<File | null> {
+function pickFile(accept = '.unifil'): Promise<File | null> {
   return new Promise((resolve) => {
     const input = document.createElement('input');
     input.type = 'file';
-    input.accept = '.unifil';
+    input.accept = accept;
     input.onchange = () => resolve(input.files?.[0] ?? null);
     input.oncancel = () => resolve(null);
     input.click();

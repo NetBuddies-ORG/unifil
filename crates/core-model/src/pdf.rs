@@ -14,6 +14,7 @@ use std::fmt::Write as _;
 use crate::dossier::{self, Item, Sheet, Texts, INK};
 use crate::layout::Scene;
 use crate::metrics;
+use crate::picture::Pictures;
 use crate::symbols;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -527,7 +528,55 @@ fn scene(c: &mut Canvas, scene: &Scene, texts: &Texts) {
     c.restore();
 }
 
-fn sheet(c: &mut Canvas, sheet: &Sheet, scenes: &[Scene], texts: &Texts) {
+/// The JPEG pictures of the plans, each written once into the file as an image (`/Im1`…), as they are: the PDF
+/// reads JPEG itself (DCTDecode), in hexadecimal so that the file stays ASCII (`crates/AGENTS.md`).
+struct Images<'a> {
+    pictures: &'a Pictures,
+    used: Vec<String>,
+}
+
+impl Images<'_> {
+    /// The name of a picture in the page resources, once it is known to be a JPEG the PDF can carry.
+    fn name(&mut self, key: &str) -> Option<String> {
+        let p = self.pictures.get(key)?;
+        let bytes = crate::picture::decode(&p.data)?;
+        if p.mime != "image/jpeg" || !matches!(crate::picture::jpeg_frame(&bytes), Some((_, _, 1 | 3 | 4))) {
+            return None;
+        }
+        let i = match self.used.iter().position(|k| k == key) {
+            Some(i) => i,
+            None => {
+                self.used.push(key.to_string());
+                self.used.len() - 1
+            }
+        };
+        Some(format!("Im{}", i + 1))
+    }
+}
+
+/// An image object for a JPEG: its size and colours from its frame header, its bytes in hexadecimal.
+fn image_object(data: &str) -> String {
+    let bytes = crate::picture::decode(data).unwrap_or_default();
+    let (w, h, n) = crate::picture::jpeg_frame(&bytes).unwrap_or((1, 1, 3));
+    let space = match n {
+        1 => "/DeviceGray",
+        4 => "/DeviceCMYK",
+        _ => "/DeviceRGB",
+    };
+    let mut hex = String::with_capacity(bytes.len() * 2 + bytes.len() / 64 + 2);
+    for (i, b) in bytes.iter().enumerate() {
+        if i > 0 && i % 64 == 0 {
+            hex.push('\n');
+        }
+        let _ = write!(hex, "{b:02x}");
+    }
+    hex.push('>');
+    // An Adobe CMYK JPEG stores its inks inverted.
+    let decode = if n == 4 { " /Decode [1 0 1 0 1 0 1 0]" } else { "" };
+    format!("<< /Type /XObject /Subtype /Image /Width {w} /Height {h} /ColorSpace {space} /BitsPerComponent 8{decode} /Filter [/ASCIIHexDecode /DCTDecode] /Length {} >>\nstream\n{hex}\nendstream", hex.len())
+}
+
+fn sheet(c: &mut Canvas, sheet: &Sheet, scenes: &[Scene], texts: &Texts, images: &mut Images) {
     if let Some(p) = sheet.diagram {
         if let Some(s) = scenes.get(p.page) {
             c.save();
@@ -584,6 +633,36 @@ fn sheet(c: &mut Canvas, sheet: &Sheet, scenes: &[Scene], texts: &Texts) {
                 c.fragment(&symbols::for_legend(key));
                 c.restore();
             }
+            Item::Zone { points, fill } => {
+                c.save();
+                c.op("/GZ gs");
+                c.fill_color(fill);
+                let mut corners = points.iter();
+                if let Some(first) = corners.next() {
+                    c.move_to(first[0], first[1]);
+                    corners.for_each(|p| c.line_to(p[0], p[1]));
+                    c.close();
+                }
+                c.op("f");
+                c.restore();
+            }
+            Item::Image { x, y, w, h, rotate, mirror, picture } => {
+                // Only a picture written into the file (a JPEG, `Images`) is drawn; another one is left out.
+                if let Some(name) = images.name(picture) {
+                    c.save();
+                    c.translate(*x, *y);
+                    if *rotate != 0.0 {
+                        c.rotate(*rotate);
+                    }
+                    if *mirror {
+                        c.scale(-1.0, 1.0);
+                    }
+                    // The unit square of the picture, its first row at the top: y runs downwards here.
+                    c.cm([*w, 0.0, 0.0, -*h, -*w / 2.0, *h / 2.0]);
+                    c.op(&format!("/{name} Do"));
+                    c.restore();
+                }
+            }
             Item::Strokes { lines, color, width } => {
                 c.save();
                 c.stroke_color(color);
@@ -604,7 +683,7 @@ fn sheet(c: &mut Canvas, sheet: &Sheet, scenes: &[Scene], texts: &Texts) {
 }
 
 /// The whole dossier as a PDF file: one page per sheet, A4 or A3 landscape.
-pub fn document(sheets: &[Sheet], scenes: &[Scene], texts: &Texts, a3: bool, title: &str) -> String {
+pub fn document(sheets: &[Sheet], scenes: &[Scene], texts: &Texts, a3: bool, title: &str, pictures: &Pictures) -> String {
     // A4 is 297 x 210 mm, A3 420 x 297 mm, in points (1/72 inch).
     let (pw, ph) = if a3 { (1190.55, 841.89) } else { (841.89, 595.28) };
     let k = pw / dossier::W;
@@ -618,17 +697,42 @@ pub fn document(sheets: &[Sheet], scenes: &[Scene], texts: &Texts, a3: bool, tit
         "<< /Type /Font /Subtype /Type1 /BaseFont /Symbol >>".into(),
         format!("<< /Title {} /Producer (Unifil) >>", literal(&title.chars().map(|ch| metrics::winansi(ch).unwrap_or(b'?')).collect::<Vec<u8>>())),
     ];
-    let resources = "<< /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R /F4 6 0 R >> >>";
-    let mut kids = Vec::new();
+    // Pages first; the images and the transparency they use are written after them, and the pages name them by
+    // the numbers they will have.
+    let mut images = Images { pictures, used: Vec::new() };
+    let mut contents = Vec::new();
     for s in sheets {
         let mut c = Canvas::default();
         // Drawing units to points, y downwards like the preview.
         c.cm([k, 0.0, 0.0, -k, 0.0, ph]);
-        sheet(&mut c, s, scenes, texts);
+        sheet(&mut c, s, scenes, texts, &mut images);
+        contents.push(c.out);
+    }
+    let zones = sheets.iter().any(|s| s.items.iter().any(|i| matches!(i, Item::Zone { .. })));
+    let after_pages = objects.len() + 2 * sheets.len() + 1;
+    let mut resources = String::from("<< /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R /F4 6 0 R >>");
+    if zones {
+        let _ = write!(resources, " /ExtGState << /GZ {after_pages} 0 R >>");
+    }
+    if !images.used.is_empty() {
+        let first = after_pages + usize::from(zones);
+        let names: Vec<String> = (0..images.used.len()).map(|i| format!("/Im{} {} 0 R", i + 1, first + i)).collect();
+        let _ = write!(resources, " /XObject << {} >>", names.join(" "));
+    }
+    resources.push_str(" >>");
+    let mut kids = Vec::new();
+    for out in contents {
         let page_id = objects.len() + 1;
         objects.push(format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {} {}] /Resources {resources} /Contents {} 0 R >>", num(pw), num(ph), page_id + 1));
-        objects.push(format!("<< /Length {} >>\nstream\n{}\nendstream", c.out.len(), c.out));
+        objects.push(format!("<< /Length {} >>\nstream\n{}\nendstream", out.len(), out));
         kids.push(format!("{page_id} 0 R"));
+    }
+    // Zones are half-transparent (format 20).
+    if zones {
+        objects.push(String::from("<< /Type /ExtGState /ca 0.5 >>"));
+    }
+    for key in &images.used {
+        objects.push(image_object(&pictures[key].data));
     }
     objects[0] = String::from("<< /Type /Catalog /Pages 2 0 R >>");
     objects[1] = format!("<< /Type /Pages /Kids [{}] /Count {} >>", kids.join(" "), kids.len());
@@ -714,7 +818,7 @@ mod tests {
         let rows = crate::listing::rows(&doc, &labels);
         let texts = Texts::new();
         let sheets = dossier::sheets(&doc, &scenes, &rows, &texts);
-        let pdf = document(&sheets, &scenes, &texts, false, &doc.meta.address_line());
+        let pdf = document(&sheets, &scenes, &texts, false, &doc.meta.address_line(), &Pictures::new());
         assert!(pdf.is_ascii());
         assert!(pdf.starts_with("%PDF-1.4\n") && pdf.ends_with("%%EOF\n"));
         assert_eq!(pdf.matches("/Type /Page ").count(), sheets.len());

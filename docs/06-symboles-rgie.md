@@ -253,3 +253,9 @@ Ces deux schémas sont les gabarits que l'assistant doit proposer selon la rési
 4. **Plan.** Numérotation des pièces avec légende, à proposer par défaut.
 5. **Cartouche.** Les six champs de la figure 3.1 sont le minimum ; les libellés officiels (« Le responsable de l'exécution du travail », « Le délégué de l'organisme agréé ») sont à reprendre tels quels.
 6. **Bibliothèque V1.** Environ 80 symboles marqués V1 ci-dessus, plus les symboles hors tableau à créer avec légende (batterie, parafoudre, contacteur, pompe à chaleur, hotte, prise TV, détecteur de fumée).
+7. **Ajouts du 13 décembre 2026 (format 20, relus avec l'agent `expert-rgie`).** Hors tableau 2.23, donc expliqués en légende (3.1.2.1 a) :
+   - luminaire étanche : le symbole G du luminaire, avec un « h » à côté (comme une prise étanche) ;
+   - variateur bipolaire : le triangle du variateur (E10) avec les deux traits obliques de l'interrupteur bipolaire (E4) ;
+   - lampe de balisage : la croix G1 avec la mention « balise » (NL « baken ») ; elle compte comme un point d'éclairage ;
+   - tube rigide : « RIG » devant le câble. Le tube ICTA s'écrit « ICTA » devant le câble, sans légende.
+   Le nom libre d'un différentiel (« Étage ») est écrit à côté de lui ; il n'est jamais une majuscule seule, qui se confondrait avec la lettre d'un circuit.

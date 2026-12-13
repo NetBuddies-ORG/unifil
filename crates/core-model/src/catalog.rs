@@ -54,6 +54,9 @@ pub const KINDS: &[Kind] = &[
     Kind { light: true, ..k("emergency_block", "lighting", Some("G10")) },
     // A spot is a light point (G1) with the word "spot" written by it (`mention`), not a projector (G5 to G7).
     Kind { light: true, ..k("spot", "lighting", Some("G1")) },
+    // A beacon lighting a path (format 20): a light point (G1) with the word "balise" written by it (`mention`).
+    // It is lighting for the rules (5.3.5.2 b, 4.2.4.3 b; advice of the RGIE expert, 13 December 2026).
+    Kind { light: true, ..k("beacon", "lighting", Some("G1")) },
     Kind { dedicated: true, water: true, ..k("washing_machine", "kitchen", Some("G29")) },
     Kind { dedicated: true, water: true, ..k("dryer", "kitchen", Some("G30")) },
     Kind { dedicated: true, water: true, ..k("dishwasher", "kitchen", Some("G31")) },
@@ -113,6 +116,8 @@ pub const KINDS: &[Kind] = &[
     Kind { switch: true, ..k("control_double", "switches", Some("E6")) },
     Kind { switch: true, ..k("control_two_way", "switches", Some("E7")) },
     Kind { switch: true, ..k("control_dimmer", "switches", Some("E10")) },
+    // Bipolar dimmer: the marks of E4 and E10 on one stroke, not in table 2.23 (legend; format 20).
+    Kind { switch: true, ..k("control_dimmer_bipolar", "switches", None) },
     Kind { switch: true, ..k("control_detector", "switches", Some("E21")) },
 ];
 
@@ -120,6 +125,7 @@ pub const KINDS: &[Kind] = &[
 pub fn mention(kind: &str) -> Option<&'static str> {
     match kind {
         "spot" => Some("mention.spot"),
+        "beacon" => Some("mention.beacon"),
         "whirlpool" => Some("mention.whirlpool"),
         _ => None,
     }
@@ -175,6 +181,25 @@ pub const LAYINGS: &[Laying] = &[
     Laying { key: "buried", official: "C2", below: false, conduit: false },
 ];
 
+/// What a cable's conduit is made of (format 20), written before the cable ("ICTA - XVB 3G2,5 Cca"). The Livre 1
+/// does not note it (3.1.2.2 a asks only the laying, C4 / C8): an extra piece of information, with no rule. `text`
+/// is printed as is in every language; "RIG" is explained in the legend (`legend_key`).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct Conduit {
+    pub key: &'static str,
+    pub text: &'static str,
+    pub legend_key: Option<&'static str>,
+}
+
+pub const CONDUITS: &[Conduit] = &[
+    Conduit { key: "icta", text: "ICTA", legend_key: None },
+    Conduit { key: "rigid", text: "RIG", legend_key: Some("conduit_rigid") },
+];
+
+pub fn conduit(key: &str) -> Option<&'static Conduit> {
+    CONDUITS.iter().find(|c| c.key == key)
+}
+
 pub fn device(key: &str) -> Option<&'static Device> {
     DEVICES.iter().find(|d| d.key == key)
 }
@@ -201,7 +226,7 @@ mod tests {
     #[test]
     fn kinds_without_an_official_symbol_are_the_ones_of_the_legend() {
         let none: Vec<&str> = KINDS.iter().filter(|k| k.official.is_none()).map(|k| k.key).collect();
-        for key in ["led_strip", "battery", "tv_socket", "speaker", "intercom", "smoke_detector", "alarm", "alarm_panel", "pump", "valve", "hood", "heat_pump"] {
+        for key in ["led_strip", "control_dimmer_bipolar", "battery", "tv_socket", "speaker", "intercom", "smoke_detector", "alarm", "alarm_panel", "pump", "valve", "hood", "heat_pump"] {
             assert!(none.contains(&key), "{key}");
         }
         assert!(KINDS.iter().filter(|k| k.category == "signal").all(|k| k.passive), "signalling is never counted");

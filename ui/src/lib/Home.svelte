@@ -7,6 +7,8 @@
     /** Un projet à partir d'un modèle personnel (son identifiant dans l'enveloppe, son nom). */
     createPersonal(id: string, name: string): void;
     open(): void;
+    /** Un nouveau projet à partir d'un fichier Trikker (docs/adr/0030-import-trikker.md). */
+    openTrikker(): void;
     openRecent(path: string): void;
     duplicate(r: Recent, mode: 'version' | 'client'): void;
     pdf(r: Recent): void;
