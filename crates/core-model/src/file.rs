@@ -949,7 +949,7 @@ mod tests {
             ),
             (None, Some("teleswitch"))
         );
-        // Numbers: a switch takes none; only the light that joined a branch further up changes its number.
+        // Numbers: one per branch (`labels::numbers`); a switch takes none.
         let l = crate::labels::compute(&doc);
         let label = |id: Id| l.points[&id].as_str();
         assert_eq!(
@@ -963,11 +963,11 @@ mod tests {
                 label(16),
                 label(17)
             ],
-            ["A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8"]
+            ["A1", "A1", "A2", "A2", "A3", "A4", "A5", "A6"]
         );
         assert_eq!(
             [label(40), label(42), label(44), l.branches[&49].as_str()],
-            ["A1, A2", "A3, A4", "A5", "A8"]
+            ["A1", "A2", "A3", "A6"]
         );
         // The symbols of the switches stand for the new switch elements, at the same places, under the same identifiers.
         let what: Vec<(Id, Placed, i32, u16)> = doc.floors[0]
@@ -1061,7 +1061,7 @@ mod tests {
                 (46, Placed::Point { point: 35 }, 700, 0),
             ]
         );
-        // Numbers do not change; the buttons carry those of what their teleswitch drives.
+        // One number per branch; the buttons carry that of what their teleswitch drives.
         let l = crate::labels::compute(&doc);
         let label = |id: Id| l.points[&id].as_str();
         assert_eq!(
@@ -1073,7 +1073,7 @@ mod tests {
                 label(36),
                 label(38)
             ],
-            ["A1", "A2", "A3", "A4", "A5", "A6"]
+            ["A1", "A1", "A2", "A3", "A4", "A5"]
         );
         assert_eq!(
             [
@@ -1081,7 +1081,7 @@ mod tests {
                 l.branches[&24].as_str(),
                 l.branches[&34].as_str()
             ],
-            ["A1, A2", "A3", "A5"]
+            ["A1", "A2", "A4"]
         );
         assert!(!l.branches.contains_key(&37));
         assert!(
@@ -1149,7 +1149,7 @@ mod tests {
             ]
         );
         assert_eq!(doc.next_id, 60, "no new identifier");
-        // Numbers are those of format 17: the appliance on the socket takes none.
+        // One number per branch; the appliance on the socket takes none of its own.
         let l = crate::labels::compute(&doc);
         assert_eq!(
             [
@@ -1159,7 +1159,7 @@ mod tests {
                 l.points[&27].as_str(),
                 l.points[&28].as_str()
             ],
-            ["A1", "A2", "A3", "A4", "A4"]
+            ["A1", "A1", "A2", "A3", "A3"]
         );
         // Written again it is of the current format, and reads back identical; no empty note, no zero value in the text.
         let text = write(&doc);

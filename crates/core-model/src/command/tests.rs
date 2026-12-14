@@ -1263,7 +1263,7 @@ fn conductors_fire_class_curve_and_length_are_settings_of_the_cable() {
 }
 
 #[test]
-fn one_switch_for_two_lights_is_labelled_with_both_and_placed_once() {
+fn one_switch_for_two_lights_is_one_point_and_placed_once() {
     let mut doc = Document::new();
     let c = circuit(&mut doc, child_of_new(), Some("control_switch"));
     let sw = point_ids(&doc, c)[0];
@@ -1291,23 +1291,23 @@ fn one_switch_for_two_lights_is_labelled_with_both_and_placed_once() {
         panic!()
     };
     let l = labels::compute(&doc);
-    // The switch takes no number; each light has its own; the switch carries both.
+    // One branch, one point: both lights and their switch carry the same label (the circuit's letter alone).
     assert_eq!(
         (
             l.points[&a1].as_str(),
             l.points[&a2].as_str(),
             l.points[&sw].as_str()
         ),
-        ("A1", "A2", "A1, A2")
+        ("A", "A", "A")
     );
-    // One switch symbol to place, written with both numbers, on the plan and under the switch.
+    // One switch symbol to place, written with the branch's label, on the plan and under the switch.
     assert_eq!(crate::plan::wanted(&doc, Placed::Point { point: sw }), 1);
     let plan = crate::plan::scene(&doc, &l, &doc.floors[0], &Default::default());
     assert!(plan
         .to_place
         .iter()
         .any(|t| t.what == Placed::Point { point: sw }
-            && t.label == "A1, A2"
+            && t.label == "A"
             && t.name == "kind.control_switch"));
     assert!(plan
         .to_place
@@ -1316,7 +1316,7 @@ fn one_switch_for_two_lights_is_labelled_with_both_and_placed_once() {
             && t.mention == Some("mention.spot")
             && t.drawing == "spot"));
     let scene = layout::unifilaire(&doc, &l);
-    assert!(scene.texts.iter().any(|t| t.text == "A1, A2"));
+    assert!(scene.texts.iter().any(|t| t.text == "A"));
     assert!(scene.texts.iter().any(|t| t.key == Some("mention.spot")));
     // A control is one symbol, nothing more.
     assert_eq!(
@@ -1375,7 +1375,8 @@ fn a_switch_switches_the_lights_right_after_it_on_its_branch() {
             l.points[&socket].as_str(),
             l.points[&l2].as_str()
         ),
-        ("A1", "A1", "A2", "A3")
+        ("A", "A", "A", "A"),
+        "one branch, one point"
     );
     assert_eq!(
         finding(&doc, "light_without_switch").map(|f| f.value),
@@ -1392,7 +1393,7 @@ fn a_switch_switches_the_lights_right_after_it_on_its_branch() {
     );
     assert_eq!(doc.branch(br).unwrap().groups()[0].out1, vec![l1, l2]);
     assert!(finding(&doc, "light_without_switch").is_none());
-    assert_eq!(labels::compute(&doc).points[&sw], "A1, A2");
+    assert_eq!(labels::compute(&doc).points[&sw], "A");
     // A switch with no light after it switches nothing.
     let d0 = child(&doc);
     let other = circuit(&mut doc, d0, Some("control_dimmer"));
@@ -1667,7 +1668,11 @@ fn a_double_switch_has_two_outputs() {
     );
     let g = &doc.branch(br).unwrap().groups()[0];
     assert_eq!((g.out1.clone(), g.out2.clone()), (vec![a, b], vec![w]));
-    assert_eq!(labels::compute(&doc).points[&e6], "A1, A2, A3");
+    assert_eq!(
+        labels::compute(&doc).points[&e6],
+        "A",
+        "one branch, one point"
+    );
     // The second output is drawn on a line of its own.
     let scene = layout::unifilaire(&doc, &labels::compute(&doc));
     let y = |id: Id| {
@@ -1968,7 +1973,8 @@ fn a_switch_also_switches_the_fixed_appliances_after_it() {
             l.points[&socket].as_str(),
             l.points[&fridge].as_str()
         ),
-        ("A1, A2", "A2", "A3", "A3")
+        ("A", "A", "A", "A"),
+        "one branch, one point"
     );
     // Counted as before: one point each, the switch and the plugged fridge never.
     let mixed = |doc: &Document| finding(doc, "mixed_too_many_points").map(|f| f.value);
@@ -2270,9 +2276,9 @@ fn a_teleswitch_has_its_push_buttons_drawn_in_parallel_and_placed_one_by_one() {
     assert_eq!(doc.branch(br).unwrap().buttons, 2, "two by default");
     let button = Placed::Button { branch: br };
     assert_eq!(crate::plan::wanted(&doc, button), 2);
-    // It drives what a switch could: both, written on its buttons.
+    // It drives what a switch could, written on its buttons: the branch's label, once.
     let l = labels::compute(&doc);
-    assert_eq!(l.branches[&br], "A1, A2");
+    assert_eq!(l.branches[&br], "A");
     let plan = crate::plan::scene(&doc, &l, &doc.floors[0], &Default::default());
     let t = plan.to_place.iter().find(|t| t.what == button).unwrap();
     assert_eq!(
@@ -2283,7 +2289,7 @@ fn a_teleswitch_has_its_push_buttons_drawn_in_parallel_and_placed_one_by_one() {
             t.mount.map(|m| m.offset_cm)
         ),
         (
-            "A1, A2",
+            "A",
             "control_pushbutton",
             "kind.control_pushbutton",
             Some(31)
@@ -2524,7 +2530,7 @@ fn a_transformer_counts_for_one_point_and_what_stands_behind_it_for_none() {
             l.points[&bell].as_str(),
             l.points[&tv].as_str()
         ],
-        ["A1", "A2", "A3", "A4"]
+        ["A", "A", "A", "A"]
     );
     assert_eq!(doc.circuit(c).unwrap().loads().count(), 4);
     assert_eq!(
@@ -2617,8 +2623,8 @@ fn behind_a_transformer_a_socket_stays_a_socket_and_nothing_is_plugged_into_it()
     let l = labels::compute(&doc);
     assert_eq!(
         (l.points[&socket].as_str(), l.points[&oven].as_str()),
-        ("A2", "A3"),
-        "both numbered, each its own"
+        ("A", "A"),
+        "both numbered, with the label of their branch"
     );
     // The same socket and oven before any transformer: the oven is plugged in, as before.
     let mut plain = Document::new();

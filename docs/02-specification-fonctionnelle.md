@@ -32,7 +32,7 @@ L'assistant propose ensuite une répartition en circuits, avec protections et se
 | Arborescence : arrivée → compteur → différentiel général → différentiels → disjoncteurs → circuits → points | V1 |
 | Plusieurs tableaux, tableaux secondaires | V1 |
 | Propriétés par élément : calibre, courbe, pôles, sensibilité et type de différentiel, type et section de câble | V1 |
-| Repérage automatique conforme à 3.1.2.1 a : lettre majuscule par circuit, numéro d'ordre des points depuis la protection ; un interrupteur porte le numéro de ce qu'il commande. Renumérotation en un clic | V1 |
+| Repérage automatique conforme à 3.1.2.1 a : lettre majuscule par circuit, numéro d'ordre des points depuis la protection, un numéro par dérivation (`docs/adr/0043-un-numero-par-derivation.md`) ; un interrupteur porte le numéro de ce qu'il commande. Renumérotation en un clic | V1 |
 | Mention « partie ancienne » sur les parties antérieures au 1/10/1981 | V1 |
 | Mode de pose de chaque canalisation (exigé par 3.1.2.2 a) | V1 |
 | Boîtes de connexion et de dérivation (exigées sur les deux documents) | V1 |

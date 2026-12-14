@@ -2197,23 +2197,11 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
                     });
                 }
             }
-            // The numbers of its points, left of the circuit's wire, when the circuit has more than one.
-            if numbers.len() > 1 {
-                let own: Vec<String> = br
-                    .loads()
-                    .filter_map(|p| numbers.get(&p.id))
-                    .map(|n| n.to_string())
-                    .collect();
-                if !own.is_empty() {
-                    text(
-                        &mut s,
-                        x - 6.0,
-                        y + 4.0,
-                        own.join(", "),
-                        "end",
-                        false,
-                        false,
-                    );
+            // The number of the branch, left of the circuit's wire, when the circuit has more than one point.
+            if labels::count(c) > 1 {
+                // One number per branch (`labels::numbers`).
+                if let Some(n) = br.loads().find_map(|p| numbers.get(&p.id)) {
+                    text(&mut s, x - 6.0, y + 4.0, n.to_string(), "end", false, false);
                 }
             }
             let end = geo
@@ -2989,13 +2977,14 @@ mod tests {
             (s.y, s.y, s.y, ROW_H),
             "one line per branch"
         );
-        // The numbers of a branch's points, left of the circuit's wire; the switch carries both.
+        // The number of each branch, left of the circuit's wire: one per branch, the switch carries it.
         assert!(scene
             .texts
             .iter()
-            .any(|t| t.text == "1, 2" && t.anchor == "end"));
-        assert!(scene.texts.iter().any(|t| t.text == "3"));
-        assert!(scene.texts.iter().any(|t| t.text == "A1, A2"));
+            .any(|t| t.text == "1" && t.anchor == "end"));
+        assert!(scene.texts.iter().any(|t| t.text == "2"));
+        assert!(!scene.texts.iter().any(|t| t.text.contains(", ")));
+        assert!(scene.texts.iter().any(|t| t.text == "A1"));
         // A "+" at the end of each branch, places between its elements, one per branch on the circuit's wire.
         assert_eq!(
             scene.plus.iter().filter(|p| p.target.t == "branch").count(),

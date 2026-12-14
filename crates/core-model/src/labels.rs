@@ -44,10 +44,35 @@ fn letter(index: usize) -> String {
     }
 }
 
-/// The number of each numbered point of the circuit, from 1, in drawing order; controls and plugged appliances
-/// take none.
+/// The number of each numbered element of the circuit: one per branch, from 1, in drawing order (demande de
+/// l'utilisateur du 14 décembre 2026: a branch is one point, its switch, transformer and lamps included). Controls
+/// and plugged appliances take none.
 pub fn numbers(c: &Circuit) -> BTreeMap<Id, usize> {
-    c.loads().enumerate().map(|(j, p)| (p.id, j + 1)).collect()
+    c.branches
+        .iter()
+        .filter(|b| b.loads().next().is_some())
+        .enumerate()
+        .flat_map(|(j, b)| b.loads().map(move |p| (p.id, j + 1)).collect::<Vec<_>>())
+        .collect()
+}
+
+/// How many points the circuit has: its branches with a numbered element.
+pub fn count(c: &Circuit) -> usize {
+    c.branches
+        .iter()
+        .filter(|b| b.loads().next().is_some())
+        .count()
+}
+
+/// The labels given, each once, in order.
+fn joined<'a>(labels: impl Iterator<Item = &'a String>) -> String {
+    let mut seen: Vec<&str> = Vec::new();
+    for l in labels {
+        if !seen.contains(&l.as_str()) {
+            seen.push(l);
+        }
+    }
+    seen.join(", ")
 }
 
 pub fn compute(doc: &Document) -> Labels {
@@ -55,18 +80,14 @@ pub fn compute(doc: &Document) -> Labels {
     for (i, c) in doc.ordered_circuits().into_iter().enumerate() {
         let l = letter(i);
         let numbers = numbers(c);
-        let alone = numbers.len() == 1;
+        let alone = count(c) == 1;
         for (id, n) in &numbers {
             out.points
                 .insert(*id, if alone { l.clone() } else { format!("{l}{n}") });
         }
         for b in &c.branches {
             for g in b.groups() {
-                let served: Vec<String> = g
-                    .served()
-                    .filter_map(|id| out.points.get(id).cloned())
-                    .collect();
-                let text = served.join(", ");
+                let text = joined(g.served().filter_map(|id| out.points.get(id)));
                 for id in &g.controls {
                     out.points.insert(*id, text.clone());
                 }
@@ -78,12 +99,9 @@ pub fn compute(doc: &Document) -> Labels {
                 }
             }
             if b.has_buttons() {
-                let driven: Vec<String> = b
-                    .driven()
-                    .iter()
-                    .filter_map(|id| out.points.get(id).cloned())
-                    .collect();
-                out.branches.insert(b.id, driven.join(", "));
+                let driven = b.driven();
+                let text = joined(driven.iter().filter_map(|id| out.points.get(id)));
+                out.branches.insert(b.id, text);
             }
         }
         out.circuits.insert(c.id, l);
@@ -125,10 +143,11 @@ mod tests {
         let l = compute(&doc);
         // A switch and its light: one point, the letter alone.
         assert_eq!((l.points[&11].as_str(), l.points[&12].as_str()), ("A", "A"));
-        // The machine on its socket carries the socket's number; a double switch both its lights.
+        // The machine on its socket carries the socket's number; one branch is one point: the double switch, its
+        // lights and the socket after them share one number (demande de l'utilisateur du 14 décembre 2026).
         let got: Vec<&str> = (31..=36).map(|id| l.points[&id].as_str()).collect();
-        assert_eq!(got, ["B1", "B1", "B2, B3", "B2", "B3", "B4"]);
-        assert_eq!(numbers(&doc.circuits[1]).len(), 4);
+        assert_eq!(got, ["B1", "B1", "B2", "B2", "B2", "B2"]);
+        assert_eq!(count(&doc.circuits[1]), 2);
     }
 
     #[test]
@@ -154,7 +173,8 @@ mod tests {
                 l.points[&12].as_str(),
                 l.points[&13].as_str()
             ),
-            ("A1", "A2", "A3")
+            ("A", "A", "A"),
+            "one branch, one point"
         );
     }
 

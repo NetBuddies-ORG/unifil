@@ -3,7 +3,7 @@
   "format": 21,
   "document": {
     "format": 21,
-    "next_id": 558,
+    "next_id": 582,
     "meta": {
       "street": "Rue de la Démo",
       "house": "2",
@@ -283,7 +283,15 @@
                 "waterproof": false,
                 "switched": false,
                 "note": "Salon 2"
-              },
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          },
+          {
+            "id": 558,
+            "items": [
               {
                 "id": 23,
                 "kind": "heater",
@@ -338,7 +346,15 @@
                 "waterproof": false,
                 "switched": false,
                 "note": "Salle à manger 1.2"
-              },
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          },
+          {
+            "id": 559,
+            "items": [
               {
                 "id": 29,
                 "kind": "heater",
@@ -394,7 +410,15 @@
                 "waterproof": false,
                 "switched": false,
                 "note": "Salle à manger 2.2"
-              },
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          },
+          {
+            "id": 560,
+            "items": [
               {
                 "id": 35,
                 "kind": "heater",
@@ -449,7 +473,15 @@
                 "waterproof": false,
                 "switched": false,
                 "note": "Escalier 2"
-              },
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          },
+          {
+            "id": 561,
+            "items": [
               {
                 "id": 41,
                 "kind": "heater",
@@ -504,7 +536,15 @@
                 "waterproof": false,
                 "switched": false,
                 "note": "Chambre 1.2"
-              },
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          },
+          {
+            "id": 562,
+            "items": [
               {
                 "id": 51,
                 "kind": "heater",
@@ -559,7 +599,15 @@
                 "waterproof": false,
                 "switched": false,
                 "note": "Chambre 2.2"
-              },
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          },
+          {
+            "id": 563,
+            "items": [
               {
                 "id": 57,
                 "kind": "heater",
@@ -614,7 +662,15 @@
                 "waterproof": false,
                 "switched": false,
                 "note": "Chambre 3.2"
-              },
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          },
+          {
+            "id": 564,
+            "items": [
               {
                 "id": 63,
                 "kind": "heater",
@@ -669,7 +725,15 @@
                 "waterproof": false,
                 "switched": false,
                 "note": "Dressing 1.2"
-              },
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          },
+          {
+            "id": 565,
+            "items": [
               {
                 "id": 69,
                 "kind": "heater",
@@ -724,7 +788,15 @@
                 "waterproof": false,
                 "switched": false,
                 "note": "Salle de jeux 2"
-              },
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          },
+          {
+            "id": 566,
+            "items": [
               {
                 "id": 75,
                 "kind": "heater",
@@ -1326,7 +1398,15 @@
                 "waterproof": false,
                 "switched": false,
                 "note": "Salle à manger 2 - Prises"
-              },
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          },
+          {
+            "id": 567,
+            "items": [
               {
                 "id": 124,
                 "kind": "socket",
@@ -1418,7 +1498,15 @@
                 "waterproof": false,
                 "switched": false,
                 "note": "Prises cuisine"
-              },
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          },
+          {
+            "id": 568,
+            "items": [
               {
                 "id": 131,
                 "kind": "socket",
@@ -1432,7 +1520,15 @@
                 "waterproof": false,
                 "switched": false,
                 "note": "Prises cuisine"
-              },
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          },
+          {
+            "id": 569,
+            "items": [
               {
                 "id": 132,
                 "kind": "socket",
@@ -1459,7 +1555,15 @@
                 "waterproof": false,
                 "switched": false,
                 "note": "Cuisine - Hotte"
-              },
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          },
+          {
+            "id": 570,
+            "items": [
               {
                 "id": 134,
                 "kind": "socket",
@@ -1542,7 +1646,15 @@
                 "waterproof": false,
                 "switched": false,
                 "note": "Frigo"
-              },
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          },
+          {
+            "id": 571,
+            "items": [
               {
                 "id": 140,
                 "kind": "socket",
@@ -1634,7 +1746,15 @@
                 "waterproof": false,
                 "switched": false,
                 "note": "Couloir - prises 1"
-              },
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          },
+          {
+            "id": 572,
+            "items": [
               {
                 "id": 148,
                 "kind": "socket",
@@ -1691,7 +1811,15 @@
                 "waterproof": false,
                 "switched": false,
                 "note": "Chambre 1 - prises"
-              },
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          },
+          {
+            "id": 573,
+            "items": [
               {
                 "id": 152,
                 "kind": "socket",
@@ -1874,7 +2002,15 @@
                 "waterproof": false,
                 "switched": false,
                 "note": "Chambre 2 - prises"
-              },
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          },
+          {
+            "id": 574,
+            "items": [
               {
                 "id": 167,
                 "kind": "socket",
@@ -2148,7 +2284,15 @@
                 "child_safe": true,
                 "waterproof": false,
                 "switched": false
-              },
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          },
+          {
+            "id": 575,
+            "items": [
               {
                 "id": 190,
                 "kind": "socket",
@@ -2204,7 +2348,15 @@
                 "waterproof": false,
                 "switched": false,
                 "note": "Dressing - prises"
-              },
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          },
+          {
+            "id": 576,
+            "items": [
               {
                 "id": 194,
                 "kind": "socket",
@@ -2415,7 +2567,15 @@
                 "waterproof": false,
                 "switched": false,
                 "note": "SDJ - prises"
-              },
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          },
+          {
+            "id": 577,
+            "items": [
               {
                 "id": 211,
                 "kind": "socket",
@@ -2429,7 +2589,15 @@
                 "waterproof": false,
                 "switched": false,
                 "note": "SDJ - prises"
-              },
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          },
+          {
+            "id": 578,
+            "items": [
               {
                 "id": 212,
                 "kind": "socket",
@@ -2443,7 +2611,15 @@
                 "waterproof": false,
                 "switched": false,
                 "note": "SDJ - prises"
-              },
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          },
+          {
+            "id": 579,
+            "items": [
               {
                 "id": 213,
                 "kind": "socket",
@@ -2637,7 +2813,15 @@
                 "waterproof": true,
                 "switched": false,
                 "note": "SDB - prises"
-              },
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          },
+          {
+            "id": 580,
+            "items": [
               {
                 "id": 229,
                 "kind": "socket",
@@ -2813,7 +2997,15 @@
                 "waterproof": false,
                 "switched": false,
                 "note": "Garage"
-              },
+              }
+            ],
+            "segment": null,
+            "device": null,
+            "buttons": 0
+          },
+          {
+            "id": 581,
+            "items": [
               {
                 "id": 241,
                 "kind": "socket",

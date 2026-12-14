@@ -14,6 +14,9 @@ use crate::plan;
 const OX: i32 = 4_500;
 const OY: i32 = 4_500;
 
+/// Socket of a plugged appliance, below it on the plan.
+const BELOW: (i32, i32) = (0, 50);
+
 /// Builds the example position plan of the built-in template `key` (already normalised: `example` -> `house`).
 pub fn build(doc: &mut Document, key: &str, texts: &Texts) -> Result<(), CoreError> {
     let mut b = Builder { doc, texts };
@@ -309,6 +312,30 @@ impl Builder<'_> {
         })
     }
 
+    /// Places an appliance plugged into its socket (`templates::PLUGGED`): the appliance at (`x`, `y`), its single
+    /// socket `socket_at` from it, clear of the other symbols.
+    fn place_plugged(
+        &mut self,
+        floor: Id,
+        circuit_idx: usize,
+        branch_idx: usize,
+        x: i32,
+        y: i32,
+        socket_at: (i32, i32),
+    ) -> Result<(), CoreError> {
+        let appliance = self.point(circuit_idx, branch_idx)?;
+        let socket = self
+            .doc
+            .circuits
+            .get(circuit_idx)
+            .and_then(|c| c.branches.get(branch_idx))
+            .and_then(|b| b.items.first().filter(|p| p.kind == "socket"))
+            .map(|p| Placed::Point { point: p.id })
+            .ok_or(CoreError::UnknownPoint)?;
+        self.place(floor, appliance, x, y, 0)?;
+        self.place(floor, socket, x + socket_at.0, y + socket_at.1, 0)
+    }
+
     /// Places a wall-mounted symbol flush against `wall`, `along` cm from its start, on side `side`
     /// (`+1`: right of the wall's drawing direction, `-1`: left), using the same `plan::mount` rule as the UI.
     fn place_on_wall(
@@ -399,16 +426,12 @@ fn house(b: &mut Builder<'_>) -> Result<(), CoreError> {
 
     // Dedicated kitchen & utility appliances (circuits 0, 1, 2, 7, 8, 9).
     let cooker = b.point(0, 0)?;
-    let oven = b.point(1, 0)?;
     let heat_pump = b.point(2, 0)?;
-    let dishwasher = b.point(7, 0)?;
-    let washing_machine = b.point(8, 0)?;
-    let dryer = b.point(9, 0)?;
     b.place(ground, cooker, 505, 165, 0)?;
-    b.place(ground, oven, 505, 245, 0)?;
-    b.place(ground, dishwasher, 630, 120, 0)?;
-    b.place(ground, washing_machine, 870, 75, 0)?;
-    b.place(ground, dryer, 950, 75, 0)?;
+    b.place_plugged(ground, 1, 0, 505, 245, (-40, -50))?;
+    b.place_plugged(ground, 7, 0, 630, 120, BELOW)?;
+    b.place_plugged(ground, 8, 0, 870, 75, BELOW)?;
+    b.place_plugged(ground, 9, 0, 950, 75, BELOW)?;
     b.place(ground, heat_pump, 1_030, 75, 0)?;
 
     // Ground floor lighting (circuit 3): hall, living (x2), kitchen, utility+garage (x2), front wall light.
@@ -467,12 +490,9 @@ fn house(b: &mut Builder<'_>) -> Result<(), CoreError> {
         let p = b.point(6, idx)?;
         b.place_on_wall(ground, wall, along, side, p)?;
     }
-    let hood = b.point(6, 5)?;
-    let fridge = b.point(6, 6)?;
-    let microwave = b.point(6, 7)?;
-    b.place(ground, hood, 570, 175, 0)?;
-    b.place(ground, fridge, 715, 340, 0)?;
-    b.place(ground, microwave, 505, 325, 0)?;
+    b.place_plugged(ground, 6, 5, 570, 175, BELOW)?;
+    b.place_plugged(ground, 6, 6, 715, 340, BELOW)?;
+    b.place_plugged(ground, 6, 7, 505, 325, BELOW)?;
 
     // Utility & garage sockets (circuit 12, 5 points: 2 utility, 3 garage).
     for (idx, (wall, along, side)) in [
@@ -639,15 +659,12 @@ fn apartment(b: &mut Builder<'_>) -> Result<(), CoreError> {
 
     // Dedicated appliances (circuits 0 hob, 1 oven, 2 boiler, 7 washing_machine, 8 dishwasher).
     let hob = b.point(0, 0)?;
-    let oven = b.point(1, 0)?;
     let boiler = b.point(2, 0)?;
-    let washing_machine = b.point(7, 0)?;
-    let dishwasher = b.point(8, 0)?;
     b.place(floor, hob, 500, 120, 0)?;
-    b.place(floor, oven, 500, 195, 0)?;
-    b.place(floor, dishwasher, 615, 115, 0)?;
+    b.place_plugged(floor, 1, 0, 500, 195, (-50, 0))?;
+    b.place_plugged(floor, 8, 0, 615, 115, (50, 0))?;
     b.place(floor, boiler, 845, 75, 0)?;
-    b.place(floor, washing_machine, 925, 75, 0)?;
+    b.place_plugged(floor, 7, 0, 925, 75, BELOW)?;
 
     // Lighting living & kitchen (circuit 3): hall, living (x2), kitchen.
     let sw_hall = b.switch(3, 0)?;
@@ -714,12 +731,9 @@ fn apartment(b: &mut Builder<'_>) -> Result<(), CoreError> {
         let p = b.point(6, idx)?;
         b.place_on_wall(floor, wall, along, side, p)?;
     }
-    let hood = b.point(6, 5)?;
-    let fridge = b.point(6, 6)?;
-    let microwave = b.point(6, 7)?;
-    b.place(floor, hood, 560, 145, 0)?;
-    b.place(floor, fridge, 710, 250, 0)?;
-    b.place(floor, microwave, 710, 165, 0)?;
+    b.place_plugged(floor, 6, 5, 560, 145, BELOW)?;
+    b.place_plugged(floor, 6, 6, 710, 250, BELOW)?;
+    b.place_plugged(floor, 6, 7, 710, 165, (-50, 0))?;
 
     Ok(())
 }
@@ -785,14 +799,10 @@ fn renovation(b: &mut Builder<'_>) -> Result<(), CoreError> {
         let p = b.point(2, idx)?;
         b.place_on_wall(floor, wall, along, side, p)?;
     }
-    let hood = b.point(2, 5)?;
-    let fridge = b.point(2, 6)?;
-    let microwave = b.point(2, 7)?;
-    let dishwasher = b.point(3, 0)?;
-    b.place(floor, hood, 755, 180, 0)?;
-    b.place(floor, fridge, 560, 455, 0)?;
-    b.place(floor, microwave, 785, 455, 0)?;
-    b.place(floor, dishwasher, 615, 115, 0)?;
+    b.place_plugged(floor, 2, 5, 755, 180, BELOW)?;
+    b.place_plugged(floor, 2, 6, 560, 455, BELOW)?;
+    b.place_plugged(floor, 2, 7, 785, 455, BELOW)?;
+    b.place_plugged(floor, 3, 0, 615, 115, BELOW)?;
 
     Ok(())
 }

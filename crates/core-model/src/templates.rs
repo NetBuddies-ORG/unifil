@@ -322,6 +322,18 @@ pub const TEMPLATES: &[Template] = &[
     },
 ];
 
+/// Appliances that a template plugs into a single socket of their own, on their branch: one point, the socket and
+/// the appliance behind it (demande de l'utilisateur du 14 décembre 2026, like the demonstration project).
+pub const PLUGGED: &[&str] = &[
+    "oven",
+    "dishwasher",
+    "washing_machine",
+    "dryer",
+    "hood",
+    "fridge",
+    "microwave",
+];
+
 /// The example project of the first launch: a house, with its title block filled in.
 pub const EXAMPLE: &str = "example";
 
@@ -437,7 +449,7 @@ pub fn build(doc: &mut Document, key: &str, texts: &Texts) -> Result<(), CoreErr
         }
         for (kind, n, quantity) in circuit.points {
             for _ in 0..*n {
-                // Each point on a branch of its own; a light with its switch before it.
+                // Each point on a branch of its own; a light with its switch before it, a plugged appliance with its socket.
                 run(
                     doc,
                     Command::AddBranch {
@@ -456,6 +468,16 @@ pub fn build(doc: &mut Document, key: &str, texts: &Texts) -> Result<(), CoreErr
                     .and_then(|b| b.items.last())
                     .map(|p| p.id)
                     .ok_or(CoreError::UnknownPoint)?;
+                if PLUGGED.contains(kind) {
+                    run(
+                        doc,
+                        Command::InsertItem {
+                            branch,
+                            kind: "socket".into(),
+                            at: 0,
+                        },
+                    )?;
+                }
                 if catalog::kind(kind).is_some_and(|k| k.light) {
                     run(
                         doc,
@@ -565,7 +587,65 @@ pub fn infos(personal: &[Stored]) -> Vec<Info> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::Role;
     use crate::rules::check;
+
+    /// One point per branch where nothing switches them (demande de l'utilisateur du 14 décembre 2026): a box of
+    /// sockets, a socket with the appliance plugged into it, a heater (behind its junction box), never several in a
+    /// row. A control may still switch several lights on its branch.
+    #[test]
+    fn templates_and_the_demonstration_chain_no_points_on_a_branch() {
+        let texts = Texts::new();
+        let mut docs: Vec<(String, Document)> = TEMPLATES
+            .iter()
+            .map(|t| {
+                let mut doc = Document::new();
+                build(&mut doc, t.key, &texts).unwrap();
+                (t.key.to_string(), doc)
+            })
+            .collect();
+        docs.push((
+            "demo".into(),
+            crate::file::read(include_str!("../../../ui/src/lib/demo/demo.unifil")).unwrap(),
+        ));
+        for (key, doc) in &docs {
+            for c in &doc.circuits {
+                for b in &c.branches {
+                    let roles = b.roles();
+                    if roles.contains(&Role::Control) {
+                        continue;
+                    }
+                    let loads = b
+                        .items
+                        .iter()
+                        .zip(&roles)
+                        .filter(|(p, r)| {
+                            **r == Role::Load
+                                && !crate::catalog::kind(&p.kind).is_some_and(|k| k.passive)
+                        })
+                        .count();
+                    assert!(
+                        loads <= 1,
+                        "{key}: {} has {loads} points on one branch",
+                        c.name
+                    );
+                }
+            }
+            for c in &doc.circuits {
+                for b in &c.branches {
+                    for (i, p) in b.items.iter().enumerate() {
+                        if key != "demo" && PLUGGED.contains(&p.kind.as_str()) {
+                            assert!(
+                                matches!(b.roles()[i], Role::Plugged { .. }),
+                                "{key}: {} not plugged",
+                                p.kind
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn every_template_builds_and_breaks_no_rule() {
