@@ -955,8 +955,7 @@ mod tests {
         let mut d = Document::new();
         let head = d.differentials[0].id;
         let mut c = Circuit::new(10, head);
-        let mut id = 11;
-        for (kind, quantity) in branch {
+        for (id, (kind, quantity)) in (11..).zip(branch) {
             let mut p = Point::new(id, kind);
             p.quantity = *quantity;
             if c.branches.is_empty() {
@@ -964,7 +963,6 @@ mod tests {
             } else {
                 c.branches[0].items.push(p);
             }
-            id += 1;
         }
         d.circuits.push(c);
         d
