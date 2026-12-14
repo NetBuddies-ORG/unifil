@@ -2348,9 +2348,10 @@
               <!-- Le halo est aussi la zone où cliquer : jamais plus petite que 28 px à l'écran, même de loin. -->
               <rect class="halo" x={m.sx - hs / 2 - px(3)} y={m.sy - hs / 2 - px(3)} width={hs + px(6)} height={hs + px(6)} rx={px(4)} />
               <g class="sy" transform="translate({m.sx - size / 2} {m.sy - size / 2}) scale({size / 40}) rotate({p.angle} 20 20)" style="stroke-width: {Math.max(1.6, (1.4 * 40) / (size * cam.k))}">{@html draw(item.drawing)}</g>
-              <!-- Le repère se glisse à la main (`move_label`) ; sa place, sa note et la mention viennent du cœur. -->
-              {#if item.label}<text class="label" class:moved={item.label_moved} x={m.lx} y={m.ly} font-size={fs.label} text-anchor={m.anchor}
-                onpointerdown={(e) => pickLabel(e, item)}><title>{t('plan.label.drag')}</title>{item.label}</text>{/if}
+              <!-- Le repère se glisse à la main (`move_label`) ; sa place vient du cœur, qui le range (ADR 0042). Sans place
+                   libre (`label_crowded`), il est marqué ici seulement, jamais sur la feuille. -->
+              {#if item.label}<text class="label" class:moved={item.label_moved} class:crowded={item.label_crowded} x={m.lx} y={m.ly} font-size={fs.label} text-anchor={m.anchor}
+                onpointerdown={(e) => pickLabel(e, item)}><title>{t(item.label_crowded ? 'plan.label.crowded' : 'plan.label.drag')}</title>{item.label}</text>{/if}
               <!-- Rien d'autre que le symbole et son repère : la note et la mention (« spot ») restent sur le schéma (ADR 0040). -->
             </g>
           {/each}
@@ -3238,6 +3239,7 @@
   .selbar .qswatch.on { box-shadow: inset 0 0 0 1.5px var(--accent); }
   @keyframes selbar-in { from { opacity: 0; transform: translateY(3px); } }
 
+  .label.crowded { fill: var(--warn); paint-order: stroke; stroke: #fff8e6; stroke-width: 4px; vector-effect: non-scaling-stroke; }
   /* Écran vide. */
   .empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 24px; text-align: center; pointer-events: none; }
   .empty b { font-size: 16px; font-weight: 650; }

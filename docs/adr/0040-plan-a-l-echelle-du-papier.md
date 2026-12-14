@@ -30,7 +30,7 @@ Le 14 décembre 2026, l'utilisateur demande que l'ancien « Petits » (5 mm) dev
 - Symboles à leur taille en cm, sans lien avec la feuille : de loin, ils deviennent minuscules, et l'écran diffère toujours du dossier.
 - Changer les valeurs de `SymbolSize::cm` pour qu'elles valent 7 mm à l'échelle courante : il aurait fallu déplacer les symboles collés de tous les fichiers, et cela ne vaut que pour une échelle.
 - Taille du symbole calculée sur le cadrage, qui dépend lui-même de cette taille : calcul circulaire. Le cadrage garde la taille du collage.
-- Rangement automatique des repères qui se touchent : à faire après avoir vu ce que l'échelle et le déplacement à la main règlent seuls.
+- Rangement automatique des repères qui se touchent : gardé pour après avoir vu ce que l'échelle et le déplacement à la main règlent seuls ; fait le 14 décembre 2026, [ADR 0042](0042-rangement-des-reperes.md).
 - Un réglage pour garder les notes sur le plan : essayé, puis retiré à la demande de l'utilisateur ; un plan sans texte de circuit est plus clair.
 
 ## Vérification
@@ -49,6 +49,6 @@ Non vérifié : le desktop à l'écran, le PDF imprimé et relu sur papier, le d
 
 - `ui/src/lib/Plan.svelte` ne calcule que le dessin pendant un geste (`drawnAt`, quand un symbole change de mur) ; tout le reste vient de `PlanScene`.
 - Dézoomé, les textes deviennent petits, comme sur la feuille : c'est voulu.
-- Le plan du projet de démonstration reste chargé le long des murs extérieurs, où les symboles sont empilés depuis l'import Trikker. Le rangement automatique des repères reste ouvert.
+- Le plan du projet de démonstration reste chargé le long des murs extérieurs, où les symboles sont empilés depuis l'import Trikker. Le rangement automatique des repères est fait par l'[ADR 0042](0042-rangement-des-reperes.md).
 - Un spot ordinaire se dessine comme un point lumineux (G1) : sur le plan, sans le mot « spot », seul son repère le relie au schéma, qui le nomme. Les spots et lampes de balisage étanches de la démo restent distincts par la légende (« Spot : étanche », « Lampe de balisage : étanche »), vue sur la feuille.
 - L'export et l'import Trikker ignorent le décalage des repères.

@@ -549,7 +549,12 @@ at: [number, number],
  * (`start`, `middle`, `end`): away from the wall for what hangs on one, or where it was moved
  * (`Placement::label`, then `label_moved`).
  */
-label_at: [number, number], label_anchor: string, label_moved: boolean, };
+label_at: [number, number], label_anchor: string, label_moved: boolean, 
+/**
+ * No free place was found near the symbol: the label stays at its usual place, where it touches something.
+ * The screen marks it, never the sheet (`arrange_labels`).
+ */
+label_crowded: boolean, };
 
 
 export type Kind = { key: string, category: string, official: string | null, 

@@ -552,6 +552,9 @@ pub struct ItemView {
     pub label_at: [f32; 2],
     pub label_anchor: &'static str,
     pub label_moved: bool,
+    /// No free place was found near the symbol: the label stays at its usual place, where it touches something.
+    /// The screen marks it, never the sheet (`arrange_labels`).
+    pub label_crowded: bool,
 }
 
 /// How a level is printed: the largest round scale at which it fits its sheet (`dossier.rs`), the sheet units per
@@ -636,6 +639,162 @@ fn label_place(mount: Option<Mount>, angle: u16) -> ([f32; 2], &'static str) {
             "middle"
         },
     )
+}
+
+/// A box, in centimetres: left, top, right, bottom.
+type Rect = [f32; 4];
+
+fn overlaps(a: Rect, b: Rect, tol: f32) -> bool {
+    a[0] + tol < b[2] && b[0] + tol < a[2] && a[1] + tol < b[3] && b[1] + tol < a[3]
+}
+
+/// Whether the segment crosses the box (Liang-Barsky clipping).
+fn segment_hits(r: Rect, x1: f32, y1: f32, x2: f32, y2: f32) -> bool {
+    let (dx, dy) = (x2 - x1, y2 - y1);
+    let (mut t0, mut t1) = (0.0f32, 1.0f32);
+    for (p, q) in [
+        (-dx, x1 - r[0]),
+        (dx, r[2] - x1),
+        (-dy, y1 - r[1]),
+        (dy, r[3] - y1),
+    ] {
+        if p == 0.0 {
+            if q < 0.0 {
+                return false;
+            }
+        } else {
+            let t = q / p;
+            if p < 0.0 {
+                t0 = t0.max(t);
+            } else {
+                t1 = t1.min(t);
+            }
+            if t0 > t1 {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// The box of a label written at `at` (its baseline, absolute, in cm), anchored there, `w` wide and `h` high.
+fn label_box(at: [f32; 2], anchor: &str, w: f32, h: f32) -> Rect {
+    let left = match anchor {
+        "start" => at[0],
+        "end" => at[0] - w,
+        _ => at[0] - w / 2.0,
+    };
+    [left, at[1] - 0.85 * h, left + w, at[1] + 0.15 * h]
+}
+
+/// Places the labels of a level so that they touch no other label, symbol, wall or room name (demande de
+/// l'utilisateur du 14 décembre 2026, `docs/adr/0042-rangement-des-reperes.md`). Calculated with each scene, never
+/// recorded, so the screen and the sheets show the same places. A label moved by hand stays where it was put, and
+/// the others avoid it. The others are taken in the order of the placements; each keeps its usual place when that
+/// place is free, so moving one symbol moves only the labels around it. Else the first free place among eight around
+/// the symbol, then eight a little further; with none free, it keeps its usual place and is marked `label_crowded`.
+fn arrange_labels(floor: &Floor, items: &mut [ItemView], sizes: &PlanSizes) {
+    let s = sizes.symbol;
+    let h = sizes.label;
+    let tol = 0.06 * h;
+    let width = |t: &str| crate::pdf::text_width(t, h, crate::pdf::Style::Bold);
+    let centre = |it: &ItemView| [it.x as f32 + it.at[0], it.y as f32 + it.at[1]];
+    let symbols: Vec<Rect> = items
+        .iter()
+        .map(|it| {
+            let [cx, cy] = centre(it);
+            [cx - s / 2.0, cy - s / 2.0, cx + s / 2.0, cy + s / 2.0]
+        })
+        .collect();
+    let rooms: Vec<Rect> = floor
+        .rooms
+        .iter()
+        .filter(|r| !r.name.is_empty())
+        .map(|r| {
+            let w = crate::pdf::text_width(&r.name, sizes.room, crate::pdf::Style::Regular);
+            let base = [r.x as f32, r.y as f32 + sizes.room_dy];
+            label_box(base, "middle", w, sizes.room)
+        })
+        .collect();
+    let walls: Vec<(f32, [f32; 4])> = floor
+        .walls
+        .iter()
+        .map(|w| {
+            (
+                w.kind.thickness_cm() as f32 / 2.0,
+                [w.x1 as f32, w.y1 as f32, w.x2 as f32, w.y2 as f32],
+            )
+        })
+        .collect();
+    let mut placed: Vec<Rect> = Vec::with_capacity(items.len());
+    // Labels moved by hand first: they do not move, the others avoid them.
+    for it in items
+        .iter()
+        .filter(|it| it.label_moved && !it.label.is_empty())
+    {
+        let at = [it.x as f32 + it.label_at[0], it.y as f32 + it.label_at[1]];
+        placed.push(label_box(at, it.label_anchor, width(&it.label), h));
+    }
+    let free = |r: Rect, own: usize, placed: &[Rect]| {
+        !placed.iter().any(|b| overlaps(r, *b, tol))
+            && !symbols
+                .iter()
+                .enumerate()
+                .any(|(j, b)| j != own && overlaps(r, *b, tol))
+            && !rooms.iter().any(|b| overlaps(r, *b, tol))
+            && !walls.iter().any(|(half, [x1, y1, x2, y2])| {
+                let g = half - tol;
+                segment_hits([r[0] - g, r[1] - g, r[2] + g, r[3] + g], *x1, *y1, *x2, *y2)
+            })
+    };
+    const AROUND: [(f32, f32); 8] = [
+        (1.0, 0.0),
+        (-1.0, 0.0),
+        (0.0, 1.0),
+        (0.0, -1.0),
+        (1.0, 1.0),
+        (1.0, -1.0),
+        (-1.0, 1.0),
+        (-1.0, -1.0),
+    ];
+    for (i, it) in items.iter_mut().enumerate() {
+        if it.label_moved || it.label.is_empty() {
+            continue;
+        }
+        let w = width(&it.label);
+        let (x, y) = (it.x as f32, it.y as f32);
+        let usual = label_box(
+            [x + it.label_at[0], y + it.label_at[1]],
+            it.label_anchor,
+            w,
+            h,
+        );
+        if free(usual, i, &placed) {
+            placed.push(usual);
+            continue;
+        }
+        let [cx, cy] = centre(&*it);
+        let gap = 0.12 * s;
+        let found = [0.0, 0.6 * s].into_iter().find_map(|far| {
+            AROUND.iter().find_map(|&(dx, dy)| {
+                let bx = cx + dx * (s / 2.0 + gap + far + w / 2.0);
+                let by = cy + dy * (s / 2.0 + gap + far + h / 2.0) + 0.35 * h;
+                let r = label_box([bx, by], "middle", w, h);
+                free(r, i, &placed).then_some(([bx - x, by - y], r))
+            })
+        });
+        match found {
+            Some((at, r)) => {
+                it.label_at = at;
+                it.label_anchor = "middle";
+                placed.push(r);
+            }
+            None => {
+                it.label_crowded = true;
+                placed.push(usual);
+            }
+        }
+    }
 }
 
 /// A line of the drawing, point by point, in centimetres.
@@ -1521,9 +1680,12 @@ pub fn scene(
                 label_at: m.label_at,
                 label_anchor: m.anchor,
                 label_moved: p.label.is_some(),
+                label_crowded: false,
             }
         })
-        .collect();
+        .collect::<Vec<ItemView>>();
+    let mut items = items;
+    arrange_labels(floor, &mut items, &sizes);
     let to_place: Vec<ToPlace> = everything(doc)
         .into_iter()
         .filter_map(|what| {
@@ -3018,6 +3180,182 @@ mod tests {
             assert!((label(&s) / normal - want / 5.0).abs() < 0.01);
         }
         assert!((normal - 9.5 * 5.0 / 7.0).abs() < 0.01);
+    }
+
+    /// Labels arranged (`arrange_labels`, `docs/adr/0042-rangement-des-reperes.md`): with the sizes of a sheet, two
+    /// symbols side by side have labels that would touch; one keeps its place, the other moves; a wall and a room
+    /// name are avoided; a label moved by hand stays and the others avoid it; the same items give the same places.
+    #[test]
+    fn labels_arrange_themselves_around_what_they_would_touch() {
+        use crate::model::{Room, Wall, WallKind};
+        let sizes = PlanSizes {
+            symbol: 50.0,
+            label: 20.0,
+            room: 25.0,
+            room_dy: 8.0,
+        };
+        let item = |id: Id, x: i32, y: i32| ItemView {
+            id,
+            what: Placed::Point { point: id },
+            x,
+            y,
+            drawing: String::new(),
+            label: format!("A{id}"),
+            name: String::new(),
+            angle: 0,
+            mount: None,
+            at: [0.0, 0.0],
+            label_at: [0.45 * 50.0, 0.4 * 50.0 + 7.0],
+            label_anchor: "start",
+            label_moved: false,
+            label_crowded: false,
+        };
+        let boxes = |items: &[ItemView]| -> Vec<Rect> {
+            items
+                .iter()
+                .map(|it| {
+                    let w = crate::pdf::text_width(&it.label, 20.0, crate::pdf::Style::Bold);
+                    label_box(
+                        [it.x as f32 + it.label_at[0], it.y as f32 + it.label_at[1]],
+                        it.label_anchor,
+                        w,
+                        20.0,
+                    )
+                })
+                .collect()
+        };
+        let mut floor = Document::new().floors[0].clone();
+        floor.walls.clear();
+        floor.rooms.clear();
+        // Alone: the usual place.
+        let mut one = vec![item(1, 0, 0)];
+        arrange_labels(&floor, &mut one, &sizes);
+        assert_eq!(one[0].label_at, item(1, 0, 0).label_at);
+        // Side by side, the label of the first would be on the second symbol: it moves; neither touches anything.
+        let mut two = vec![item(1, 0, 0), item(2, 60, 0)];
+        arrange_labels(&floor, &mut two, &sizes);
+        assert_ne!(two[0].label_at, item(1, 0, 0).label_at);
+        assert_eq!(two[1].label_at, item(2, 60, 0).label_at);
+        let b = boxes(&two);
+        assert!(!overlaps(b[0], b[1], 1.0));
+        assert!(!two.iter().any(|i| i.label_crowded));
+        // The same items, the same places.
+        let mut again = vec![item(1, 0, 0), item(2, 60, 0)];
+        arrange_labels(&floor, &mut again, &sizes);
+        assert_eq!(again, two);
+        // A wall under the usual place, and a room name where the label would go next: both avoided.
+        floor.walls.push(Wall {
+            id: 90,
+            x1: -200,
+            y1: 30,
+            x2: 300,
+            y2: 30,
+            kind: WallKind::Partition,
+        });
+        floor.rooms.push(Room {
+            id: 91,
+            name: "Hall".into(),
+            x: 70,
+            y: -8,
+        });
+        let mut walled = vec![item(1, 0, 0)];
+        arrange_labels(&floor, &mut walled, &sizes);
+        let r = boxes(&walled)[0];
+        assert!(!segment_hits(
+            [r[0] - 5.0, r[1] - 5.0, r[2] + 5.0, r[3] + 5.0],
+            -200.0,
+            30.0,
+            300.0,
+            30.0
+        ));
+        let hall = label_box(
+            [70.0, 0.0],
+            "middle",
+            crate::pdf::text_width("Hall", 25.0, crate::pdf::Style::Regular),
+            25.0,
+        );
+        assert!(!overlaps(r, hall, 1.0));
+        assert!(!walled[0].label_crowded);
+        // Moved by hand onto the usual place of another: it stays, the other avoids it.
+        floor.walls.clear();
+        floor.rooms.clear();
+        let mut hand = vec![item(1, 0, 0), item(2, 300, 0)];
+        hand[1].label_moved = true;
+        hand[1].label_anchor = "middle";
+        hand[1].label_at = [-300.0 + 35.0, 27.0];
+        let kept = hand[1].label_at;
+        arrange_labels(&floor, &mut hand, &sizes);
+        assert_eq!(hand[1].label_at, kept);
+        let b = boxes(&hand);
+        assert!(!overlaps(b[0], b[1], 1.0));
+        // Hemmed in on every side: it keeps its usual place and says so.
+        let mut ring = vec![item(1, 0, 0)];
+        for (k, (dx, dy)) in (-4..=4)
+            .flat_map(|i| (-4..=4).map(move |j| (i, j)))
+            .enumerate()
+        {
+            if (dx, dy) != (0, 0) {
+                ring.push(item(100 + k as Id, dx * 40, dy * 40));
+            }
+        }
+        arrange_labels(&floor, &mut ring, &sizes);
+        assert!(ring[0].label_crowded);
+        assert_eq!(ring[0].label_at, item(1, 0, 0).label_at);
+    }
+
+    /// On the demonstration project, no two labels touch any more, and few are left without a free place; moving one
+    /// symbol moves only the labels around it.
+    #[test]
+    fn the_demonstration_plan_has_no_labels_on_one_another() {
+        let mut doc =
+            crate::file::read(include_str!("../../../ui/src/lib/demo/demo.unifil")).unwrap();
+        let labels = crate::labels::compute(&doc);
+        let texts = crate::dossier::Texts::new();
+        for f in &doc.floors {
+            let s = scene(&doc, &labels, f, &texts);
+            let h = s.sizes.label;
+            let b: Vec<Rect> = s
+                .items
+                .iter()
+                .filter(|i| !i.label.is_empty())
+                .map(|i| {
+                    label_box(
+                        [i.x as f32 + i.label_at[0], i.y as f32 + i.label_at[1]],
+                        i.label_anchor,
+                        crate::pdf::text_width(&i.label, h, crate::pdf::Style::Bold),
+                        h,
+                    )
+                })
+                .collect();
+            for a in 0..b.len() {
+                for c in a + 1..b.len() {
+                    assert!(
+                        !overlaps(b[a], b[c], 0.06 * h),
+                        "{} touches {}",
+                        s.items[a].label,
+                        s.items[c].label
+                    );
+                }
+            }
+            assert!(s.items.iter().filter(|i| i.label_crowded).count() * 10 < s.items.len());
+            assert_eq!(scene(&doc, &labels, f, &texts), s);
+        }
+        // Nudging a symbol in the middle of the list leaves the labels away from it where they were.
+        let before = scene(&doc, &labels, &doc.floors[0], &texts);
+        let middle = doc.floors[0].placements.len() / 2;
+        doc.floors[0].placements[middle].x += 5;
+        let after = scene(&doc, &labels, &doc.floors[0], &texts);
+        let same = before
+            .items
+            .iter()
+            .zip(&after.items)
+            .filter(|(a, b)| a.label_at == b.label_at)
+            .count();
+        assert!(
+            same + 5 >= before.items.len(),
+            "{same} of {} kept",
+            before.items.len()
+        );
     }
 
     #[test]
