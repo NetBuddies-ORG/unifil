@@ -109,7 +109,7 @@ Une fois :
 3. Dans le tableau de bord : Workers & Pages → `unifil` → Custom domains → `app-unifil.alexianmoins.be`. Cloudflare crée l'enregistrement DNS et le certificat. Ce nom ne doit pas pointer en même temps vers le VPS.
 4. SSL/TLS → Edge Certificates → « Always Use HTTPS » activé, pour que `http://` redirige vers `https://`.
 
-À chaque version : un push sur `main`. Une fois la vérification entièrement verte, le job `deploy-web` de `.github/workflows/ci.yml` envoie la version construite par la CI (`docs/adr/0032-mise-en-ligne-depuis-la-ci.md`). `./deploy/cloudflare.sh` reste pour un envoi depuis le poste de travail.
+À chaque version : un push sur `main`. Une fois le job « Core and web target » vert (les cibles desktop ne la retiennent pas), le job `deploy-web` de `.github/workflows/ci.yml` envoie la version construite par la CI (`docs/adr/0032-mise-en-ligne-depuis-la-ci.md`). `./deploy/cloudflare.sh` reste pour un envoi depuis le poste de travail.
 
 ### Mise en ligne depuis GitHub (une fois)
 

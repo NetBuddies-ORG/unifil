@@ -75,7 +75,7 @@ Documentation, instructions et interface en français. Code, identifiants et mes
 
 ## Validation
 
-Depuis la racine. `.github/workflows/ci.yml` lance le cœur, les contrôles de format et de lint Rust, le contrôle TypeScript/Svelte, le build et le parcours web, les budgets de performance du cœur et la cible desktop (Windows, macOS, Linux) à chaque push sur `main` et à chaque pull request. Les budgets du cœur tournent sur un runner Linux partagé ; les budgets de démarrage, mémoire et fluidité ne sont pas encore mesurés automatiquement. Après un push sur `main` entièrement vert, son job `deploy-web` met en ligne la version web sur Cloudflare Pages (`docs/adr/0032-mise-en-ligne-depuis-la-ci.md`) ; rien d'autre n'est publié. Le site vitrine n'y est pas vérifié.
+Depuis la racine. `.github/workflows/ci.yml` lance le cœur, les contrôles de format et de lint Rust, le contrôle TypeScript/Svelte, le build et le parcours web, les budgets de performance du cœur et la cible desktop (Windows, macOS, Linux) à chaque push sur `main` et à chaque pull request. Les budgets du cœur tournent sur un runner Linux partagé ; les budgets de démarrage, mémoire et fluidité ne sont pas encore mesurés automatiquement. Après un push sur `main` dont le cœur et la cible web sont verts (les cibles desktop ne la retiennent pas), son job `deploy-web` met en ligne la version web sur Cloudflare Pages (`docs/adr/0032-mise-en-ligne-depuis-la-ci.md`) ; rien d'autre n'est publié. Le site vitrine n'y est pas vérifié.
 
 | Zone | Commandes |
 | --- | --- |

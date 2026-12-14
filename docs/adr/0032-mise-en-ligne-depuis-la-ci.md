@@ -11,7 +11,7 @@ Le 13 décembre 2026, la version web a été mise en ligne pour la première foi
 
 ## Décision
 
-- **Après une vérification entièrement verte.** Le job `deploy-web` de `.github/workflows/ci.yml` dépend du cœur, de la cible web et des trois cibles desktop. Il ne tourne que pour un push sur `main`, jamais pour une pull request.
+- **Après la vérification verte du cœur et de la cible web.** Le job `deploy-web` de `.github/workflows/ci.yml` dépend du job « Core and web target » (tests et format du cœur, contrat TypeScript, build web, contrôle de l'interface, budgets du cœur, parcours web). Il ne tourne que pour un push sur `main`, jamais pour une pull request. Depuis le 14 décembre 2026, à la demande du porteur, il n'attend plus les trois cibles desktop : elles ne changent rien à la version web, et un job macOS resté sans machine bloquait la mise en ligne. Le lint Clippy, qui tourne dans le job desktop Linux, ne la retient donc plus non plus ; un échec desktop reste visible en rouge sur le commit.
 - **La version vérifiée est celle qui part.** Le job « Core and web target » garde `ui/dist` (avec `deploy/cloudflare/_headers`) comme artefact ; `deploy-web` l'envoie tel quel, sans reconstruire.
 - **Secrets dans l'environnement GitHub `production`**, limité à la branche `main` : `CLOUDFLARE_API_TOKEN` (permission Cloudflare Pages → Edit, rien d'autre) et `CLOUDFLARE_ACCOUNT_ID`. Seul `deploy-web` les lit. Sans eux, le job prévient et n'envoie rien.
 - **Wrangler à une version fixée** (`wrangler@4.86.0`), sans action tierce. Deux mises en ligne ne se croisent pas (`concurrency: deploy-web`).

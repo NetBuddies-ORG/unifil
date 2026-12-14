@@ -145,10 +145,11 @@ jobs:
       - name: Test the desktop shell
         run: cargo test --locked -p unifil-desktop
 
-  # Mise en ligne de la version web, seulement après une vérification entièrement verte d'un push sur main.
+  # Mise en ligne de la version web après un push sur main dont le cœur et la cible web sont verts. Les cibles
+  # desktop ne la retiennent pas : elles ne changent rien à ce qui part (docs/adr/0032-mise-en-ligne-depuis-la-ci.md).
   deploy-web:
     name: Deploy the web app (Cloudflare Pages)
-    needs: [core-and-web, desktop]
+    needs: [core-and-web]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
