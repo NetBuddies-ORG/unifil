@@ -859,7 +859,7 @@ export const nl: Record<string, string> = {
   'plan.removeStair': 'Trap verwijderen',
   'plan.hint.select': 'Klik op een element van het plan om het te verplaatsen of te verwijderen. Sleep de achtergrond om het beeld te verschuiven.',
   'plan.hint.wall': 'Klik om een muur te beginnen, en klik daarna waar hij eindigt.',
-  'plan.hint.wallNext': 'Klik waar de muur eindigt: de volgende begint op hetzelfde punt. Esc om te stoppen.',
+  'plan.hint.wallNext': 'Klik waar de muur eindigt. Voor de volgende muur klikt u opnieuw op een muuruiteinde. Esc om te annuleren.',
   'plan.hint.room': 'Klik in een ruimte om de naam ervan te schrijven.',
   'plan.hint.place': 'Klik op het plan om te plaatsen: {name}. Esc om te stoppen.',
   'plan.roomName': 'Naam van de ruimte',

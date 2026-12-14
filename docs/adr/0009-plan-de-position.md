@@ -38,7 +38,7 @@ L'analyse a posé quatre questions à l'utilisateur le 11 novembre 2026. Ses ré
 
 **Modèles.** Un modèle personnel ne garde ni murs, ni noms de pièces, ni positions : ils décrivent un logement précis et peuvent nommer ses occupants (`file::blank_plan`).
 
-**Interface.** Étape « Plan » entre Installation et Dossier : liste « À placer » (un clic arme un élément, chaque clic sur le plan en pose un, puis la liste passe au suivant ; le glisser fait la même chose), outils « Sélectionner », « Mur » et « Nom de pièce » (depuis le 12 novembre 2026, les outils sont des lignes de la colonne de gauche et « Sélectionner » est l'état par défaut : `docs/04-ux.md`, « Écran Plan »). Aimantation : coins existants, horizontale et verticale, grille de 10 cm. L'écran ne calcule ni repère, ni liste, ni mesure : il dessine `View.plans` (depuis l'[ADR 0015](0015-vue-par-ecran.md), le seul niveau affiché, sur l'écran Plan).
+**Interface.** Étape « Plan » entre Installation et Dossier : liste « À placer » (un clic arme un élément, chaque clic sur le plan en pose un, puis la liste passe au suivant ; le glisser fait la même chose), outils « Sélectionner », « Mur » et « Nom de pièce » (depuis le 12 novembre 2026, les outils sont des lignes de la colonne de gauche et « Sélectionner » est l'état par défaut : `docs/04-ux.md`, « Écran Plan »). Aimantation : coins existants, horizontale et verticale, grille de 10 cm ; depuis le 14 décembre 2026, repères d'alignement (axe, face, écarts égaux, même longueur) et un mur par geste (`docs/04-ux.md`, « Écran Plan »). L'écran ne calcule ni repère, ni liste, ni mesure : il dessine `View.plans` (depuis l'[ADR 0015](0015-vue-par-ecran.md), le seul niveau affiché, sur l'écran Plan).
 
 ## Écart assumé
 

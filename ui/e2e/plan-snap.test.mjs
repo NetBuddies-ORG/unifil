@@ -240,3 +240,56 @@ test('controlArcPath builds a quadratic Bezier arc between two points', () => {
   assert.match(p, /^M100\.0 200\.0 Q250\.0 \d+\.\d+ 400\.0 200\.0$/);
   assert.equal(controlArcPath({ x: 100, y: 100 }, { x: 100, y: 100 }), '');
 });
+
+test('snapWall aligns a partition face with the face of a thicker parallel wall', () => {
+  // Exterior wall (30 cm) on y = 100: its faces are at y = 85 and y = 115.
+  // A 10 cm partition starting near y = 110 snaps its axis to y = 110, so its face lies at y = 115.
+  const walls = [wall(1, 100, 100, 500, 100, 30)];
+  const corners = [{ x: 100, y: 100 }, { x: 500, y: 100 }];
+  const s = snapWall({ x: 703, y: 108 }, corners, walls, 1, null, false, undefined, 10);
+  assert.deepEqual(s.p, { x: 700, y: 110 });
+  assert.ok(s.guides.some((g) => g.y1 === 115 && g.y2 === 115 && g.x1 === 500 && g.x2 === 700));
+});
+
+test('snapWall shows an axis guide for a collinear parallel wall', () => {
+  // Drawing a horizontal wall on y = 100, away from an existing wall on the same line.
+  const walls = [wall(1, 100, 100, 300, 100)];
+  const corners = [{ x: 100, y: 100 }, { x: 300, y: 100 }];
+  const s = snapWall({ x: 802, y: 103 }, corners, walls, 1, { x: 600, y: 100 }, false);
+  assert.equal(s.p.y, 100);
+  assert.ok(s.guides.some((g) => g.x1 === 300 && g.y1 === 100 && g.y2 === 100));
+});
+
+test('snapWall proposes an equal spacing between parallel walls', () => {
+  // Horizontal walls at y = 100 and y = 300: the next one at y = 500 keeps the same 2 m gap.
+  const walls = [wall(1, 100, 100, 500, 100), wall(2, 100, 300, 500, 300)];
+  const corners = [{ x: 100, y: 100 }, { x: 500, y: 100 }, { x: 100, y: 300 }, { x: 500, y: 300 }];
+  const s = snapWall({ x: 253, y: 507 }, corners, walls, 1, null, false);
+  assert.deepEqual(s.p, { x: 250, y: 500 });
+  assert.equal(s.spacing.length, 2);
+  assert.ok(s.spacing.every((m) => m.len === 200));
+});
+
+test('snapWall snaps a straight wall to the length of an existing wall', () => {
+  const walls = [wall(1, 100, 100, 450, 100)];
+  const corners = [{ x: 100, y: 100 }, { x: 450, y: 100 }];
+  const s = snapWall({ x: 1000, y: 853 }, corners, walls, 1, { x: 1000, y: 500 }, false);
+  assert.deepEqual(s.p, { x: 1000, y: 850 });
+  assert.equal(s.same.length, 2);
+  assert.deepEqual(s.same[0], { x1: 100, y1: 100, x2: 450, y2: 100 });
+});
+
+test('snapWall catches a wall end from further away than other cues (anchor point)', () => {
+  const walls = [wall(1, 100, 100, 500, 100)];
+  const corners = [{ x: 100, y: 100 }, { x: 500, y: 100 }];
+  const s = snapWall({ x: 512, y: 110 }, corners, walls, 1, null, false);
+  assert.equal(s.corner, true);
+  assert.deepEqual(s.p, { x: 500, y: 100 });
+});
+
+test('snapWall shows no cue in free mode (Shift)', () => {
+  const walls = [wall(1, 100, 100, 500, 100), wall(2, 100, 300, 500, 300)];
+  const corners = [{ x: 100, y: 100 }, { x: 500, y: 100 }, { x: 100, y: 300 }, { x: 500, y: 300 }];
+  const s = snapWall({ x: 253, y: 507 }, corners, walls, 1, null, true);
+  assert.deepEqual(s, { p: { x: 250, y: 510 }, corner: false, onWall: false, guides: [], spacing: [], same: [] });
+});

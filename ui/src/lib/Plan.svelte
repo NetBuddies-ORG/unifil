@@ -1122,14 +1122,15 @@
       }
     } else if (isWall(tool)) {
       wallTyped = '';
-      const s = snapWall(p, corners, plan.walls, cam.k, wallFrom, e.shiftKey);
+      const s = snapWall(p, corners, plan.walls, cam.k, wallFrom, e.shiftKey, undefined, THICKNESS[WALL_TOOLS[tool]]);
       const from = wallFrom;
       if (!from) { wallFrom = s.p; hover = s.p; wallSnap = s; return; }
-      // Un second clic au même endroit arrête la série.
+      // Un second clic au même endroit annule le mur commencé.
       if (Math.hypot(s.p.x - from.x, s.p.y - from.y) < PLAN_MIN_WALL) { wallFrom = null; return; }
-      // Le mur suivant repart d'ici, sauf si celui-ci rejoint un coin ou un mur existant (jonction en T).
+      // Un mur par geste : le suivant se commence d'un nouveau clic, aimanté sur un bout de mur (demande du 14 décembre 2026).
       if (await exec({ type: 'add_wall', floor: plan.floor, x1: from.x, y1: from.y, x2: s.p.x, y2: s.p.y, kind: WALL_TOOLS[tool] })) {
-        wallFrom = s.corner || s.onWall ? null : s.p;
+        wallFrom = null;
+        wallSnap = null;
       }
     } else if (tool === 'room') {
       e.preventDefault();
@@ -1291,7 +1292,9 @@
         const s = slotAt(p, drag.width);
         if (s) { drag.slot = s; drag.moved = true; }
       } else if (drag.t === 'corner') {
-        const s = snapWall(p, corners, plan?.walls ?? [], cam.k, null, e.shiftKey, { x: drag.fx, y: drag.fy });
+        const fx = drag.fx, fy = drag.fy;
+        const own = plan?.walls.find((w) => (w.x1 === fx && w.y1 === fy) || (w.x2 === fx && w.y2 === fy));
+        const s = snapWall(p, corners, plan?.walls ?? [], cam.k, null, e.shiftKey, { x: fx, y: fy }, own?.thickness_cm ?? 0);
         wallSnap = s;
         drag.x = s.p.x; drag.y = s.p.y; drag.moved = s.p.x !== drag.fx || s.p.y !== drag.fy;
       }
@@ -1300,7 +1303,7 @@
 
     const on = inside(e);
     if (on && isWall(tool) && !armed) {
-      const s = snapWall(p, corners, plan?.walls ?? [], cam.k, wallFrom, e.shiftKey);
+      const s = snapWall(p, corners, plan?.walls ?? [], cam.k, wallFrom, e.shiftKey, undefined, THICKNESS[WALL_TOOLS[tool]]);
       wallSnap = s;
       hover = s.p;
     } else {
@@ -1521,7 +1524,8 @@
     wallTyped = '';
     if (!to) return;
     if (await exec({ type: 'add_wall', floor: plan.floor, x1: wallFrom.x, y1: wallFrom.y, x2: to.x, y2: to.y, kind: WALL_TOOLS[tool] })) {
-      wallFrom = to;
+      wallFrom = null;
+      wallSnap = null;
       hover = to;
     }
   }
@@ -2367,11 +2371,33 @@
             </g>
           {/if}
 
-          <!-- Guides d'alignement entre coins et anneau d'accrochage (coin ou jonction en T). -->
+          <!-- Points d'ancrage : chaque bout de mur, pour commencer le mur suivant (jamais imprimés). -->
+          {#if isWall(tool) && !armed && !drag}
+            {#each corners as c (`${c.x},${c.y}`)}
+              <circle class="anchor" cx={c.x} cy={c.y} r={px(4)} stroke-width={px(1.5)} />
+            {/each}
+          {/if}
+
+          <!-- Repères d'alignement des murs, à la manière de Figma (jamais imprimés) : axe ou face alignés,
+               écarts égaux entre murs parallèles, murs de même longueur. -->
           {#if wallSnap}
+            {#each wallSnap.same as g}
+              <line class="same" x1={g.x1} y1={g.y1} x2={g.x2} y2={g.y2} stroke-width={px(4)} />
+            {/each}
             {#each wallSnap.guides as g}
               <line class="guide" x1={g.x1} y1={g.y1} x2={g.x2} y2={g.y2} />
-              <circle class="guidedot" cx={g.x1} cy={g.y1} r={px(3)} />
+              {#each [[g.x1, g.y1], [g.x2, g.y2]] as [gx, gy]}
+                <path class="guidex" d="M{gx - px(3.5)} {gy - px(3.5)}L{gx + px(3.5)} {gy + px(3.5)}M{gx - px(3.5)} {gy + px(3.5)}L{gx + px(3.5)} {gy - px(3.5)}" />
+              {/each}
+            {/each}
+            {#each wallSnap.spacing as m}
+              {@const vert = m.x1 === m.x2}
+              {@const tk = px(5)}
+              <path class="spacing" d={vert
+                ? `M${m.x1} ${m.y1}L${m.x2} ${m.y2}M${m.x1 - tk} ${m.y1}L${m.x1 + tk} ${m.y1}M${m.x2 - tk} ${m.y2}L${m.x2 + tk} ${m.y2}`
+                : `M${m.x1} ${m.y1}L${m.x2} ${m.y2}M${m.x1} ${m.y1 - tk}L${m.x1} ${m.y1 + tk}M${m.x2} ${m.y2 - tk}L${m.x2} ${m.y2 + tk}`} />
+              <text class="spacingtag" x={vert ? m.x1 + px(8) : (m.x1 + m.x2) / 2} y={vert ? (m.y1 + m.y2) / 2 + px(4) : m.y1 - px(8)}
+                font-size={px(11)} text-anchor={vert ? 'start' : 'middle'}>{t('plan.metres', { value: metres(m.len) })}</text>
             {/each}
           {/if}
 
@@ -3086,7 +3112,7 @@
   .zoneicon { fill: #f2d35c; fill-opacity: .6; stroke: currentColor; }
 
   /* Zone de travail : feuille arrondie à droite de la colonne. */
-  .work { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-width: 0; min-height: 0; border-radius: var(--radius-lg); background: var(--panel); box-shadow: 0 0 0 1px var(--line); overflow: hidden; }
+  .work { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; min-width: 0; min-height: 0; border-radius: var(--radius-lg); background: var(--panel); box-shadow: 0 0 0 1px var(--line); overflow: hidden; }
   .tophead { position: relative; z-index: 20; }
   .bar { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 6px 12px; border-bottom: 1px solid var(--line); background: var(--panel); }
   .spacer { flex: 1; }
@@ -3179,8 +3205,12 @@
   .furniture.ghost .footprint { fill: rgba(76, 157, 255, .14); stroke: none; }
   .furniture.ghost .thin { stroke: var(--accent); stroke-width: 1.4px; }
 
-  .guide { stroke: rgba(12, 13, 16, .35); stroke-width: 1px; stroke-dasharray: 4 4; vector-effect: non-scaling-stroke; pointer-events: none; }
-  .guidedot { fill: var(--accent); opacity: .45; pointer-events: none; }
+  /* Repères d'alignement : un magenta propre, lisible sur le plan gris et distinct du volt et de l'erreur. */
+  .guide { stroke: #d1267a; stroke-width: 1.25px; stroke-dasharray: 5 3; vector-effect: non-scaling-stroke; pointer-events: none; }
+  .guidex, .spacing { stroke: #d1267a; stroke-width: 1.25px; fill: none; vector-effect: non-scaling-stroke; pointer-events: none; }
+  .spacingtag { fill: #d1267a; font-family: var(--font); font-weight: 650; font-variant-numeric: tabular-nums; paint-order: stroke; stroke: #fff; stroke-width: 3px; pointer-events: none; }
+  .same { stroke: #d1267a; opacity: .35; stroke-linecap: butt; pointer-events: none; }
+  .anchor { fill: #fff; stroke: var(--accent); opacity: .8; pointer-events: none; }
   .snapring { fill: rgba(76, 157, 255, .28); stroke: var(--accent); pointer-events: none; }
   .rubber { stroke: var(--accent); stroke-linecap: square; opacity: .55; pointer-events: none; }
   .dot { fill: var(--accent); pointer-events: none; }
@@ -3209,6 +3239,7 @@
   .cdot { fill: #2563eb; opacity: .85; }
   /* Un repère se saisit pour être déplacé (format 24) ; il reste au-dessus du halo de son symbole. */
   .label { fill: #1b2330; font-family: var(--font); font-weight: 650; font-variant-numeric: tabular-nums; cursor: move; }
+  .label.crowded { fill: var(--warn); paint-order: stroke; stroke: #fff8e6; stroke-width: 4px; vector-effect: non-scaling-stroke; }
   .ghost { opacity: .55; pointer-events: none; }
   .rotstem { stroke: var(--accent); stroke-width: 1.3px; vector-effect: non-scaling-stroke; pointer-events: none; opacity: .75; }
   .handle { fill: #fff; stroke: var(--accent); cursor: move; }
@@ -3239,7 +3270,6 @@
   .selbar .qswatch.on { box-shadow: inset 0 0 0 1.5px var(--accent); }
   @keyframes selbar-in { from { opacity: 0; transform: translateY(3px); } }
 
-  .label.crowded { fill: var(--warn); paint-order: stroke; stroke: #fff8e6; stroke-width: 4px; vector-effect: non-scaling-stroke; }
   /* Écran vide. */
   .empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 24px; text-align: center; pointer-events: none; }
   .empty b { font-size: 16px; font-weight: 650; }

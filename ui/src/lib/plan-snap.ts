@@ -20,18 +20,26 @@ export const STAIR_FLIGHT_CM: readonly [number, number] = [50, 1_000];
 export const DEFAULT_STAIR_CM: readonly [number, number] = [90, 300];
 export const DEFAULT_ZONE_CM: readonly [number, number] = [200, 150];
 const STEP_CM = 25;
+/** Rayon d'aimantation d'un coin (point d'ancrage), en pixels d'écran. */
+export const CORNER_REACH_PX = 18;
 
 export type Point2D = { x: number; y: number };
 export type WallSegment = { id: number; x1: number; y1: number; x2: number; y2: number; thickness_cm: number };
 export type GuideLine = { x1: number; y1: number; x2: number; y2: number };
+/** Écart entre deux murs parallèles, égal à un écart voisin (comme les « espacements égaux » de Figma). */
+export type SpacingMark = GuideLine & { len: number };
 export type WallSnap = {
   p: Point2D;
   /** Accroché à un coin existant (fermeture d'une pièce). */
   corner: boolean;
   /** Accroché à l'axe d'un mur existant (jonction en T). */
   onWall: boolean;
-  /** Lignes guides temporaires vers les coins alignés en X ou en Y. */
+  /** Lignes guides temporaires : axe aligné sur un coin, ou face alignée sur la face d'un mur d'une autre épaisseur. */
   guides: GuideLine[];
+  /** Écarts égaux entre murs parallèles (au moins deux marques quand il y en a). */
+  spacing: SpacingMark[];
+  /** Murs existants de même longueur que le mur en cours de tracé. */
+  same: GuideLine[];
 };
 
 export type OpeningSlot = {
@@ -67,11 +75,71 @@ export function nearestWall(p: Point2D, walls: readonly WallSegment[], skipCorne
   return best;
 }
 
+type Dir = 'h' | 'v' | 'o' | null;
+const touches = (w: WallSegment, c?: Point2D | null) =>
+  !!c && ((w.x1 === c.x && w.y1 === c.y) || (w.x2 === c.x && w.y2 === c.y));
+const wallLen = (w: WallSegment) => Math.round(Math.hypot(w.x2 - w.x1, w.y2 - w.y1));
+
+/**
+ * Murs parallèles à l'axe `axis` (« y » : murs horizontaux, repérés par leur y ; « x » : murs verticaux) qui
+ * recouvrent l'intervalle `[lo, hi]` sur l'autre axe, à `pad` près. Renvoie leurs positions distinctes, triées.
+ */
+function parallelLines(walls: readonly WallSegment[], axis: 'x' | 'y', lo: number, hi: number, pad: number, skip?: Point2D) {
+  const out = new Set<number>();
+  for (const w of walls) {
+    if (touches(w, skip)) continue;
+    if (axis === 'y' ? w.y1 !== w.y2 || w.x1 === w.x2 : w.x1 !== w.x2 || w.y1 === w.y2) continue;
+    const a = axis === 'y' ? Math.min(w.x1, w.x2) : Math.min(w.y1, w.y2);
+    const b = axis === 'y' ? Math.max(w.x1, w.x2) : Math.max(w.y1, w.y2);
+    if (a <= hi + pad && b >= lo - pad) out.add(axis === 'y' ? w.y1 : w.x1);
+  }
+  return [...out].sort((m, n) => m - n);
+}
+
+/** Positions à écarts égaux depuis les murs parallèles voisins de `v` : prolongement d'une série, ou milieu. */
+function spacingCandidates(lines: readonly number[], v: number): { v: number; marks: [number, number][] }[] {
+  const before = lines.filter((l) => l < v - 0.5).reverse();
+  const after = lines.filter((l) => l > v + 0.5);
+  const out: { v: number; marks: [number, number][] }[] = [];
+  if (before.length >= 2) {
+    const c = 2 * before[0] - before[1];
+    out.push({ v: c, marks: [[before[1], before[0]], [before[0], c]] });
+  }
+  if (after.length >= 2) {
+    const c = 2 * after[0] - after[1];
+    out.push({ v: c, marks: [[c, after[0]], [after[0], after[1]]] });
+  }
+  if (before.length && after.length && (after[0] - before[0]) % 2 === 0) {
+    const c = (before[0] + after[0]) / 2;
+    out.push({ v: c, marks: [[before[0], c], [c, after[0]]] });
+  }
+  return out;
+}
+
+/** Valeurs où la face d'un mur d'épaisseur `thick` affleure la face d'un mur parallèle d'une autre épaisseur. */
+function faceCandidates(walls: readonly WallSegment[], axis: 'x' | 'y', thick: number, skip?: Point2D) {
+  const out: { v: number; face: number; wall: WallSegment }[] = [];
+  if (!thick) return out;
+  for (const w of walls) {
+    if (touches(w, skip) || w.thickness_cm === thick) continue;
+    if (axis === 'y' ? w.y1 !== w.y2 : w.x1 !== w.x2) continue;
+    const at = axis === 'y' ? w.y1 : w.x1;
+    for (const s of [-1, 1]) {
+      const v = at + (s * (w.thickness_cm - thick)) / 2;
+      if (Number.isInteger(v)) out.push({ v, face: at + (s * w.thickness_cm) / 2, wall: w });
+    }
+  }
+  return out;
+}
+
 /**
  * Aimante un point de mur :
  * 1. sur un coin existant proche ;
  * 2. sur l'axe d'un mur existant (jonction en T), en privilégiant l'intersection H/V depuis `from` ;
- * 3. sur l'horizontale ou la verticale de `from` et/ou aligné sur un coin existant (avec guides), puis sur la grille.
+ * 3. sur l'horizontale ou la verticale de `from`, puis, axe par axe, sur le repère le plus proche : axe d'un coin,
+ *    face d'un mur d'une autre épaisseur (`thick` est l'épaisseur du mur tracé), écart égal entre murs parallèles ;
+ *    à défaut sur la grille. Un mur H/V s'aimante aussi à la longueur d'un mur existant.
+ * Hors coin et hors mode libre, le point retenu est ensuite annoté (guides, écarts égaux, même longueur).
  */
 export function snapWall(
   p: Point2D,
@@ -81,97 +149,188 @@ export function snapWall(
   from: Point2D | null,
   free: boolean,
   skip?: Point2D,
+  thick = 0,
 ): WallSnap {
   const reach = 12 / k;
-  // 1. Coin existant.
-  let bestCorner: Point2D | null = null, bestCornerDist = reach;
+  const bare = (q: Point2D, corner: boolean, onWall: boolean): WallSnap => ({ p: q, corner, onWall, guides: [], spacing: [], same: [] });
+  // 1. Coin existant : le point d'ancrage attire de plus loin que le reste, pour repartir facilement d'un bout de mur.
+  let bestCorner: Point2D | null = null, bestCornerDist = CORNER_REACH_PX / k;
   for (const c of corners) {
     if (skip && c.x === skip.x && c.y === skip.y) continue;
     const d = Math.hypot(c.x - p.x, c.y - p.y);
     if (d < bestCornerDist) { bestCornerDist = d; bestCorner = c; }
   }
-  if (bestCorner) return { p: bestCorner, corner: true, onWall: false, guides: [] };
-
-  // 2. Jonction en T sur un mur existant (hors mode libre Maj).
-  if (!free) {
-    if (from) {
-      const dx = Math.abs(p.x - from.x), dy = Math.abs(p.y - from.y);
-      const horiz = dy < dx * 0.14;
-      const vert = !horiz && dx < dy * 0.14;
-      if (horiz || vert) {
-        let bestInter: Point2D | null = null, bestInterDist = reach;
-        for (const wall of walls) {
-          if (skip && ((wall.x1 === skip.x && wall.y1 === skip.y) || (wall.x2 === skip.x && wall.y2 === skip.y))) continue;
-          let t = -1, qx = 0, qy = 0;
-          if (horiz && Math.abs(wall.y2 - wall.y1) > 1e-6) {
-            t = (from.y - wall.y1) / (wall.y2 - wall.y1);
-            qx = wall.x1 + t * (wall.x2 - wall.x1);
-            qy = from.y;
-          } else if (vert && Math.abs(wall.x2 - wall.x1) > 1e-6) {
-            t = (from.x - wall.x1) / (wall.x2 - wall.x1);
-            qx = from.x;
-            qy = wall.y1 + t * (wall.y2 - wall.y1);
-          }
-          if (t > 0.001 && t < 0.999) {
-            const q = { x: clampPlan(Math.round(qx)), y: clampPlan(Math.round(qy)) };
-            if (Math.hypot(q.x - from.x, q.y - from.y) < PLAN_MIN_WALL) continue;
-            const d = Math.hypot(q.x - p.x, q.y - p.y);
-            if (d < bestInterDist) { bestInterDist = d; bestInter = q; }
-          }
-        }
-        if (bestInter) return { p: bestInter, corner: false, onWall: true, guides: [] };
-      }
-    }
-
-    const near = nearestWall(p, walls, skip);
-    if (near && near.d < reach && near.along > 1 && near.along < near.len - 1) {
-      const q = {
-        x: clampPlan(Math.round(near.wall.x1 + near.ux * near.along)),
-        y: clampPlan(Math.round(near.wall.y1 + near.uy * near.along)),
-      };
-      if (!from || Math.hypot(q.x - from.x, q.y - from.y) >= PLAN_MIN_WALL) {
-        return { p: q, corner: false, onWall: true, guides: [] };
-      }
-    }
+  if (bestCorner) return bare(bestCorner, true, false);
+  if (free) {
+    return bare({ x: gridPlan(p.x), y: gridPlan(p.y) }, false, false);
   }
 
-  // 3. Grille + alignement H/V depuis `from` + guides d'alignement avec les coins existants.
-  let x = gridPlan(p.x), y = gridPlan(p.y);
-  let lockX = false, lockY = false;
-  if (from && !free) {
+  let dir: Dir = null;
+  if (from) {
     const dx = Math.abs(p.x - from.x), dy = Math.abs(p.y - from.y);
-    if (dx < dy * 0.14) { x = from.x; lockX = true; }
-    else if (dy < dx * 0.14) { y = from.y; lockY = true; }
+    dir = dy < dx * 0.14 ? 'h' : dx < dy * 0.14 ? 'v' : 'o';
   }
 
-  const guides: GuideLine[] = [];
-  if (!free) {
-    const guideReach = 10 / k;
-    let gx: Point2D | null = null, gxDist = guideReach;
-    let gy: Point2D | null = null, gyDist = guideReach;
+  // 2. Jonction en T sur un mur existant.
+  if (from && (dir === 'h' || dir === 'v')) {
+    let bestInter: Point2D | null = null, bestInterDist = reach;
+    for (const wall of walls) {
+      if (touches(wall, skip)) continue;
+      let t = -1, qx = 0, qy = 0;
+      if (dir === 'h' && Math.abs(wall.y2 - wall.y1) > 1e-6) {
+        t = (from.y - wall.y1) / (wall.y2 - wall.y1);
+        qx = wall.x1 + t * (wall.x2 - wall.x1);
+        qy = from.y;
+      } else if (dir === 'v' && Math.abs(wall.x2 - wall.x1) > 1e-6) {
+        t = (from.x - wall.x1) / (wall.x2 - wall.x1);
+        qx = from.x;
+        qy = wall.y1 + t * (wall.y2 - wall.y1);
+      }
+      if (t > 0.001 && t < 0.999) {
+        const q = { x: clampPlan(Math.round(qx)), y: clampPlan(Math.round(qy)) };
+        if (Math.hypot(q.x - from.x, q.y - from.y) < PLAN_MIN_WALL) continue;
+        const d = Math.hypot(q.x - p.x, q.y - p.y);
+        if (d < bestInterDist) { bestInterDist = d; bestInter = q; }
+      }
+    }
+    if (bestInter) return annotate(bare(bestInter, false, true), corners, walls, from, dir, thick, skip, reach);
+  }
+  const near = nearestWall(p, walls, skip);
+  if (near && near.d < reach && near.along > 1 && near.along < near.len - 1) {
+    const q = {
+      x: clampPlan(Math.round(near.wall.x1 + near.ux * near.along)),
+      y: clampPlan(Math.round(near.wall.y1 + near.uy * near.along)),
+    };
+    if (!from || Math.hypot(q.x - from.x, q.y - from.y) >= PLAN_MIN_WALL) {
+      return annotate(bare(q, false, true), corners, walls, from, dir, thick, skip, reach);
+    }
+  }
+
+  // 3. Horizontale ou verticale depuis `from`, puis repères d'alignement axe par axe, puis grille.
+  let x = gridPlan(p.x), y = gridPlan(p.y);
+  const lockX = dir === 'v', lockY = dir === 'h';
+  if (lockX) x = from!.x;
+  if (lockY) y = from!.y;
+
+  const guideReach = 10 / k;
+  const pick = (axis: 'x' | 'y'): number | null => {
+    const v = axis === 'x' ? p.x : p.y;
+    const offers: number[] = [];
     for (const c of corners) {
       if (skip && c.x === skip.x && c.y === skip.y) continue;
       if (from && c.x === from.x && c.y === from.y) continue;
-      if (!lockX) {
-        const dx = Math.abs(p.x - c.x);
-        if (dx < gxDist || (gx && Math.abs(dx - gxDist) < 1e-6 && Math.abs(p.y - c.y) < Math.abs(p.y - gx.y))) {
-          gxDist = dx; gx = c;
-        }
-      }
-      if (!lockY) {
-        const dy = Math.abs(p.y - c.y);
-        if (dy < gyDist || (gy && Math.abs(dy - gyDist) < 1e-6 && Math.abs(p.x - c.x) < Math.abs(p.x - gy.x))) {
-          gyDist = dy; gy = c;
-        }
-      }
+      offers.push(axis === 'x' ? c.x : c.y);
     }
-    if (gx) x = gx.x;
-    if (gy) y = gy.y;
-    if (gx && gx.y !== y) guides.push({ x1: gx.x, y1: gx.y, x2: x, y2: y });
-    if (gy && gy.x !== x) guides.push({ x1: gy.x, y1: gy.y, x2: x, y2: y });
+    // Faces et écarts égaux ne valent que pour un mur parallèle : vertical pour x, horizontal pour y.
+    if (dir === null || (axis === 'x' ? dir === 'v' : dir === 'h')) {
+      for (const f of faceCandidates(walls, axis, thick, skip)) offers.push(f.v);
+      const other = axis === 'x' ? p.y : p.x;
+      for (const c of spacingCandidates(parallelLines(walls, axis, other, other, reach, skip), v)) offers.push(c.v);
+    }
+    // Le premier repère trouvé l'emporte à distance égale : coin, puis face, puis écart.
+    let best: number | null = null, bestD = guideReach;
+    for (const c of offers) {
+      const d = Math.abs(v - c);
+      if (d < bestD - 1e-9) { bestD = d; best = c; }
+    }
+    return best;
+  };
+  const ax = lockX ? null : pick('x');
+  const ay = lockY ? null : pick('y');
+  if (ax !== null) x = ax;
+  if (ay !== null) y = ay;
+
+  // Même longueur qu'un mur existant, sur l'axe libre d'un mur horizontal ou vertical.
+  if (from && (lockX || lockY) && (lockX ? ay : ax) === null) {
+    const cur = lockX ? p.y - from.y : p.x - from.x;
+    const sign = cur < 0 ? -1 : 1;
+    let best: number | null = null, bestD = guideReach;
+    for (const w of walls) {
+      if (touches(w, skip)) continue;
+      const len = wallLen(w);
+      const d = Math.abs(Math.abs(cur) - len);
+      if (len >= PLAN_MIN_WALL && d < bestD) { bestD = d; best = len; }
+    }
+    if (best !== null) {
+      const end = clampPlan((lockX ? from.y : from.x) + sign * best);
+      if (lockX) y = end; else x = end;
+    }
   }
 
-  return { p: { x, y }, corner: false, onWall: false, guides };
+  return annotate(bare({ x, y }, false, false), corners, walls, from, dir, thick, skip, reach);
+}
+
+/** Ajoute à un point déjà aimanté les repères qu'il respecte exactement : guides, écarts égaux, même longueur. */
+function annotate(
+  s: WallSnap,
+  corners: readonly Point2D[],
+  walls: readonly WallSegment[],
+  from: Point2D | null,
+  dir: Dir,
+  thick: number,
+  skip: Point2D | undefined,
+  reach: number,
+): WallSnap {
+  const { x, y } = s.p;
+  // Axe aligné : le coin le plus proche sur la même verticale, puis sur la même horizontale.
+  let gx: Point2D | null = null, gy: Point2D | null = null;
+  for (const c of corners) {
+    if ((skip && c.x === skip.x && c.y === skip.y) || (from && c.x === from.x && c.y === from.y)) continue;
+    if (c.x === x && c.y !== y && (!gx || Math.abs(c.y - y) < Math.abs(gx.y - y))) gx = c;
+    if (c.y === y && c.x !== x && (!gy || Math.abs(c.x - x) < Math.abs(gy.x - x))) gy = c;
+  }
+  if (gx) s.guides.push({ x1: gx.x, y1: gx.y, x2: x, y2: y });
+  if (gy) s.guides.push({ x1: gy.x, y1: gy.y, x2: x, y2: y });
+
+  // Face alignée : la face du mur tracé prolonge celle d'un mur parallèle d'une autre épaisseur.
+  for (const axis of ['x', 'y'] as const) {
+    if (!(dir === null || (axis === 'x' ? dir === 'v' : dir === 'h'))) continue;
+    const v = axis === 'x' ? x : y;
+    const other = axis === 'x' ? y : x;
+    let best: { face: number; at: number } | null = null;
+    for (const f of faceCandidates(walls, axis, thick, skip)) {
+      if (f.v !== v) continue;
+      const a = axis === 'x' ? f.wall.y1 : f.wall.x1, b = axis === 'x' ? f.wall.y2 : f.wall.x2;
+      const at = Math.abs(a - other) < Math.abs(b - other) ? a : b;
+      if (!best || Math.abs(at - other) < Math.abs(best.at - other)) best = { face: f.face, at };
+    }
+    if (best) {
+      const end = axis === 'x' ? y : x;
+      s.guides.push(axis === 'x'
+        ? { x1: best.face, y1: best.at, x2: best.face, y2: end }
+        : { x1: best.at, y1: best.face, x2: end, y2: best.face });
+    }
+  }
+
+  // Écarts égaux entre murs parallèles, mesurés au droit du point (ou du mur en cours).
+  for (const axis of ['x', 'y'] as const) {
+    if (!(dir === null || (axis === 'x' ? dir === 'v' : dir === 'h'))) continue;
+    const v = axis === 'x' ? x : y;
+    const other = axis === 'x' ? y : x;
+    const lo = from ? Math.min(other, axis === 'x' ? from.y : from.x) : other;
+    const hi = from ? Math.max(other, axis === 'x' ? from.y : from.x) : other;
+    const hit = spacingCandidates(parallelLines(walls, axis, lo, hi, reach, skip), v).find((c) => c.v === v);
+    if (hit) {
+      for (const [a, b] of hit.marks) {
+        s.spacing.push(axis === 'x'
+          ? { x1: a, y1: other, x2: b, y2: other, len: b - a }
+          : { x1: other, y1: a, x2: other, y2: b, len: b - a });
+      }
+    }
+  }
+
+  // Même longueur qu'un mur existant : le plus proche du point.
+  if (from) {
+    const len = Math.round(Math.hypot(x - from.x, y - from.y));
+    let best: WallSegment | null = null, bestD = Infinity;
+    for (const w of walls) {
+      if (touches(w, skip) || wallLen(w) !== len || len < PLAN_MIN_WALL) continue;
+      const d = Math.hypot((w.x1 + w.x2) / 2 - x, (w.y1 + w.y2) / 2 - y);
+      if (d < bestD) { bestD = d; best = w; }
+    }
+    if (best) s.same.push({ x1: best.x1, y1: best.y1, x2: best.x2, y2: best.y2 }, { x1: from.x, y1: from.y, x2: x, y2: y });
+  }
+  return s;
 }
 
 /** Traits d'aperçu d'une ouverture sur son emplacement (mêmes proportions que `plan::opening_view` du cœur). */

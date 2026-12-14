@@ -860,7 +860,7 @@ const fr: Record<string, string> = {
   'plan.removeStair': 'Supprimer l\'escalier',
   'plan.hint.select': 'Cliquez un élément du plan pour le déplacer ou le retirer. Glissez le fond pour déplacer la vue.',
   'plan.hint.wall': 'Cliquez pour commencer un mur, puis cliquez où il se termine.',
-  'plan.hint.wallNext': 'Cliquez où le mur se termine : le suivant repart du même point. Échap pour arrêter.',
+  'plan.hint.wallNext': 'Cliquez où le mur se termine. Pour le mur suivant, recliquez sur un bout de mur. Échap pour annuler.',
   'plan.hint.room': 'Cliquez dans une pièce pour écrire son nom.',
   'plan.hint.place': 'Cliquez sur le plan pour placer : {name}. Échap pour arrêter.',
   'plan.roomName': 'Nom de la pièce',
