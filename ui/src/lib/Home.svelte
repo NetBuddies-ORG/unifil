@@ -129,7 +129,7 @@
       {@render item('settings')}
     </nav>
     <!-- Version, phase et auteur, en petit (17 novembre 2026). -->
-    <p class="ver"><span class="mono">{__APP_VERSION__}</span>{#if BETA} · {t('home.beta')}{/if}<br />{t('home.author', { name: AUTHOR })}</p>
+    <p class="ver"><span class="mono">{__APP_VERSION__}</span>{#if BETA} · {t('home.beta')}{/if} · {t('home.free')}<br />{t('home.author', { name: AUTHOR })}</p>
   </aside>
 
   <main class="body">

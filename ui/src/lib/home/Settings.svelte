@@ -123,6 +123,10 @@
         <dd>Unifil {__APP_VERSION__}{#if BETA}<span class="muted"> · {t('about.beta')}</span>{/if}</dd>
       </div>
       <div>
+        <dt>{t('settings.price')}</dt>
+        <dd>{t('about.free')}</dd>
+      </div>
+      <div>
         <dt>{t('settings.edition')}</dt>
         <dd>{t('target.' + bridge.target)}</dd>
       </div>
