@@ -1302,7 +1302,7 @@ fn one_switch_for_two_lights_is_labelled_with_both_and_placed_once() {
     );
     // One switch symbol to place, written with both numbers, on the plan and under the switch.
     assert_eq!(crate::plan::wanted(&doc, Placed::Point { point: sw }), 1);
-    let plan = crate::plan::scene(&doc, &l, &doc.floors[0]);
+    let plan = crate::plan::scene(&doc, &l, &doc.floors[0], &Default::default());
     assert!(plan
         .to_place
         .iter()
@@ -1539,7 +1539,12 @@ fn a_two_way_chain_draws_and_places_each_of_its_switches() {
             },
         );
     }
-    let scene = crate::plan::scene(&doc, &labels::compute(&doc), &doc.floors[0]);
+    let scene = crate::plan::scene(
+        &doc,
+        &labels::compute(&doc),
+        &doc.floors[0],
+        &Default::default(),
+    );
     assert_eq!(
         scene
             .items
@@ -2268,7 +2273,7 @@ fn a_teleswitch_has_its_push_buttons_drawn_in_parallel_and_placed_one_by_one() {
     // It drives what a switch could: both, written on its buttons.
     let l = labels::compute(&doc);
     assert_eq!(l.branches[&br], "A1, A2");
-    let plan = crate::plan::scene(&doc, &l, &doc.floors[0]);
+    let plan = crate::plan::scene(&doc, &l, &doc.floors[0], &Default::default());
     let t = plan.to_place.iter().find(|t| t.what == button).unwrap();
     assert_eq!(
         (

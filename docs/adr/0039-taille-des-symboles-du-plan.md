@@ -4,6 +4,7 @@
 - Statut : réalisé et vérifié en local.
 - Remplace : rien.
 - Complète : [ADR 0009](0009-plan-de-position.md), [ADR 0013](0013-ouvertures-et-symboles-au-mur.md).
+- Complété par : [ADR 0040](0040-plan-a-l-echelle-du-papier.md), le même jour : les trois crans valent 5, 7 et 9 mm sur le papier, et l'écran montre le plan tel qu'il est imprimé. Les 45, 60 et 80 cm ne comptent plus que les distances au mur et le cadrage. Le 14 décembre 2026, les crans passent à 3, 5 et 7 mm et les repères suivent les symboles (ADR 0040).
 
 ## Contexte
 

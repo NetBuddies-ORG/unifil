@@ -53,4 +53,5 @@ export const emptyProfile = (): Profile => ({
 });
 
 export const MAX_DIFFERENTIAL_NAME = 40;
-export const MAX_NOTE_CHARS = 40;
+export const MAX_NOTE_CHARS = 40;/** Jusqu'où un repère se déplace depuis son symbole, en cm sur chaque axe (`plan::LABEL_REACH_CM`). */
+export const LABEL_REACH_CM = 300;

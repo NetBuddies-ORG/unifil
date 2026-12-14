@@ -20,12 +20,6 @@ export const STAIR_FLIGHT_CM: readonly [number, number] = [50, 1_000];
 export const DEFAULT_STAIR_CM: readonly [number, number] = [90, 300];
 export const DEFAULT_ZONE_CM: readonly [number, number] = [200, 150];
 const STEP_CM = 25;
-/** Constantes d'impression identiques à `crates/core-model/src/dossier.rs`. */
-const SHEET_W = 1123;
-const SHEET_CY = 650;
-const SHEET_AREA_W = SHEET_W - 60;
-const PRINT_MARGIN_CM = 40;
-const PRINT_SCALES = [20, 25, 50, 75, 100, 125, 150, 200, 250, 300, 400, 500] as const;
 
 export type Point2D = { x: number; y: number };
 export type WallSegment = { id: number; x1: number; y1: number; x2: number; y2: number; thickness_cm: number };
@@ -516,64 +510,6 @@ export function clampPlanCamera(
     k: cam.k,
     x: clampAxis(cam.x, minX, maxX, visW),
     y: clampAxis(cam.y, minY, maxY, visH),
-  };
-}
-
-export type PrintScaleInfo = {
-  scale: number | null;
-  paper: 'A4' | 'A3';
-  /** Rectangle de la zone imprimable du papier projeté en centimètres du plan. */
-  sheetBox: PlanBox;
-  /** Emprise du dessin (avec la marge d'impression de 40 cm, hors fond de plan). */
-  drawingBox: PlanBox;
-};
-
-/**
- * Estime l'échelle d'impression et la zone couverte par la feuille A4/A3 (même calcul que `dossier::plan_drawing`).
- */
-export function estimatePrintScale(
-  plan: Pick<PlanScene, 'walls' | 'rooms' | 'items' | 'openings' | 'stairs' | 'furniture' | 'images' | 'zones' | 'symbol_cm'>,
-  a3: boolean,
-  legendCount = 0,
-): PrintScaleInfo | null {
-  const half = (plan.symbol_cm || 60) / 2;
-  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-  const push = (x: number, y: number) => {
-    if (x < x0) x0 = x;
-    if (x > x1) x1 = x;
-    if (y < y0) y0 = y;
-    if (y > y1) y1 = y;
-  };
-  for (const w of plan.walls) { push(w.x1, w.y1); push(w.x2, w.y2); }
-  for (const r of plan.rooms) push(r.x, r.y);
-  for (const it of plan.items) { push(it.x - half, it.y - half); push(it.x + half, it.y + half); }
-  for (const o of plan.openings) for (const l of o.lines) for (const [x, y] of l) { push(Math.floor(x), Math.floor(y)); push(Math.ceil(x), Math.ceil(y)); }
-  for (const s of plan.stairs) for (const l of s.lines) for (const [x, y] of l) { push(Math.floor(x), Math.floor(y)); push(Math.ceil(x), Math.ceil(y)); }
-  for (const m of plan.furniture) for (const l of m.lines) for (const [x, y] of l) { push(Math.floor(x), Math.floor(y)); push(Math.ceil(x), Math.ceil(y)); }
-  for (const im of plan.images) for (const [x, y] of im.corners) { push(Math.floor(x), Math.floor(y)); push(Math.ceil(x), Math.ceil(y)); }
-  for (const z of plan.zones) for (const [x, y] of z.corners) { push(Math.floor(x), Math.floor(y)); push(Math.ceil(x), Math.ceil(y)); }
-  if (!Number.isFinite(x0)) return null;
-
-  const drawingBox: PlanBox = {
-    x: x0 - PRINT_MARGIN_CM,
-    y: y0 - PRINT_MARGIN_CM,
-    w: Math.max(1, x1 - x0 + 2 * PRINT_MARGIN_CM),
-    h: Math.max(1, y1 - y0 + 2 * PRINT_MARGIN_CM),
-  };
-  const lh = legendCount > 0 ? Math.ceil(legendCount / 3) * 24 + 8 : 0;
-  const areaH = Math.max(100, SHEET_CY - 80 - lh);
-  const perCm = SHEET_W / (a3 ? 42.0 : 29.7);
-  const scale = PRINT_SCALES.find((n) => drawingBox.w * (perCm / n) <= SHEET_AREA_W && drawingBox.h * (perCm / n) <= areaH) ?? null;
-  const k = scale !== null ? perCm / scale : Math.min(SHEET_AREA_W / drawingBox.w, areaH / drawingBox.h);
-  const sheetW = SHEET_AREA_W / k;
-  const sheetH = areaH / k;
-  const cx = drawingBox.x + drawingBox.w / 2;
-  const cy = drawingBox.y + drawingBox.h / 2;
-  return {
-    scale,
-    paper: a3 ? 'A3' : 'A4',
-    sheetBox: { x: cx - sheetW / 2, y: cy - sheetH / 2, w: sheetW, h: sheetH },
-    drawingBox,
   };
 }
 

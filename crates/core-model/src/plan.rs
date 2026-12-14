@@ -360,6 +360,14 @@ const EMPTY: Bounds = Bounds {
 /// Margin kept around a drawn plan.
 const MARGIN: i32 = 100;
 
+/// How far from its symbol a label may be moved, in centimetres on each axis: far enough to clear a crowded wall,
+/// near enough to still be read as that symbol's label.
+pub const LABEL_REACH_CM: i32 = 300;
+
+pub fn label_within_reach(at: [i32; 2]) -> bool {
+    at.iter().all(|v| v.abs() <= LABEL_REACH_CM)
+}
+
 pub fn in_plan(x: i32, y: i32) -> bool {
     (0..=PLAN_MAX_CM).contains(&x) && (0..=PLAN_MAX_CM).contains(&y)
 }
@@ -443,9 +451,9 @@ pub fn valid(doc: &Document) -> bool {
             && f.rooms
                 .iter()
                 .all(|r| in_plan(r.x, r.y) && !r.name.is_empty() && r.name.chars().count() <= 60)
-            && f.placements
-                .iter()
-                .all(|p| in_plan(p.x, p.y) && p.angle < 360)
+            && f.placements.iter().all(|p| {
+                in_plan(p.x, p.y) && p.angle < 360 && p.label.is_none_or(label_within_reach)
+            })
             && f.openings.len() <= MAX_OPENINGS
             && f.stairs.len() <= MAX_STAIRS
             && f.openings.iter().all(|o| {
@@ -518,6 +526,9 @@ pub struct WallView {
 /// A symbol on the plan. `x`, `y` is its centre; `drawing` names its drawing in `View::symbols`.
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Debug, PartialEq, Serialize)]
+/// A symbol placed on the level. The plan writes nothing by it but its label, the letter and number of its circuit
+/// (demande de l'utilisateur du 13 décembre 2026, `docs/adr/0040-plan-a-l-echelle-du-papier.md`): its note and
+/// its mention ("spot") stay on the single-line diagram and in the list to place.
 pub struct ItemView {
     pub id: Id,
     pub what: Placed,
@@ -531,19 +542,80 @@ pub struct ItemView {
     /// Degrees, clockwise, around its centre.
     pub angle: u16,
     pub mount: Option<Mount>,
-    /// Text key of a word written by the symbol (`catalog::mention`): "spot".
-    #[cfg_attr(test, ts(optional))]
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub mention: Option<&'static str>,
-    /// The free note of the point (`Point::note`), plain text; absent when empty. Written under the label on the
-    /// printed plan.
-    #[serde(default)]
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub note: String,
-    /// Where the label is written, from the centre, in symbol sizes, and how it is anchored there
-    /// (`start`, `middle`, `end`): away from the wall for what hangs on one.
+    /// Where the symbol is drawn, from (`x`, `y`), in centimetres: what hangs on a wall is drawn at the size
+    /// it takes on paper (`PlanSizes::symbol`), so it comes nearer the wall than its place, counted for
+    /// `Meta::symbol_size`, and still touches it.
+    pub at: [f32; 2],
+    /// Where the label is written, from (`x`, `y`), in centimetres, on its baseline, and how it is anchored there
+    /// (`start`, `middle`, `end`): away from the wall for what hangs on one, or where it was moved
+    /// (`Placement::label`, then `label_moved`).
     pub label_at: [f32; 2],
     pub label_anchor: &'static str,
+    pub label_moved: bool,
+}
+
+/// How a level is printed: the largest round scale at which it fits its sheet (`dossier.rs`), the sheet units per
+/// centimetre of the plan (`k`), and the part of the plan the sheet shows, in centimetres (`sheet`, x y w h),
+/// around what is drawn (`drawing`). The screen shows this frame and the dossier draws in it.
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct PrintLayout {
+    #[cfg_attr(test, ts(optional = nullable))]
+    pub scale: Option<u32>,
+    pub paper: &'static str,
+    pub k: f32,
+    pub sheet: [f32; 4],
+    pub drawing: Bounds,
+}
+
+/// Sizes on the plan, in centimetres, of what keeps one size on paper: the side of a symbol, and the height of
+/// its label and of a room name. The screen draws them as the sheet prints them.
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct PlanSizes {
+    pub symbol: f32,
+    pub label: f32,
+    pub room: f32,
+    /// From a room's point to the baseline of its name.
+    pub room_dy: f32,
+}
+
+/// The places of the drawn symbol and of its label, from the place of the symbol, in centimetres.
+fn marks(
+    mount: Option<Mount>,
+    angle: u16,
+    moved: Option<[i32; 2]>,
+    sizes: &PlanSizes,
+    nominal_cm: i32,
+) -> ItemMarks {
+    let s = sizes.symbol;
+    // Away from the wall: the symbol turns its back to it (`label_place`, `Command::SetSymbolSize`).
+    let at = match mount {
+        Some(m) => {
+            let a = (((angle + 360 - m.turn % 360) % 360) as f32).to_radians();
+            let pull = m.offset_cm as f32 * (s / nominal_cm as f32 - 1.0);
+            [-a.sin() * pull, a.cos() * pull]
+        }
+        None => [0.0, 0.0],
+    };
+    let ([lx, ly], anchor) = label_place(mount, angle);
+    // The label's baseline sits a third of its height under its line, so that the text stands centred on it.
+    let dy = sizes.label * 0.35;
+    let (label_at, anchor) = match moved {
+        Some([x, y]) => ([x as f32, y as f32 + dy], "middle"),
+        None => ([at[0] + s * lx, at[1] + s * ly + dy], anchor),
+    };
+    ItemMarks {
+        at,
+        label_at,
+        anchor,
+    }
+}
+
+struct ItemMarks {
+    at: [f32; 2],
+    label_at: [f32; 2],
+    anchor: &'static str,
 }
 
 /// The label of a free symbol sits at its lower right; the label of a symbol that hangs on a wall sits on the
@@ -1130,7 +1202,10 @@ pub struct PlanScene {
     pub remaining: u32,
     /// What the drawing occupies, with a margin; a default area while the plan is empty.
     pub bounds: Bounds,
+    /// The size by which distances to a wall are counted (`SymbolSize::cm`); symbols are drawn at `sizes.symbol`.
     pub symbol_cm: i32,
+    pub print: PrintLayout,
+    pub sizes: PlanSizes,
     pub wall_cm: i32,
 }
 
@@ -1320,8 +1395,13 @@ fn with_background(b: Bounds, floor: &Floor) -> Bounds {
 /// Symbols of this level that are not in table 2.23, in the order they were placed: the printed sheet
 /// explains them in its legend (3.1.2.1 a), like the single-line diagram does.
 pub fn legend(doc: &Document, floor: &Floor) -> Vec<String> {
+    legend_where(doc, floor, |_| true)
+}
+
+/// The same, for the symbols that `keep` lets through: the legend of one sheet of a level split by family.
+pub fn legend_where(doc: &Document, floor: &Floor, keep: impl Fn(Placed) -> bool) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
-    for p in &floor.placements {
+    for p in floor.placements.iter().filter(|p| keep(p.what)) {
         let Placed::Point { point } = p.what else {
             continue;
         };
@@ -1347,20 +1427,86 @@ pub fn legend(doc: &Document, floor: &Floor) -> Vec<String> {
     out
 }
 
-/// One scene per level.
-pub fn scenes(doc: &Document, labels: &Labels) -> Vec<PlanScene> {
-    doc.floors.iter().map(|f| scene(doc, labels, f)).collect()
+/// The sheets of a level printed apart (`Meta::dossier_split_lights`) that show `what`: (lighting, the rest).
+/// A light goes on the lighting sheet, anything else on the other; a control goes on each sheet where something it
+/// switches is, with its one label (a switch for a light and a switched socket is on both); a push-button or a
+/// two-way intermediate follows the controls of its branch; a board is on both, as a landmark (réponses de
+/// l'utilisateur du 14 décembre 2026).
+pub fn on_sheets(doc: &Document, what: Placed) -> (bool, bool) {
+    let is_light = |id: Id| {
+        doc.point(id)
+            .and_then(|p| catalog::kind(&p.kind))
+            .is_some_and(|k| k.light || k.category == "lighting")
+    };
+    // What the controls of `point` switch, on its branch; all its branch for a push-button.
+    let served = |branch: &crate::model::Branch, control: Option<Id>| -> (bool, bool) {
+        let ids: Vec<Id> = match control {
+            Some(c) => branch
+                .groups()
+                .into_iter()
+                .filter(|g| g.controls.contains(&c))
+                .flat_map(|g| g.served().copied().collect::<Vec<_>>())
+                .collect(),
+            None => branch
+                .items
+                .iter()
+                .filter(|p| !catalog::kind(&p.kind).is_some_and(|k| k.switch))
+                .map(|p| p.id)
+                .collect(),
+        };
+        let lights = ids.iter().any(|id| is_light(*id));
+        let other = ids.iter().any(|id| !is_light(*id));
+        // A control that switches nothing yet is a lighting control, as the screen's filter says.
+        if lights || other {
+            (lights, other)
+        } else {
+            (true, false)
+        }
+    };
+    match what {
+        Placed::Board { .. } => (true, true),
+        Placed::Button { branch } => doc
+            .branch(branch)
+            .map_or((true, false), |b| served(b, None)),
+        Placed::Point { point } | Placed::Intermediate { point } => {
+            let Some(p) = doc.point(point) else {
+                return (false, true);
+            };
+            if catalog::kind(&p.kind).is_some_and(|k| k.switch) {
+                doc.branch_of(point)
+                    .map_or((true, false), |b| served(b, Some(point)))
+            } else {
+                (is_light(point), !is_light(point))
+            }
+        }
+    }
 }
 
-pub fn scene(doc: &Document, labels: &Labels, floor: &Floor) -> PlanScene {
+/// One scene per level.
+pub fn scenes(doc: &Document, labels: &Labels, texts: &crate::dossier::Texts) -> Vec<PlanScene> {
+    doc.floors
+        .iter()
+        .map(|f| scene(doc, labels, f, texts))
+        .collect()
+}
+
+/// One level, ready to draw. `texts` are the translations the dossier writes: the legend they make takes room on
+/// the sheet, and so sets the scale, hence the size of the symbols.
+pub fn scene(
+    doc: &Document,
+    labels: &Labels,
+    floor: &Floor,
+    texts: &crate::dossier::Texts,
+) -> PlanScene {
     let symbol_cm = doc.meta.symbol_size.cm();
+    let (print, sizes) = crate::dossier::plan_print(doc, floor, texts);
     let items = floor
         .placements
         .iter()
         .map(|p| {
             let (drawing, name) = drawing(doc, p.what);
             let mount = mount(doc, p.what);
-            let (label_at, label_anchor) = label_place(mount, p.angle);
+            let m = marks(mount, p.angle, p.label, &sizes, symbol_cm);
             ItemView {
                 id: p.id,
                 what: p.what,
@@ -1371,10 +1517,10 @@ pub fn scene(doc: &Document, labels: &Labels, floor: &Floor) -> PlanScene {
                 name,
                 angle: p.angle,
                 mount,
-                mention: mention(doc, p.what),
-                note: note(doc, p.what),
-                label_at,
-                label_anchor,
+                at: m.at,
+                label_at: m.label_at,
+                label_anchor: m.anchor,
+                label_moved: p.label.is_some(),
             }
         })
         .collect();
@@ -1431,6 +1577,8 @@ pub fn scene(doc: &Document, labels: &Labels, floor: &Floor) -> PlanScene {
             .collect(),
         bounds: with_background(bounds_with(floor, MARGIN, symbol_cm), floor),
         symbol_cm,
+        print,
+        sizes,
         wall_cm: WALL_CM,
     }
 }
@@ -1533,7 +1681,7 @@ mod tests {
         );
         assert_eq!(remaining(&doc), 2);
         let labels = crate::labels::compute(&doc);
-        let scene = scene(&doc, &labels, &doc.floors[0]);
+        let scene = scene(&doc, &labels, &doc.floors[0], &Default::default());
         assert_eq!(scene.items.len(), 3);
         assert!(scene
             .items
@@ -1630,7 +1778,7 @@ mod tests {
         )
         .unwrap();
         let labels = crate::labels::compute(&doc);
-        let s = scene(&doc, &labels, &doc.floors[0]);
+        let s = scene(&doc, &labels, &doc.floors[0], &Default::default());
         assert_eq!(
             (
                 s.items[0].label.as_str(),
@@ -1671,7 +1819,12 @@ mod tests {
             (Placed::Point { point: sw }, 400, 90)
         );
         // Against a wall at the distance of a switch, before and once it exists; its second E7 is left to place.
-        let s = scene(&doc, &crate::labels::compute(&doc), &doc.floors[0]);
+        let s = scene(
+            &doc,
+            &crate::labels::compute(&doc),
+            &doc.floors[0],
+            &Default::default(),
+        );
         assert_eq!(
             s.kind_mounts.get("control_two_way"),
             Some(&Mount {
@@ -1743,17 +1896,17 @@ mod tests {
         )
         .unwrap();
         let labels = crate::labels::compute(&doc);
-        let s = scene(&doc, &labels, &doc.floors[0]);
+        let s = scene(&doc, &labels, &doc.floors[0], &Default::default());
+        // The list to place shows the note; the symbol on the plan writes only its label.
         assert_eq!(
-            (
-                s.items[0].note.as_str(),
-                s.to_place
-                    .iter()
-                    .find(|t| t.what == Placed::Point { point: p })
-                    .map(|t| (t.note.as_str(), t.remaining))
-            ),
-            ("salon", Some(("salon", 1)))
+            s.to_place
+                .iter()
+                .find(|t| t.what == Placed::Point { point: p })
+                .map(|t| (t.note.as_str(), t.remaining)),
+            Some(("salon", 1))
         );
+        let item = serde_json::to_value(&s.items[0]).unwrap();
+        assert!(item.get("note").is_none() && item.get("mention").is_none());
         // What has no note says nothing, and the board, the buttons and the intermediates have none.
         assert!(s
             .to_place
@@ -2254,7 +2407,12 @@ mod tests {
             (vec![[1180, 1000], [1180, 920]], [1100, 1000])
         );
         let labels = crate::labels::compute(&doc);
-        assert_eq!(scene(&doc, &labels, &doc.floors[0]).openings.len(), 1);
+        assert_eq!(
+            scene(&doc, &labels, &doc.floors[0], &Default::default())
+                .openings
+                .len(),
+            1
+        );
     }
 
     #[test]
@@ -2600,7 +2758,7 @@ mod tests {
             }
         );
         let labels = crate::labels::compute(&doc);
-        let s = scene(&doc, &labels, &doc.floors[0]);
+        let s = scene(&doc, &labels, &doc.floors[0], &Default::default());
         assert_eq!(
             (s.furniture.len(), s.furniture_choices.len()),
             (1, FURNITURE.len())
@@ -2682,7 +2840,7 @@ mod tests {
         .unwrap();
         let (outside, inside) = (doc.floors[0].walls[0].id, doc.floors[0].walls[1].id);
         let labels = crate::labels::compute(&doc);
-        let s = scene(&doc, &labels, &doc.floors[0]);
+        let s = scene(&doc, &labels, &doc.floors[0], &Default::default());
         assert_eq!(
             s.walls
                 .iter()
@@ -2765,6 +2923,201 @@ mod tests {
     }
 
     #[test]
+    fn symbols_keep_one_size_on_paper_and_the_screen_draws_them_as_printed() {
+        use crate::model::{SymbolSize, WallKind};
+        let (mut doc, light, floor) = doc_with_light();
+        // A house of 10 m by 10 m: on A4, printed at 1 : 75 (the sheet holds about 15 cm of height).
+        for (x1, y1, x2, y2) in [
+            (1000, 1000, 2000, 1000),
+            (2000, 1000, 2000, 2000),
+            (2000, 2000, 1000, 2000),
+            (1000, 2000, 1000, 1000),
+        ] {
+            apply(
+                &mut doc,
+                &Command::AddWall {
+                    floor,
+                    x1,
+                    y1,
+                    x2,
+                    y2,
+                    kind: WallKind::Exterior,
+                },
+            )
+            .unwrap();
+        }
+        let c = doc.circuits[0].id;
+        apply(
+            &mut doc,
+            &Command::AddBranch {
+                circuit: c,
+                kind: "socket".into(),
+            },
+        )
+        .unwrap();
+        let socket = doc.circuits[0].points()[2].id;
+        // The socket hangs inside the top wall (its face at y = 1015), its back to it; the light stands free.
+        let off = sized(kind_mount("socket").unwrap(), SYMBOL_CM).offset_cm;
+        for (what, x, y) in [
+            (Placed::Point { point: socket }, 1500, 1015 + off),
+            (Placed::Point { point: light }, 1500, 1500),
+        ] {
+            apply(
+                &mut doc,
+                &Command::Place {
+                    floor,
+                    what,
+                    x,
+                    y,
+                    angle: 0,
+                },
+            )
+            .unwrap();
+        }
+        let texts = crate::dossier::Texts::new();
+        let paper_mm = |doc: &Document| {
+            let s = scene(doc, &crate::labels::compute(doc), &doc.floors[0], &texts);
+            // Sheet units per millimetre of an A4 sheet.
+            (s.sizes.symbol * s.print.k / (crate::dossier::W / 297.0), s)
+        };
+        let (mm, s) = paper_mm(&doc);
+        assert_eq!((s.print.scale, s.print.paper), (Some(75), "A4"));
+        assert!((mm - 5.0).abs() < 0.5, "{mm} mm");
+        // At 1 : 75, 5 mm of paper are 37,5 cm of the house.
+        assert!((s.sizes.symbol - 37.5).abs() < 0.5);
+        // Drawn smaller than the size its distance to the wall is counted for, the socket comes nearer the wall
+        // and its stem still ends on its face; the free light is drawn where it is.
+        let sock = &s.items[0];
+        let drawn = off as f32 * s.sizes.symbol / SYMBOL_CM as f32;
+        assert!((sock.y as f32 + sock.at[1] - (1015.0 + drawn)).abs() < 0.5);
+        assert_eq!(s.items[1].at, [0.0, 0.0]);
+        // The printed sheet draws the symbol at the same size.
+        let pages = crate::layout::printed(&doc, &crate::labels::compute(&doc));
+        let sheets = crate::dossier::sheets(&doc, &pages, &[], &texts);
+        let scales: Vec<f32> = sheets
+            .last()
+            .unwrap()
+            .items
+            .iter()
+            .filter_map(|i| match i {
+                crate::dossier::Item::Symbol { scale, key, .. } if key != "board" => Some(*scale),
+                _ => None,
+            })
+            .collect();
+        assert!(!scales.is_empty());
+        for sc in scales {
+            assert!((sc * 40.0 - s.sizes.symbol * s.print.k).abs() < 0.01);
+        }
+        // Smaller and larger: 3 and 7 mm. The labels follow in proportion: as large as before for 7 mm.
+        let label = |s: &PlanScene| s.sizes.label * s.print.k;
+        let normal = label(&s);
+        for (size, want) in [(SymbolSize::Small, 3.0), (SymbolSize::Large, 7.0)] {
+            apply(&mut doc, &Command::SetSymbolSize { size }).unwrap();
+            let (mm, s) = paper_mm(&doc);
+            assert!((mm - want).abs() < want * 0.1, "{mm} mm for {want}");
+            assert!((label(&s) / normal - want / 5.0).abs() < 0.01);
+        }
+        assert!((normal - 9.5 * 5.0 / 7.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn a_label_moves_by_hand_and_the_plan_writes_nothing_else_by_a_symbol() {
+        let (mut doc, light, floor) = doc_with_light();
+        apply(
+            &mut doc,
+            &Command::Place {
+                floor,
+                what: Placed::Point { point: light },
+                x: 800,
+                y: 500,
+                angle: 0,
+            },
+        )
+        .unwrap();
+        apply(
+            &mut doc,
+            &Command::SetNote {
+                point: light,
+                note: "Hall".into(),
+            },
+        )
+        .unwrap();
+        let placement = doc.floors[0].placements[0].id;
+        let texts = crate::dossier::Texts::new();
+        let view =
+            |doc: &Document| scene(doc, &crate::labels::compute(doc), &doc.floors[0], &texts);
+        let before = view(&doc);
+        assert!(!before.items[0].label_moved);
+        // Moved: the label is centred where it was put, the note follows it.
+        apply(
+            &mut doc,
+            &Command::MoveLabel {
+                placement,
+                at: Some([60, -40]),
+            },
+        )
+        .unwrap();
+        let s = view(&doc);
+        let it = &s.items[0];
+        assert!(it.label_moved);
+        assert_eq!(it.label_anchor, "middle");
+        assert_eq!(it.label_at[0], 60.0);
+        // Too far, or on a symbol that does not exist: refused.
+        for bad in [
+            Command::MoveLabel {
+                placement,
+                at: Some([LABEL_REACH_CM + 1, 0]),
+            },
+            Command::MoveLabel {
+                placement: 9_999,
+                at: None,
+            },
+        ] {
+            assert!(apply(&mut doc.clone(), &bad).is_err());
+        }
+        // Written in the file and read back; a file of format 23 cannot hold it.
+        let text = crate::file::write(&doc);
+        assert_eq!(
+            crate::file::read(&text).unwrap().floors[0].placements[0].label,
+            Some([60, -40])
+        );
+        let mut old: serde_json::Value = serde_json::from_str(&text).unwrap();
+        old["format"] = 23.into();
+        old["document"]["format"] = 23.into();
+        assert_eq!(
+            crate::file::read(&old.to_string()).unwrap_err(),
+            CoreError::FileDamaged
+        );
+        let mut far: serde_json::Value = serde_json::from_str(&text).unwrap();
+        far["document"]["floors"][0]["placements"][0]["label"] = serde_json::json!([0, 301]);
+        assert_eq!(
+            crate::file::read(&far.to_string()).unwrap_err(),
+            CoreError::FileDamaged
+        );
+        // Back in its place.
+        apply(
+            &mut doc,
+            &Command::MoveLabel {
+                placement,
+                at: None,
+            },
+        )
+        .unwrap();
+        assert_eq!(view(&doc).items[0].label_at, before.items[0].label_at);
+        // The note stays on the point and on the diagram; the printed plan writes only the label.
+        assert_eq!(doc.point(light).unwrap().note, "Hall");
+        let pages = crate::layout::printed(&doc, &crate::labels::compute(&doc));
+        let sheets = crate::dossier::sheets(&doc, &pages, &[], &texts);
+        assert!(!sheets
+            .last()
+            .unwrap()
+            .items
+            .iter()
+            .any(|i| matches!(i, crate::dossier::Item::Text { text, .. } if text == "Hall")));
+        assert_eq!(view(&doc), before);
+    }
+
+    #[test]
     fn the_symbol_size_follows_the_project_and_what_hangs_on_a_wall_keeps_touching_it() {
         use crate::model::SymbolSize;
         let (mut doc, light, floor) = doc_with_light();
@@ -2803,7 +3156,7 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         let labels = crate::labels::compute(&doc);
-        let usual = scene(&doc, &labels, &doc.floors[0]);
+        let usual = scene(&doc, &labels, &doc.floors[0], &Default::default());
         assert_eq!(usual.symbol_cm, SYMBOL_CM);
         // Larger: the stem still ends on the wall, 6 cm further from it; the free light does not move.
         apply(
@@ -2814,7 +3167,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(at(&doc), vec![(494, 524), (800, 524)]);
-        let s = scene(&doc, &labels, &doc.floors[0]);
+        let s = scene(&doc, &labels, &doc.floors[0], &Default::default());
         assert_eq!(s.symbol_cm, 80);
         assert_eq!(s.items[0].mount.map(|m| m.offset_cm), Some(23));
         assert_eq!(s.kind_mounts["socket"].offset_cm, 23);
@@ -2831,7 +3184,10 @@ mod tests {
         )
         .unwrap();
         assert_eq!(at(&doc), vec![(504, 524), (800, 524)]);
-        assert_eq!(scene(&doc, &labels, &doc.floors[0]).symbol_cm, 45);
+        assert_eq!(
+            scene(&doc, &labels, &doc.floors[0], &Default::default()).symbol_cm,
+            45
+        );
         apply(
             &mut doc,
             &Command::SetSymbolSize {
@@ -2840,7 +3196,10 @@ mod tests {
         )
         .unwrap();
         assert_eq!(at(&doc), vec![(500, 524), (800, 524)]);
-        assert_eq!(scene(&doc, &labels, &doc.floors[0]), usual);
+        assert_eq!(
+            scene(&doc, &labels, &doc.floors[0], &Default::default()),
+            usual
+        );
         // The size is written only when it is not the usual one, and read back.
         assert!(!crate::file::write(&doc).contains("symbol_size"));
         apply(
@@ -2916,7 +3275,7 @@ mod tests {
         .unwrap();
         let placement = doc.floors[0].placements[0].id;
         let labels = crate::labels::compute(&doc);
-        let s = scene(&doc, &labels, &doc.floors[0]);
+        let s = scene(&doc, &labels, &doc.floors[0], &Default::default());
         assert_eq!(
             (s.items[0].angle, s.items[0].mount),
             (
@@ -2928,13 +3287,14 @@ mod tests {
             )
         );
         // Turned a quarter turn, its wall side is on the right: the label is written on its left.
+        let (place, anchor) = label_place(s.items[0].mount, 90);
         assert_eq!(
-            (
-                s.items[0].label_at.map(|v| (v * 10.0).round() as i32),
-                s.items[0].label_anchor
-            ),
+            (place.map(|v| (v * 10.0).round() as i32), anchor),
             ([-6, 0], "end")
         );
+        let it = &s.items[0];
+        assert!((it.label_at[0] - (it.at[0] - 0.6 * s.sizes.symbol)).abs() < 0.01);
+        assert_eq!(it.label_anchor, "end");
         assert_eq!(label_place(None, 0), ([0.45, 0.4], "start"));
         // The board, the switch and the socket hang on a wall; the ceiling light does not.
         assert!(s

@@ -459,6 +459,9 @@ struct ItemGeo {
     /// How far the element reaches to the right with what is written under it (`under_w`): at least `w`. The next
     /// element starts after it, so that two notes never overlap.
     reach: f32,
+    /// How far the symbol stands from the left edge of the cell: centred over what is written under it when that is
+    /// wider (`(reach - w) / 2`), 0 otherwise. The text under it still starts at the left edge of the cell.
+    dx: f32,
     row: usize,
 }
 
@@ -498,6 +501,7 @@ fn branch_geo(b: &Branch) -> (Vec<ItemGeo>, usize) {
             x: cursor[row],
             w,
             reach,
+            dx: (reach - w) / 2.0,
             row,
         });
         cursor[row] += reach + ITEM_GAP;
@@ -1996,6 +2000,8 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
                     .any(|q| q.transformer_text().is_some() || !q.note.is_empty());
             for (p, g) in br.items.iter().zip(&geo) {
                 let (gx, yy) = (x + g.x, row_y[g.row]);
+                // The symbol, centred in its cell when its note is wider; `gx` stays the cell's left edge.
+                let (sx, gxs) = (g.x + g.dx, gx + g.dx);
                 if g.row == 1 && !started[1] {
                     // The second output of a double switch leaves it downwards, then runs along the second line.
                     let from = out[0];
@@ -2007,10 +2013,10 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
                 if p.is_control() {
                     let keys = control_keys(p);
                     // The wire runs through the contacts of the switches.
-                    wire(&mut s, x + lead, yy, gx + g.w, yy, "wire");
+                    wire(&mut s, x + lead, yy, gxs + g.w, yy, "wire");
                     for (k, key) in keys.iter().enumerate() {
                         s.symbols.push(Symbol {
-                            x: gx + k as f32 * (CONTROL_W + CONTROL_SPACING),
+                            x: gxs + k as f32 * (CONTROL_W + CONTROL_SPACING),
                             y: yy - control_cy(key) * CONTROL_SCALE,
                             scale: CONTROL_SCALE,
                             kind: key.to_string(),
@@ -2020,7 +2026,7 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
                             opts: String::new(),
                         });
                     }
-                    let under = gx + g.w / 2.0;
+                    let under = gxs + g.w / 2.0;
                     let served = groups
                         .iter()
                         .find(|gr| gr.controls.contains(&p.id))
@@ -2037,10 +2043,10 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
                             false,
                         );
                     }
-                    out[g.row] = g.x + g.w;
+                    out[g.row] = sx + g.w;
                     // A double switch: its second output leaves from its middle.
                     if p.kind == "control_double" {
-                        out[1] = g.x + g.w / 2.0;
+                        out[1] = sx + g.w / 2.0;
                         started[1] = false;
                         row_y[1] = yy + ROW_H;
                     }
@@ -2054,10 +2060,10 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
                     } else {
                         into
                     };
-                    wire(&mut s, x + lead, yy, gx + feed, yy, "wire");
+                    wire(&mut s, x + lead, yy, gxs + feed, yy, "wire");
                     for r in 0..count {
                         s.symbols.push(Symbol {
-                            x: gx + r as f32 * advance,
+                            x: gxs + r as f32 * advance,
                             y: yy - 17.0,
                             scale: SYM_SCALE,
                             kind: p.kind.clone(),
@@ -2076,7 +2082,7 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
                     if p.quantity > 1 && count == 1 {
                         text(
                             &mut s,
-                            gx + 30.0 + extra,
+                            gxs + 30.0 + extra,
                             yy - 12.0,
                             format!("x{}", p.quantity),
                             "start",
@@ -2086,7 +2092,7 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
                     }
                     if let Some(key) = catalog::mention(&p.kind) {
                         s.texts.push(Text {
-                            x: gx + 17.0,
+                            x: gxs + 17.0,
                             y: yy + 28.0,
                             text: String::new(),
                             anchor: "middle",
@@ -2099,9 +2105,9 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
                     // The next element is fed from the symbol, not from the end of its slot: no gap in the wire.
                     // A socket keeps feeding from the end of its row (`g.w`), as before.
                     out[g.row] = if inline {
-                        g.x + g.w
+                        sx + g.w
                     } else {
-                        g.x + (count - 1) as f32 * advance + from
+                        sx + (count - 1) as f32 * advance + from
                     };
                 }
                 // Under the symbol: the values of a transformer, then the note, from its left edge.
@@ -2213,7 +2219,7 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
             let end = geo
                 .iter()
                 .filter(|g| g.row == 0)
-                .map(|g| g.x + g.w)
+                .map(|g| g.x + g.dx + g.w)
                 .fold(BRANCH_START + off, f32::max);
             if let Some(seg) = &br.segment {
                 // Its own cable, written after its elements.
@@ -3219,6 +3225,29 @@ mod tests {
                 .count(),
             1
         );
+        // A note wider than its symbol: the symbol stands in the middle of the note, the cell's whole width.
+        let g = &branch_geo(&doc.circuits[0].branches[0]).0[0];
+        let sym = scene
+            .symbols
+            .iter()
+            .find(|s| s.kind == "transformer")
+            .unwrap();
+        let mid = note.x + text_w(&note.text) / 2.0;
+        assert!(
+            g.reach > g.w && (sym.x + g.w / 2.0 - mid).abs() < 0.01,
+            "{} vs {mid}",
+            sym.x + g.w / 2.0
+        );
+        // A note shorter than its symbol moves nothing: the symbol starts at the left edge of its cell.
+        let short = branch_geo(&Branch::new(
+            31,
+            vec![Point {
+                note: "a".into(),
+                ..Point::new(15, "light")
+            }],
+        ))
+        .0;
+        assert_eq!(short[0].dx, 0.0);
         // The next element starts after the end of the note: two notes never overlap, nor the note a symbol.
         let note_end = note.x + text_w(&note.text);
         assert!(

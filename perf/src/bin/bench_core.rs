@@ -110,7 +110,7 @@ fn main() {
     );
     println!(
         "  plan::scenes                     {}",
-        time(n, || plan::scenes(&doc, &lab))
+        time(n, || plan::scenes(&doc, &lab, &Default::default()))
     );
     println!(
         "  rules::check                     {}",

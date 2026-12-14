@@ -52,7 +52,8 @@ L'assistant propose ensuite une répartition en circuits, avec protections et se
 | Dessin simple de pièces : rectangles et murs aimantés, portes, fenêtres | V1 |
 | Liste « à placer » : chaque point de l'unifilaire non encore posé ; glisser-déposer sur le plan | V1 |
 | Ajouter un point directement sur le plan : il apparaît dans l'unifilaire, dans le circuit choisi | V1 |
-| Repères affichés automatiquement, déplaçables pour la lisibilité | V1 |
+| Repères affichés automatiquement, déplaçables pour la lisibilité (fait le 13 décembre 2026, `docs/adr/0040-plan-a-l-echelle-du-papier.md`) | V1 |
+| Dossier : l'éclairage de chaque niveau sur une feuille à part, en option (fait le 14 décembre 2026, `docs/adr/0041-eclairage-a-part-sur-le-plan.md`) | V1 |
 | Liaison visuelle interrupteur → points lumineux commandés | V1.x |
 | Tracé des câbles | Plus tard |
 | Import DXF / DWG | Plus tard |

@@ -380,6 +380,15 @@ pub fn upgrade(doc: &mut Document) -> Result<(), CoreError> {
     if doc.format < 23 && !doc.meta.symbol_size.is_normal() {
         return Err(CoreError::FileDamaged);
     }
+    // Before format 24 no label was moved and every level was printed on one sheet.
+    let moved = doc
+        .floors
+        .iter()
+        .flat_map(|f| f.placements.iter())
+        .any(|p| p.label.is_some());
+    if doc.format < 24 && (moved || doc.meta.dossier_split_lights) {
+        return Err(CoreError::FileDamaged);
+    }
     doc.format = FORMAT_VERSION;
     Ok(())
 }

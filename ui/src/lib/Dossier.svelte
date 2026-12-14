@@ -6,7 +6,7 @@
   import Unifilaire from './Unifilaire.svelte';
   import type { TrikkerNote, View } from './types';
 
-  let { view, busy, notice, message, onpaper, onunit, onboards, onlabels, picture, onfix, onpdf, ontrikker, report, onclosereport }: {
+  let { view, busy, notice, message, onpaper, onunit, onboards, onlabels, onsplit, picture, onfix, onpdf, ontrikker, report, onclosereport }: {
     view: View;
     /** Le PDF est en préparation. */
     busy: boolean;
@@ -18,6 +18,7 @@
     onunit: (milliamps: boolean) => void;
     onboards: (on: boolean) => void;
     onlabels: (on: boolean) => void;
+    onsplit: (on: boolean) => void;
     picture: (key: string) => Promise<string>;
     onfix: () => void;
     onpdf: () => void;
@@ -67,6 +68,7 @@
     </label>
     <label class="chk"><input type="checkbox" checked={view.document.meta.dossier_boards} onchange={(e) => onboards(e.currentTarget.checked)} /> {t('dossier.includeBoards')}</label>
     <label class="chk"><input type="checkbox" checked={view.document.meta.dossier_labels} onchange={(e) => onlabels(e.currentTarget.checked)} /> {t('dossier.includeLabels')}</label>
+    <label class="chk" title={t('dossier.splitLightsTip')}><input type="checkbox" checked={view.document.meta.dossier_split_lights} onchange={(e) => onsplit(e.currentTarget.checked)} /> {t('dossier.splitLights')}</label>
     {#if ontrikker}<button disabled={busy} onclick={ontrikker}>{t('dossier.trikker')}</button>{/if}
     <button class="primary" disabled={busy} onclick={onpdf}>{busy ? t('dossier.pdfBusy') : t('dossier.pdf')}</button>
   </div>

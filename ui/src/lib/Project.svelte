@@ -41,7 +41,7 @@
     templateError = result.ok ? '' : result.text;
   }
 
-  type Field = Exclude<keyof Meta, 'a3' | 'milliamps' | 'logo' | 'dossier_boards' | 'dossier_labels'>;
+  type Field = Exclude<keyof Meta, 'a3' | 'milliamps' | 'logo' | 'dossier_boards' | 'dossier_labels' | 'dossier_split_lights'>;
   let logoUrl = $state('');
   let logoError = $state('');
   let logoBusy = $state(false);

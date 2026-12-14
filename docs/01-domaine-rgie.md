@@ -99,6 +99,8 @@ Le plan indique la position (3.1.2.3 a, p. 65) ✅ : des tableaux de répartitio
 
 Le tracé des canalisations n'est pas dans cette liste ✅.
 
+Plusieurs feuilles pour un niveau (relu le 14 décembre 2026, p. 61-65) : le texte parle « des plans de position » au pluriel (3.1.2.1 a, 3.1.2.3 a, 6.4.6.4 b.6) et fixe leur contenu pour l'ensemble des plans ✅. Répartir un niveau par famille (éclairage, le reste) n'est ni prévu ni interdit ❓ ; c'est l'organisme agréé qui l'accepte ou non. Chaque plan reprend le numéro, la version et la date (3.1.2) ✅. Un interrupteur dessiné sur deux feuilles : aucun texte ❓. Option d'Unifil : `docs/adr/0041-eclairage-a-part-sur-le-plan.md`.
+
 Unifil permet d'ajouter au plan des images (photo d'un détail, croquis) et des zones de couleur à demi transparentes (par exemple les volumes d'une salle de bain), imprimées sous les symboles (format 20, 13 décembre 2026, `docs/adr/0031-images-et-zones-du-plan.md`). Le RGIE ne les demande pas ; elles ne remplacent aucune mention exigée et ne comptent dans aucune règle.
 
 ## 5. Repérage

@@ -377,6 +377,10 @@ pub enum Command {
     SetDossierLabels {
         on: bool,
     },
+    /// Print the position plan of each level on two sheets, lighting and the rest (format 24).
+    SetDossierSplitLights {
+        on: bool,
+    },
     /// Size of the symbols on the position plan (format 23). What hangs on a wall moves with it, in the same step,
     /// so that it keeps touching its wall.
     SetSymbolSize {
@@ -461,6 +465,14 @@ pub enum Command {
         y: i32,
         #[serde(default)]
         angle: u16,
+    },
+    /// Moves the label of a symbol to `at`, centimetres from the centre of the symbol, within
+    /// `plan::LABEL_REACH_CM`; `None` puts it back in its usual place (format 24).
+    MoveLabel {
+        placement: Id,
+        #[cfg_attr(test, ts(optional = nullable))]
+        #[serde(default)]
+        at: Option<[i32; 2]>,
     },
     /// Takes the symbol off the plan; the point stays in the installation.
     RemovePlacement {
@@ -1390,6 +1402,7 @@ pub fn apply(doc: &mut Document, cmd: &Command) -> Result<(), CoreError> {
         }
         Command::SetDossierBoards { on } => doc.meta.dossier_boards = *on,
         Command::SetDossierLabels { on } => doc.meta.dossier_labels = *on,
+        Command::SetDossierSplitLights { on } => doc.meta.dossier_split_lights = *on,
         Command::SetSymbolSize { size } => {
             let (old, new) = (doc.meta.symbol_size.cm(), size.cm());
             let moves: Vec<(usize, usize, i32, i32)> = doc
@@ -1560,6 +1573,7 @@ pub fn apply(doc: &mut Document, cmd: &Command) -> Result<(), CoreError> {
                 x: *x,
                 y: *y,
                 angle: *angle,
+                label: None,
             });
         }
         Command::AddPointOnPlan {
@@ -1601,6 +1615,7 @@ pub fn apply(doc: &mut Document, cmd: &Command) -> Result<(), CoreError> {
                 x: *x,
                 y: *y,
                 angle: *angle,
+                label: None,
             });
         }
         Command::MovePlacement {
@@ -1619,6 +1634,18 @@ pub fn apply(doc: &mut Document, cmd: &Command) -> Result<(), CoreError> {
                 .find(|p| p.id == *placement)
                 .ok_or(CoreError::UnknownPlanItem)?;
             (p.x, p.y, p.angle) = (*x, *y, *angle);
+        }
+        Command::MoveLabel { placement, at } => {
+            if at.is_some_and(|a| !plan::label_within_reach(a)) {
+                return Err(CoreError::InvalidValue);
+            }
+            let p = doc
+                .floors
+                .iter_mut()
+                .flat_map(|f| f.placements.iter_mut())
+                .find(|p| p.id == *placement)
+                .ok_or(CoreError::UnknownPlanItem)?;
+            p.label = *at;
         }
         Command::RemovePlacement { placement } => {
             let f = doc

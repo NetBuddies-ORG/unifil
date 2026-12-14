@@ -336,13 +336,13 @@ try {
   await clickAt(switchPt);
   await waitFor('!!document.querySelector(".wrap aside.card .circuitbox .cbmeta") && !!document.querySelector(".wrap .stage svg .handle.rot") && !!document.querySelector(".wrap .selbar") && document.querySelectorAll(".wrap .stage svg path.carc").length >= 1', 'symbol card with circuit summary, rotation handle, mini-bar and switch↔light arc');
 
-  // Edit note directly from Plan card and verify it appears under the symbol
+  // Edit note directly from Plan card: it stays on the point (the list shows it), never written on the plan (ADR 0040)
   await page.evaluate(`(() => {
     const inp = document.querySelector('.wrap aside.card input[placeholder*=lave]');
     inp.value = 'Entrée';
     inp.dispatchEvent(new Event('change', { bubbles: true }));
   })()`);
-  await waitFor('document.querySelector(".wrap .stage svg text.notetext")?.textContent === "Entrée"', 'note edited from Plan card rendered under symbol');
+  await waitFor('document.querySelector(".wrap aside.card input[placeholder*=lave]")?.value === "Entrée" && !document.querySelector(".wrap .stage svg text.notetext") && ![...document.querySelectorAll(".wrap .stage svg text")].some((t) => t.textContent === "Entrée")', 'note edited from Plan card, kept off the plan');
 
   // Highlight circuit via eye button in card
   await click(`(() => { const b = document.querySelector('.wrap aside.card .circuitbox .eyebtn'); if (!b) return false; b.click(); return true; })()`, 'highlight circuit from card');
@@ -357,6 +357,7 @@ try {
   await waitFor('!document.querySelector(".wrap .stage svg rect.sheetframe")', 'print sheet preview frame hidden');
   await click(`(() => { const b = document.querySelector('.wrap footer.status .scalebtn'); if (!b) return false; b.click(); return true; })()`, 'show sheet preview again');
   await waitFor('!!document.querySelector(".wrap .stage svg rect.sheetframe")', 'print sheet preview frame back on canvas');
+
 
   // Plan minimap appears when zoomed in
   await click(`(() => { const b = document.querySelector('.wrap footer.status .zoom button[aria-label="Zoomer"]'); if (!b) return false; for (let i = 0; i < 8; i++) b.click(); return true; })()`, 'zoom in on Plan for minimap');

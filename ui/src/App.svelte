@@ -1908,6 +1908,7 @@
     onunit={(on) => { pdfNotice = ''; run({ type: 'set_milliamps', on }); }}
     onboards={(on) => { pdfNotice = ''; run({ type: 'set_dossier_boards', on }); }}
     onlabels={(on) => { pdfNotice = ''; run({ type: 'set_dossier_labels', on }); }}
+    onsplit={(on) => { pdfNotice = ''; run({ type: 'set_dossier_split_lights', on }); }}
     picture={async (key) => (await bridge!.send({ op: 'picture', key })).file ?? ''}
     onfix={() => (step = 'installation')} />
 {:else}

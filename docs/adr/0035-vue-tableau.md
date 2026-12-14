@@ -1,7 +1,7 @@
 # ADR 0035 — La vue « Tableau » est la face avant de chaque tableau, calculée par le cœur, en SVG
 
 - Date : 13 décembre 2026.
-- Statut : étape 1 réalisée et vérifiée en local (cœur, version web dans le navigateur sous macOS). La fenêtre desktop n'a pas été vérifiée à l'écran.
+- Statut : étape 1 réalisée et vérifiée en local (cœur, version web dans le navigateur sous macOS) ; feuille « Tableau » et étiquettes 1:1 du dossier réalisées le 13 décembre 2026 (format 22). La fenêtre desktop n'a pas été vérifiée à l'écran.
 - Remplace : rien.
 - Complète : [ADR 0010](0010-tableaux.md) (tableaux), [ADR 0015](0015-vue-par-ecran.md) (vue par écran), [ADR 0002](0002-cible-web.md) (budgets).
 
@@ -81,6 +81,6 @@ Vérifié en local le 13 décembre 2026, sous macOS.
 - Étapes suivantes (`docs/propositions/2026-12-13-vue-tableau.html`, § 8) :
   - glisser pour réordonner, avec les commandes existantes ;
   - un coffret, une réserve et des sauts de rangée réglables, avec le réglage global des 1P+N en 2 modules (format de fichier + 1) ;
-  - la feuille « Tableau » facultative du dossier, et peut-être les étiquettes de repérage imprimées ;
+  - ~~la feuille « Tableau » facultative du dossier, et les étiquettes de repérage imprimées~~ : faites le 13 décembre 2026 (format 22) : `Meta::dossier_boards` ajoute une feuille par tableau, `Meta::dossier_labels` des bandes d'étiquettes à l'échelle 1:1 (1 module = 17,5 mm), décochées par défaut ; test `dossier::tests::board_and_label_sheets_and_old_part_and_presets_render_to_pdf` ;
   - la nomenclature, qui reprendra le même comptage.
 - Règles possibles plus tard, dans un lot à part avec `expert-rgie` : tableau dans les volumes 0 à 2 (7.1.5.2 a), différentiels d'une salle de bain dans son local (7.1.4.3), interrupteur-sectionneur général (5.3.5.1 b).

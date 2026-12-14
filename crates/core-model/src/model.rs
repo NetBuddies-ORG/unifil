@@ -914,6 +914,10 @@ pub struct Meta {
     /// Include 1:1 DIN rail label strips in the printed dossier (format 22).
     #[serde(default, skip_serializing_if = "is_false")]
     pub dossier_labels: bool,
+    /// Print the position plan of each level on two sheets, lighting and the rest (format 24,
+    /// `plan::on_sheets`). Written only when set.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub dossier_split_lights: bool,
     /// Size of the symbols on the position plan, on the screen and on paper (format 23). Written only when not
     /// the usual one.
     #[serde(default, skip_serializing_if = "SymbolSize::is_normal")]
@@ -937,7 +941,20 @@ impl SymbolSize {
         *self == SymbolSize::Normal
     }
 
-    /// Side of a symbol's box on the plan, in centimetres.
+    /// Side of a symbol's box on the printed sheet, in millimetres of paper: the screen shows the plan as it
+    /// will be printed, so this also fixes its size on the screen (format 24,
+    /// `docs/adr/0040-plan-a-l-echelle-du-papier.md`). The usual size is 5 mm since 14 December 2026 (it was 7):
+    /// a saved project takes the new steps as it opens, nothing in its file changes.
+    pub fn paper_mm(self) -> f32 {
+        match self {
+            SymbolSize::Small => 3.0,
+            SymbolSize::Normal => 5.0,
+            SymbolSize::Large => 7.0,
+        }
+    }
+
+    /// Side of a symbol's box on the plan, in centimetres, by which the distances to a wall are counted
+    /// (`plan::mount`) and the drawing framed (`plan::bounds_with`); the symbol is drawn at `paper_mm`.
     pub fn cm(self) -> i32 {
         match self {
             SymbolSize::Small => 45,
@@ -1220,6 +1237,11 @@ pub struct Placement {
     /// Degrees, clockwise, around its centre (0 to 359): a symbol against a wall turns its back to it.
     #[serde(default)]
     pub angle: u16,
+    /// Where its label was moved to, from the centre of the symbol, in centimetres (format 24); absent, the
+    /// label takes its usual place (`plan::label_place`). Never further than `plan::LABEL_REACH_CM`.
+    #[cfg_attr(test, ts(optional = nullable))]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<[i32; 2]>,
 }
 
 #[cfg_attr(test, derive(ts_rs::TS))]
@@ -1453,6 +1475,9 @@ pub struct Document {
     pub floors: Vec<Floor>,
 }
 
+/// 24 (13 December 2026): the symbols of the position plan keep one size on paper (`SymbolSize::paper_mm`), the
+/// screen shows the plan as printed, a label may be moved by hand (`Placement::label`), and the dossier may print
+/// lighting apart (`Meta::dossier_split_lights`). A format 23 file opens as it was.
 /// 23 (13 December 2026): the size of the symbols on the position plan (`Meta::symbol_size`). A format 22 file
 /// opens as it was, with the usual size; symbols hung on a wall keep their distance to it.
 /// 22 (13 December 2026): mention "partie ancienne" on a circuit (`Circuit::old_part`, RGIE 3.1.2.1 a),
@@ -1510,7 +1535,7 @@ pub struct Document {
 /// level: every point is still to place.
 /// 5 (11 November 2026): socket options on a point. A format 4 file opens as it was: its sockets get the
 /// default options (earth and child protection), which is how they were drawn.
-pub const FORMAT_VERSION: u32 = 23;
+pub const FORMAT_VERSION: u32 = 24;
 
 /// A differential, or a sub-board's feed: what a circuit hangs on, and what a differential sits under.
 #[derive(Clone, Copy, Debug, PartialEq)]

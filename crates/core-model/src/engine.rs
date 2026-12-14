@@ -378,7 +378,7 @@ impl Engine {
                     .and_then(|id| self.doc.floors.iter().find(|f| f.id == id));
                 shown
                     .or(self.doc.floors.first())
-                    .map(|f| crate::plan::scene(&self.doc, &labels, f))
+                    .map(|f| crate::plan::scene(&self.doc, &labels, f, &self.texts))
                     .into_iter()
                     .collect()
             }

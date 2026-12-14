@@ -17,7 +17,6 @@
     controlArcPath,
     DEFAULT_ZONE_CM,
     DRAG_THRESHOLD_PX,
-    estimatePrintScale,
     FURNITURE_CM,
     gridPlan,
     IMAGE_CM,
@@ -49,8 +48,8 @@
     type WallSnap,
   } from './plan-snap';
   import PlanMinimap from './PlanMinimap.svelte';
-  import { MAX_NOTE_CHARS } from './types';
-  import type { Branch, Circuit, Command, FurnitureChoice, Kind, Mount, OpeningKind, Placed, PlanOpening, Point, Row, SocketOption, StairShape, Stroke, SymbolSize, Target, ToPlace, View, WallKind } from './types';
+  import { LABEL_REACH_CM, MAX_NOTE_CHARS } from './types';
+  import type { Branch, Circuit, Command, FurnitureChoice, ItemView, Kind, Mount, OpeningKind, Placed, PlanOpening, Point, Row, SocketOption, StairShape, Stroke, SymbolSize, Target, ToPlace, View, WallKind } from './types';
 
   // `floorId` : le niveau affiché, lié à `App.svelte`, qui l'annonce au cœur avec l'écran (docs/adr/0015-vue-par-ecran.md).
   // `background` : met une image sous un niveau (requête `background`) ; `picture` : l'adresse `data:` d'une image gardée.
@@ -397,8 +396,10 @@
     for (const item of plan.items) {
       const cid = placedCircuitId(item.what);
       const cTitle = cid !== null ? circuitText(circuitLookup.metaByCircuit.get(cid)!) : '';
+      // La note n'est plus écrite sur le plan, mais la liste la montre et la recherche la trouve.
+      const itemNote = item.what.t === 'point' ? circuitLookup.byPoint.get(item.what.point)?.point.note ?? '' : '';
       if (q) {
-        const hay = norm([item.label, t(item.name), item.note, currentFloorName, cTitle].filter(Boolean).join(' '));
+        const hay = norm([item.label, t(item.name), itemNote, currentFloorName, cTitle].filter(Boolean).join(' '));
         if (!hay.includes(q)) continue;
       }
       rows.push({
@@ -411,7 +412,7 @@
         what: item.what,
         label: item.label,
         name: item.name,
-        note: item.note ?? '',
+        note: itemNote,
         drawing: item.drawing,
         x: item.x,
         y: item.y,
@@ -706,7 +707,8 @@
     | { t: 'resizeOpening'; id: number; wall: WallSegment; kind: OpeningKind; flip: number; side: 'start' | 'end'; origAt: number; origW: number; slot: OpeningSlot; moved: boolean }
     | { t: 'resizeStair'; id: number; shape: 'quarter' | 'spiral'; handle: 'flight1' | 'flight2' | 'radius'; orig: { x: number; y: number; width_cm: number; length_cm: number; length2_cm: number; angle: number; mirror: boolean }; x: number; y: number; width_cm: number; length_cm: number; length2_cm: number; moved: boolean }
     | { t: 'drawZone'; x0: number; y0: number; x1: number; y1: number; sx0: number; sy0: number; moved: boolean }
-    | { t: 'list'; what: Placed; drawing: string; mount: Mount | null; x0: number; y0: number; sx: number; sy: number; active: boolean };
+    | { t: 'list'; what: Placed; drawing: string; mount: Mount | null; x0: number; y0: number; sx: number; sy: number; active: boolean }
+    | { t: 'label'; id: number; ix: number; iy: number; gx: number; gy: number; x: number; y: number; sx0: number; sy0: number; active: boolean; moved: boolean };
   let drag = $state<Drag | null>(null);
   /** Le geste est relâché, la commande part : plus rien ne bouge jusqu'à la réponse. */
   let released = false;
@@ -826,12 +828,30 @@
   /** Largeur visible du plan : la fiche de droite, qui flotte dessus, en couvre la droite. */
   const roomW = () => Math.max(120, w - (cardOpen ? CARD_W : 0));
 
-  /** Taille d'un symbole : celle du cœur, sans jamais descendre sous 22 px à l'écran. */
-  /** La taille choisie pour le projet (`Meta.symbol_size`, format 23), rapportée à la taille habituelle : le
-   *  plancher à l'écran (22 px) et les repères la suivent, sinon « Petits » et « Grands » ne changeraient rien de loin. */
-  const sizeRatio = $derived(plan ? plan.symbol_cm / 60 : 1);
-  const labelK = $derived(sizeRatio > 1 ? 1.15 : 1);
-  const size = $derived(plan && cam ? Math.max(plan.symbol_cm, (22 * sizeRatio) / cam.k) : 60);
+  /** Le plan se montre tel qu'il sera imprimé (format 24, `docs/adr/0040-plan-a-l-echelle-du-papier.md`) : un
+   *  symbole et ses textes ont, en cm du plan, la taille que le cœur leur donne sur la feuille (`PlanScene.sizes`),
+   *  quel que soit le zoom. Seule la zone où cliquer garde une taille minimale à l'écran. */
+  const fs = $derived(plan?.sizes ?? { symbol: 60, label: 18, room: 22, room_dy: 8 });
+  const size = $derived(fs.symbol);
+  /** Où se dessine un symbole collé à un mur, depuis sa place, s'il prenait l'angle `angle` : comme `ItemView.at`
+   *  dans le cœur. Ne sert que pendant un geste qui le change de mur, avant la réponse du cœur. */
+  function drawnAt(mount: Mount | null | undefined, angle: number): [number, number] {
+    if (!mount || !plan) return [0, 0];
+    const a = ((((angle - (mount.turn % 360)) % 360) + 360) % 360) * Math.PI / 180;
+    const pull = mount.offset_cm * (fs.symbol / plan.symbol_cm - 1);
+    return [-Math.sin(a) * pull, Math.cos(a) * pull];
+  }
+  /** Les places du symbole dessiné et de son repère, venues du cœur ; pendant un geste, suivies là où le symbole ou
+   *  son repère est tenu. */
+  function marksOf(item: ItemView, p: Spot) {
+    const turned = p.angle !== item.angle ? drawnAt(item.mount, p.angle) : item.at;
+    const [dx, dy] = [turned[0] - item.at[0], turned[1] - item.at[1]];
+    const held = drag?.t === 'label' && drag.id === item.id && drag.moved ? drag : null;
+    const follow = item.label_moved || held ? 0 : 1;
+    const lx = held ? p.x + held.x : p.x + item.label_at[0] + dx * follow;
+    const ly = held ? p.y + held.y + fs.label * 0.35 : p.y + item.label_at[1] + dy * follow;
+    return { sx: p.x + turned[0], sy: p.y + turned[1], lx, ly, anchor: held ? 'middle' : item.label_anchor };
+  }
   const SYMBOL_SIZES: SymbolSize[] = ['small', 'normal', 'large'];
   const symbolSize = $derived<SymbolSize>(view.document.meta.symbol_size ?? 'normal');
   const px = (n: number) => n / (cam?.k ?? 1);
@@ -1133,6 +1153,17 @@
     const mount = t === 'item' ? plan?.items.find((i) => i.id === id)?.mount ?? null : undefined;
     drag = { t, id, dx: x - p.x, dy: y - p.y, x, y, angle, mount, sx0: e.clientX, sy0: e.clientY, active: false, moved: false };
   }
+  /** Saisit le repère d'un symbole pour le déplacer (format 24) ; le symbole, lui, ne bouge pas. */
+  function pickLabel(e: PointerEvent, item: ItemView) {
+    if (tool !== 'select' || armed || space || e.button !== 0 || !cam) return;
+    e.stopPropagation();
+    ctx = null; barMenu = null; helpOpen = false;
+    sel = { t: 'item', id: item.id };
+    share(item.id);
+    const b = (e.currentTarget as SVGTextElement).getBBox();
+    const x = b.x + b.width / 2 - item.x, y = b.y + b.height / 2 - item.y, p = at(e);
+    drag = { t: 'label', id: item.id, ix: item.x, iy: item.y, gx: item.x + x - p.x, gy: item.y + y - p.y, x, y, sx0: e.clientX, sy0: e.clientY, active: false, moved: false };
+  }
   const openingFlip = (id: number) => floor?.openings.find((o) => o.id === id)?.flip ?? 0;
   function pickOpening(e: PointerEvent, o: PlanOpening) {
     if (tool !== 'select' || armed || space || e.button !== 0 || !cam) return;
@@ -1244,7 +1275,11 @@
         if (Math.hypot(e.clientX - drag.sx0, e.clientY - drag.sy0) < DRAG_THRESHOLD_PX) return;
         drag.active = true;
       }
-      if (drag.t === 'item') {
+      if (drag.t === 'label') {
+        const reach = (v: number) => Math.max(-LABEL_REACH_CM, Math.min(LABEL_REACH_CM, Math.round(v)));
+        const x = reach(p.x + drag.gx - drag.ix), y = reach(p.y + drag.gy - drag.iy);
+        if (x !== drag.x || y !== drag.y) { drag.x = x; drag.y = y; drag.moved = true; }
+      } else if (drag.t === 'item') {
         const s = stick({ x: p.x + drag.dx, y: p.y + drag.dy }, drag.mount ?? null, e.shiftKey, drag.angle);
         if (s.x !== drag.x || s.y !== drag.y || s.angle !== drag.angle) { drag.x = s.x; drag.y = s.y; drag.angle = s.angle; drag.moved = true; }
       } else if (drag.t === 'room' || drag.t === 'stair' || drag.t === 'furniture' || drag.t === 'image' || drag.t === 'zone') {
@@ -1284,6 +1319,7 @@
     released = true;
     try {
       if (d.t === 'item' && d.moved) await exec({ type: 'move_placement', placement: d.id, x: d.x, y: d.y, angle: d.angle });
+      else if (d.t === 'label' && d.moved) await exec({ type: 'move_label', placement: d.id, at: [d.x, d.y] });
       else if (d.t === 'room' && d.moved) await exec({ type: 'move_room', room: d.id, x: d.x, y: d.y });
       else if (d.t === 'stair' && d.moved) await exec({ type: 'move_stair', stair: d.id, x: d.x, y: d.y });
       else if (d.t === 'furniture' && d.moved) await exec({ type: 'move_furniture', furniture: d.id, x: d.x, y: d.y, angle: d.angle });
@@ -1655,19 +1691,12 @@
   });
 
   // Échelle d'impression estimée sur la feuille A4/A3 (même logique que `dossier::plan_drawing`).
-  const planLegendCount = $derived.by(() => {
-    if (!floor) return 0;
-    const seen = new Set<string>();
-    for (const p of floor.placements) {
-      if (p.what.t !== 'point') continue;
-      const pt = circuitLookup.byPoint.get(p.what.point)?.point;
-      if (!pt) continue;
-      const k = circuitLookup.kindByKey.get(pt.kind);
-      if (k && (k.official === null || (k.light && pt.waterproof))) seen.add(pt.kind + (pt.waterproof ? ':h' : ''));
-    }
-    return seen.size;
-  });
-  const printInfo = $derived(plan ? estimatePrintScale(plan, !!view.document.meta.a3, planLegendCount) : null);
+  /** L'échelle et la feuille du dossier, calculées par le cœur pour ce niveau (`PlanScene.print`). */
+  const printInfo = $derived(plan ? {
+    scale: plan.print.scale ?? null,
+    paper: plan.print.paper,
+    sheetBox: { x: plan.print.sheet[0], y: plan.print.sheet[1], w: plan.print.sheet[2], h: plan.print.sheet[3] },
+  } : null);
 
   // Quand un geste sur le plan fait changer l'échelle d'impression, on le dit une fois. Ouvrir un autre projet,
   // changer de niveau ou de format de papier ne le dit pas : seul un geste passé par `exec` compte.
@@ -2300,7 +2329,7 @@
 
           {#each plan.rooms as room (room.id)}
             {@const p = held('room', room.id, room.x, room.y)}
-            <text class="room" class:on={sel?.t === 'room' && sel.id === room.id} x={p.x} y={p.y + px(5)} font-size={Math.max(22, px(13))} text-anchor="middle"
+            <text class="room" class:on={sel?.t === 'room' && sel.id === room.id} x={p.x} y={p.y + fs.room_dy} font-size={fs.room} text-anchor="middle"
               onpointerdown={(e) => pick(e, 'room', room.id, room.x, room.y)} oncontextmenu={(e) => openCtx(e, 'room', room.id)}>{room.name}</text>
           {/each}
 
@@ -2309,18 +2338,20 @@
             {@const isHl = !!highlightedItemIds?.has(item.id)}
             {@const isOut = filteredOut(item.what)}
             {@const isDim = !isOut && !!highlightedItemIds && !isHl}
+            {@const m = marksOf(item, p)}
+            {@const hs = Math.max(size, px(28))}
             <g class="item" class:on={sel?.t === 'item' && sel.id === item.id} class:linked={placedIs(item.what, target)} class:hl={isHl && !isOut} class:dim={isDim} class:out={isOut}
               onpointerdown={(e) => pick(e, 'item', item.id, item.x, item.y, item.angle)}
               onpointerenter={() => (hoveredItem = item.id)}
               onpointerleave={() => { if (hoveredItem === item.id) hoveredItem = null; }}
               oncontextmenu={(e) => openCtx(e, 'item', item.id)}>
-              <rect class="halo" x={p.x - size / 2 - px(3)} y={p.y - size / 2 - px(3)} width={size + px(6)} height={size + px(6)} rx={px(4)} />
-              <g class="sy" transform="translate({p.x - size / 2} {p.y - size / 2}) scale({size / 40}) rotate({p.angle} 20 20)" style="stroke-width: {Math.max(1.6, (1.4 * 40) / (size * cam.k))}">{@html draw(item.drawing)}</g>
-              {#if item.label}<text class="label" x={p.x + size * item.label_at[0]} y={p.y + size * item.label_at[1] + Math.max(18, px(12)) * labelK * 0.35} font-size={Math.max(18, px(12)) * labelK} text-anchor={item.label_anchor}>{item.label}</text>{/if}
-              <!-- Le mot écrit sous un symbole emprunté à un autre élément (« spot » sous un point lumineux), comme sur la feuille. -->
-              {#if item.mention}<text class="mention" x={p.x} y={p.y + size / 2 + Math.max(16, px(10))} font-size={Math.max(16, px(10))} text-anchor="middle">{t(item.mention)}</text>{/if}
-              <!-- La note libre de l'élément (`Point.note`), en texte, sous le symbole, d'un trait discret ; sous la mention et sous le repère quand celui-ci est dessous. -->
-              {#if item.note}<text class="notetext" x={p.x} y={p.y + size / 2 + Math.max(16, px(10)) * ((item.mention ? 2.1 : 1) + (item.label && item.label_at[1] > 0.2 ? 1.15 : 0))} font-size={Math.max(16, px(10))} text-anchor="middle">{item.note}</text>{/if}
+              <!-- Le halo est aussi la zone où cliquer : jamais plus petite que 28 px à l'écran, même de loin. -->
+              <rect class="halo" x={m.sx - hs / 2 - px(3)} y={m.sy - hs / 2 - px(3)} width={hs + px(6)} height={hs + px(6)} rx={px(4)} />
+              <g class="sy" transform="translate({m.sx - size / 2} {m.sy - size / 2}) scale({size / 40}) rotate({p.angle} 20 20)" style="stroke-width: {Math.max(1.6, (1.4 * 40) / (size * cam.k))}">{@html draw(item.drawing)}</g>
+              <!-- Le repère se glisse à la main (`move_label`) ; sa place, sa note et la mention viennent du cœur. -->
+              {#if item.label}<text class="label" class:moved={item.label_moved} x={m.lx} y={m.ly} font-size={fs.label} text-anchor={m.anchor}
+                onpointerdown={(e) => pickLabel(e, item)}><title>{t('plan.label.drag')}</title>{item.label}</text>{/if}
+              <!-- Rien d'autre que le symbole et son repère : la note et la mention (« spot ») restent sur le schéma (ADR 0040). -->
             </g>
           {/each}
 
@@ -2455,7 +2486,8 @@
           {/if}
           {#if ghost && !drag && (armedEntry || (tool === 'point' && adding))}
             <!-- Un nouveau point porte le dessin de son type (`symbols::name` : « socket » pour une prise neuve). -->
-            <g class="sy ghost" transform="translate({ghost.x - size / 2} {ghost.y - size / 2}) scale({size / 40}) rotate({ghost.angle} 20 20)" style="stroke-width: {Math.max(1.6, (1.4 * 40) / (size * cam.k))}">{@html draw(armedEntry?.drawing ?? adding ?? '')}</g>
+            {@const gm = drawnAt(armedEntry ? armedEntry.mount : adding ? plan.kind_mounts[adding] : null, ghost.angle)}
+            <g class="sy ghost" transform="translate({ghost.x + gm[0] - size / 2} {ghost.y + gm[1] - size / 2}) scale({size / 40}) rotate({ghost.angle} 20 20)" style="stroke-width: {Math.max(1.6, (1.4 * 40) / (size * cam.k))}">{@html draw(armedEntry?.drawing ?? adding ?? '')}</g>
           {/if}
         </svg>
 
@@ -2932,6 +2964,9 @@
       {#if item}
         <button role="menuitem" onclick={() => { const of = placedTarget(item.what); ctx = null; onshow(of); }}>{t('cross.showInSchema')}</button>
         <button role="menuitem" onclick={() => { ctx = null; turnItem(item); }}>{t('plan.turn')}</button>
+        {#if item.label_moved}
+          <button role="menuitem" onclick={() => { const placement = item.id; ctx = null; exec({ type: 'move_label', placement, at: null }); }}>{t('plan.label.reset')}</button>
+        {/if}
       {/if}
       <button role="menuitem" class="danger" onclick={() => removeTarget(targetSel)}>{t('plan.takeOff')}<kbd>Suppr</kbd></button>
     {:else if targetSel.t === 'opening'}
@@ -3171,9 +3206,8 @@
   .controlarcs { pointer-events: none; }
   .carc { fill: none; stroke: #2563eb; stroke-width: 1.8px; stroke-dasharray: 5 4; stroke-linecap: round; opacity: .8; vector-effect: non-scaling-stroke; }
   .cdot { fill: #2563eb; opacity: .85; }
-  .label { fill: #1b2330; font-family: var(--font); font-weight: 650; font-variant-numeric: tabular-nums; pointer-events: none; }
-  .notetext { fill: #5d6878; font-family: var(--font); font-style: italic; pointer-events: none; }
-  .mention { fill: #1b2330; font-family: var(--font); font-weight: 450; pointer-events: none; }
+  /* Un repère se saisit pour être déplacé (format 24) ; il reste au-dessus du halo de son symbole. */
+  .label { fill: #1b2330; font-family: var(--font); font-weight: 650; font-variant-numeric: tabular-nums; cursor: move; }
   .ghost { opacity: .55; pointer-events: none; }
   .rotstem { stroke: var(--accent); stroke-width: 1.3px; vector-effect: non-scaling-stroke; pointer-events: none; opacity: .75; }
   .handle { fill: #fff; stroke: var(--accent); cursor: move; }

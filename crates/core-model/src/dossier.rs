@@ -226,7 +226,30 @@ pub fn sheets(doc: &Document, pages: &[Scene], rows: &[Row], texts: &Texts) -> V
         .floors
         .iter()
         .filter(|f| !f.placements.is_empty())
-        .map(|f| (f, plan::scene(doc, &labels, f)))
+        .map(|f| (f, plan::scene(doc, &labels, f, texts)))
+        .collect();
+    // One sheet per level, or two when lighting is printed apart and the level has both: each keeps the scale of
+    // the whole level, so that the two sheets lie one on the other.
+    let plan_sheets: Vec<(&crate::model::Floor, &plan::PlanScene, Option<Part>)> = plans
+        .iter()
+        .flat_map(|(f, s)| {
+            // A level split only when each sheet has something of its own; else one sheet, as before.
+            let parts = if doc.meta.dossier_split_lights {
+                let only = |part: Part| {
+                    f.placements
+                        .iter()
+                        .any(|p| part.keeps(doc, p.what) && !part.other().keeps(doc, p.what))
+                };
+                if only(Part::Rest) && only(Part::Lighting) {
+                    vec![Some(Part::Lighting), Some(Part::Rest)]
+                } else {
+                    vec![None]
+                }
+            } else {
+                vec![None]
+            };
+            parts.into_iter().map(move |part| (*f, s, part))
+        })
         .collect();
     let faces = if doc.meta.dossier_boards || doc.meta.dossier_labels {
         crate::board_view::faces(doc, &labels)
@@ -248,7 +271,7 @@ pub fn sheets(doc: &Document, pages: &[Scene], rows: &[Row], texts: &Texts) -> V
     } else {
         label_strips.chunks(LABELS_PER_PAGE).collect()
     };
-    let total = pages.len() + lists.len() + plans.len() + board_sheets + label_pages.len();
+    let total = pages.len() + lists.len() + plan_sheets.len() + board_sheets + label_pages.len();
     let mut out = Vec::with_capacity(total);
 
     for (i, scene) in pages.iter().enumerate() {
@@ -344,7 +367,7 @@ pub fn sheets(doc: &Document, pages: &[Scene], rows: &[Row], texts: &Texts) -> V
         });
     }
 
-    for (i, (floor, scene)) in plans.iter().enumerate() {
+    for (i, (floor, scene, part)) in plan_sheets.iter().enumerate() {
         let mut p = Page {
             items: Vec::new(),
             texts,
@@ -355,15 +378,22 @@ pub fn sheets(doc: &Document, pages: &[Scene], rows: &[Row], texts: &Texts) -> V
         } else {
             floor.name.clone()
         };
-        let title = if name.is_empty() {
+        let mut title = if name.is_empty() {
             p.t("dossier.plan", &[])
         } else {
             format!("{} · {}", p.t("dossier.plan", &[]), name)
         };
+        // Each of the two sheets says what it shows and that the level has two: one alone is never taken for the
+        // whole plan (avis de l'expert RGIE du 14 décembre 2026).
+        if let Some(part) = part {
+            let n = if *part == Part::Lighting { 1 } else { 2 };
+            title = format!("{title} · {} ({n}/2)", p.t(part.title(), &[]));
+        }
         p.text(34.0, 46.0, title, 17.0, true, INK);
-        let legend = legend_rows(&plan::legend(doc, floor), texts);
-        let lh = legend_block(&mut p, &legend);
-        plan_drawing(&mut p, floor, scene, doc.meta.a3, CY - 80.0 - lh);
+        let keep = |w: crate::model::Placed| part.is_none_or(|part| part.keeps(doc, w));
+        let legend = legend_rows(&plan::legend_where(doc, floor, keep), texts);
+        legend_block(&mut p, &legend);
+        plan_drawing(&mut p, scene, &keep);
         title_block(&mut p, doc, pages.len() + lists.len() + i + 1, total);
         out.push(Sheet {
             width: W,
@@ -374,7 +404,7 @@ pub fn sheets(doc: &Document, pages: &[Scene], rows: &[Row], texts: &Texts) -> V
     }
 
     if doc.meta.dossier_boards {
-        let offset = pages.len() + lists.len() + plans.len();
+        let offset = pages.len() + lists.len() + plan_sheets.len();
         for (i, face) in faces.iter().enumerate() {
             let mut p = Page {
                 items: Vec::new(),
@@ -392,7 +422,7 @@ pub fn sheets(doc: &Document, pages: &[Scene], rows: &[Row], texts: &Texts) -> V
     }
 
     if !label_pages.is_empty() {
-        let offset = pages.len() + lists.len() + plans.len() + board_sheets;
+        let offset = pages.len() + lists.len() + plan_sheets.len() + board_sheets;
         for (i, strips) in label_pages.iter().enumerate() {
             let mut p = Page {
                 items: Vec::new(),
@@ -439,24 +469,64 @@ fn legend_block(p: &mut Page, legend: &[Vec<(String, String, f32)>]) -> f32 {
 /// Scales a plan may be printed at: the largest drawing that fits is chosen, so the sheet can state its scale
 /// (a plan is drawn "à l'échelle", chapter 2.12; the text fixes none).
 const SCALES: [u32; 12] = [20, 25, 50, 75, 100, 125, 150, 200, 250, 300, 400, 500];
-/// A symbol keeps a readable size on paper, whatever the scale: between these two, in sheet units, at the usual
-/// size; both follow the size chosen for the project (`Meta::symbol_size`), or a step would change nothing on paper.
-const PLAN_SYMBOL: (f32, f32) = (20.0, 34.0);
-/// Size of a label written by a symbol, in points; larger symbols get a slightly larger label.
+/// One of the two sheets of a level whose lighting is printed apart (`Meta::dossier_split_lights`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Part {
+    Lighting,
+    Rest,
+}
+
+impl Part {
+    fn keeps(self, doc: &Document, what: crate::model::Placed) -> bool {
+        let (lighting, rest) = plan::on_sheets(doc, what);
+        match self {
+            Part::Lighting => lighting,
+            Part::Rest => rest,
+        }
+    }
+
+    fn other(self) -> Part {
+        match self {
+            Part::Lighting => Part::Rest,
+            Part::Rest => Part::Lighting,
+        }
+    }
+
+    fn title(self) -> &'static str {
+        match self {
+            Part::Lighting => "dossier.planLighting",
+            Part::Rest => "dossier.planRest",
+        }
+    }
+}
+
+/// Size of a label written by a symbol, in sheet units; larger symbols get a slightly larger label.
 const PLAN_LABEL: f32 = 9.5;
+/// Size of a room name, in sheet units.
+const PLAN_ROOM: f32 = 11.5;
 const PLAN_MARGIN_CM: i32 = 40;
 
-/// The walls, the room names, the symbols and their labels of one level, centred in the space between the
-/// title and the legend, with the scale written under the title.
-fn plan_drawing(
-    p: &mut Page,
+/// Height of the legend rows above the title block.
+fn legend_height(rows: usize) -> f32 {
+    if rows == 0 {
+        0.0
+    } else {
+        rows as f32 * 24.0 + 8.0
+    }
+}
+
+/// How `floor` is printed, and the size on the plan of what keeps one size on paper: the screen shows the plan
+/// at these sizes (`docs/adr/0040-plan-a-l-echelle-du-papier.md`). The sheet is framed with symbols of
+/// `SymbolSize::cm`, so that the scale does not depend on the size it sets.
+pub fn plan_print(
+    doc: &Document,
     floor: &crate::model::Floor,
-    scene: &plan::PlanScene,
-    a3: bool,
-    area_h: f32,
-) {
-    let b = plan::bounds_with(floor, PLAN_MARGIN_CM, scene.symbol_cm);
-    let (bw, bh) = (b.w as f32, b.h as f32);
+    texts: &Texts,
+) -> (plan::PrintLayout, plan::PlanSizes) {
+    let a3 = doc.meta.a3;
+    let area_h = CY - 80.0 - legend_height(legend_rows(&plan::legend(doc, floor), texts).len());
+    let b = plan::bounds_with(floor, PLAN_MARGIN_CM, doc.meta.symbol_size.cm());
+    let (bw, bh) = (b.w.max(1) as f32, b.h.max(1) as f32);
     // Sheet units per centimetre of paper: the sheet is 29.7 cm wide on A4, 42 cm on A3.
     let per_cm = W / if a3 { 42.0 } else { 29.7 };
     let fits = |k: f32| bw * k <= AREA_W && bh * k <= area_h;
@@ -465,7 +535,37 @@ fn plan_drawing(
         // Larger than 1 : 500 would allow: fitted, without a round scale to state.
         None => ((AREA_W / bw).min(area_h / bh), None),
     };
-    if let Some(n) = scale {
+    let (cx, cy) = (b.x as f32 + bw / 2.0, b.y as f32 + bh / 2.0);
+    let (sw, sh) = (AREA_W / k, area_h / k);
+    // The labels follow the symbols: `PLAN_LABEL` for a symbol of 7 mm, in proportion for the others.
+    let label = PLAN_LABEL * doc.meta.symbol_size.paper_mm() / 7.0;
+    (
+        plan::PrintLayout {
+            scale,
+            paper: if a3 { "A3" } else { "A4" },
+            k,
+            sheet: [cx - sw / 2.0, cy - sh / 2.0, sw, sh],
+            drawing: b,
+        },
+        plan::PlanSizes {
+            symbol: doc.meta.symbol_size.paper_mm() * per_cm / 10.0 / k,
+            label: label / k,
+            room: PLAN_ROOM / k,
+            room_dy: 4.0 / k,
+        },
+    )
+}
+
+/// The walls, the room names, the symbols and their labels of one level, centred in the space between the
+/// title and the legend, with the scale written under the title.
+fn plan_drawing(
+    p: &mut Page,
+    scene: &plan::PlanScene,
+    keep: &dyn Fn(crate::model::Placed) -> bool,
+) {
+    let print = &scene.print;
+    let k = print.k;
+    if let Some(n) = print.scale {
         let text = p.t("dossier.scale", &[("n", n.to_string())]);
         p.items.push(Item::Text {
             x: W - 34.0,
@@ -478,10 +578,8 @@ fn plan_drawing(
             rotate: 0.0,
         });
     }
-    let (ox, oy) = (
-        30.0 + (AREA_W - bw * k) / 2.0 - b.x as f32 * k,
-        62.0 + (area_h - bh * k) / 2.0 - b.y as f32 * k,
-    );
+    // The sheet's area starts 30 units in and 62 down; `print.sheet` is that area on the plan.
+    let (ox, oy) = (30.0 - print.sheet[0] * k, 62.0 - print.sheet[1] * k);
     let at = |x: i32, y: i32| (ox + x as f32 * k, oy + y as f32 * k);
 
     let on_sheet = |lines: &[plan::Stroke]| {
@@ -571,68 +669,37 @@ fn plan_drawing(
         let (x, y) = at(r.x, r.y);
         p.items.push(Item::Text {
             x,
-            y: y + 4.0,
+            y: y + scene.sizes.room_dy * k,
             text: r.name.clone(),
-            size: 11.5,
+            size: scene.sizes.room * k,
             bold: false,
             anchor: "middle",
             color: CAPTION,
             rotate: 0.0,
         });
     }
-    let ratio = scene.symbol_cm as f32 / plan::SYMBOL_CM as f32;
-    let size = (scene.symbol_cm as f32 * k).clamp(PLAN_SYMBOL.0 * ratio, PLAN_SYMBOL.1 * ratio);
-    // (size, distance from the label's line to its baseline)
-    let (label_pt, label_dy) = if ratio > 1.0 {
-        (PLAN_LABEL * 1.15, 3.3 * 1.15)
-    } else {
-        (PLAN_LABEL, 3.3)
-    };
-    for item in &scene.items {
+    let sz = &scene.sizes;
+    let size = sz.symbol * k;
+    for item in scene.items.iter().filter(|i| keep(i.what)) {
         let (x, y) = at(item.x, item.y);
+        let off = |[dx, dy]: [f32; 2]| (x + dx * k, y + dy * k);
+        let (sx, sy) = off(item.at);
         p.items.push(Item::Symbol {
-            x: x - size / 2.0,
-            y: y - size / 2.0,
+            x: sx - size / 2.0,
+            y: sy - size / 2.0,
             scale: size / 40.0,
             key: item.drawing.clone(),
             rotate: item.angle as f32,
         });
         if !item.label.is_empty() {
-            let [lx, ly] = item.label_at;
+            let (lx, ly) = off(item.label_at);
             p.items.push(Item::Text {
-                x: x + size * lx,
-                y: y + size * ly + label_dy,
+                x: lx,
+                y: ly,
                 text: item.label.clone(),
-                size: label_pt,
+                size: sz.label * k,
                 bold: true,
                 anchor: item.label_anchor,
-                color: INK,
-                rotate: 0.0,
-            });
-        }
-        // The free note, under the label, from the same side of the symbol.
-        if !item.note.is_empty() {
-            let [lx, ly] = item.label_at;
-            p.items.push(Item::Text {
-                x: x + size * lx,
-                y: y + size * ly + label_dy + label_pt,
-                text: item.note.clone(),
-                size: 8.5,
-                bold: false,
-                anchor: item.label_anchor,
-                color: INK,
-                rotate: 0.0,
-            });
-        }
-        // A word written by a symbol drawn with another kind's symbol: "spot" under its light point.
-        if let Some(key) = item.mention {
-            p.items.push(Item::Text {
-                x,
-                y: y + size / 2.0 + 9.0,
-                text: tr(p.texts, key, &[]),
-                size: 8.5,
-                bold: false,
-                anchor: "middle",
                 color: INK,
                 rotate: 0.0,
             });
@@ -1473,7 +1540,7 @@ mod tests {
     }
 
     #[test]
-    fn a_note_is_written_on_the_diagram_the_plan_and_the_list_and_nowhere_changed() {
+    fn a_note_is_written_on_the_diagram_and_the_list_never_on_the_plan() {
         use crate::command::{apply, Command};
         use crate::model::Placed;
         let mut doc = Document::new();
@@ -1566,16 +1633,84 @@ mod tests {
             |s| has(s, &|t| t.contains("A1 : lave-linge & <i>séchoir</i>")
                 || t.contains("A1 : lave-linge"))
         ));
-        // The plan: under the label of the symbol placed, in smaller type; the one not placed has no symbol.
+        // The plan writes only the label of each symbol, never a note (demande du 13 décembre 2026).
         let plan = sheets.last().unwrap();
-        let note = plan.items.iter().find_map(|i| match i {
-            Item::Text {
-                text, size, bold, ..
-            } if text.starts_with("lave-linge") => Some((*size, *bold)),
-            _ => None,
-        });
-        assert_eq!(note, Some((8.5, false)));
-        assert!(!has(plan, &|t| t == "ruban cuisine"));
+        assert!(has(plan, &|t| t == "A1"));
+        assert!(!has(plan, &|t| t.starts_with("lave-linge")
+            || t == "ruban cuisine"));
+    }
+
+    /// Lighting printed apart (`Meta::dossier_split_lights`, réponses de l'utilisateur du 14 décembre 2026), on the
+    /// demonstration project: each level with lights and other things gets two sheets at one scale; a light is only
+    /// on the first, a socket only on the second, the board on both; together they show every symbol; unchecked,
+    /// the dossier is as before.
+    #[test]
+    fn lighting_printed_apart_splits_each_level_in_two_sheets_that_cover_it() {
+        use crate::command::{apply, Command};
+        use crate::model::Placed;
+        let mut doc =
+            crate::file::read(include_str!("../../../ui/src/lib/demo/demo.unifil")).unwrap();
+        let labels = crate::labels::compute(&doc);
+        let pages = crate::layout::printed(&doc, &labels);
+        let rows = crate::listing::rows(&doc, &labels);
+        let before = sheets(&doc, &pages, &rows, &texts());
+        apply(&mut doc, &Command::SetDossierSplitLights { on: true }).unwrap();
+        let after = sheets(&doc, &pages, &rows, &texts());
+        let title = |s: &Sheet| {
+            s.items.iter().find_map(|i| match i {
+                Item::Text { text, size, .. } if *size == 17.0 => Some(text.clone()),
+                _ => None,
+            })
+        };
+        let lighting: Vec<&Sheet> = after
+            .iter()
+            .filter(|s| title(s).is_some_and(|t| t.ends_with("dossier.planLighting (1/2)")))
+            .collect();
+        let rest: Vec<&Sheet> = after
+            .iter()
+            .filter(|s| title(s).is_some_and(|t| t.ends_with("dossier.planRest (2/2)")))
+            .collect();
+        assert_eq!(lighting.len(), doc.floors.len());
+        assert_eq!(rest.len(), doc.floors.len());
+        assert_eq!(after.len(), before.len() + doc.floors.len());
+        // Page x / y counts the sheets added.
+        let total = after.len().to_string();
+        assert!(after.iter().all(|s| s.items.iter().any(
+            |i| matches!(i, Item::Text { text, .. } if text.ends_with(&format!("/ {total}")))
+        )));
+        let mut both = 0;
+        for f in &doc.floors {
+            for p in &f.placements {
+                let (l, r) = plan::on_sheets(&doc, p.what);
+                assert!(l || r, "{:?} is on no sheet", p.what);
+                let kind = match p.what {
+                    Placed::Point { point } => doc.point(point).map(|x| x.kind.as_str()),
+                    _ => None,
+                };
+                let k = kind.and_then(crate::catalog::kind);
+                if matches!(p.what, Placed::Board { .. }) {
+                    assert!(l && r);
+                } else if k.is_some_and(|k| k.light) {
+                    assert!(l && !r, "{kind:?}");
+                } else if k.is_some_and(|k| k.socket) {
+                    assert!(!l && r, "{kind:?}");
+                }
+                both += usize::from(l && r);
+            }
+        }
+        assert!(
+            both > doc.floors.len(),
+            "a switch for a light and a socket is on both"
+        );
+        // Kept with the project; a format 23 file cannot carry it.
+        let file = crate::file::write(&doc);
+        assert!(crate::file::read(&file).unwrap().meta.dossier_split_lights);
+        let old = file.replace("\"format\": 24", "\"format\": 23");
+        assert_ne!(old, file);
+        assert!(crate::file::read(&old).is_err());
+        // Unchecked: the same dossier, sheet for sheet.
+        apply(&mut doc, &Command::SetDossierSplitLights { on: false }).unwrap();
+        assert_eq!(sheets(&doc, &pages, &rows, &texts()), before);
     }
 
     #[test]

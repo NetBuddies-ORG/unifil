@@ -76,12 +76,12 @@ Ce que le prototype fait, sur les deux cibles avec le même cœur et la même in
 
 Vérifié : version web manipulée dans le navigateur ; version desktop compilée et lancée sous Windows, sans manipulation complète de la fenêtre. Le 11 novembre 2026, sous macOS : version web, PDF produit par le cœur et rendu par l'aperçu de macOS, démarrage du desktop. Non vérifié : Linux, impression sur papier, enregistrement du PDF et du projet depuis la fenêtre desktop.
 
-Ce qui reste à porter depuis la maquette :
+Ce qui reste à porter depuis la maquette (liste revue le 14 décembre 2026 ; depuis le 11 novembre, la prise commandée par un interrupteur séparé, `docs/adr/0028-minuterie-et-prise-commandee.md`, le texte libre, `docs/adr/0026-transformateur-et-texte-libre.md`, et quatre circuits tout faits, `CircuitPreset` dans `crates/core-model/src/command.rs`, sont faits) :
 
 - polices embarquées dans le PDF (PDF/A), dossier dans une autre langue que l'interface ;
 - plan de position : PDF d'architecte en fond de plan ;
-- circuits tout faits et réglages rapides ;
-- prise commandée par un interrupteur séparé, raccourcis de bibliothèque (« Prise étanche »…), texte libre ;
+- réglages rapides ;
+- raccourcis de bibliothèque (« Prise étanche »…) ;
 - signatures, version automatique, saut de page manuel ;
 - bibliothèque élargie (alarme, parlophonie, domotique) ;
 - traduction DE ; relecture du néerlandais par des électriciens flamands.
