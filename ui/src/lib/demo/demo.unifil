@@ -3,7 +3,7 @@
   "format": 29,
   "document": {
     "format": 29,
-    "next_id": 625,
+    "next_id": 629,
     "meta": {
       "street": "Rue de la Démo",
       "house": "2",
@@ -4977,6 +4977,16 @@
             "x": 660,
             "y": 635,
             "angle": 90
+          },
+          {
+            "id": 625,
+            "what": {
+              "t": "point",
+              "point": 100
+            },
+            "x": 619,
+            "y": 627,
+            "angle": 0
           }
         ],
         "openings": [
@@ -6337,6 +6347,36 @@
             },
             "x": 840,
             "y": 535,
+            "angle": 0
+          },
+          {
+            "id": 626,
+            "what": {
+              "t": "point",
+              "point": 197
+            },
+            "x": 1036,
+            "y": 544,
+            "angle": 0
+          },
+          {
+            "id": 627,
+            "what": {
+              "t": "point",
+              "point": 216
+            },
+            "x": 699,
+            "y": 161,
+            "angle": 0
+          },
+          {
+            "id": 628,
+            "what": {
+              "t": "point",
+              "point": 225
+            },
+            "x": 747,
+            "y": 527,
             "angle": 0
           }
         ],
