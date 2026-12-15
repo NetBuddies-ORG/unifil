@@ -48,7 +48,7 @@
   const BREAKERS = [10, 16, 20, 25, 32, 40, 50, 63, 80, 100];
   const SECTIONS = [15, 25, 40, 60, 100, 160, 250, 350];
   // « Voir tous les symboles » du menu d'ajout ; les commandes (`switches`) y ont leur propre rangée, toujours visible.
-  const CATEGORIES = ['sockets', 'lighting', 'kitchen', 'heating', 'energy', 'signal', 'other'];
+  const CATEGORIES = ['sockets', 'lighting', 'kitchen', 'heating', 'energy', 'security', 'intercom', 'other'];
 
   let step = $state<ProjectStep>('installation');
   // Au lancement, l'accueil : on choisit son projet avant de travailler.
@@ -806,8 +806,19 @@
   /** Le panneau de droite : l'assistant IA quand il est ouvert, sinon la fiche de l'élément choisi. */
   const panelOpen = $derived(aiOpen || fiche);
   const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-  const popHits = $derived(popQuery.trim() && view ? view.catalog.map((k) => k.key).filter((key) => norm(t('kind.' + key)).includes(norm(popQuery.trim()))) : []);
-  const popRecent = $derived(view ? recent.filter((key) => view!.catalog.some((k) => k.key === key)) : []);
+  /** Ce qui s'ajoute comme élément : les genres du catalogue et les raccourcis de prise (« Prise étanche »…). */
+  const addable = $derived(view ? [...view.catalog.map((k) => k.key), ...view.presets.map((p) => p.key)] : []);
+  /** Les éléments d'une famille ; les raccourcis de prise suivent la prise. */
+  function catKeys(cat: string): string[] {
+    if (!view) return [];
+    const keys = view.catalog.filter((k) => k.category === cat).map((k) => k.key);
+    if (cat === 'sockets') keys.splice(1, 0, ...view.presets.map((p) => p.key));
+    return keys;
+  }
+  /** Le genre d'un élément ajouté par `key` : la prise d'un raccourci, sinon `key`. */
+  const baseKind = (key: string) => view?.presets.find((p) => p.key === key)?.kind ?? key;
+  const popHits = $derived(popQuery.trim() ? addable.filter((key) => norm(t('kind.' + key)).includes(norm(popQuery.trim()))) : []);
+  const popRecent = $derived(recent.filter((key) => addable.includes(key)));
   const popCommon = $derived(COMMON.filter((key) => !popRecent.includes(key)));
   // Le menu d'un circuit suit son bouton, qui descend à chaque ajout ; les autres restent où on les a ouverts.
   const popPos = $derived.by(() => {
@@ -1371,7 +1382,7 @@
     let kind: string | undefined, ghost: Scene['inserts'][number]['ghost'] | undefined;
     if (drag?.active) {
       if (!drag.over || !isPointKind(drag.key)) return null;
-      kind = drag.key;
+      kind = baseKind(drag.key);
       ghost = drag.over.t === 'branch' ? item(drag.over.id, drag.at) : drag.over.t === 'circuit' ? line(drag.over.id, drag.at) : undefined;
     } else if (move?.active && move.drop && !move.many && (!move.drop.stay || move.copy)) {
       const d = move.drop, w = move.what;
@@ -2506,7 +2517,7 @@
       <!-- La liste et le tableau prennent toute la largeur : la bibliothèque sert au schéma. -->
     {:else if libOpen}
       <aside class="lib">
-        <Library catalog={view.catalog} devices={view.devices} onpick={pick} oncollapse={() => { libOpen = false; setLibraryOpen(false); }}
+        <Library catalog={view.catalog} presets={view.presets} devices={view.devices} onpick={pick} oncollapse={() => { libOpen = false; setLibraryOpen(false); }}
           held={drag?.active ? drag.key : flyKey}
           ondragstart={(key, e) => { dragPos = { x: e.clientX, y: e.clientY }; dragSource = e.currentTarget as HTMLElement; drag = { key, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, active: false, over: null, ok: false }; }} />
       </aside>
@@ -2752,7 +2763,7 @@
           {#if popAll}
             {#each CATEGORIES as cat}
               <h3>{t('category.' + cat)}</h3>
-              <div class="tiles">{#each view.catalog.filter((k) => k.category === cat) as k (k.key)}{@render tile(k.key)}{/each}</div>
+              <div class="tiles">{#each catKeys(cat) as key (key)}{@render tile(key)}{/each}</div>
             {/each}
           {:else}
             <button class="more" onclick={() => (popAll = true)}>{t('pop.all')}</button>

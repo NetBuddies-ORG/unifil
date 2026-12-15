@@ -218,59 +218,100 @@ pub const KINDS: &[Kind] = &[
         source: true,
         ..k("battery", "energy", None)
     },
-    // Low current and signalling: never counted among the points of a circuit (passive). Without an official
-    // symbol, the legend explains the drawing.
+    // Low current and signalling, in two families: security (alarm and detection) and door calls (bell, intercom,
+    // clocks). Never counted among the points of a circuit (passive, decision of the user). Without an official
+    // symbol, the legend explains the drawing (3.1.2.1 a); the symbols of ours added on 15 December 2026 sit in a
+    // frame of their family (a diamond for security, a rounded box for door calls), never the square of G25.
     Kind {
         passive: true,
-        ..k("bell", "signal", Some("G12"))
+        ..k("alarm_panel", "security", None)
     },
     Kind {
         passive: true,
-        ..k("buzzer", "signal", Some("G13"))
+        ..k("alarm_keypad", "security", None)
     },
     Kind {
         passive: true,
-        ..k("horn", "signal", Some("G14"))
+        ..k("alarm_detector", "security", None)
     },
     Kind {
         passive: true,
-        ..k("siren", "signal", Some("G15"))
+        ..k("opening_contact", "security", None)
     },
     Kind {
         passive: true,
-        ..k("clock", "signal", Some("G16"))
+        ..k("smoke_detector", "security", None)
     },
     Kind {
         passive: true,
-        ..k("master_clock", "signal", Some("G17"))
+        ..k("gas_detector", "security", None)
     },
     Kind {
         passive: true,
-        ..k("door_strike", "signal", Some("G18"))
+        ..k("siren", "security", Some("G15"))
     },
     Kind {
         passive: true,
-        ..k("tv_socket", "signal", None)
+        ..k("horn", "security", Some("G14"))
     },
     Kind {
         passive: true,
-        ..k("speaker", "signal", None)
+        ..k("alarm", "security", None)
     },
     Kind {
         passive: true,
-        ..k("intercom", "signal", None)
+        ..k("intercom", "intercom", None)
     },
     Kind {
         passive: true,
-        ..k("smoke_detector", "signal", None)
+        ..k("video_intercom", "intercom", None)
     },
     Kind {
         passive: true,
-        ..k("alarm", "signal", None)
+        ..k("door_panel", "intercom", None)
     },
     Kind {
         passive: true,
-        ..k("alarm_panel", "signal", None)
+        ..k("camera", "intercom", None)
+    },
+    // A doorbell push-button is the push-button of table 2.23 (E13). It rings a bell, it switches no light: not a
+    // control of its branch (`switch`), unlike the buttons of a teleswitch (`Branch::buttons`).
+    Kind {
+        passive: true,
+        ..k("doorbell_button", "intercom", Some("E13"))
+    },
+    Kind {
+        passive: true,
+        ..k("bell", "intercom", Some("G12"))
+    },
+    Kind {
+        passive: true,
+        ..k("buzzer", "intercom", Some("G13"))
+    },
+    // The transformer of a bell (H1). Unlike `transformer`, it is low current, never counted, with no values.
+    Kind {
+        passive: true,
+        ..k("bell_transformer", "intercom", Some("H1"))
+    },
+    Kind {
+        passive: true,
+        ..k("door_strike", "intercom", Some("G18"))
+    },
+    Kind {
+        passive: true,
+        ..k("speaker", "intercom", None)
+    },
+    Kind {
+        passive: true,
+        ..k("tv_socket", "intercom", None)
+    },
+    Kind {
+        passive: true,
+        ..k("clock", "intercom", Some("G16"))
+    },
+    Kind {
+        passive: true,
+        ..k("master_clock", "intercom", Some("G17"))
     },
     Kind {
         fixed: true,
@@ -351,6 +392,51 @@ pub const KINDS: &[Kind] = &[
         ..k("control_detector_narrow", "switches", None)
     },
 ];
+
+/// The families of low current and signalling: never counted on a circuit.
+pub const SIGNAL: &[&str] = &["security", "intercom"];
+
+/// A shortcut of the library: a kind with some options already set ("Prise étanche" is a socket with its
+/// waterproof option). Never stored: a command that adds an element of `key` adds an element of `kind` with these
+/// options, in one step that one undo takes back. The key is never one of `KINDS`.
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct Preset {
+    pub key: &'static str,
+    pub kind: &'static str,
+    /// Socket outlets in the same box (F2).
+    pub per_box: u8,
+    /// Watertight socket (F3, letter "h").
+    pub waterproof: bool,
+    /// Socket with a built-in two-pole switch (F7).
+    pub switched: bool,
+}
+
+const fn socket(key: &'static str, per_box: u8, waterproof: bool, switched: bool) -> Preset {
+    Preset {
+        key,
+        kind: "socket",
+        per_box,
+        waterproof,
+        switched,
+    }
+}
+
+pub const PRESETS: &[Preset] = &[
+    socket("socket_double", 2, false, false),
+    socket("socket_triple", 3, false, false),
+    socket("socket_waterproof", 1, true, false),
+    socket("socket_switched", 1, false, true),
+];
+
+pub fn preset(key: &str) -> Option<&'static Preset> {
+    PRESETS.iter().find(|p| p.key == key)
+}
+
+/// The kind an element added as `key` is: `key` itself for a kind, the kind of a shortcut.
+pub fn kind_or_preset(key: &str) -> Option<&'static Kind> {
+    kind(key).or_else(|| preset(key).and_then(|p| kind(p.kind)))
+}
 
 /// A word written by the symbol of a kind drawn with another kind's symbol: a key of the interface's texts.
 pub fn mention(kind: &str) -> Option<&'static str> {
@@ -580,6 +666,13 @@ mod tests {
             "smoke_detector",
             "alarm",
             "alarm_panel",
+            "alarm_keypad",
+            "alarm_detector",
+            "opening_contact",
+            "gas_detector",
+            "video_intercom",
+            "door_panel",
+            "camera",
             "pump",
             "valve",
             "hood",
@@ -587,13 +680,28 @@ mod tests {
         ] {
             assert!(none.contains(&key), "{key}");
         }
+        let signal: Vec<&Kind> = KINDS
+            .iter()
+            .filter(|k| SIGNAL.contains(&k.category))
+            .collect();
+        assert!(signal.len() >= 22);
         assert!(
-            KINDS
-                .iter()
-                .filter(|k| k.category == "signal")
-                .all(|k| k.passive),
+            signal.iter().all(|k| k.passive),
             "signalling is never counted"
         );
+    }
+
+    #[test]
+    fn presets_are_options_of_a_kind_never_a_kind() {
+        for p in PRESETS {
+            assert!(kind(p.key).is_none(), "{}", p.key);
+            assert!(kind(p.kind).is_some_and(|k| k.socket), "{}", p.key);
+            assert!((1..=4).contains(&p.per_box), "{}", p.key);
+            assert_eq!(kind_or_preset(p.key).map(|k| k.key), Some(p.kind));
+        }
+        for (i, a) in PRESETS.iter().enumerate() {
+            assert!(PRESETS[i + 1..].iter().all(|b| b.key != a.key), "{}", a.key);
+        }
     }
 
     #[test]

@@ -1172,10 +1172,10 @@ mod tests {
     fn signalling_is_never_counted_among_the_eight_points() {
         let signals: Vec<&str> = catalog::KINDS
             .iter()
-            .filter(|k| k.category == "signal")
+            .filter(|k| catalog::SIGNAL.contains(&k.category))
             .map(|k| k.key)
             .collect();
-        assert!(signals.len() >= 13);
+        assert!(signals.len() >= 22);
         for key in signals {
             assert_eq!(
                 found(&doc(&[&[("socket", 8), (key, 1)]]), "too_many_sockets"),

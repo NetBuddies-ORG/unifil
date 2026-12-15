@@ -355,7 +355,7 @@
   let placeQuery = $state('');
   let showPlaced = $state(false);
   let recent = $state(recentKinds());
-  const ADD_CATEGORIES = ['sockets', 'lighting', 'switches', 'kitchen', 'heating', 'energy', 'signal', 'other'];
+  const ADD_CATEGORIES = ['sockets', 'lighting', 'switches', 'kitchen', 'heating', 'energy', 'security', 'intercom', 'other'];
   /** Les circuits qui reçoivent des points, dans l'ordre de leurs lettres : jamais le départ d'un sous-tableau. */
   const pointCircuits = $derived.by(() => {
     const feeds = new Set(view.document.boards.map((b) => b.feed));
@@ -375,8 +375,15 @@
     const sec = c.section_x10 % 10 === 0 ? String(c.section_x10 / 10) : (c.section_x10 / 10).toFixed(1).replace('.', ',');
     return `${c.curve}${c.breaker_a} · ${c.cable.toUpperCase()} ${n}${c.protective ? 'G' : '×'}${sec}`;
   }
-  const addHits = $derived(addQuery.trim() ? view.catalog.filter((k) => norm(t('kind.' + k.key)).includes(norm(addQuery.trim()))).map((k) => k.key) : []);
-  const addRecent = $derived(recent.filter((key) => view.catalog.some((k) => k.key === key)));
+  /** Ce qu'on peut ajouter d'une famille ; les raccourcis de prise (« Prise étanche »…) suivent la prise. */
+  function addKeys(cat: string): string[] {
+    const keys = view.catalog.filter((k) => k.category === cat).map((k) => k.key);
+    if (cat === 'sockets') keys.splice(1, 0, ...view.presets.map((p) => p.key));
+    return keys;
+  }
+  const addable = $derived([...view.catalog.map((k) => k.key), ...view.presets.map((p) => p.key)]);
+  const addHits = $derived(addQuery.trim() ? addable.filter((key) => norm(t('kind.' + key)).includes(norm(addQuery.trim()))) : []);
+  const addRecent = $derived(recent.filter((key) => addable.includes(key)));
 
   // Index des circuits, dérivations, points, lignes de tableau et catalogue : sert au regroupement par circuit,
   // à la surbrillance, à la fiche enrichie d'un symbole et aux arcs visuels interrupteur ↔ lampe.
@@ -403,6 +410,8 @@
     for (const r of view.rows) rowByCircuit.set(r.circuit, r);
     const kindByKey = new Map<string, Kind>();
     for (const k of view.catalog) kindByKey.set(k.key, k);
+    // Un raccourci de bibliothèque (« Prise étanche ») est de la famille de sa prise.
+    for (const p of view.presets) { const k = kindByKey.get(p.kind); if (k) kindByKey.set(p.key, k); }
     return { metaByCircuit, byPoint, byBranch, rowByCircuit, kindByKey };
   });
 
@@ -2312,7 +2321,7 @@
                   {/if}
                   {#each ADD_CATEGORIES as cat (cat)}
                     <h3>{t('category.' + cat)}</h3>
-                    {#each view.catalog.filter((k) => k.category === cat) as k (k.key)}{@render kindRow(k.key)}{/each}
+                    {#each addKeys(cat) as key (key)}{@render kindRow(key)}{/each}
                   {/each}
                 {/if}
               </div>

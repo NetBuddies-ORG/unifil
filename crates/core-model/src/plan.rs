@@ -370,6 +370,8 @@ pub fn kind_mount(kind: &str) -> Option<Mount> {
         // Cone motion detectors: apex at (20, 32), opening upwards; turn 180° sets the apex on the wall, facing into the room.
         "control_detector_wide" | "control_detector_narrow" => (180, 18),
         // Away from the wall by its own size: a switch is read next to the door, not on the wall line.
+        // A doorbell push-button hangs by the door like a switch.
+        "doorbell_button" => (0, 31),
         k if catalog::kind(k).is_some_and(|k| k.switch) => (0, 31),
         _ => return None,
     };
@@ -1867,7 +1869,9 @@ pub fn scene(
         to_place,
         kind_mounts: catalog::KINDS
             .iter()
-            .filter_map(|k| kind_mount(k.key).map(|m| (k.key, sized(m, symbol_cm))))
+            .map(|k| (k.key, k.key))
+            .chain(catalog::PRESETS.iter().map(|p| (p.key, p.kind)))
+            .filter_map(|(key, kind)| kind_mount(kind).map(|m| (key, sized(m, symbol_cm))))
             .collect(),
         bounds: with_background(bounds_with(floor, MARGIN, symbol_cm), floor),
         symbol_cm,

@@ -990,6 +990,26 @@ note?: string, };
 
 
 /**
+ * A shortcut of the library: a kind with some options already set ("Prise étanche" is a socket with its
+ * waterproof option). Never stored: a command that adds an element of `key` adds an element of `kind` with these
+ * options, in one step that one undo takes back. The key is never one of `KINDS`.
+ */
+export type Preset = { key: string, kind: string, 
+/**
+ * Socket outlets in the same box (F2).
+ */
+per_box: number, 
+/**
+ * Watertight socket (F3, letter "h").
+ */
+waterproof: boolean, 
+/**
+ * Socket with a built-in two-pole switch (F7).
+ */
+switched: boolean, };
+
+
+/**
  * The pictures of an installation and where a visit of them stops, for the home screen (`Request::Preview`).
  */
 export type Preview = { 
@@ -1574,7 +1594,11 @@ plans: Array<PlanScene>,
  * Every symbol drawing the document needs, by name (`symbols::for_document`): the single source for the
  * screen and the PDF.
  */
-symbols: { [key in string]: string }, catalog: Array<Kind>, devices: Array<Device>, cables: Array<string>, layings: Array<Laying>, 
+symbols: { [key in string]: string }, catalog: Array<Kind>, 
+/**
+ * Shortcuts of the library: a kind with its options set, added by any command that takes a kind.
+ */
+presets: Array<Preset>, devices: Array<Device>, cables: Array<string>, layings: Array<Laying>, 
 /**
  * Materials of a conduit, offered for a laying in a conduit (format 20).
  */

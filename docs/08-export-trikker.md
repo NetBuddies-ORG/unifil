@@ -83,6 +83,8 @@ L'arbre : chaque nœud a ses enfants dans `Children` ; un enfant est câblé ou 
 | Surgélateur, ventilateur | `Toestel Type` `Diepvriezer`, `Ventilator` | vu (fichier du 13 décembre 2026) |
 | Radiateur, boiler (G24), moteur, transformateur | éléments propres : `Verwarmingstoestel`, `Boiler`, `Motor`, `Transformator` | vu (fichier du 13 décembre 2026) ; à la lecture, `Boiler` devient G24 et est signalé (G23 ou G24 ?) |
 | Autres appareils (chauffe-eau, taque, bain à remous…) | `Toestel` sans type, avec une note ; un nœud par appareil | approché (signalé) |
+| Alarme et parlophonie, dont les éléments ajoutés le 15 décembre 2026 (clavier, détecteurs, contact d'ouverture, vidéophone, platine de rue, caméra, bouton et transformateur de sonnerie) | `Toestel` sans type, avec une note, comme les autres appareils ; aucune valeur de Trikker vue pour eux | approché (signalé) |
+| Prise posée par un raccourci (« Prise étanche »…) | une prise comme les autres : le raccourci n'est pas enregistré | comme une prise |
 | Boîte de dérivation | `Aftakkast` | vu |
 | Note d'un élément | `Nota` enfant : `Tekst`, `Width`, `Height="10"` | vu |
 

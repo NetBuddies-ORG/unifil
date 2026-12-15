@@ -752,7 +752,9 @@ Les termes français sont ceux du texte officiel. Historique : avant le 13 novem
 | Éclairage de sécurité ; bloc autonome | aucun terme relevé (2.23 G) | veiligheidsverlichting, noodverlichting (usage) | veiligheidsverlichting ; autonome veiligheidsverlichting | ❓ |
 | Vibreur ; trompe ; sirène ; horloge ; horloge mère ; gâche électrique | aucun terme relevé (2.23 G) | zoemer ; hoorn ; sirene ; klok ; moederklok ; elektrische deuropener (usage) | idem | ❓ |
 | Prise TV ; haut-parleur ; parlophonie ; détecteur de fumée ; alarme ; centrale d'alarme | aucun terme | TV-aansluiting ; luidspreker ; parlofoon ; rookmelder ; alarm ; alarmcentrale (usage) | idem | ❓ |
-| Courant faible et signal (famille) | aucun terme | zwakstroom en signalisatie | idem | ❓ |
+| Alarme et détection ; sonnette et parlophonie (familles, 15 décembre 2026, remplacent « Courant faible et signal ») | aucun terme | alarm en detectie ; bel en parlofonie | idem | ❓ |
+| Parlophone, vidéophone (poste intérieur) ; platine de rue ; caméra ; bouton de sonnette ; transformateur de sonnerie ; clavier d'alarme ; détecteur d'intrusion ; contact d'ouverture ; détecteur de CO ou de gaz | aucun terme | parlofoon, videofoon (binnenpost) ; buitenpost ; camera ; beldrukknop ; beltransformator ; alarmklavier ; inbraakdetector ; openingscontact ; CO- of gasmelder (usage) | idem | ❓ |
+| Prise double, triple ; prise étanche ; prise avec interrupteur (raccourcis de bibliothèque) | socle multiple ; semi-étanche, étanche ou hermétique ; avec interrupteur bipolaire (2.23 F2, F3, F7) | dubbel, drievoudig stopcontact ; waterdicht stopcontact ; stopcontact met schakelaar (usage) | idem | ❓ |
 | Chauffage à accumulation (avec ventilateur) | aucun terme relevé (2.23 G) | accumulatieverwarming (met ventilator) (usage) | idem | ❓ |
 | Pompe ; vanne | aucun terme | pomp ; klep | idem | ❓ |
 | Pompe à chaleur | aucun terme dans les passages lus | — | warmtepomp | ❓ |

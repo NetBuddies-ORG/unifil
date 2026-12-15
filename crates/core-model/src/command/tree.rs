@@ -105,8 +105,18 @@ pub(super) fn circuit_slot(doc: &Document, holder: Id, at: usize) -> Option<usiz
     })
 }
 
-/// A new element of `kind`, under a fresh identifier.
+/// A new element of `kind`, under a fresh identifier. `kind` may be a shortcut of the library (`catalog::PRESETS`):
+/// the element is then of the shortcut's kind, its options already set.
 pub(super) fn new_item(doc: &mut Document, kind: &str) -> Result<Point, CoreError> {
+    if let Some(p) = catalog::preset(kind) {
+        let id = doc.fresh_id();
+        return Ok(Point {
+            per_box: p.per_box,
+            waterproof: p.waterproof,
+            switched: p.switched,
+            ..Point::new(id, p.kind)
+        });
+    }
     catalog::kind(kind).ok_or(CoreError::UnknownKind)?;
     let id = doc.fresh_id();
     Ok(Point::new(id, kind))

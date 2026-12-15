@@ -81,7 +81,6 @@ Ce qui reste à porter depuis la maquette (liste revue le 14 décembre 2026 ; de
 - polices embarquées dans le PDF (PDF/A), dossier dans une autre langue que l'interface ;
 - plan de position : PDF d'architecte en fond de plan ;
 - réglages rapides ;
-- raccourcis de bibliothèque (« Prise étanche »…) ;
 - signatures, version automatique, saut de page manuel ;
-- bibliothèque élargie (alarme, parlophonie, domotique) ;
+- domotique (unités de commande de la section J du tableau 2.23 ; l'alarme, la parlophonie et les raccourcis de bibliothèque « Prise étanche »… sont faits le 15 décembre 2026, `docs/adr/0050-raccourcis-de-bibliotheque.md`, `docs/06-symboles-rgie.md`) ;
 - traduction DE ; relecture du néerlandais par des électriciens flamands.

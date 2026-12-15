@@ -15,6 +15,10 @@ fn n(v: f64) -> String {
 }
 
 const BOX: &str = r#"<rect x="7" y="7" width="26" height="26"/>"#;
+/// Frame of the security symbols of ours (alarm and detection).
+const DIAMOND: &str = r#"<path d="M20 3 L37 20 L20 37 L3 20 Z"/>"#;
+/// Frame of the door-call symbols of ours (intercom, video, camera).
+const ROUND: &str = r#"<path d="M11 5 H29 A4 4 0 0 1 33 9 V31 A4 4 0 0 1 29 35 H11 A4 4 0 0 1 7 31 V9 A4 4 0 0 1 11 5 Z"/>"#;
 
 fn dot(x: f64, y: f64, r: f64) -> String {
     format!(
@@ -228,6 +232,18 @@ fn fixed(key: &str) -> Option<String> {
         "smoke_detector" => r#"<circle cx="20" cy="20" r="13"/><path d="M11 20 q3 -5 6 0 t6 0 t6 0"/>"#.into(),
         "alarm" => format!(r#"<path d="M20 6 L35 33 H5 Z"/>{}"#, txt("!", 20.0, 30.0, 13.0)),
         "alarm_panel" => format!(r#"{BOX}<path d="M12 13 H28"/>{}{}{}{}{}{}"#, dot(14.0, 21.0, 1.6), dot(20.0, 21.0, 1.6), dot(26.0, 21.0, 1.6), dot(14.0, 28.0, 1.6), dot(20.0, 28.0, 1.6), dot(26.0, 28.0, 1.6)),
+        // Symbols of ours added on 15 December 2026 (legend, 3.1.2.1 a): a frame per family, never the square of
+        // G25 nor a word of one language. Security in a diamond, door calls in a rounded box.
+        "alarm_keypad" => format!("{DIAMOND}{}{}{}{}{}{}{}{}{}", dot(15.0, 15.0, 1.5), dot(20.0, 15.0, 1.5), dot(25.0, 15.0, 1.5), dot(15.0, 20.0, 1.5), dot(20.0, 20.0, 1.5), dot(25.0, 20.0, 1.5), dot(15.0, 25.0, 1.5), dot(20.0, 25.0, 1.5), dot(25.0, 25.0, 1.5)),
+        "alarm_detector" => format!(r#"{DIAMOND}<path d="M17 15 A6 6 0 0 1 17 25 M21 12 A9.5 9.5 0 0 1 21 28"/>{}"#, dot(13.0, 20.0, 2.0)),
+        "opening_contact" => format!(r#"{DIAMOND}<rect x="11" y="15" width="7" height="10"/><rect x="22" y="15" width="7" height="10"/>"#),
+        "gas_detector" => format!("{DIAMOND}{}", txt("CO", 20.0, 23.5, 9.0)),
+        "video_intercom" => format!(r#"{ROUND}<rect x="11" y="10" width="18" height="13"/><path d="M14 29 H26"/>"#),
+        "door_panel" => format!(r#"{ROUND}<path d="M12 11 H28 M12 15 H28 M12 19 H28"/><circle cx="20" cy="28" r="3.5"/>"#),
+        "camera" => format!(r#"{ROUND}<rect x="10" y="15" width="10" height="10"/><path d="M20 20 L30 12 M20 20 L30 28"/>"#),
+        // A doorbell push-button is E13; the transformer of a bell is H1.
+        "doorbell_button" => return fixed("control_pushbutton"),
+        "bell_transformer" => return fixed("transformer"),
         "pump" => format!(r#"<circle cx="20" cy="20" r="13"/>{}"#, txt("P", 20.0, 25.0, 14.0)),
         "valve" => r#"<path d="M8 11 V29 L32 11 V29 Z"/>"#.into(),
         // Transformer (H1): two interlaced circles on the wire, which reaches the outer edge of each.
@@ -426,6 +442,17 @@ pub fn name(kind: &str, inline: bool, per_box: u8, opts: &str) -> String {
     }
 }
 
+/// The upright drawing of a shortcut of the library: what an element added from it looks like.
+pub fn preset_drawing(p: &catalog::Preset) -> String {
+    let point = crate::model::Point {
+        per_box: p.per_box,
+        waterproof: p.waterproof,
+        switched: p.switched,
+        ..crate::model::Point::new(0, p.kind)
+    };
+    upright_with(p.kind, p.per_box, &opts_of(&point))
+}
+
 /// Every drawing the interface needs whatever the document, built once and cached for the whole process.
 fn base() -> &'static BTreeMap<String, String> {
     static BASE: OnceLock<BTreeMap<String, String>> = OnceLock::new();
@@ -469,6 +496,10 @@ fn build_all() -> BTreeMap<String, String> {
     );
     for key in keys {
         out.insert(key.clone(), upright(&key, 1));
+    }
+    // Shortcuts of the library, by their key: the socket with the options they set.
+    for p in catalog::PRESETS {
+        out.insert(p.key.to_string(), preset_drawing(p));
     }
     for per_box in 1..=4u8 {
         out.insert(
@@ -604,6 +635,13 @@ mod tests {
             "control_detector",
             "control_detector_wide",
             "control_detector_narrow",
+            "alarm_keypad",
+            "alarm_detector",
+            "opening_contact",
+            "gas_detector",
+            "video_intercom",
+            "door_panel",
+            "camera",
         ];
         let drawings: Vec<String> = keys.iter().map(|k| upright(k, 1)).collect();
         for (i, a) in drawings.iter().enumerate() {
@@ -612,6 +650,28 @@ mod tests {
                 drawings.iter().skip(i + 1).all(|b| b != a),
                 "{} is drawn like another",
                 keys[i]
+            );
+        }
+    }
+
+    #[test]
+    fn official_symbols_used_again_keep_their_drawing() {
+        assert_eq!(
+            upright("doorbell_button", 1),
+            upright("control_pushbutton", 1)
+        );
+        assert_eq!(upright("bell_transformer", 1), upright("transformer", 1));
+    }
+
+    #[test]
+    fn a_shortcut_is_drawn_like_the_socket_it_adds() {
+        let drawings = all();
+        for (p, opts) in catalog::PRESETS.iter().zip(["ec", "ec", "ecw", "ecs"]) {
+            assert_eq!(
+                drawings[p.key],
+                upright_with("socket", p.per_box, opts),
+                "{}",
+                p.key
             );
         }
     }

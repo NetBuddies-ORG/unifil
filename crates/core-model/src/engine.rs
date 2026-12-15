@@ -246,6 +246,8 @@ pub struct View {
     /// screen and the PDF.
     pub symbols: BTreeMap<String, String>,
     pub catalog: &'static [Kind],
+    /// Shortcuts of the library: a kind with its options set, added by any command that takes a kind.
+    pub presets: &'static [catalog::Preset],
     pub devices: &'static [Device],
     pub cables: &'static [&'static str],
     pub layings: &'static [Laying],
@@ -415,6 +417,7 @@ impl Engine {
             pages,
             rows,
             catalog: catalog::KINDS,
+            presets: catalog::PRESETS,
             devices: catalog::DEVICES,
             cables: catalog::CABLES,
             layings: catalog::LAYINGS,
@@ -1365,6 +1368,54 @@ mod tests {
         assert_eq!(e.document(), &before);
         e.handle(Request::Redo).unwrap();
         assert_eq!(e.document(), &after);
+    }
+
+    #[test]
+    fn a_shortcut_adds_a_socket_with_its_options_and_one_undo_takes_it_back() {
+        let mut e = engine();
+        let c = add_circuit(&mut e);
+        let before = e.document().clone();
+        for p in catalog::PRESETS {
+            e.handle(Request::Apply {
+                command: Command::AddBranch {
+                    circuit: c,
+                    kind: p.key.into(),
+                },
+            })
+            .unwrap();
+            let s = e.document().circuits[0]
+                .points()
+                .last()
+                .map(|p| (*p).clone())
+                .unwrap();
+            assert_eq!(
+                (s.kind.as_str(), s.per_box, s.waterproof, s.switched),
+                ("socket", p.per_box, p.waterproof, p.switched),
+                "{}",
+                p.key
+            );
+            assert!(s.earth && s.child_safe, "{}", p.key);
+        }
+        for _ in catalog::PRESETS {
+            e.handle(Request::Undo).unwrap();
+        }
+        assert_eq!(e.document(), &before);
+        // On the plan too: the point keeps the kind of the shortcut, never its key.
+        let floor = e.document().floors[0].id;
+        e.handle(Request::Apply {
+            command: Command::AddPointOnPlan {
+                circuit: c,
+                kind: "socket_waterproof".into(),
+                floor,
+                x: 200,
+                y: 100,
+                angle: 0,
+            },
+        })
+        .unwrap();
+        let s = e.document().circuits[0].points()[0].clone();
+        assert!(s.kind == "socket" && s.waterproof);
+        assert!(crate::file::validate(e.document()).is_ok());
     }
 
     #[test]

@@ -4,10 +4,12 @@
   // Un symbole se glisse sur le schéma ; un clic l'ajoute à l'endroit sélectionné.
   import { t } from './i18n';
   import { symbolSvg } from './symbols.svelte';
-  import type { Device, Kind } from './types';
+  import type { Device, Kind, Preset } from './types';
 
-  let { catalog, devices, held = null, onpick, ondragstart, oncollapse }: {
+  let { catalog, presets = [], devices, held = null, onpick, ondragstart, oncollapse }: {
     catalog: Kind[];
+    /** Raccourcis (« Prise étanche »…) : une prise posée avec ses options déjà réglées, rangée après les prises. */
+    presets?: Preset[];
     devices: Device[];
     /** Le symbole qu'on est en train de glisser : sa ligne pâlit et reste en place, on voit d'où il vient. */
     held?: string | null;
@@ -17,7 +19,7 @@
     oncollapse: () => void;
   } = $props();
 
-  const CATEGORIES = ['protection', 'sockets', 'lighting', 'switches', 'kitchen', 'heating', 'energy', 'signal', 'board', 'other'];
+  const CATEGORIES = ['protection', 'sockets', 'lighting', 'switches', 'kitchen', 'heating', 'energy', 'security', 'intercom', 'board', 'other'];
   let query = $state('');
   /** La famille affichée : toujours une, jamais toutes repliées. */
   let open = $state('sockets');
@@ -28,7 +30,9 @@
   function keysOf(category: string): string[] {
     if (category === 'protection') return ['differential', 'circuit', 'surge_arrester'];
     if (category === 'board') return devices.map((d) => 'device_' + d.key);
-    return catalog.filter((k) => k.category === category).map((k) => k.key);
+    const keys = catalog.filter((k) => k.category === category).map((k) => k.key);
+    if (category === 'sockets') keys.splice(1, 0, ...presets.map((p) => p.key));
+    return keys;
   }
   const NOTES: Record<string, string> = { switches: 'library.noteControls', board: 'library.noteBoard' };
   const all = $derived(CATEGORIES.flatMap(keysOf));

@@ -1599,6 +1599,56 @@ mod tests {
     }
 
     #[test]
+    fn the_symbols_of_alarm_and_door_calls_are_printed_and_explained() {
+        // Added on 15 December 2026: each is drawn on the diagram sheet; those of ours also in its legend.
+        let added = [
+            "alarm_keypad",
+            "alarm_detector",
+            "opening_contact",
+            "gas_detector",
+            "video_intercom",
+            "door_panel",
+            "camera",
+            "doorbell_button",
+            "bell_transformer",
+        ];
+        let mut doc = Document::new();
+        let child = doc.differentials[1].id;
+        for (i, kind) in added.iter().enumerate() {
+            let mut c = crate::model::Circuit::new(100 + i as u32 * 2, child);
+            c.push_alone(crate::model::Point::new(101 + i as u32 * 2, kind));
+            doc.circuits.push(c);
+        }
+        let labels = crate::labels::compute(&doc);
+        let pages = crate::layout::printed(&doc, &labels);
+        let sheets = sheets(&doc, &pages, &crate::listing::rows(&doc, &labels), &texts());
+        let in_legend = |key: &str| {
+            sheets
+                .iter()
+                .flat_map(|s| s.items.iter())
+                .any(|i| matches!(i, Item::Symbol { key: k, .. } if k == key))
+        };
+        for kind in added {
+            let official = crate::catalog::kind(kind).unwrap().official.is_some();
+            assert!(
+                pages
+                    .iter()
+                    .flat_map(|s| s.symbols.iter())
+                    .any(|s| s.kind == kind),
+                "{kind} on the diagram"
+            );
+            assert_eq!(in_legend(kind), !official, "{kind} in the legend");
+            assert_ne!(
+                crate::symbols::for_legend(kind),
+                crate::symbols::for_legend("appliance"),
+                "{kind}"
+            );
+        }
+        let pdf = crate::pdf::document(&sheets, &pages, &texts(), false, "", &Default::default());
+        assert!(pdf.starts_with("%PDF") && pdf.trim_end().ends_with("%%EOF"));
+    }
+
+    #[test]
     fn a_note_is_written_on_the_diagram_and_the_list_never_on_the_plan() {
         use crate::command::{apply, Command};
         use crate::model::Placed;

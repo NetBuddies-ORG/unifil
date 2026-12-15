@@ -159,6 +159,17 @@ Base commune : un trait horizontal qui descend à angle droit sur un **demi-cerc
 
 **Symboles hors tableau créés avec légende** (3.1.2.1 a, `official: None` dans `catalog.rs`, dessin simple et sobre ❓) : ruban LED (`led_strip`, un élément = une lampe ; variante de G3 : bande mince et trois points), batterie (`battery`, source ; 3.1.2.2 a la cite), prise TV (`tv_socket`), haut-parleur (`speaker`), parlophonie (`intercom`), détecteur de fumée (`smoke_detector`), alarme (`alarm`), centrale d'alarme (`alarm_panel`), pompe (`pump`), vanne (`valve`), plus les existants hotte et pompe à chaleur.
 
+**Alarme et parlophonie (15 décembre 2026, relu avec l'agent `expert-rgie`).** La famille « Courant faible et signal » est coupée en deux, sans rien changer aux fichiers (la famille n'est pas enregistrée) : « Alarme et détection » (`category.security`) et « Sonnette et parlophonie » (`category.intercom`). Tous leurs éléments restent `passive` (`catalog::SIGNAL`).
+
+- Symboles du tableau repris : bouton de sonnette = E13 (`doorbell_button`, élément passif, pas une commande d'éclairage) ; transformateur de sonnerie = H1 (`bell_transformer`, sans tensions ni puissance) ; sirène G15 ; trompe G14. L'emploi de E13 et de H1 pour la sonnerie est une lecture de l'expert, pas un texte ❓.
+- Symboles Unifil, expliqués en légende (3.1.2.1 a) : un cadre par famille, jamais le carré de G25 (appareil fixe) ni le carré à double trait de E22 / F11 (« dans un tableau »), et aucun mot d'une langue dans le dessin.
+  - Alarme et détection, dans un losange : clavier d'alarme (`alarm_keypad`, neuf touches), détecteur d'intrusion (`alarm_detector`, un point et deux arcs, à la manière de E21), contact d'ouverture (`opening_contact`, deux petits rectangles : aimant et contact), détecteur de CO ou de gaz (`gas_detector`, « CO », formule chimique, même texte dans toutes les langues).
+  - Sonnette et parlophonie, dans un rectangle aux coins arrondis : vidéophone, poste intérieur (`video_intercom`, un écran), platine de rue (`door_panel`, grille et bouton), caméra (`camera`, boîtier et champ de vision ouvert, pour ne pas ressembler à la trompe G14 ni au lave-linge G29).
+- Les dessins plus anciens de cette famille (centrale d'alarme, parlophone, prise TV) gardent leur carré : à reprendre dans un cadre de famille si l'utilisateur le demande ❓. Ressemblance avec Trikker : `docs/07-releve-trikker.md` ne décrit pas leurs dessins de ces familles ; à comparer à l'œil ❓.
+- Domotique (section J) : reportée à un lot à part. Le RGIE la dessine comme une unité de **commande**, pas comme un appareil passif (décision de l'utilisateur, 15 décembre 2026).
+
+**Raccourcis de bibliothèque (15 décembre 2026).** « Prise double » et « triple » (F2), « Prise étanche » (F3) et « Prise avec interrupteur » (F7) ne sont pas des genres : chacun pose une prise ordinaire, options déjà réglées (`catalog::PRESETS`, `docs/adr/0050-raccourcis-de-bibliotheque.md`). Une prise étanche garde la terre et la sécurité enfant d'une prise neuve : la combinaison F3 + F6 n'est pas au tableau et passe en légende, comme quand on coche l'option à la main.
+
 ## H. Sources — [p. 56](reference/rgie-livre1-v07/p56-symboles-G-H.png), [p. 57](reference/rgie-livre1-v07/p57-symboles-H-J.png)
 
 | Id | Intitulé officiel | Forme | Texte associé | V1 |
