@@ -92,7 +92,7 @@
   h2 { margin: 0; font-size: 14px; font-weight: 620; letter-spacing: -0.015em; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .fold { display: grid; place-items: center; width: 32px; min-height: 32px; padding: 0; transition: background-color .14s var(--ease), color .14s var(--ease); }
   .fold svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-  input { flex: none; margin: 0 10px 8px; min-height: 36px; border: 0; background: rgba(12, 13, 16, .055); }
+  input { flex: none; margin: 0 10px 8px; min-height: 36px; border: 1px solid var(--line-strong); background: var(--panel); }
   .hint { margin: 8px 0 0; font-size: 13px; color: var(--muted); }
   .body { flex: 1; overflow: auto; padding: 0 6px 12px; }
   .body > .hint { padding: 0 8px; }

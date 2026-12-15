@@ -83,9 +83,9 @@
 </div>
 
 <style>
-  .page { max-width: 960px; padding: 0 32px 40px; }
+  .page { max-width: 960px; padding: 0 32px 40px; container-type: inline-size; }
   /* Onglets en bascule (docs/adr/0023-le-fil.md) : l'onglet ouvert est une pastille blanche posée sur le gris. */
-  .tabs { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 3px; border-radius: var(--radius); background: rgba(12, 13, 16, .055); }
+  .tabs { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 3px; border-radius: var(--radius); background: var(--fill); }
   .tabs button { min-height: 34px; padding: 0 14px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font-size: 14px; font-weight: 540; }
   .tabs button:hover { background: transparent; color: var(--text); }
   .tabs button.on { background: #fff; color: var(--text); font-weight: 620; box-shadow: 0 0 0 1px var(--line), 0 2px 6px -2px rgba(12, 13, 16, .25); }
@@ -96,7 +96,7 @@
   h3 { font-size: 16px; margin: 3px 0 4px; }
   .steps p { margin: 0; }
   .refs { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px !important; }
-  .ref { font-size: 13px; color: var(--muted); background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius); padding: 1px 8px; white-space: nowrap; }
+  .ref { max-width: 100%; font-size: 13px; color: var(--muted); background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius); padding: 1px 8px; overflow-wrap: anywhere; }
   .ok { font-size: 13px; color: var(--ok); font-weight: 600; }
   .box { margin-top: 18px; padding: 16px; border-radius: var(--radius); background: var(--accent-bg); }
   .box h2 { font-size: 16px; margin: 0 0 8px; }
@@ -114,8 +114,13 @@
   .code { font-size: 13px; font-weight: 700; color: var(--accent); }
   .code.none { font-weight: 400; color: var(--muted); text-align: right; }
   .glossary { margin: 18px 0 0; display: grid; gap: 0; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
-  .glossary div { display: grid; grid-template-columns: 220px 1fr; gap: 16px; padding: 12px 16px; }
+  .glossary div { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 16px; padding: 12px 16px; }
   .glossary div + div { border-top: 1px solid var(--line); }
   dt { font-weight: 600; }
   dd { margin: 0; }
+  /* Page étroite (texte agrandi jusqu'à 200 %) : le mot au-dessus de sa définition. */
+  @container (max-width: 560px) {
+    .glossary div { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+    .symbols { grid-template-columns: minmax(0, 1fr); }
+  }
 </style>

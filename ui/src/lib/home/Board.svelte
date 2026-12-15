@@ -255,10 +255,11 @@
   .floating { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 12px 14px; }
   .who { flex: 1; display: flex; flex-direction: column; min-width: 0; }
   .title { font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .sub { font-size: 13px; color: var(--muted); white-space: nowrap; }
+  /* La description passe à la ligne plutôt que d’être coupée (texte agrandi). */
+  .sub { font-size: 13px; color: var(--muted); }
   .swap { position: relative; }
   .still, .cap { transition: opacity .15s var(--ease); }
-  .still { display: block; overflow: hidden; text-overflow: ellipsis; }
+  .still { display: block; }
   .cap { position: absolute; inset: 0; display: flex; gap: 6px; opacity: 0; color: var(--text-2); }
   .cap b { flex: none; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--muted); }
   .cap span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }

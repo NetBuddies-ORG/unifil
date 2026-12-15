@@ -182,7 +182,7 @@
   .filter input { flex: 1; min-width: 0; min-height: 0; height: 100%; padding: 0; border: 0; border-radius: 0; background: transparent; }
   .filter input:focus-visible { outline: none; box-shadow: none; }
   /* Un champ comme les autres : blanc, bord fin ; en écrivant, le bord passe au bleu (2 px), sans double anneau (demande de l'utilisateur, 17 novembre 2026). */
-  .filter:focus-within { border-color: var(--volt); box-shadow: 0 0 0 1px var(--volt); }
+  .filter:focus-within { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), 0 0 0 4px var(--volt); }
   section + section { margin-top: 28px; }
   h2 { display: flex; align-items: baseline; gap: 12px; margin: 0 0 4px; font-size: 13px; font-weight: 600; color: var(--text-2); }
   .sub { color: var(--muted); max-width: 720px; margin: 0; }
@@ -204,9 +204,9 @@
   /* Un modèle personnel : la carte et sa ligne d'outils dans un même cadre. */
   .mine { display: flex; flex-direction: column; }
   .state { grid-column: 3; justify-self: end; display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; color: var(--text-2); white-space: nowrap; }
-  .state i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: #9aa3af; }
+  .state i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--idle-dot); }
   .state.ok i { background: var(--ok); }
-  .state.warn i { background: #d97706; }
+  .state.warn i { background: var(--warn-dot); }
   .personal { grid-column: 2; font-size: 13px; color: var(--muted); }
   /* Les outils d'un modèle personnel, sous son texte. */
   .tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; padding: 0 16px 10px 104px; }

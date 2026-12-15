@@ -7,7 +7,8 @@
   import { pop, slidingPill } from '../motion';
   import { FileError, type CoreBridge } from '../bridge';
   import { emptyProfile, type Profile, type View } from '../types';
-  import { TEXT_SIZES, setTextSize, textSize } from '../prefs';
+  import { CONTRAST_PREFS, TEXT_SIZES, contrastPref, setContrastPref, setTextSize, textSize, type ContrastPref } from '../prefs';
+  import { applyContrast } from '../theme';
   import { LANGS, locale, setLanguage } from '../locale.svelte';
   import { AUTHOR, AUTHOR_SITE_LABEL, BETA } from '../about';
 
@@ -23,6 +24,13 @@
   let saved = $state(false);
   let error = $state('');
   let size = $state(textSize());
+  let contrast = $state<ContrastPref>(contrastPref());
+  const CONTRAST_LABEL: Record<ContrastPref, string> = { auto: 'settings.contrastAuto', more: 'settings.contrastMore', normal: 'settings.contrastNormal' };
+  function setContrast(v: ContrastPref) {
+    contrast = v;
+    setContrastPref(v);
+    applyContrast();
+  }
 
   onMount(async () => {
     profile = { ...emptyProfile(), ...(await bridge.getProfile()) };
@@ -116,6 +124,19 @@
         </div>
       </div>
     </section>
+    <section>
+      <div class="head">
+        <h2>{t('settings.contrast')}</h2>
+        <p class="sub">{t('settings.contrastSub')}</p>
+      </div>
+      <div class="control">
+        <div class="seg" role="radiogroup" aria-label={t('settings.contrast')} use:slidingPill>
+          {#each CONTRAST_PREFS as v}
+            <button role="radio" aria-checked={contrast === v} class:on={contrast === v} onclick={() => setContrast(v)}>{t(CONTRAST_LABEL[v])}</button>
+          {/each}
+        </div>
+      </div>
+    </section>
     </div>
   {:else if tab === 'about'}
     <dl class="sheet facts">
@@ -148,7 +169,7 @@
   .page { max-width: 1000px; padding: 0 32px 48px; container-type: inline-size; }
   /* Onglets en bascule (docs/adr/0023-le-fil.md) : l'onglet ouvert est une pastille blanche posée sur le gris. Les
      choix de langue et de taille reprennent le même style, seul de l'application (`.seg`). */
-  .tabs, .seg { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 3px; border-radius: var(--radius); background: rgba(12, 13, 16, .055); }
+  .tabs, .seg { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 3px; border-radius: var(--radius); background: var(--fill); }
   .tabs { margin-bottom: 8px; }
   .tabs button, .seg button { min-height: 34px; padding: 0 14px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font-size: 14px; font-weight: 540; }
   .tabs button:hover, .seg button:hover { background: transparent; color: var(--text); }
@@ -187,7 +208,7 @@
   .link { min-height: 0; padding: 0; border: 0; background: none; color: var(--accent); font-weight: 500; text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px; }
   .link:hover { background: none; text-decoration-color: currentColor; }
 
-  /* Selon la place de la page, pas de l'écran : le texte agrandi (jusqu'à 150 %) la réduit autant qu'une fenêtre étroite. */
+  /* Selon la place de la page, pas de l'écran : le texte agrandi (jusqu'à 200 %) la réduit autant qu'une fenêtre étroite. */
   @container (max-width: 700px) {
     section, .facts > div { grid-template-columns: 1fr; }
     .actions { padding-left: 0; }

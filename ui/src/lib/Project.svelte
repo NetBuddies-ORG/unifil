@@ -217,7 +217,7 @@
   h2 { scroll-margin-top: 8px; margin: 0; padding-top: 2px; font-size: 15px; font-weight: 600; letter-spacing: -0.005em; color: var(--text); }
   .body { min-width: 0; }
   .body > :first-child, .body > .grid:first-child > :first-child, .body > .grid:first-child > :nth-child(2) { margin-top: 0; }
-  @media (max-width: 860px) {
+  @container app (max-width: 860px) {
     .sec { grid-template-columns: minmax(0, 1fr); }
     h2 { margin-bottom: 12px; }
   }
@@ -232,7 +232,7 @@
   .address .f { min-width: 0; margin: 8px 0; }
   .address .f { grid-column: span 2; }
   .address .f:nth-of-type(1) { grid-column: span 4; }
-  @media (max-width: 520px) { .address, .grid { grid-template-columns: 1fr; } .address .f:nth-of-type(n) { grid-column: auto; } }
+  @container app (max-width: 520px) { .address, .grid { grid-template-columns: 1fr; } .address .f:nth-of-type(n) { grid-column: auto; } }
   .check { display: flex; align-items: center; gap: 8px; margin: 4px 0 0; font-size: 14px; color: var(--text); }
   .where { margin: 0 0 12px; color: var(--text-2); }
   .body > .where:last-child { margin-bottom: 0; }

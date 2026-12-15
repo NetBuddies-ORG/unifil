@@ -162,14 +162,15 @@
 <style>
   /* Une colonne de verre à gauche (logo, sections, réglages), détachée du bord comme la bibliothèque, puis la page. */
   .home { flex: 1; display: flex; min-height: 0; }
-  .rail { flex: none; display: flex; flex-direction: column; width: 208px; margin: var(--gap) 0 var(--gap) var(--gap); padding: 12px 8px 8px; }
+  /* Texte agrandi : la colonne défile plutôt que de faire chevaucher ses lignes. */
+  .rail { flex: none; display: flex; flex-direction: column; width: 208px; margin: var(--gap) 0 var(--gap) var(--gap); padding: 12px 8px 8px; overflow-y: auto; }
   .brand { flex: none; display: flex; align-items: center; gap: 9px; height: 32px; margin: 0 0 16px; padding: 0 8px; }
   .logo { width: 26px; height: 26px; flex: none; }
   .logo rect { fill: var(--accent); }
   .logo path { fill: none; stroke: #fff; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
   .logo circle { fill: var(--volt); }
   .name { font-size: 15px; font-weight: 660; letter-spacing: -0.03em; }
-  nav { flex: 1; display: flex; flex-direction: column; gap: 2px; min-height: 0; }
+  nav { flex: 1 0 auto; display: flex; flex-direction: column; gap: 2px; }
   nav hr { width: calc(100% - 16px); margin: 8px auto; border: 0; border-top: 1px solid var(--line); }
   .grow { flex: 1; }
   .nav { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 0 10px; border: 0; border-radius: var(--radius); background: transparent; color: var(--muted); font-weight: 540; text-align: left; transition: background-color .14s var(--ease), color .14s var(--ease); }
@@ -177,6 +178,7 @@
   .nav svg { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
   .nav:hover { background: rgba(12, 13, 16, .03); color: var(--text); }
   .nav.on { background: rgba(12, 13, 16, .06); color: var(--text); font-weight: 600; }
+  :global([data-contrast="more"]) .nav.on { box-shadow: inset 0 0 0 2px var(--text); }
   .dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--volt); box-shadow: 0 0 0 1.5px var(--accent); }
   .ver { margin: 0; padding: 6px 10px 2px; color: var(--muted); font-size: 12px; line-height: 1.5; }
   .body { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
