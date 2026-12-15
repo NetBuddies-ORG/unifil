@@ -335,9 +335,10 @@ try {
   if (roomAfterSmallDrag !== roomPt.sx) throw new Error(`3 px jitter moved room: ${roomPt.sx} → ${roomAfterSmallDrag}`);
 
   await click(`(() => { const b = document.querySelector('.wrap aside.card .pfoot .danger'); if (!b) return false; b.click(); return true; })()`, 'remove room label');
-  await waitFor('!document.querySelector(".wrap .stage svg text.room") && !!document.querySelector(".wrap .toast button")', 'undo toast after removal');
-  await click(`(() => { const b = document.querySelector('.wrap .toast button'); if (!b) return false; b.click(); return true; })()`, 'undo from toast');
-  await waitFor('document.querySelector(".wrap .stage svg text.room")?.textContent === "Cuisine"', 'room restored by toast undo');
+  // No message after a removal (15 December 2026): the project bar's undo button brings it back.
+  await waitFor('!document.querySelector(".wrap .stage svg text.room") && !document.querySelector(".wrap .toast")', 'room removed without a message');
+  await click(`(() => { const b = document.querySelector('header button.undo'); if (!b || b.disabled) return false; b.click(); return true; })()`, 'undo from the project bar');
+  await waitFor('document.querySelector(".wrap .stage svg text.room")?.textContent === "Cuisine"', 'room restored by undo');
 
   // Help bubble and level menu
   await click(`(() => { const b = document.querySelector('.wrap footer.status .help'); if (!b) return false; b.click(); return true; })()`, 'Plan help button');
@@ -556,7 +557,8 @@ try {
   await waitFor(`${rows} === ${JSON.stringify(before)}`, 'one undo putting both back');
   await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Delete', code: 'Delete', windowsVirtualKeyCode: 46 });
   await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Delete', code: 'Delete', windowsVirtualKeyCode: 46 });
-  await waitFor('document.body.innerText.includes("2 éléments supprimés")', 'Delete removing both');
+  // No message after a deletion (15 December 2026): both elements are simply gone from the diagram.
+  await waitFor(`document.querySelectorAll("svg.screen rect.selbox").length === 0 && !document.querySelector(".toast")`, 'Delete removing both');
 
   if (consoleErrors.length) throw new Error(`Browser console errors:\n${consoleErrors.join('\n')}`);
   console.log('Journey passed: new project → add circuit → adaptive zoom and minimap → undo → plan UX → dossier pages → path routes & view memory.');

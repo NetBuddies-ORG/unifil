@@ -211,12 +211,10 @@
     if (panel?.t !== 'remove' && (targetFloor.walls.length || targetFloor.placements.length)) { panel = { t: 'remove' }; return; }
     const idx = floors.findIndex((f) => f.id === targetFloor.id);
     const next = floors[idx + 1] ?? floors[idx - 1];
-    const removedName = floorName(targetFloor);
     if (await exec({ type: 'remove_floor', floor: targetFloor.id })) {
       floorId = null;
       if (next) show(next.id);
       panel = null;
-      say(t('plan.notice.floorRemoved', { name: removedName }));
     }
   }
   const draw = (name: string) => drawings.map[name] ?? drawings.map.appliance ?? '';
@@ -783,7 +781,7 @@
     if (!plan) return;
     barMenu = null;
     choose('select');
-    if (await exec({ type: 'remove_background', floor: plan.floor })) say(t('plan.notice.bgRemoved'));
+    await exec({ type: 'remove_background', floor: plan.floor });
   }
   async function commitMeasure(e: SubmitEvent) {
     e.preventDefault();
@@ -1692,16 +1690,6 @@
     const text = (forced ?? n?.name ?? '').trim();
     if (n && text && plan) await exec({ type: 'add_room', floor: plan.floor, name: text, x: n.x, y: n.y });
   }
-  const REMOVE_NOTICE: Record<SelKind, string> = {
-    item: 'plan.notice.itemRemoved',
-    wall: 'plan.notice.wallRemoved',
-    opening: 'plan.notice.openingRemoved',
-    stair: 'plan.notice.stairRemoved',
-    furniture: 'plan.notice.furnitureRemoved',
-    image: 'plan.notice.imageRemoved',
-    zone: 'plan.notice.zoneRemoved',
-    room: 'plan.notice.roomRemoved',
-  };
   async function removeTarget(s: Sel | null = sel) {
     if (!s) return;
     ctx = null;
@@ -1711,8 +1699,8 @@
       : s.t === 'zone' ? { type: 'remove_zone', zone: s.id } : { type: 'remove_room', room: s.id };
     if (await exec(command)) {
       if (sel?.t === s.t && sel.id === s.id) sel = null;
+      // Pas de message : « Annuler » de la barre du projet le défait (15 décembre 2026, comme sur le schéma).
       if (s.t === 'item') share(null);
-      say(t(REMOVE_NOTICE[s.t]));
     }
   }
   const removeSelected = () => removeTarget(sel);

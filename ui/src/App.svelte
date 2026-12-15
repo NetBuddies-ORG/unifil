@@ -2295,21 +2295,22 @@
     }
   }
 
-  /** Supprime sans demander : le message qui suit offre « Annuler » (docs/04-ux.md). */
-  async function remove(command: Command, text = t('notice.removed')) {
-    if (await run(command)) { selected = null; say(text); }
+  /** Supprime sans demander ni message : « Annuler » de la barre du projet (ou Ctrl + Z) le défait (demande de
+   * l'utilisateur du 15 décembre 2026 : le message « Circuit A supprimé. » bouchait la vue ; docs/04-ux.md). */
+  async function remove(command: Command) {
+    if (await run(command)) selected = null;
   }
   /** Touche Suppr : ce que ferait le bouton « Supprimer » du volet. L'appareil de tableau d'une dérivation se choisit et
    * se retire seul, la dérivation reste (15 décembre 2026 : l'interrupteur horaire supprimé emportait la dérivation). */
   function removeSelected() {
     const s = selected;
     if (!s || !doc) return;
-    if (picked.length > 1) { const n = picked.length; remove({ type: 'remove_items', points: [...picked] }, t('notice.manyRemoved', { n })); return; }
+    if (picked.length > 1) { remove({ type: 'remove_items', points: [...picked] }); return; }
     const device = s.t === 'device' ? findBranch(s.id)?.b.device : null;
-    if (device) remove({ type: 'set_device', branch: s.id, device: null }, t('notice.deviceRemoved', { name: t('kind.device_' + device) }));
-    else if (s.t === 'point') { const p = findItem(s.id)?.p; remove({ type: 'remove_item', point: s.id }, t('notice.itemRemoved', { name: p ? itemName(p) : '' })); }
-    else if (s.t === 'branch') remove({ type: 'remove_branch', branch: s.id }, t('notice.branchRemoved'));
-    else if (s.t === 'circuit') remove({ type: 'remove_circuit', circuit: s.id }, t('notice.circuitRemoved', { letter: letterOf(s.id) }));
+    if (device) remove({ type: 'set_device', branch: s.id, device: null });
+    else if (s.t === 'point') remove({ type: 'remove_item', point: s.id });
+    else if (s.t === 'branch') remove({ type: 'remove_branch', branch: s.id });
+    else if (s.t === 'circuit') remove({ type: 'remove_circuit', circuit: s.id });
     else if (s.t === 'differential') remove({ type: 'remove_differential', differential: s.id });
     else if (s.t === 'board' && doc.boards.find((b) => b.id === s.id)?.feed != null) remove({ type: 'remove_board', board: s.id });
     else if (s.t === 'surge' && doc.surge) remove({ type: 'set_surge', on: false });
