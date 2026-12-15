@@ -367,4 +367,9 @@
   .display { fill: #eef0f2; stroke: #9a9b95; }
   .incoming { fill: none; stroke: #3b3f48; stroke-width: 3; }
   .hint { max-width: 720px; margin: 0; font-size: 13px; line-height: 1.45; color: var(--text-2); }
+  /* Contraste élevé (docs/adr/0051-contraste-eleve-et-texte-a-200.md) : le contour de chaque appareil, du coffret et des emplacements
+     libres passe au gris foncé ; les couleurs des fils et des leviers restent. */
+  :global([data-contrast="more"]) :is(.box, .inner, .rail, .face, .recess, .tag, .hole, .display, .sheath) { stroke: var(--faint); }
+  :global([data-contrast="more"]) :is(.spare, .hatch, .grip) { stroke: var(--faint); }
+  :global([data-contrast="more"]) text.nlabel { fill: var(--volt); }
 </style>

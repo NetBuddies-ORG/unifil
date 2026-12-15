@@ -75,6 +75,15 @@ Raisons : le schéma passait sous la bibliothèque et une partie restait cachée
 
 La fiche de réglages reste un panneau de verre flottant sur la droite du schéma (choix de l'utilisateur le même jour : « pour la colonne de droite, c'est mieux en flottant ») ; le cadrage continue de compter sa largeur (`PANEL_W`, `roomW()`) pour qu'un élément choisi ne soit jamais caché dessous. La compensation de la bibliothèque (`libInset`) disparaît de tout calcul de la vue : replier ou déplier la bibliothèque change la taille de la zone du schéma, qui se recadre (« Tout voir » automatique) ou garde son centre.
 
+## Révision du 15 décembre 2026 — contrastes AA et contraste élevé
+
+Décidé par l'utilisateur le 15 décembre 2026, après l'audit d'accessibilité du même jour ([ADR 0051](0051-contraste-eleve-et-texte-a-200.md)) :
+
+- `--line-strong`, la bordure de ce qu'on manipule (champ, bouton), passe de `#cdcdc8` (1,6:1) à `#84898f` (3,1:1 sur le papier) : les bordures sont plus marquées pour tout le monde. `--line` reste le filet pâle qui sépare.
+- Le texte d'exemple des champs prend `--muted` ; les champs de recherche ont une bordure ; ce qui s'écrit sur le volt est à l'encre (`--on-volt`).
+- Une couleur pâle ne s'écrit plus en dur dans un composant : elle passe par une variable de `app.css` (`--fill`, `--faint`, `--ghost`, `--node`, `--mini`, `--mini-faint`, `--warn-dot`, `--idle-dot`), qui a sa valeur en contraste élevé.
+- Le contraste élevé est le même « Le fil », en plus net : papier blanc, verre bordé d'encre, onglet ouvert entouré d'encre, volt foncé (`#0b5cd5`) avec du texte blanc dessus. Le volt garde son rôle.
+
 ## Reste à faire
 
 - L'étape Plan garde sa colonne « Éléments du plan » à côté du plan, pas dessus.

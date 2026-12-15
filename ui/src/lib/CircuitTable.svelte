@@ -196,8 +196,8 @@
   tr.row.on th.letter { box-shadow: inset 3px 0 0 var(--accent); color: var(--accent); }
   tr.row.noted td, tr.row.noted th { border-bottom-color: transparent; }
 
-  /* Une case : le champ remplit la cellule, sans cadre tant qu'on n'y est pas. */
-  td input, td select { display: block; width: 100%; min-height: 43px; padding: 0 10px; border: 0; border-radius: 0; background: transparent; text-overflow: ellipsis; }
+  /* Une case : le champ remplit la cellule ; au repos, un trait sous le champ dit qu'on peut y écrire (3:1, WCAG 1.4.11). */
+  td input, td select { display: block; width: 100%; min-height: 43px; padding: 0 10px; border: 0; border-radius: 0; background: transparent; box-shadow: inset 0 -1px 0 var(--line-strong); text-overflow: ellipsis; }
   td select { cursor: pointer; }
   td input:hover, td select:hover { box-shadow: inset 0 0 0 1px var(--line-strong); }
   td input:focus-visible, td select:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; background: #fff; }
@@ -225,4 +225,9 @@
   .none { max-width: 440px; margin: 72px auto 0; padding: 0 24px; text-align: center; }
   .none b { font-size: 18px; font-weight: 650; }
   .none p { margin: 8px 0 20px; color: var(--muted); }
+  /* Fenêtre étroite ou texte agrandi (docs/adr/0051-contraste-eleve-et-texte-a-200.md) : le contenu d'un circuit passe à la ligne au
+     lieu d'être coupé ; la liste défile de côté. */
+  @container app (max-width: 820px) {
+    td.content { min-width: 220px; padding: 8px 10px; white-space: normal; }
+  }
 </style>

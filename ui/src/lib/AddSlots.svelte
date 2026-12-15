@@ -347,7 +347,7 @@
   .slot:focus-visible { outline-offset: -6px; }
   /* Le nœud grandit avec l'approche (`--g`, de 0 à 1) : un point de 8 px devient un « + » de 24 px. Doux, sans ressort. */
   .node { width: 24px; height: 24px; overflow: visible; transform: scale(calc(.34 + .66 * var(--g))); transition: transform .15s var(--ease); }
-  .rest { fill: #b4bcc7; opacity: calc(1 - var(--g)); transition: opacity .15s var(--ease); }
+  .rest { fill: var(--node); opacity: calc(1 - var(--g)); transition: opacity .15s var(--ease); }
   .live { fill: #fff; stroke: var(--volt); stroke-width: 1.5; opacity: var(--g); transition: opacity .15s var(--ease), fill .15s var(--ease); }
   .plus { fill: none; stroke: var(--text); stroke-width: 1.8; stroke-linecap: round; opacity: var(--g); transition: opacity .15s var(--ease), stroke .15s var(--ease); }
   /* Survolé, atteint au clavier, visé par un glisser ou menu ouvert : plein. */
@@ -372,13 +372,13 @@
   .ins { position: absolute; left: 0; top: 0; display: flex; align-items: center; min-height: 0; margin-left: -20px; padding: 0 0 0 11px; border: 0; border-radius: 20px; background: transparent; pointer-events: auto; white-space: nowrap; color: var(--accent); }
   .ins:hover { background: transparent; }
   .ins.quiet { pointer-events: none; }
-  .mark { flex: none; display: grid; place-items: center; width: 18px; height: 18px; border: 1.5px solid #b4bcc7; border-radius: 50%; background: #b4bcc7; transform: scale(.45); transition: background-color .15s var(--ease), color .15s var(--ease), transform .15s var(--ease); }
+  .mark { flex: none; display: grid; place-items: center; width: 18px; height: 18px; border: 1.5px solid var(--node); border-radius: 50%; background: var(--node); transform: scale(.45); transition: background-color .15s var(--ease), color .15s var(--ease), transform .15s var(--ease); }
   .mark svg { opacity: 0; transition: opacity .15s ease; }
   .ins:hover .mark, .ins:focus-visible .mark, .ins.active .mark { transform: none; }
   .ins:hover .mark svg, .ins:focus-visible .mark svg, .ins.active .mark svg { opacity: 1; }
   .mark svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
   .ins .label { font-size: 12px; }
-  .ins:hover .mark, .ins:focus-visible .mark, .ins.active .mark { border-color: var(--volt); background: var(--volt); color: #fff; }
+  .ins:hover .mark, .ins:focus-visible .mark, .ins.active .mark { border-color: var(--volt); background: var(--volt); color: var(--on-volt); }
   /* Pendant un glisser, les places possibles se voient en bleu. */
   .moving .ins:not(.active) .mark { border-color: var(--volt); background: #fff; }
   .ins .label { max-width: 0; overflow: hidden; opacity: 0; transition: opacity .14s ease; }
@@ -394,8 +394,8 @@
   .pasting .ins:hover, .pasting .ins:focus-visible { z-index: 5; }
   .pasting .ins .mark { transform: none; border-color: var(--volt); background: var(--accent-bg); color: #1c5fb8; }
   .pasting .ins .mark svg { opacity: 1; }
-  .pasting .ins:hover .mark, .pasting .ins:focus-visible .mark { background: var(--volt); color: #fff; transform: scale(1.15); }
-  .pasting .ins:hover .label, .pasting .ins:focus-visible .label { background: var(--volt); color: #fff; font-weight: 600; transition-delay: 0s; }
+  .pasting .ins:hover .mark, .pasting .ins:focus-visible .mark { background: var(--volt); color: var(--on-volt); transform: scale(1.15); }
+  .pasting .ins:hover .label, .pasting .ins:focus-visible .label { background: var(--volt); color: var(--on-volt); font-weight: 600; transition-delay: 0s; }
   /* Entre deux éléments, « Déposer ici » se lit au-dessus du repère : à droite, il cachait les éléments qui suivent,
      ceux qu'un interrupteur déposé là commanderait et qui s'éclairent (20 novembre 2026). */
   .moving .ins.item.active .label { position: absolute; left: 0; bottom: 100%; margin: 0 0 2px; }

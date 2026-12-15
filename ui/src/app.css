@@ -18,7 +18,9 @@
   --mono: "JetBrains Mono", "Cascadia Code", ui-monospace, Consolas, monospace;
   /* Surfaces et filets */
   /* Papier éclairci le 17 novembre 2026 (avant : #f4f4f1, jugé trop gris par l'utilisateur). */
-  --paper: #f8f8f6; --panel: #ffffff; --hover: #f0f0ed; --line: #e6e6e2; --line-strong: #cdcdc8;
+  /* `--line` sépare (filets, décor) ; `--line-strong` borde ce qu'on manipule (champ, bouton) : au moins 3:1 sur blanc
+     et sur le papier (WCAG 1.4.11), #84898f depuis le 15 décembre 2026 (avant : #cdcdc8, 1,6:1). */
+  --paper: #f8f8f6; --panel: #ffffff; --hover: #f0f0ed; --line: #e6e6e2; --line-strong: #84898f;
   /* Texte : principal, secondaire, discret (tous au moins 4,5:1 sur blanc) */
   --text: #0c0d10; --text-2: #3b3f48; --muted: #646973;
   /* L'encre pour agir (boutons pleins, liens, cadres de sélection). `--accent` garde son nom : c'est la couleur
@@ -26,7 +28,16 @@
   --accent: #0c0d10;
   /* Volt, bleu depuis le 17 novembre 2026 (avant : lime #d6ff3f) : un fond sous de l'encre ou un halo, jamais un texte sur blanc (contraste 2,8:1). L'encre dessus : 7,6:1. */
   --volt: #4c9dff; --accent-bg: #e3efff;
+  /* Ce qui s'écrit sur le volt : l'encre (7:1) ; le blanc n'y fait que 2,8:1. */
+  --on-volt: #0c0d10;
   --err: #b3261e; --err-bg: #fdecea; --ok: #1d6f42; --ok-bg: #e4f4ea; --warn: #9a6200;
+  /* Points d'état (un point et un texte) : à vérifier, en attente. */
+  --warn-dot: #d97706; --idle-dot: #9aa3af;
+  /* Fond gris des rails de bascule (`.seg`, onglets) et des champs de recherche. */
+  --fill: rgba(12, 13, 16, .055);
+  /* Traits des dessins à l'écran (jamais le dossier imprimé) : `--faint` meubles et éléments en attente, `--ghost`
+     emplacements à remplir du schéma, `--node` boutons d'ajout au repos (3,2:1), `--mini` et `--mini-faint` mini-cartes. */
+  --faint: #9aa3b0; --ghost: #c3c9d2; --node: #8a919c; --mini: #8c96a3; --mini-faint: #aab2bd;
   --radius: 10px; --radius-lg: 14px;
   /* Écart entre les panneaux, et entre un panneau et le bord de la fenêtre. */
   --gap: 8px;
@@ -34,6 +45,33 @@
   --bar: 48px;
   --spring: cubic-bezier(.2, .9, .25, 1.12); --ease: cubic-bezier(.2, .7, .2, 1);
   --glass-shadow: inset 0 0 0 1px rgba(255, 255, 255, .9), inset 0 1px 0 #fff, 0 0 0 1px rgba(12, 13, 16, .09), 0 12px 32px -16px rgba(20, 22, 40, .26);
+}
+
+/* Contraste élevé (docs/adr/0051-contraste-eleve-et-texte-a-200.md) : même « Le fil », en plus net. Posé par `lib/theme.ts` d'après le
+   réglage de l'appareil et `prefers-contrast: more`. Texte au moins 7:1, filets et contrôles au moins 4,5:1, papier
+   blanc, verre opaque bordé d'encre ; le volt fonce (6:1 sur blanc) et le texte posé dessus passe en blanc. Les
+   symboles et le dossier imprimé ne changent pas. */
+:root[data-contrast="more"] {
+  --paper: #ffffff; --hover: #e8e8e4; --line: #5d6878; --line-strong: #0c0d10;
+  --text-2: #1f2229; --muted: #3b3f48;
+  --volt: #0b5cd5; --on-volt: #ffffff;
+  --warn: #7a4d00; --warn-dot: #9a6200; --idle-dot: #4b5565;
+  --fill: #ffffff;
+  --faint: #4b5565; --ghost: #5d6878; --node: #3b3f48; --mini: #4b5565; --mini-faint: #5d6878;
+  --glass-shadow: 0 0 0 1.5px #0c0d10, 0 12px 32px -16px rgba(20, 22, 40, .3);
+}
+/* L'onglet ou le choix ouvert d'une bascule : entouré d'encre, pas seulement plus blanc que le rail. */
+:root[data-contrast="more"] .seg-thumb { box-shadow: 0 0 0 2px var(--text); }
+:root[data-contrast="more"] [role="tab"][aria-selected="true"]:not(.seg-live > *),
+:root[data-contrast="more"] [role="radio"][aria-checked="true"]:not(.seg-live > *) { box-shadow: inset 0 0 0 2px var(--text); }
+:root[data-contrast="more"] body::after { display: none; }
+:root[data-contrast="more"] button:disabled { opacity: .55; }
+:root[data-contrast="more"] :focus-visible { outline-width: 3px; }
+
+/* Couleurs imposées du système (mode contraste de Windows) : les bordures et le focus restent visibles. */
+@media (forced-colors: active) {
+  .glass, .seg-thumb { border: 1px solid CanvasText; }
+  :focus-visible { outline: 3px solid Highlight; box-shadow: none; }
 }
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
@@ -55,7 +93,7 @@ button.primary:hover:not(:disabled) { background: var(--accent); border-color: v
 button.quiet { border-color: transparent; background: transparent; color: var(--muted); }
 button.quiet:hover { background: rgba(12, 13, 16, .06); }
 select, input { min-height: 40px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: #fff; transition: border-color .14s var(--ease), box-shadow .14s var(--ease); }
-input::placeholder { color: #7b8493; }
+input::placeholder { color: var(--muted); opacity: 1; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; box-shadow: 0 0 0 5px var(--volt); }
 
 /* Panneau flottant, détaché du bord, sans flou d'arrière-plan (`backdrop-filter`) coûteux sur les GPU modestes. */

@@ -82,16 +82,16 @@
 </div>
 
 <style>
-  .page { max-width: 960px; padding: 0 32px 40px; }
+  .page { max-width: 960px; padding: 0 32px 40px; container-type: inline-size; }
   /* Onglets en bascule (docs/adr/0023-le-fil.md) : l'onglet ouvert est une pastille blanche posée sur le gris. */
-  .tabs { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 3px; border-radius: var(--radius); background: rgba(12, 13, 16, .055); }
+  .tabs { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 3px; border-radius: var(--radius); background: var(--fill); }
   .tabs button { min-height: 34px; padding: 0 14px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font-size: 14px; font-weight: 540; }
   .tabs button:hover { background: transparent; color: var(--text); }
   .tabs button.on { background: #fff; color: var(--text); font-weight: 620; box-shadow: 0 0 0 1px var(--line), 0 2px 6px -2px rgba(12, 13, 16, .25); }
   .intro { color: var(--muted); margin: 18px 0; max-width: 720px; }
   h3 { font-size: 16px; margin: 3px 0 4px; }
   .refs { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px !important; }
-  .ref { font-size: 13px; color: var(--muted); background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius); padding: 1px 8px; white-space: nowrap; }
+  .ref { max-width: 100%; font-size: 13px; color: var(--muted); background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius); padding: 1px 8px; overflow-wrap: anywhere; }
   .ok { font-size: 13px; color: var(--ok); font-weight: 600; }
   .warn { font-size: 13px; color: #8a5a00; font-weight: 600; }
   .note { color: var(--muted); font-size: 15px; margin-top: 16px; }
@@ -100,7 +100,7 @@
   .rules li + li { border-top: 1px solid var(--line); }
   .rtitle { flex: 1; font-size: 15px; }
   .news { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; border-left: 2px solid var(--line); margin-left: 8px; }
-  .news li { position: relative; display: grid; grid-template-columns: 150px 1fr; gap: 16px; padding: 4px 0 18px 20px; }
+  .news li { position: relative; display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 16px; padding: 4px 0 18px 20px; }
   .news li::before { content: ""; position: absolute; left: -7px; top: 9px; width: 12px; height: 12px; border-radius: 50%; background: var(--panel); border: 2px solid var(--accent); }
   .news time { font-size: 14px; font-weight: 600; color: var(--muted); padding-top: 3px; }
   .entry { padding: 12px 16px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
@@ -119,5 +119,11 @@
   .open { white-space: nowrap; font-weight: 600; }
   .read { font-size: 13px; white-space: nowrap; }
   .failed { margin: 8px 0 0; font-size: 14px; color: var(--warn); }
+  /* Page étroite (texte agrandi jusqu'à 200 %) : la date au-dessus de son entrée, le lien sous le livre. */
+  @container (max-width: 560px) {
+    .news li { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+    .book { flex-wrap: wrap; }
+    .rules li { flex-wrap: wrap; }
+  }
   .new { margin-left: 8px; font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: var(--radius); background: var(--accent); color: #fff; vertical-align: 1px; }
 </style>

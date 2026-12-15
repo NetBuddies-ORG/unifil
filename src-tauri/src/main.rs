@@ -826,15 +826,24 @@ async fn locate_recent(app: AppHandle, path: String) -> Result<bool, String> {
     Ok(true)
 }
 
-/// Text size of the whole interface (1.0 to 1.5): the webview's own zoom, so that every measure stays right.
+/// Text size of the whole interface (1.0 to 2.0): the webview's own zoom, so that every measure stays right.
 #[tauri::command]
 fn set_zoom(app: AppHandle, scale: f64) -> Result<(), String> {
     let window = app
         .get_webview_window("main")
         .ok_or_else(|| String::from("generic"))?;
     window
-        .set_zoom(scale.clamp(1.0, 1.5))
+        .set_zoom(text_zoom(scale))
         .map_err(|_| String::from("generic"))
+}
+
+/// Text size asked for in Settings, from 100 to 200 % (WCAG 1.4.4); anything else falls back inside that range.
+fn text_zoom(scale: f64) -> f64 {
+    if scale.is_finite() {
+        scale.clamp(1.0, 2.0)
+    } else {
+        1.0
+    }
 }
 
 #[tauri::command]
@@ -1671,6 +1680,15 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn text_grows_up_to_twice_its_size() {
+        assert_eq!(text_zoom(2.0), 2.0);
+        assert_eq!(text_zoom(1.75), 1.75);
+        assert_eq!(text_zoom(3.0), 2.0);
+        assert_eq!(text_zoom(0.5), 1.0);
+        assert_eq!(text_zoom(f64::NAN), 1.0);
+    }
 
     #[test]
     fn the_window_never_leaves_the_application() {

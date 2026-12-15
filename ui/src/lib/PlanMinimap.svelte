@@ -184,8 +184,8 @@
   @media (prefers-reduced-motion: reduce) { .minimap { animation: none; transition: none; } .minimap.hidden { transform: none; } }
   svg { display: block; max-width: 176px; max-height: 132px; overflow: hidden; touch-action: none; cursor: crosshair; }
   .mzone { fill-opacity: .42; stroke: none; }
-  .mstair { fill: #e6ebf2; stroke: #8c96a3; stroke-width: 1px; vector-effect: non-scaling-stroke; }
-  .mwall { fill: none; stroke: #7d8796; stroke-width: 1.2px; stroke-linecap: round; }
+  .mstair { fill: #e6ebf2; stroke: var(--mini); stroke-width: 1px; vector-effect: non-scaling-stroke; }
+  .mwall { fill: none; stroke: var(--mini); stroke-width: 1.2px; stroke-linecap: round; }
   .mwall.ext { stroke: #4b5565; stroke-width: 2px; }
   .mitem { fill: #1b2330; }
   .mitem.dim { opacity: .22; }

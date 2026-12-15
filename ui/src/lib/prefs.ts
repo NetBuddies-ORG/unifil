@@ -21,9 +21,23 @@ function write(key: string, value: string) {
 export const languagePref = (): 'fr' | 'nl' | null => { const v = read('language'); return v === 'fr' || v === 'nl' ? v : null; };
 export const setLanguagePref = (v: 'fr' | 'nl') => write('language', v);
 
-export const TEXT_SIZES = [100, 115, 130, 150] as const;
-export const textSize = () => { const v = Number(read('text-size')); return (TEXT_SIZES as readonly number[]).includes(v) ? v : 100; };
+/** Taille du texte, jusqu'à 200 % (WCAG 1.4.4). Une valeur d'avant le 15 décembre 2026 (115, 130 %) prend le palier le
+ *  plus proche ; une valeur illisible revient à 100 %. */
+export const TEXT_SIZES = [100, 125, 150, 175, 200] as const;
+export function nearestTextSize(v: number): number {
+  if (!Number.isFinite(v) || v < 100) return 100;
+  return TEXT_SIZES.reduce((best, s) => (Math.abs(s - v) < Math.abs(best - v) ? s : best), 100 as number);
+}
+export const textSize = () => nearestTextSize(Number(read('text-size')));
 export const setTextSize = (v: number) => write('text-size', String(v));
+
+/** Contraste élevé (docs/adr/0051-contraste-eleve-et-texte-a-200.md) : comme le système (`auto`, par défaut), toujours ou jamais. */
+export type ContrastPref = 'auto' | 'more' | 'normal';
+export const CONTRAST_PREFS: readonly ContrastPref[] = ['auto', 'more', 'normal'];
+export const contrastPref = (): ContrastPref => { const v = read('contrast'); return v === 'more' || v === 'normal' ? v : 'auto'; };
+export const setContrastPref = (v: ContrastPref) => write('contrast', v);
+/** Le thème à contraste élevé s'applique-t-il, d'après le réglage et la demande du système (`prefers-contrast: more`) ? */
+export const highContrast = (pref: ContrastPref, systemMore: boolean) => pref === 'more' || (pref === 'auto' && systemMore);
 
 /** Accueil, section Projets : des cartes (`grid`, par défaut) ou une liste (docs/adr/0046-plusieurs-projets-sur-le-web.md). */
 export type ListView = 'list' | 'grid';

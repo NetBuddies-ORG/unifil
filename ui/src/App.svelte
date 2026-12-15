@@ -149,6 +149,20 @@
   // Élément qui vient d'être ajouté : un bref éclair sur le schéma (`short` : après un glisser, quand la carte l'a rejoint).
   let flash = $state<{ target: Target; n: number; short?: boolean } | null>(null);
   let libOpen = $state(libraryOpen());
+  // Largeur de l'étape Installation, en pixels de mise en page (le texte agrandi la réduit d'autant). Sous `LIB_ROOM`,
+  // la bibliothèque dépliée laisserait trop peu de schéma : elle se replie d'elle-même, sans changer la préférence, et
+  // se rouvre à la demande pour cette fois (`libPeek`). Texte à 200 % sur un portable de 1366 px : 683 px.
+  const LIB_ROOM = 820;
+  let mainW = $state(0);
+  let libPeek = $state(false);
+  const libShown = $derived(libPeek || (libOpen && (mainW === 0 || mainW >= LIB_ROOM)));
+  function foldLibrary() {
+    libPeek = false;
+    if (mainW === 0 || mainW >= LIB_ROOM) { libOpen = false; setLibraryOpen(false); }
+  }
+  function unfoldLibrary() {
+    if (mainW === 0 || mainW >= LIB_ROOM) { libOpen = true; setLibraryOpen(true); } else libPeek = true;
+  }
   // Étape Installation : le schéma, ou la liste des circuits (CircuitTable.svelte). Dans la liste, le volet de
   // réglages ne s'ouvre que sur demande (« Plus de réglages »), pour ne pas couvrir les cases qu'on modifie.
   let instView = $state<InstallationView>(installationView());
@@ -674,7 +688,7 @@
     tour: async () => {
       if (bridge?.target === 'web') await openDemo();
       else await newProject('example');
-      if (screen === 'project') { step = 'installation'; instView = 'schema'; libOpen = true; touring = true; }
+      if (screen === 'project') { step = 'installation'; instView = 'schema'; libOpen = true; libPeek = true; touring = true; }
     },
     refresh: loadRecents,
     dismissUnclean: () => (unclean = null),
@@ -2501,18 +2515,18 @@
       scrollY={scrollMemory.get('dossier') ?? 0} onscroll={(y) => scrollMemory.set('dossier', y)} />
   {/if}
 {:else}
-  <main class:withlib={instView === 'schema'}>
+  <main class:withlib={instView === 'schema'} bind:clientWidth={mainW}>
     {#if instView !== 'schema'}
       <!-- La liste et le tableau prennent toute la largeur : la bibliothèque sert au schéma. -->
-    {:else if libOpen}
+    {:else if libShown}
       <aside class="lib">
-        <Library catalog={view.catalog} devices={view.devices} onpick={pick} oncollapse={() => { libOpen = false; setLibraryOpen(false); }}
+        <Library catalog={view.catalog} devices={view.devices} onpick={pick} oncollapse={foldLibrary}
           held={drag?.active ? drag.key : flyKey}
           ondragstart={(key, e) => { dragPos = { x: e.clientX, y: e.clientY }; dragSource = e.currentTarget as HTMLElement; drag = { key, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, active: false, over: null, ok: false }; }} />
       </aside>
     {:else}
       <aside class="lib folded">
-        <button class="unfold" title={t('library.show')} aria-label={t('library.show')} onclick={() => { libOpen = true; setLibraryOpen(true); }}>
+        <button class="unfold" title={t('library.show')} aria-label={t('library.show')} onclick={unfoldLibrary}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg><span>{t('library.title')}</span>
         </button>
       </aside>
@@ -2776,7 +2790,9 @@
 <style>
   /* Écrans d'un projet, sur le système visuel de l'accueil (app.css, docs/adr/0005-accueil.md). */
   /* `--text-zoom` : la taille du texte sur le web (zoom CSS, `bridge.ts`), qui agrandit aussi `100vh`. */
-  :global(#app) { height: calc(100vh / var(--text-zoom, 1)); display: flex; flex-direction: column; }
+  /* `app` : la largeur de la fenêtre en pixels de mise en page, que le texte agrandi réduit aussi sur le web (le zoom CSS
+     ne déclenche pas les `@media`). Les points de rupture de la barre du projet et de l’étape Projet la suivent. */
+  :global(#app) { height: calc(100vh / var(--text-zoom, 1)); display: flex; flex-direction: column; container: app / inline-size; }
   .content { flex: 1; min-height: 0; display: grid; }
   .content.proj { padding: var(--gap); }
   .remindwrap { position: relative; z-index: 25; height: 0; }
@@ -2807,7 +2823,7 @@
   .viewbar { display: flex; align-items: center; gap: 16px; min-height: 48px; padding: 6px 24px 6px 12px; border-bottom: 1px solid var(--line); background: var(--panel); }
   /* Mêmes onglets qu'à l'accueil (Réglages, Apprendre, RGIE) et dans les deux étapes : une pastille blanche sur le gris
      (17 novembre 2026 ; avant, noir à l'étape Installation et bleu pâle au Plan). */
-  .seg { flex: none; display: flex; gap: 2px; padding: 2px; border-radius: var(--radius); background: rgba(12, 13, 16, .055); }
+  .seg { flex: none; display: flex; gap: 2px; padding: 2px; border-radius: var(--radius); background: var(--fill); }
   .seg button { flex: none; min-height: 30px; padding: 0 12px; white-space: nowrap; border: 0; border-radius: 8px; background: transparent; font-size: 13px; color: var(--muted); font-weight: 540; }
   .seg button:hover { background: transparent; color: var(--text); }
   .seg button.on { background: #fff; color: var(--text); font-weight: 620; box-shadow: 0 0 0 1px var(--line), 0 2px 6px -2px rgba(12, 13, 16, .25); }
@@ -2822,16 +2838,17 @@
   .canvas.dragging { cursor: grabbing; }
   .canvas.dragging .sheet { pointer-events: none; }
   /* Barre d'état. */
-  .status { display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 48px; padding: 0 12px; border-top: 1px solid var(--line); background: var(--panel); }
+  /* Texte agrandi : ses deux groupes passent l’un sous l’autre plutôt que de couper leurs libellés. */
+  .status { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; min-height: 48px; padding: 6px 12px; border-top: 1px solid var(--line); background: var(--panel); }
   .pin { position: relative; }
   .status .left { display: flex; align-items: center; gap: 4px; }
   .checks.ai .spark { width: 16px; height: 16px; fill: var(--accent); }
   .checks.ai[aria-expanded='true'] { background: var(--hover); }
-  .checks { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 10px; border-color: transparent; background: transparent; font-size: 14px; font-weight: 500; color: var(--text); }
+  .checks { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; min-height: 36px; padding: 0 10px; border-color: transparent; background: transparent; font-size: 14px; font-weight: 500; color: var(--text); }
   .checks i { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); transition: background-color .18s var(--ease); }
-  .checks.warn i { background: #d97706; }
+  .checks.warn i { background: var(--warn-dot); }
   .checks.idle { color: var(--text-2); }
-  .checks.idle i { background: #9aa3af; }
+  .checks.idle i { background: var(--idle-dot); }
   .checks.bad i { background: var(--err); }
   .checks .chev { width: 14px; height: 14px; fill: none; stroke: var(--muted); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transition: transform .16s var(--ease); }
   .checks .chev.open { transform: rotate(180deg); }
@@ -2839,7 +2856,7 @@
   .drawer h2 { margin-bottom: 4px; font-size: 13px; font-weight: 600; letter-spacing: 0; color: var(--text-2); }
   .tools { display: flex; align-items: center; gap: 8px; }
   .zoom { display: flex; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--panel); overflow: hidden; }
-  .zoom button { min-height: 32px; padding: 0 10px; border: 0; border-radius: 0; background: transparent; font-size: 13px; font-variant-numeric: tabular-nums; transition: background-color .12s var(--ease); }
+  .zoom button { min-height: 32px; padding: 0 10px; white-space: nowrap; border: 0; border-radius: 0; background: transparent; font-size: 13px; font-variant-numeric: tabular-nums; transition: background-color .12s var(--ease); }
   .zoom button + button { border-left: 1px solid var(--line); }
   .zoom button:hover { background: var(--hover); }
   .help { width: 32px; min-height: 32px; padding: 0; border-radius: 50%; font-size: 14px; font-weight: 600; color: var(--text-2); transition: background-color .14s var(--ease), border-color .14s var(--ease); }
@@ -2861,7 +2878,7 @@
   /* Vérification : une liste, un point de couleur par ligne, pas de bloc coloré. */
   .finding { position: relative; margin: 0 -20px; padding: 0; border-bottom: 1px solid var(--line); }
   .finding::before { content: ""; position: absolute; left: 20px; top: 17px; width: 8px; height: 8px; border-radius: 50%; background: var(--err); pointer-events: none; }
-  .finding.warn::before { background: #d97706; }
+  .finding.warn::before { background: var(--warn-dot); }
   .finding-go { display: block; width: 100%; height: auto; min-height: 0; padding: 10px 20px 6px 40px; border: 0; border-radius: 0; background: transparent; font-weight: 400; text-align: left; color: var(--text); transition: background-color .12s var(--ease); }
   .finding-go:hover { background: var(--hover); }
   .finding-msg { display: block; font-size: 14px; line-height: 1.4; }
@@ -2906,4 +2923,9 @@
   .tile .sy { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   .tile .sy :global(.fill) { fill: currentColor; }
   .tile .sy :global(text) { fill: currentColor; stroke: none; font-family: var(--font); }
+  /* Fenêtre étroite ou texte agrandi : l'aide de la barre passe à la ligne au lieu d'être coupée. */
+  @container app (max-width: 820px) {
+    .viewbar { flex-wrap: wrap; row-gap: 4px; }
+    .viewbar .hint { flex-basis: 100%; white-space: normal; }
+  }
 </style>

@@ -110,7 +110,7 @@
         {#if savedFlash}<path class="check" pathLength="1" d="M5 12.5l4.5 4.5L19 7.5" />
         {:else if web}<path d="M12 4.5V15M7.5 10.5 12 15l4.5-4.5M5 19.5h14" />
         {:else}<path d="M5.5 4.5h10.5l3.5 3.5v11.5h-14zM8.5 4.5v4.5h6.5V4.5M8.5 19.5v-6h7v6" />{/if}
-      </svg>{t(web ? 'file.downloadProject' : 'file.save')}
+      </svg><span class="slbl">{t(web ? 'file.downloadProject' : 'file.save')}</span>
     </button>{/if}
     <span class="sr" role="status">{savedFlash ? t(web ? 'file.downloaded' : 'file.saved') : ''}</span>
   </div>
@@ -123,7 +123,7 @@
   .bar { flex: none; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 24px; height: var(--bar); margin: var(--gap) var(--gap) 0; padding: 0 8px 0 6px; }
   .bar :global(button) { min-height: 36px; padding: 0 12px; font-size: 14px; white-space: nowrap; }
   .bar :global(button.quiet) { color: var(--text-2); }
-  @media (max-width: 1500px) { .bar { grid-template-columns: minmax(0, 1fr) auto auto; } }
+  @container app (max-width: 1500px) { .bar { grid-template-columns: minmax(0, 1fr) auto auto; } }
   .left, .right { display: flex; align-items: center; gap: 4px; min-width: 0; }
   .right { justify-content: flex-end; gap: 8px; }
   .right svg { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
@@ -149,7 +149,7 @@
   .fstate { flex: 0 1000000 auto; min-width: 6px; height: 20px; display: inline-flex; flex-wrap: wrap; column-gap: 6px; color: var(--muted); line-height: 20px; white-space: nowrap; overflow: hidden; }
   .fstate span { flex: none; }
   .fstate i { flex: none; width: 6px; height: 6px; margin: 7px 0; border-radius: 50%; background: var(--ok); transition: background-color .18s var(--ease); }
-  .fstate.busy i { background: #9aa3af; }
+  .fstate.busy i { background: var(--idle-dot); }
   .fstate.saving i { animation: dot-pulse 1s ease-in-out infinite; }
   @keyframes dot-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
   .fstate.failed { flex-shrink: 0; color: var(--err); font-weight: 600; }
@@ -163,13 +163,26 @@
   .steps .node { flex: none; width: 9px; height: 9px; border-radius: 50%; border: 2px solid currentColor; background: #fff; transition: background-color .2s var(--ease), border-color .2s var(--ease), transform .2s var(--ease); }
   .steps button.done .node, .steps button.on .node { background: var(--accent); border-color: var(--accent); }
   .steps button.on .node { background: var(--volt); border-color: var(--volt); transform: scale(1.1); }
-  @media (max-width: 1180px) { .steps button { gap: 6px; padding: 0 9px; } .right .save { padding: 0 10px 0 8px; } .right { gap: 4px; } .bar { gap: 12px; } .back .lbl { display: none; } .back { padding: 0 6px !important; } }
-  @media (max-width: 940px) { .steps button:not(.on) .lbl { display: none; } .steps button:not(.on) { padding: 0 8px; } }
+  @container app (max-width: 1180px) { .steps button { gap: 6px; padding: 0 9px; } .right .save { padding: 0 10px 0 8px; } .right { gap: 4px; } .bar { gap: 12px; } .back .lbl { display: none; } .back { padding: 0 6px !important; } }
+  /* Fenêtre étroite ou texte agrandi (200 % sur un portable : 683 px) : le bouton d'enregistrement garde son icône,
+     son nom reste pour le lecteur d'écran ; le nom du projet garde la place qui reste. */
+  @container app (max-width: 820px) {
+    .slbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    .right .save { width: 40px; padding: 0; justify-content: center; }
+    .sepv { display: none; }
+    .bar { gap: 6px; padding: 0 4px; }
+    /* L'état du fichier passe sous son nom au lieu d'être réduit à son point. */
+    .file { flex-direction: column; align-items: flex-start; justify-content: center; gap: 0; line-height: 1.2; }
+    .fname { max-width: 100%; font-size: 14px; }
+    .fstate { flex-shrink: 0; height: auto; max-width: 100%; font-size: 12px; line-height: 16px; }
+    .fstate i { margin: 5px 0; }
+  }
+  @container app (max-width: 940px) { .steps button:not(.on) .lbl { display: none; } .steps button:not(.on) { padding: 0 8px; } }
   .steps .badge { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; font-weight: 600; color: var(--err); font-variant-numeric: tabular-nums; animation: badge-in .16s var(--ease); }
   @keyframes badge-in { from { opacity: 0; transform: scale(.85); } }
   .steps .badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--err); }
   .steps .badge.warn { color: var(--warn); }
-  .steps .badge.warn::before { background: #d97706; }
+  .steps .badge.warn::before { background: var(--warn-dot); }
   @media (prefers-reduced-motion: reduce) { .right .save .check { stroke-dashoffset: 0; animation: none; } .fstate.saving i, .steps .badge { animation: none; } }
   @media print { .bar { display: none; } }
 </style>

@@ -131,9 +131,9 @@
   @keyframes minimap-in { from { opacity: 0; transform: translateY(6px) scale(.97); } }
   @media (prefers-reduced-motion: reduce) { .minimap { animation: none; transition: none; } .minimap.hidden { transform: none; } }
   svg { display: block; max-width: 180px; max-height: 180px; overflow: hidden; touch-action: none; cursor: crosshair; }
-  path { fill: none; stroke: #8c96a3; stroke-width: 1; stroke-linecap: round; }
+  path { fill: none; stroke: var(--mini); stroke-width: 1; stroke-linecap: round; }
   path.bus { stroke: #687586; stroke-width: 1.4; }
-  path.ghost { stroke: #aab2bd; stroke-dasharray: 2 3; }
-  path.frame { stroke: #b2bac4; }
+  path.ghost { stroke: var(--mini-faint); stroke-dasharray: 2 3; }
+  path.frame { stroke: var(--mini-faint); }
   .visible { fill: rgba(55, 105, 190, .12); stroke: #3769be; stroke-width: 1.5; }
 </style>

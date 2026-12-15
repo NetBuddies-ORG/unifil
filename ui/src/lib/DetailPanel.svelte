@@ -2397,7 +2397,7 @@
     flex: none;
     width: 14px;
     text-align: center;
-    color: #b9bbc0;
+    color: var(--line-strong);
     font-size: 11px;
     transition: color .12s;
     margin-left: auto;
@@ -2451,7 +2451,7 @@
     width: 30px;
     height: 18px;
     border-radius: 99px;
-    background: #d4d5d0;
+    background: var(--node);
     position: relative;
     transition: background .15s;
     margin-left: auto;
@@ -2635,7 +2635,7 @@
   .items-list .iname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .items-list .where { margin-left: auto; font-size: 12px; color: var(--muted); white-space: nowrap; }
   .items-list .where.warn { color: var(--warn); font-weight: 500; }
-  .items-list .go { color: #b9bbc0; font-size: 14px; flex: none; }
+  .items-list .go { color: var(--line-strong); font-size: 14px; flex: none; }
   .items-list button:hover .go { color: var(--text-2); }
 
   /* Bouton d'action contextuel discret (ex. Mettre sur sa propre dérivation) */
@@ -2689,7 +2689,7 @@
   details.more-sec > summary .msum.bad { color: var(--warn); font-weight: 600; }
   details.more-sec > summary::after {
     content: "›";
-    color: #b9bbc0;
+    color: var(--line-strong);
     font-size: 15px;
     line-height: 1;
     transition: transform .15s, color .12s;

@@ -2080,7 +2080,17 @@
   const pickTool = (name: Tool) => choose(tool === name && !armed ? 'select' : name);
   const pickFurniture = (c: FurnitureChoice) => (tool === 'furniture' && furnitureKey === c.key ? choose('select') : choose('furniture', c.key));
   const pickKind = (key: string) => (tool === 'point' && adding === key && !armed ? choose('select') : choose('point', key));
-  const fold = (value: boolean) => { listOpen = value; setPlanListOpen(value); };
+  // Comme la bibliothèque de l'étape Installation (`App.svelte`, `LIB_ROOM`) : sous 820 px de mise en page (texte à
+  // 200 % sur un portable), la colonne se replie d'elle-même sans changer la préférence, et se rouvre pour cette fois.
+  const LIST_ROOM = 820;
+  let wrapW = $state(0);
+  let listPeek = $state(false);
+  const roomy = $derived(wrapW === 0 || wrapW >= LIST_ROOM);
+  const listShown = $derived(listPeek || (listOpen && roomy));
+  const fold = (value: boolean) => {
+    listPeek = value && !roomy;
+    if (roomy) { listOpen = value; setPlanListOpen(value); }
+  };
 
   const familyTitle = (f: Family) => (f === 'place' ? t('plan.toPlace') : f === 'add' ? t('plan.group.add') : f === 'build' ? t('plan.rail.build') : t('plan.rail.furnish'));
 </script>
@@ -2192,8 +2202,8 @@
 <!-- Mise en page alignée sur l'étape Installation (« Le fil », docs/adr/0023-le-fil.md) :
      colonne à rail sur sa propre feuille à gauche (288 px, repliable), zone de travail à droite. -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="wrap" ondragover={onWrapDragOver} ondragleave={onWrapDragLeave} ondrop={onWrapDrop}>
-  {#if listOpen}
+<div class="wrap" bind:clientWidth={wrapW} ondragover={onWrapDragOver} ondragleave={onWrapDragLeave} ondrop={onWrapDrop}>
+  {#if listShown}
     <aside class="list">
       <div class="shell">
         <nav class="rail" aria-label={t('plan.lib.title')}>
@@ -3457,13 +3467,13 @@
   .fam.on { background: var(--accent); color: #fff; }
   .fam.on::after { opacity: 1; transform: scaleY(1); }
   .fam .badge { position: absolute; right: 2px; bottom: 2px; min-width: 16px; padding: 0 3px; border-radius: 999px; background: var(--panel); box-shadow: 0 0 0 1px var(--line-strong); font-size: 10px; font-weight: 650; line-height: 15px; text-align: center; color: var(--text); font-variant-numeric: tabular-nums; }
-  .fam.on .badge { background: var(--volt); box-shadow: 0 0 0 1px var(--accent); color: var(--accent); }
+  .fam.on .badge { background: var(--volt); box-shadow: 0 0 0 1px var(--accent); color: var(--on-volt); }
 
   .col { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
   .head { display: flex; align-items: center; justify-content: space-between; height: 44px; padding: 0 6px 0 14px; }
   .list h2 { margin: 0; font-size: 14px; font-weight: 620; letter-spacing: -0.015em; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .fold { display: grid; place-items: center; width: 32px; min-height: 32px; padding: 0; }
-  .search { flex: none; display: block; width: calc(100% - 20px); margin: 0 10px 8px; min-height: 36px; border: 0; background: rgba(12, 13, 16, .055); font-size: 14px; }
+  .search { flex: none; display: block; width: calc(100% - 20px); margin: 0 10px 8px; min-height: 36px; border: 1px solid var(--line-strong); background: var(--panel); font-size: 14px; }
   .field { flex: none; display: flex; flex-direction: column; gap: 4px; margin: 0 10px 8px; font-size: 13px; color: var(--text-2); }
   .field select { min-height: 34px; font-size: 14px; }
   .rows { flex: 1; min-height: 0; overflow: auto; padding: 0 6px 12px; }
@@ -3509,11 +3519,11 @@
   .zoneicon { fill: #f2d35c; fill-opacity: .6; stroke: currentColor; }
 
   /* Zone de travail : feuille arrondie à droite de la colonne. */
-  .work { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; min-width: 0; min-height: 0; border-radius: var(--radius-lg); background: var(--panel); box-shadow: 0 0 0 1px var(--line); overflow: hidden; }
+  .work { container-type: inline-size; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; min-width: 0; min-height: 0; border-radius: var(--radius-lg); background: var(--panel); box-shadow: 0 0 0 1px var(--line); overflow: hidden; }
   .tophead { position: relative; z-index: 20; }
   .bar { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 6px 12px; border-bottom: 1px solid var(--line); background: var(--panel); }
   .spacer { flex: 1; }
-  .seg { flex: 0 1 auto; min-width: 0; display: flex; gap: 2px; padding: 2px; overflow-x: auto; border-radius: var(--radius); background: rgba(12, 13, 16, .055); }
+  .seg { flex: 0 1 auto; min-width: 0; display: flex; gap: 2px; padding: 2px; overflow-x: auto; border-radius: var(--radius); background: var(--fill); }
   .seg button { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 0 12px; white-space: nowrap; border: 0; border-radius: 8px; background: transparent; font-size: 13px; color: var(--muted); font-weight: 540; }
   .seg button:hover { background: transparent; color: var(--text); }
   .seg button.on { background: #fff; color: var(--text); font-weight: 620; box-shadow: 0 0 0 1px var(--line), 0 2px 6px -2px rgba(12, 13, 16, .25); }
@@ -3528,7 +3538,7 @@
   .bgbtn svg:not(.chev) { width: 18px; height: 18px; }
   .bgbtn .sy { stroke: currentColor; stroke-width: 2.2; }
   .bgdot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
-  .bgdot.hidden { background: #9aa3af; }
+  .bgdot.hidden { background: var(--idle-dot); }
   .morebtn { width: 36px; padding: 0; justify-content: center; }
   .morebtn svg { width: 18px; height: 18px; fill: currentColor; }
 
@@ -3550,7 +3560,7 @@
   .check input { width: 16px; height: 16px; min-height: 0; accent-color: var(--accent); }
   .state { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; color: var(--text-2); }
   .state i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); transition: background-color .18s var(--ease); }
-  .state.todo i { background: #d97706; }
+  .state.todo i { background: var(--warn-dot); }
   .state.err i { background: var(--err); }
 
   /* Canevas du plan. */
@@ -3613,7 +3623,7 @@
   .volume.v2 polygon { fill: rgba(76, 157, 255, .06); }
   .volume text { fill: #3d6fb0; font-family: var(--font); }
   .volcheck { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-2); white-space: nowrap; }
-  .furniture .thin { stroke: #9aa3b0; stroke-width: 1px; }
+  .furniture .thin { stroke: var(--faint); stroke-width: 1px; }
   .furniture.on polygon { fill: rgba(76, 157, 255, .28); }
   .furniture.on .thin { stroke: var(--accent); }
   .furniture.ghost .footprint { fill: rgba(76, 157, 255, .14); stroke: none; }
@@ -3781,4 +3791,20 @@
   .ctx button:hover:not(:disabled) { background: var(--hover); }
   .ctx button.danger { color: var(--err); }
   .ctx kbd { font: inherit; font-size: 12px; font-weight: 400; color: var(--muted); }
+  /* Zone étroite (texte agrandi, petite fenêtre) : la barre du haut et la barre d'état passent sur plusieurs lignes
+     plutôt que de couper un bouton ou l'aide (WCAG 1.4.4, 1.4.10). Après leurs règles, pour l'emporter. */
+  @container (max-width: 760px) {
+    .bar { flex-wrap: wrap; }
+    .bar .spacer { display: none; }
+    .status { flex-wrap: wrap; height: auto; min-height: 48px; padding: 6px 12px; row-gap: 4px; }
+    .status .hint { order: 3; flex-basis: 100%; white-space: normal; }
+    .tools { flex-wrap: wrap; }
+  }
+  /* Contraste élevé (docs/adr/0051-contraste-eleve-et-texte-a-200.md) : les traits pâles ou transparents du plan à l'écran passent
+     pleins et foncés. Murs et symboles ne changent pas (déjà 5,6:1 et plus). */
+  :global([data-contrast="more"]) .opening .thin.dash { stroke: var(--faint); opacity: 1; }
+  :global([data-contrast="more"]) .sheetframe { opacity: 1; }
+  :global([data-contrast="more"]) .volume polygon { stroke: var(--volt); }
+  :global([data-contrast="more"]) .slot { opacity: .6; }
+  :global([data-contrast="more"]) .floorseg button:not(.on) .tabcount { color: var(--text-2); box-shadow: inset 0 0 0 1px var(--line); }
 </style>

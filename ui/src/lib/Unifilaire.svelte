@@ -164,8 +164,8 @@
   .wire { stroke: #1b2330; stroke-width: 1.6; fill: none; }
   .bus { stroke: #1b2330; stroke-width: 3; fill: none; }
   .frame { stroke: #1b2330; stroke-width: 0.8; fill: none; }
-  .ghost { stroke: #9aa3af; stroke-width: 1.4; stroke-dasharray: 3 4; fill: none; }
-  svg.screen .ghost { stroke: #c3c9d2; }
+  .ghost { stroke: var(--faint); stroke-width: 1.4; stroke-dasharray: 3 4; fill: none; }
+  svg.screen .ghost { stroke: var(--ghost); }
   .sy { fill: none; stroke: #1b2330; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
   .sy-def :global(.fill) { fill: #1b2330; }
   .sy-def :global(text) { fill: #1b2330; stroke: none; font-family: system-ui, "Segoe UI", sans-serif; }
