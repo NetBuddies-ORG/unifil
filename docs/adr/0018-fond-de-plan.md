@@ -2,6 +2,7 @@
 
 - Date : 12 novembre 2026.
 - Statut : réalisé et vérifié en local (cœur, version web dans le navigateur sous macOS). Non vérifié : l'application desktop à l'écran, dont le choix d'une image dans sa webview, Windows et Linux, et les budgets avec quatre fonds réels.
+- Complété le 15 décembre 2026 : le PDF d'architecte comme fond (section « PDF d'architecte »).
 - Remplace : la phrase de l'[ADR 0003](0003-fichier-unifil.md) et de `docs/03-architecture.md` qui prévoyait une archive ZIP pour les fonds de plan.
 - Complète : [ADR 0009](0009-plan-de-position.md), [ADR 0014](0014-niveaux-du-plan.md) (un fond par niveau), [ADR 0002](0002-cible-web.md) (stockage web), [ADR 0006](0006-sans-reseau.md) (politique de sécurité de contenu inchangée).
 
@@ -77,13 +78,55 @@ Deux images différentes qui auraient la même clé (FNV n'est pas une preuve) s
 
 **Dossier.** Le fond n'est jamais imprimé. Le cadrage de la feuille l'ignore (`plan::bounds_with`), celui de l'écran l'inclut (« Tout voir »).
 
+## PDF d'architecte (15 décembre 2026)
+
+Demande du 15 décembre 2026 : choisir le PDF de l'architecte comme fond, sans passer par une capture. Le code d'import était déjà là depuis le 13 décembre (commit 873eca4), sans décision écrite ni test. Réponses de l'utilisateur du 15 décembre 2026 :
+- garder la bibliothèque `pdfjs-dist` ;
+- choisir la page par son numéro (les vignettes plus tard) ;
+- refuser un PDF protégé par mot de passe, avec un message clair ;
+- 2 500 px sur le grand côté suffisent pour décalquer.
+
+**Décision.** Le PDF n'est qu'une source d'image. L'interface rend la page choisie dans un canevas et la confie au cœur comme une photo : JPEG, 2 500 px au plus sur son grand côté, même requête `background`, même mise à l'échelle par deux points. Le cœur, le format de fichier et le stockage web ne changent pas ; un projet ne garde jamais le PDF, seulement l'image de sa page.
+
+**Écran.**
+- Le bouton « Fond de plan », l'écran vide et le glisser-déposer acceptent un PDF.
+- Un PDF d'une page se pose aussitôt. Sinon une fiche demande « Page du PDF à importer (1 à N) », avec « Importer cette page » et « Annuler » ; un numéro hors limites est ramené entre 1 et N.
+- Un PDF protégé est refusé (`pdf_protected`) ; un PDF abîmé reçoit le message des images refusées (`picture_not_supported`).
+
+**Bibliothèque : `pdfjs-dist` 6.5 (Mozilla, Apache-2.0).**
+- Seul moteur de rendu PDF en JavaScript maintenu, le même sur le web et dans les trois webviews desktop.
+- Poids : environ 445 ko (134 ko compressés) pour la bibliothèque et 1,27 Mo pour son worker, chargés seulement au premier PDF ouvert ; le paquet de départ ne grossit pas.
+- Les décodeurs d'images JBIG2 et JPEG 2000 (plans scannés), 470 ko en JavaScript, sont copiés dans `pdfjs/` par `ui/vite.config.ts` et chargés par le worker seulement pour une page qui en contient. Leurs licences (PDFium, OpenJPEG : BSD) sont jointes au paquet `pdfjs-dist`.
+- Mises à jour de sécurité fréquentes : suivre la version 6.
+
+**Politique de sécurité de contenu inchangée** (`ui/vite.config.ts`, `src-tauri/tauri.conf.json`, `deploy/cloudflare/_headers`) :
+- le worker et les décodeurs sont des scripts du site (`script-src 'self'`) ;
+- `useWasm: false` : aucune version WebAssembly, que la politique du desktop refuserait ;
+- aucune requête : ni `standardFontDataUrl` ni `cMapUrl` ; une police standard non intégrée au PDF est prise parmi celles du système (`useSystemFonts`), au pire remplacée, ce qui suffit pour décalquer ;
+- pdf.js 6 n'utilise plus `eval` ; les formulaires XFA sont coupés.
+
+**Sécurité.** Le PDF est une donnée non fiable, lu dans le worker de pdf.js, jamais par le cœur. 40 Mio au plus (comme une image). L'image produite passe ensuite par les mêmes contrôles qu'une photo (`picture::check`).
+
+**Alternatives écartées.**
+- Capture de la page par l'utilisateur : ce que la demande veut éviter.
+- Rendu du PDF par le cœur Rust (`pdfium`, `mupdf`) : bibliothèque native par plateforme ou plusieurs Mo de WebAssembly, et le cœur devrait décoder des pixels.
+- Vignettes des pages : plus lentes sur un dossier de 30 pages et un écran de plus ; reportées.
+
+**Vérification** (15 décembre 2026, sous macOS) :
+- `pnpm e2e` : un PDF de deux pages écrit par le test (`twoPagePdf` dans `ui/e2e/journey.mjs`), la seconde en paysage et couverte d'une image JPEG 2000 (`ui/e2e/fixtures/red-square.jp2`). « Annuler » ne pose rien ; la page 2 devient le fond, deux fois plus large que haute, rouge au milieu, et « Mettre à l'échelle » est pris ; aucune violation de la politique de sécurité de contenu. Sans `dist/pdfjs/`, le test échoue (page blanche) : il vérifie bien le décodeur.
+- Le test a trouvé un défaut, corrigé : la fiche de choix de page, en se fermant, lisait le numéro de page d'un PDF déjà oublié (`TypeError` dans la console).
+- `pnpm test`, `pnpm check:ui`, `pnpm build:web`, `cargo clippy --workspace --all-targets -- -D warnings`.
+- Version web construite, dans le navigateur : le même PDF choisi, la page 2 tapée puis importée, mise à l'échelle par deux clics (10 m), page rechargée : le fond revient à la même échelle. Un PDF protégé par mot de passe (fait avec PDFKit) affiche « Ce PDF est protégé par un mot de passe… » et le fond déjà posé reste. Aucune erreur dans la console.
+
+Non vérifié : un PDF dans l'application desktop (worker de pdf.js dans WKWebView, WebView2 et WebKitGTK ; Tauri sert bien `.mjs` comme JavaScript), un vrai plan A0 ou A1 (mémoire, temps de rendu), Windows et Linux.
+
 ## Alternatives écartées
 
 - **Image dans le document, en base64** : recopiée à chaque clic, à chaque pas d'annulation et à chaque écriture web.
 - **Archive ZIP pour le fichier** : un lecteur ZIP, ou une dépendance, et un transport binaire entre le cœur et les deux enveloppes, pour un gain d'environ 25 % sur la taille. Le JSON avec base64 suffit tant que les images sont réduites.
 - **Image dans `localStorage`** : environ 5 Mo pour tout le site, plein dès un ou deux fonds.
 - **Fond imprimé** : le PDF devrait apprendre les images, et le dossier montrerait une photo plutôt que le plan redessiné.
-- **PDF d'architecte** : il faudrait un moteur de rendu (environ 1 Mo de JavaScript sur le web, un moteur natif sur desktop). Reporté au lot suivant ; en attendant, une capture de la page suffit.
+- **PDF d'architecte** rendu par le cœur ou par un moteur natif sur desktop : un moteur par cible, et le cœur devrait décoder des pixels. Écarté le 15 décembre 2026 au profit du rendu dans l'interface (section « PDF d'architecte »).
 - **Correction de perspective (4 coins)** : une déformation d'image. Il suffit de conseiller de photographier bien en face.
 - **Pâleur réglable** : un réglage de plus, que `docs/04-ux.md` déconseille.
 
@@ -124,7 +167,7 @@ Non vérifié :
   - Règles reportées dans `crates/AGENTS.md` et `ui/AGENTS.md`.
 - **Fichiers.** Un projet avec fonds peut peser quelques Mo. L'enregistrement automatique du desktop réécrit tout le fichier après chaque modification ; non mesuré avec des fonds.
 - **Reste ouvert** :
-  - PDF d'architecte ;
+  - vignettes des pages d'un PDF, mot de passe d'un PDF protégé, rendu plus net qu'à 2 500 px ;
   - plusieurs images par niveau ;
   - correction de perspective ;
   - glisser-déposer d'une image sur le plan ;

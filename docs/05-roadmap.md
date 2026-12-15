@@ -24,8 +24,8 @@ Niveaux, fond de plan importé, pièces simples, liste « à placer », ajout de
 
 État au 13 novembre 2026 :
 
-- Réalisé : murs tracés, noms de pièces, liste « à placer », feuille du dossier avec légende (`docs/adr/0009-plan-de-position.md`) ; portes, fenêtres, portes de garage et escaliers, symboles collés au mur (`docs/adr/0013-ouvertures-et-symboles-au-mur.md`) ; plusieurs niveaux (`docs/adr/0014-niveaux-du-plan.md`) ; meubles, escaliers droits, quart tournant et hélicoïdaux, sens des portes (`docs/adr/0017-meubles-escaliers-et-sens-des-portes.md`) ; fond de plan JPEG ou PNG mis à l'échelle par deux points, non imprimé (`docs/adr/0018-fond-de-plan.md`) ; murs extérieurs et cloisons (`docs/adr/0019-murs-exterieurs-et-cloisons.md`) ; sélection croisée avec l'unifilaire (`docs/04-ux.md`, « Écran Plan ») ; ajout d'un point depuis le plan, dans un circuit existant (`docs/04-ux.md`, « Écran Plan »).
-- Restent : PDF d'architecte en fond de plan.
+- Réalisé : murs tracés, noms de pièces, liste « à placer », feuille du dossier avec légende (`docs/adr/0009-plan-de-position.md`) ; portes, fenêtres, portes de garage et escaliers, symboles collés au mur (`docs/adr/0013-ouvertures-et-symboles-au-mur.md`) ; plusieurs niveaux (`docs/adr/0014-niveaux-du-plan.md`) ; meubles, escaliers droits, quart tournant et hélicoïdaux, sens des portes (`docs/adr/0017-meubles-escaliers-et-sens-des-portes.md`) ; fond de plan JPEG, PNG ou page d'un PDF d'architecte, mis à l'échelle par deux points, non imprimé (`docs/adr/0018-fond-de-plan.md`) ; murs extérieurs et cloisons (`docs/adr/0019-murs-exterieurs-et-cloisons.md`) ; sélection croisée avec l'unifilaire (`docs/04-ux.md`, « Écran Plan ») ; ajout d'un point depuis le plan, dans un circuit existant (`docs/04-ux.md`, « Écran Plan »).
+- Restent : rien de la liste ; le PDF d'architecte en fond est fait le 15 décembre 2026 (vérifié sur le web, pas sur desktop).
 
 **Terminé quand** un dossier complet est soumis à un contrôle réel.
 
