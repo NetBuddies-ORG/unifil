@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
-import { readFile } from 'node:fs/promises';
-import { extname, resolve, sep } from 'node:path';
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { launch, newPage } from '../../perf/web/cdp.mjs';
@@ -12,6 +13,36 @@ if (typeof globalThis.WebSocket === 'undefined') {
   process.exit(child.status ?? 1);
 }
 
+/** A two-page PDF written by hand: page 1 portrait (300 × 400 pt) with a grey square, page 2 landscape (400 × 200 pt)
+ *  covered by a JPEG 2000 picture (`jpx`). */
+function twoPagePdf(jpx) {
+  const page1 = '0.5 g 50 50 200 200 re f';
+  const page2 = 'q 400 0 0 200 0 0 cm /Im1 Do Q';
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R 5 0 R] /Count 2 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] /Resources << >> /Contents 4 0 R >>',
+    `<< /Length ${page1.length} >>\nstream\n${page1}\nendstream`,
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 200] /Resources << /XObject << /Im1 7 0 R >> >> /Contents 6 0 R >>',
+    `<< /Length ${page2.length} >>\nstream\n${page2}\nendstream`,
+    null,
+  ];
+  const parts = [Buffer.from('%PDF-1.5\n')];
+  const offsets = [];
+  let size = parts[0].length;
+  const push = (b) => { parts.push(b); size += b.length; };
+  objects.forEach((body, i) => {
+    offsets.push(size);
+    if (body) { push(Buffer.from(`${i + 1} 0 obj\n${body}\nendobj\n`)); return; }
+    push(Buffer.from(`${i + 1} 0 obj\n<< /Type /XObject /Subtype /Image /Width 64 /Height 64 /Filter /JPXDecode /Length ${jpx.length} >>\nstream\n`));
+    push(jpx);
+    push(Buffer.from('\nendstream\nendobj\n'));
+  });
+  const xref = size;
+  push(Buffer.from(`xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`));
+  return Buffer.concat(parts);
+}
+
 const dist = resolve(fileURLToPath(new URL('../dist', import.meta.url)));
 const mime = {
   '.css': 'text/css; charset=utf-8',
@@ -20,6 +51,7 @@ const mime = {
   '.jpeg': 'image/jpeg',
   '.jpg': 'image/jpeg',
   '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
   '.png': 'image/png',
   '.svg': 'image/svg+xml',
@@ -53,10 +85,14 @@ try {
   page.on((event) => {
     if (event.method === 'Runtime.exceptionThrown') {
       consoleErrors.push(event.params.exceptionDetails.exception?.description ?? event.params.exceptionDetails.text);
+    } else if (event.method === 'Log.entryAdded' && /Content Security Policy/i.test(event.params.entry.text)) {
+      consoleErrors.push(event.params.entry.text);
     } else if (event.method === 'Runtime.consoleAPICalled' && event.params.type === 'error') {
       consoleErrors.push(event.params.args.map((arg) => arg.value ?? arg.description ?? '').join(' '));
     }
   });
+
+  await page.send('Log.enable');
 
   const waitFor = async (condition, name, timeout = 20_000) => {
     const until = Date.now() + timeout;
@@ -272,6 +308,51 @@ try {
   if (planLayout.families !== 4 || !planLayout.hasBgBtn || !planLayout.hasMoreBtn || !planLayout.sideBySide) {
     throw new Error(`Unexpected Plan layout: ${JSON.stringify(planLayout)}`);
   }
+
+  // An architect's PDF as background (docs/adr/0018-fond-de-plan.md): two pages, the second landscape and drawn
+  // with a JPEG 2000 picture, which pdf.js decodes with its JavaScript decoder from `pdfjs/` under the page's CSP.
+  const pdfPath = join(await mkdtemp(join(tmpdir(), 'unifil-e2e-')), 'plan.pdf');
+  await writeFile(pdfPath, twoPagePdf(await readFile(new URL('./fixtures/red-square.jp2', import.meta.url))));
+  const chooseBackground = async () => {
+    const { root } = await page.send('DOM.getDocument', { depth: 0 });
+    const { nodeId } = await page.send('DOM.querySelector', { nodeId: root.nodeId, selector: '.wrap input.file[accept*="pdf"]' });
+    if (!nodeId) throw new Error('No background file input on the Plan');
+    await page.send('DOM.setFileInputFiles', { nodeId, files: [pdfPath] });
+  };
+  const pagePanel = '[...document.querySelectorAll(".wrap form.panel")].find((f) => f.querySelector("input[type=number]"))';
+  await chooseBackground();
+  await waitFor(`${pagePanel}?.textContent.includes("Page du PDF à importer (1 à 2)")`, 'the PDF page choice, 1 to 2');
+  await click(`(() => { const b = [...(${pagePanel})?.querySelectorAll('button') ?? []].find((x) => x.textContent.trim() === 'Annuler'); if (!b) return false; b.click(); return true; })()`, 'cancel the PDF');
+  await waitFor(`!(${pagePanel})`, 'the PDF page choice closed');
+  await sleep(300);
+  if (await page.evaluate('!!document.querySelector(".wrap .stage svg image.bg")')) throw new Error('A cancelled PDF still put a background');
+  await chooseBackground();
+  await waitFor(`!!(${pagePanel})`, 'the PDF page choice again');
+  await click(`(() => { const f = ${pagePanel}; const i = f?.querySelector('input[type=number]'); if (!i) return false;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, '2'); i.dispatchEvent(new Event('input', { bubbles: true }));
+    const b = [...f.querySelectorAll('button')].find((x) => x.textContent.trim() === 'Importer cette page'); if (!b) return false; b.click(); return true; })()`, 'import page 2 of the PDF');
+  await waitFor('document.querySelector(".wrap .stage svg image.bg")?.getAttribute("href")?.startsWith("data:image/jpeg")', 'the PDF page as background', 30_000);
+  const pdfBackground = await page.evaluate(`(async () => {
+    const el = document.querySelector('.wrap .stage svg image.bg');
+    const img = new Image();
+    img.src = el.getAttribute('href');
+    await img.decode();
+    const c = document.createElement('canvas');
+    c.width = img.naturalWidth; c.height = img.naturalHeight;
+    const ctx = c.getContext('2d');
+    ctx.drawImage(img, 0, 0);
+    const [r, g, b] = ctx.getImageData(c.width >> 1, c.height >> 1, 1, 1).data;
+    return { w: img.naturalWidth, h: img.naturalHeight, r, g, b, scaling: !!document.querySelector('.wrap .bar .bgbtn.on') };
+  })()`);
+  // Page 2 is 400 × 200 pt: twice as wide as high. Its middle is the red JPEG 2000 square, not blank paper.
+  if (Math.abs(pdfBackground.w / pdfBackground.h - 2) > 0.02 || pdfBackground.r < 150 || pdfBackground.g > 90 || pdfBackground.b > 90 || !pdfBackground.scaling) {
+    throw new Error(`Unexpected PDF background (page 2, red middle, scaling tool on): ${JSON.stringify(pdfBackground)}`);
+  }
+  await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  await click(`(() => { const b = document.querySelector('.wrap .bar .bgbtn'); if (!b) return false; b.click(); return true; })()`, 'background menu');
+  await click(`(() => { const b = [...document.querySelectorAll('.wrap .barmenu button')].find((x) => x.textContent.trim() === 'Retirer le fond'); if (!b) return false; b.click(); return true; })()`, 'remove the background');
+  await waitFor('!document.querySelector(".wrap .stage svg image.bg") && document.querySelectorAll(".wrap .empty button").length === 3', 'the background removed');
 
   // Group by circuit in "À placer"
   await click(`(() => { const b = document.querySelector('.wrap aside.list .rail .fam:first-child'); if (!b) return false; b.click(); return true; })()`, 'À placer rail tab');

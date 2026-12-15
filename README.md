@@ -79,7 +79,6 @@ Vérifié : version web manipulée dans le navigateur ; version desktop compilé
 Ce qui reste à porter depuis la maquette (liste revue le 14 décembre 2026 ; depuis le 11 novembre, la prise commandée par un interrupteur séparé, `docs/adr/0028-minuterie-et-prise-commandee.md`, le texte libre, `docs/adr/0026-transformateur-et-texte-libre.md`, et quatre circuits tout faits, `CircuitPreset` dans `crates/core-model/src/command.rs`, sont faits) :
 
 - polices embarquées dans le PDF (PDF/A), dossier dans une autre langue que l'interface ;
-- plan de position : PDF d'architecte en fond de plan ;
 - réglages rapides ;
 - raccourcis de bibliothèque (« Prise étanche »…) ;
 - signatures, version automatique, saut de page manuel ;

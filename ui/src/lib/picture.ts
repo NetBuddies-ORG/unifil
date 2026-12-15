@@ -76,6 +76,21 @@ export interface PdfDocument {
 
 let pdfWorkerReady = false;
 
+/** Réglages de pdf.js qui ne demandent rien à la politique de sécurité de contenu, sur le web comme sur desktop
+ *  (docs/adr/0018-fond-de-plan.md, « PDF d'architecte ») : ni WebAssembly ni requête réseau, et pdf.js 6 n'utilise
+ *  plus `eval`. Les décodeurs d'images JBIG2 et JPEG 2000 d'un plan scanné sont pris en JavaScript dans `pdfjs/`
+ *  (copiés par `vite.config.ts`), chargés par le worker comme un script du site, seulement quand une page en
+ *  contient. Les polices standard non intégrées au PDF sont prises parmi celles du système. */
+function pdfOptions(data: Uint8Array, base: string) {
+  return {
+    data,
+    useWasm: false,
+    wasmUrl: new URL('pdfjs/', base).href,
+    useSystemFonts: true,
+    enableXfa: false,
+  };
+}
+
 /** Charge un PDF localement (hors-ligne) via `pdfjs-dist` pour rendre une de ses pages en JPEG. */
 export async function openPdf(file: File): Promise<PdfDocument> {
   if (!isPdf(file)) throw new FileError('picture_not_supported');
@@ -89,12 +104,16 @@ export async function openPdf(file: File): Promise<PdfDocument> {
     pdfWorkerReady = true;
   }
   const bytes = new Uint8Array(await file.arrayBuffer());
-  const task = pdfjs.getDocument({ data: bytes, useSystemFonts: true });
+  const task = pdfjs.getDocument(pdfOptions(bytes, document.baseURI));
+  // Un PDF protégé par mot de passe est refusé avec son propre message ; sans réponse, pdf.js l'attendrait toujours.
+  let locked = false;
+  task.onPassword = () => { locked = true; void task.destroy(); };
   let doc: import('pdfjs-dist').PDFDocumentProxy;
   try {
     doc = await task.promise;
-  } catch {
-    throw new FileError('picture_not_supported');
+  } catch (err) {
+    void task.destroy();
+    throw new FileError(locked || (err as { name?: string } | null)?.name === 'PasswordException' ? 'pdf_protected' : 'picture_not_supported');
   }
   return {
     pages: doc.numPages,

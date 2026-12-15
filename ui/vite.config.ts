@@ -1,4 +1,6 @@
-import { defineConfig } from 'vite';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { defineConfig, type ViteDevServer } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import pkg from './package.json' with { type: 'json' };
 
@@ -13,9 +15,29 @@ const csp = {
   transformIndexHtml: () => [{ tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content: CSP }, injectTo: 'head-prepend' as const }],
 };
 
+// Décodeurs d'images JBIG2 et JPEG 2000 de pdf.js, en JavaScript, servis sous `pdfjs/` à leur nom d'origine (pdf.js
+// les demande par `wasmUrl` + nom). Chargés par le worker seulement pour une page de PDF qui en contient
+// (docs/adr/0018-fond-de-plan.md). La version WebAssembly n'est pas livrée : la politique du desktop la refuserait.
+const PDFJS_DECODERS = ['jbig2_nowasm_fallback.js', 'openjpeg_nowasm_fallback.js'];
+const pdfjsDir = fileURLToPath(new URL('./node_modules/pdfjs-dist/wasm/', import.meta.url));
+const pdfjsDecoders = {
+  name: 'unifil-pdfjs-decoders',
+  configureServer(server: ViteDevServer) {
+    server.middlewares.use('/pdfjs/', (req, res, next) => {
+      const name = (req.url ?? '').replace(/^\//, '').split('?')[0];
+      if (!PDFJS_DECODERS.includes(name)) return next();
+      res.setHeader('content-type', 'text/javascript; charset=utf-8');
+      res.end(readFileSync(pdfjsDir + name));
+    });
+  },
+  generateBundle(this: { emitFile: (f: { type: 'asset'; fileName: string; source: Uint8Array }) => string }) {
+    for (const name of PDFJS_DECODERS) this.emitFile({ type: 'asset', fileName: `pdfjs/${name}`, source: readFileSync(pdfjsDir + name) });
+  },
+};
+
 // Le même site sert les deux cibles : chargé par Tauri (desktop) ou par un navigateur (web).
 export default defineConfig({
-  plugins: [svelte(), csp],
+  plugins: [svelte(), csp, pdfjsDecoders],
   // Numéro de version affiché à l'accueil et dans les réglages.
   define: { __APP_VERSION__: JSON.stringify(pkg.version) },
   clearScreen: false,

@@ -681,7 +681,10 @@
   let fileInput = $state<HTMLInputElement>();
   let reading = $state(false);
   let localError = $state('');
-  let pdfPending = $state<{ doc: PdfDocument; page: number } | null>(null);
+  // Le numéro et le nombre de pages vivent à part : la fiche qui se ferme (transition de sortie) le lit encore après `pdfPending = null`.
+  let pdfPending = $state<{ doc: PdfDocument } | null>(null);
+  let pdfPage = $state(1);
+  let pdfPages = $state(1);
   function cancelPdf() {
     pdfPending?.doc.close();
     pdfPending = null;
@@ -695,7 +698,8 @@
   async function commitPdf(e: SubmitEvent) {
     e.preventDefault();
     if (!pdfPending || !plan) return;
-    const { doc, page } = pdfPending;
+    const { doc } = pdfPending;
+    const page = pdfPage;
     pdfPending = null;
     localError = ''; reading = true; clearNotice();
     try {
@@ -717,7 +721,9 @@
       if (isPdf(file)) {
         const doc = await openPdf(file);
         if (doc.pages > 1) {
-          pdfPending = { doc, page: 1 };
+          pdfPage = 1;
+          pdfPages = doc.pages;
+          pdfPending = { doc };
           return;
         }
         try {
@@ -2490,8 +2496,8 @@
         </div>
       {:else if pdfPending}
         <form class="panel" onsubmit={commitPdf} in:pop={{ y: -4, scale: 0.99, duration: 150 }} out:pop={{ y: -3, scale: 0.99, duration: 100, exit: true }}>
-          <label>{t('plan.pdfPage', { total: pdfPending.doc.pages })}
-            <input type="number" min="1" max={pdfPending.doc.pages} bind:value={pdfPending.page} />
+          <label>{t('plan.pdfPage', { total: pdfPages })}
+            <input type="number" min="1" max={pdfPages} bind:value={pdfPage} />
           </label>
           <button class="primary" type="submit" disabled={reading}>{t('plan.pdfImport')}</button>
           <button type="button" onclick={cancelPdf}>{t('plan.pdfCancel')}</button>
