@@ -179,16 +179,14 @@ pub const TEMPLATES: &[Template] = &[
                 1,
                 20,
                 25,
-                &[
-                    ("socket", 5, 1),
-                    ("hood", 1, 1),
-                    ("fridge", 1, 1),
-                    ("microwave", 1, 1),
-                ],
+                &[("socket", 5, 1), ("hood", 1, 1), ("microwave", 1, 1)],
             ),
             c("dishwasher", 1, 20, 25, &[("dishwasher", 1, 1)]),
             c("washing_machine", 1, 20, 25, &[("washing_machine", 1, 1)]),
             c("dryer", 1, 20, 25, &[("dryer", 1, 1)]),
+            // On its own circuit: a tripped kitchen circuit leaves the fridge running (good practice, not a rule:
+            // 5.2.1.2 does not name it).
+            c("fridge", 1, 16, 25, &[("fridge", 1, 1)]),
             c("sockets_upstairs", 2, 20, 25, &[("socket", 8, 1)]),
             c(
                 "bathroom",
@@ -213,7 +211,8 @@ pub const TEMPLATES: &[Template] = &[
         circuits: &[
             tri("hob", 0, 25, 40, &[("cooker", 1, 1)]),
             c("oven", 0, 20, 25, &[("oven", 1, 1)]),
-            c("boiler", 0, 16, 25, &[("boiler", 1, 1)]),
+            // The water heater stands in the bathroom of the plan: 30 mA (7.1.4.3, docs/adr/0044).
+            c("boiler", 1, 16, 25, &[("boiler", 1, 1)]),
             c(
                 "lighting_living_kitchen",
                 1,
@@ -234,15 +233,13 @@ pub const TEMPLATES: &[Template] = &[
                 1,
                 20,
                 25,
-                &[
-                    ("socket", 5, 1),
-                    ("hood", 1, 1),
-                    ("fridge", 1, 1),
-                    ("microwave", 1, 1),
-                ],
+                &[("socket", 5, 1), ("hood", 1, 1), ("microwave", 1, 1)],
             ),
             c("washing_machine", 1, 20, 25, &[("washing_machine", 1, 1)]),
             c("dishwasher", 1, 20, 25, &[("dishwasher", 1, 1)]),
+            // On its own circuit: a tripped kitchen circuit leaves the fridge running (good practice, not a rule:
+            // 5.2.1.2 does not name it).
+            c("fridge", 1, 16, 25, &[("fridge", 1, 1)]),
         ],
     },
     Template {
@@ -270,14 +267,12 @@ pub const TEMPLATES: &[Template] = &[
                 1,
                 20,
                 25,
-                &[
-                    ("socket", 5, 1),
-                    ("hood", 1, 1),
-                    ("fridge", 1, 1),
-                    ("microwave", 1, 1),
-                ],
+                &[("socket", 5, 1), ("hood", 1, 1), ("microwave", 1, 1)],
             ),
             c("dishwasher", 1, 20, 25, &[("dishwasher", 1, 1)]),
+            // On its own circuit: a tripped kitchen circuit leaves the fridge running (good practice, not a rule:
+            // 5.2.1.2 does not name it).
+            c("fridge", 1, 16, 25, &[("fridge", 1, 1)]),
         ],
     },
     Template {
@@ -334,16 +329,28 @@ pub const PLUGGED: &[&str] = &[
     "microwave",
 ];
 
-/// The example project of the first launch: a house, with its title block filled in.
+/// The example project: the demonstration project of the web, with its fictitious title block (demande de
+/// l'utilisateur du 15 décembre 2026, `docs/adr/0036-projet-de-demonstration.md`). One example, everywhere.
 pub const EXAMPLE: &str = "example";
 
+/// The demonstration project, as the web opens it.
+pub const DEMO: &str = include_str!("../../../ui/src/lib/demo/demo.unifil");
+
 fn template(key: &str) -> Option<&'static Template> {
-    let key = if key == EXAMPLE { "house" } else { key };
     TEMPLATES.iter().find(|t| t.key == key)
 }
 
-/// Fills a new document with a template's circuits and example position plan (and, for the example, its title block).
+/// Fills a new document with a template's circuits and example position plan. The example is the demonstration
+/// project, read like any file; only the date of the new document is kept.
 pub fn build(doc: &mut Document, key: &str, texts: &Texts) -> Result<(), CoreError> {
+    if key == EXAMPLE {
+        let date = std::mem::take(&mut doc.meta.date);
+        *doc = crate::file::read(DEMO)?;
+        if !date.is_empty() {
+            doc.meta.date = date;
+        }
+        return Ok(());
+    }
     let t = template(key).ok_or(CoreError::InvalidValue)?;
     let run = |doc: &mut Document, cmd: Command| apply(doc, &cmd);
     let head = doc
@@ -501,38 +508,21 @@ pub fn build(doc: &mut Document, key: &str, texts: &Texts) -> Result<(), CoreErr
         }
     }
     plan::build(doc, t.key, texts)?;
-    if key == EXAMPLE {
-        for field in [
-            "street",
-            "house",
-            "postcode",
-            "city",
-            "client",
-            "responsible",
-            "quality",
-            "number",
-        ] {
-            run(
-                doc,
-                Command::SetMeta {
-                    field: field.into(),
-                    value: tr(texts, &format!("example.{field}"), &[]),
-                },
-            )?;
-        }
-    }
     Ok(())
 }
 
 /// The built-in templates, then the personal ones in the order the shell gave them.
 pub fn infos(personal: &[Stored]) -> Vec<Info> {
     let points = |doc: &Document| doc.circuits.iter().map(|c| c.loads().count() as u32).sum();
-    let builtin = TEMPLATES.iter().map(|t| {
+    // The example first, then the templates.
+    let keys =
+        std::iter::once((EXAMPLE, false)).chain(TEMPLATES.iter().map(|t| (t.key, t.to_verify)));
+    let builtin = keys.map(|(key, to_verify)| {
         let mut doc = Document::new();
-        let _ = build(&mut doc, t.key, &Texts::new());
+        let _ = build(&mut doc, key, &Texts::new());
         Info {
-            key: t.key.to_string(),
-            to_verify: t.to_verify,
+            key: key.to_string(),
+            to_verify,
             circuits: doc.circuits.len(),
             points: points(&doc),
             thumbnail: crate::thumbnail::svg(&doc),
@@ -647,9 +637,50 @@ mod tests {
         }
     }
 
+    /// The fridge has a circuit of its own, and in the demonstration the freezer too (demande de l'utilisateur du
+    /// 15 décembre 2026): good practice, not a rule of 5.2.1.2.
+    #[test]
+    fn the_fridge_and_the_freezer_each_have_a_circuit_of_their_own() {
+        let texts = Texts::new();
+        let mut docs: Vec<(String, Document)> = TEMPLATES
+            .iter()
+            .map(|t| {
+                let mut doc = Document::new();
+                build(&mut doc, t.key, &texts).unwrap();
+                (t.key.to_string(), doc)
+            })
+            .collect();
+        let demo = crate::file::read(include_str!("../../../ui/src/lib/demo/demo.unifil")).unwrap();
+        docs.push(("demo".into(), demo));
+        for (key, doc) in &docs {
+            for c in &doc.circuits {
+                let kinds: Vec<&str> = c
+                    .branches
+                    .iter()
+                    .flat_map(|b| &b.items)
+                    .filter(|p| p.kind != "socket")
+                    .map(|p| p.kind.as_str())
+                    .collect();
+                for cold in ["fridge", "freezer"] {
+                    if kinds.contains(&cold) {
+                        assert_eq!(kinds, [cold], "{key}: {}", c.name);
+                    }
+                }
+            }
+        }
+        let (_, demo) = docs.last().unwrap();
+        assert!(demo
+            .circuits
+            .iter()
+            .flat_map(|c| &c.branches)
+            .flat_map(|b| &b.items)
+            .any(|p| p.kind == "fridge" && p.note.contains("américain")));
+    }
+
     #[test]
     fn every_template_builds_and_breaks_no_rule() {
-        for t in TEMPLATES.iter().map(|t| t.key).chain([EXAMPLE]) {
+        // The example is the demonstration file, checked by `the_web_demonstration_project_opens_and_names_no_one`.
+        for t in TEMPLATES.iter().map(|t| t.key) {
             let mut doc = Document::new();
             doc.meta.date = String::from("2026-11-11");
             build(&mut doc, t, &Texts::new()).unwrap_or_else(|e| panic!("{t}: {e:?}"));
@@ -667,6 +698,21 @@ mod tests {
             assert_eq!(crate::plan::remaining(&doc), 0, "{t}");
             assert!(crate::file::validate(&doc).is_ok(), "{t}");
         }
+    }
+
+    #[test]
+    fn the_example_is_the_demonstration_project_with_the_date_of_the_day() {
+        let demo = crate::file::read(DEMO).unwrap();
+        let mut doc = Document::new();
+        doc.meta.date = String::from("2026-12-15");
+        build(&mut doc, EXAMPLE, &Texts::new()).unwrap();
+        assert_eq!(doc.meta.date, "2026-12-15");
+        doc.meta.date = demo.meta.date.clone();
+        assert_eq!(doc, demo);
+        // No date given: the demonstration's own.
+        let mut undated = Document::new();
+        build(&mut undated, EXAMPLE, &Texts::new()).unwrap();
+        assert_eq!(undated, demo);
     }
 
     #[test]
@@ -692,15 +738,13 @@ mod tests {
         ] {
             texts.insert(k.into(), v.into());
         }
-        for key in TEMPLATES.iter().map(|t| t.key).chain([EXAMPLE]) {
+        // The example is placed by hand (the demonstration file): its labels are checked by
+        // `the_demonstration_plan_has_no_labels_on_one_another`, not by the spacing of these drawn plans.
+        for key in TEMPLATES.iter().map(|t| t.key) {
             let mut doc = Document::new();
             doc.meta.date = String::from("2026-12-13");
             build(&mut doc, key, &texts).unwrap_or_else(|e| panic!("{key}: {e:?}"));
-            let expected_floors = if matches!(key, "house" | EXAMPLE) {
-                2
-            } else {
-                1
-            };
+            let expected_floors = if key == "house" { 2 } else { 1 };
             assert_eq!(doc.floors.len(), expected_floors, "{key}");
             for floor in &doc.floors {
                 assert!(!floor.walls.is_empty(), "{key}: walls");
@@ -801,13 +845,12 @@ mod tests {
             },
         ];
         let list = infos(&stored);
-        assert_eq!(list.len(), TEMPLATES.len() + 3);
-        assert!(list[..TEMPLATES.len()].iter().all(|i| i.personal.is_none()));
-        let [a, b, c] = [
-            &list[TEMPLATES.len()],
-            &list[TEMPLATES.len() + 1],
-            &list[TEMPLATES.len() + 2],
-        ];
+        // The example, the templates, then the personal ones.
+        let n = TEMPLATES.len() + 1;
+        assert_eq!(list.len(), n + 3);
+        assert_eq!(list[0].key, EXAMPLE);
+        assert!(list[..n].iter().all(|i| i.personal.is_none()));
+        let [a, b, c] = [&list[n], &list[n + 1], &list[n + 2]];
         let pa = a.personal.as_ref().unwrap();
         assert_eq!(
             (a.key.as_str(), pa.name.as_str(), pa.errors, a.circuits),

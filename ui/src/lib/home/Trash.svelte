@@ -7,7 +7,7 @@
   import { FileError, type CoreBridge, type Trashed } from '../bridge';
   import type { HomeActions } from '../Home.svelte';
 
-  let { bridge, canNew, actions }: { bridge: CoreBridge; canNew: boolean; actions: HomeActions } = $props();
+  let { bridge, actions }: { bridge: CoreBridge; actions: HomeActions } = $props();
 
   const DAYS = 30;
   let items = $state<Trashed[] | null>(null);
@@ -16,7 +16,6 @@
   /** Le projet dont on confirme l'effacement, ou `'all'` pour vider la corbeille. */
   let confirming = $state<string | null>(null);
 
-  const web = $derived(bridge.target === 'web');
   const locale = $derived(t('app.locale'));
   const picture = (svg: string) => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
   const title = (x: Trashed) => x.address || x.name || t('home.untitled');
@@ -46,10 +45,9 @@
     await load();
   }
   const restore = (x: Trashed) => run(async () => {
-    const project = await bridge.restoreTrash(x.id);
-    if (project) actions.adopt(project);
+    await bridge.restoreTrash(x.id);
     await actions.refresh();
-    notice = t(web ? 'trash.restoredWeb' : 'trash.restored', { name: title(x) });
+    notice = t('trash.restored', { name: title(x) });
   });
   const purge = (id: string | null) => run(() => bridge.purgeTrash(id));
 </script>
@@ -82,7 +80,7 @@
           {:else}
             <div class="tools">
               <!-- Web : un seul projet dans le navigateur ; on ne remplace pas un travail qui n'est pas téléchargé. -->
-              <button class="quiet" disabled={web && !canNew} title={web && !canNew ? t('home.webNewHint') : undefined} onclick={() => restore(x)}>{t('trash.restore')}</button>
+              <button class="quiet" onclick={() => restore(x)}>{t('trash.restore')}</button>
               <button class="link" onclick={() => (confirming = x.id)}>{t('trash.purge')}</button>
             </div>
           {/if}

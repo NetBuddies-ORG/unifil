@@ -48,9 +48,13 @@
   {#if rect}<div class="spot" style="left: {rect.left - 6}px; top: {rect.top - 6}px; width: {rect.width + 12}px; height: {rect.height + 12}px"></div>{/if}
 </div>
 <div class="card" role="dialog" aria-modal="true" aria-labelledby="tour-title" tabindex="-1" bind:this={card} style="left: {pos.left}px; top: {pos.top}px">
-  <p class="count">{t('tour.counter', { n: i + 1, total: STEPS.length })}</p>
-  <h2 id="tour-title">{t(STEPS[i].key)}</h2>
-  <p>{t(STEPS[i].key + '.text')}</p>
+  {#key i}
+    <div class="stepbody">
+      <p class="count">{t('tour.counter', { n: i + 1, total: STEPS.length })}</p>
+      <h2 id="tour-title">{t(STEPS[i].key)}</h2>
+      <p>{t(STEPS[i].key + '.text')}</p>
+    </div>
+  {/key}
   <div class="actions">
     <button class="quiet" onclick={onclose}>{t('tour.skip')}</button>
     <button class="primary" onclick={next}>{i + 1 < STEPS.length ? t('tour.next') : t('tour.done')}</button>
@@ -58,13 +62,18 @@
 </div>
 
 <style>
-  .veil { position: fixed; inset: 0; z-index: 60; pointer-events: auto; }
-  .spot { position: fixed; border-radius: var(--radius); box-shadow: 0 0 0 9999px rgba(17, 24, 39, .5); outline: 2px solid var(--accent); transition: left .2s var(--ease), top .2s var(--ease), width .2s var(--ease), height .2s var(--ease); }
-  .card { position: fixed; z-index: 61; width: 360px; padding: 16px 20px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--panel); box-shadow: 0 12px 32px rgba(17, 24, 39, .2); }
+  .veil { position: fixed; inset: 0; z-index: 60; pointer-events: auto; animation: veil-in .18s var(--ease); }
+  .spot { position: fixed; border-radius: var(--radius); box-shadow: 0 0 0 9999px rgba(17, 24, 39, .5); outline: 2px solid var(--accent); transition: left .24s var(--ease), top .24s var(--ease), width .24s var(--ease), height .24s var(--ease); }
+  .card { position: fixed; z-index: 61; width: 360px; padding: 16px 20px; border: 1px solid var(--line-strong); border-radius: var(--radius-lg); background: var(--panel); box-shadow: 0 12px 32px rgba(17, 24, 39, .2); transition: left .24s var(--ease), top .24s var(--ease); animation: card-in .18s var(--ease); }
   .card:focus { outline: none; }
+  .stepbody { animation: step-in .15s var(--ease); }
   .count { margin: 0; font-size: 13px; font-weight: 600; color: var(--accent); }
   h2 { margin: 4px 0 6px; font-size: 16px; font-weight: 650; letter-spacing: -0.01em; }
-  .card > p:not(.count) { margin: 0; }
+  .stepbody > p:not(.count) { margin: 0; }
   .actions { display: flex; justify-content: space-between; margin-top: 16px; }
   .actions button { min-height: 32px; padding: 0 12px; font-size: 13px; }
+  @keyframes veil-in { from { opacity: 0; } }
+  @keyframes card-in { from { opacity: 0; transform: translateY(6px) scale(.97); } }
+  @keyframes step-in { from { opacity: 0; transform: translateY(3px); } }
+  @media (prefers-reduced-motion: reduce) { .veil, .card, .stepbody { animation: none; } .spot, .card { transition: none; } }
 </style>

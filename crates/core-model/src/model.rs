@@ -180,6 +180,13 @@ pub struct Supply {
     /// measures it again, 6.4.5.2), written by the earth when stated. No rule reads it yet.
     #[serde(default)]
     pub earth_ohm_x10: Option<u32>,
+    /// The earth electrode is shared by several dwellings of a building (5.4.2.1 c, format 25). Written only when set.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub common_earth: bool,
+    /// Where the common disconnector of that shared earth stands, as typed (5.4.2.1 c.2 7°): empty when not stated,
+    /// at most `MAX_NOTE_CHARS` characters, always empty without `common_earth`.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub common_earth_switch: String,
 }
 
 impl Supply {
@@ -221,6 +228,8 @@ impl Default for Supply {
             street: None,
             meter_breaking_ka_x10: None,
             earth_ohm_x10: None,
+            common_earth: false,
+            common_earth_switch: String::new(),
         }
     }
 }
@@ -1249,11 +1258,15 @@ pub struct Placement {
 #[serde(rename_all = "snake_case")]
 pub enum OpeningKind {
     Door,
+    DoubleDoor,
+    SlidingDoor,
     Window,
+    BayWindow,
     Garage,
 }
 
-/// A door, a window or a garage door: a stretch of a wall, so it follows the wall wherever it goes.
+/// An opening along a wall (door, double door, sliding door, window, bay window or garage door): a stretch of
+/// its wall, so it follows the wall wherever it goes.
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Opening {
@@ -1263,8 +1276,8 @@ pub struct Opening {
     /// Distance from the start of the wall to the near edge of the opening, in centimetres.
     pub at: i32,
     pub width_cm: i32,
-    /// Bit 0 (a door only), hinged at the far edge; bit 1 (a door or a garage door), opening on the other side of
-    /// the wall. A window has neither.
+    /// Bit 0 (door, sliding door or bay window): hinged/sliding at the other edge ("inverser"); bit 1 (door,
+    /// double door or garage door): opening on the other side of the wall ("retourner"). A window has neither.
     #[serde(default)]
     pub flip: u8,
 }
@@ -1278,6 +1291,8 @@ pub enum StairShape {
     Straight,
     /// Two straight flights at a right angle, with a square landing between them.
     Quarter,
+    /// Two straight flights at a right angle, turning on three winders instead of a landing (format 29).
+    Winder,
     /// Steps around a post, in a circle of `width_cm` across.
     Spiral,
 }
@@ -1299,10 +1314,11 @@ pub struct Stair {
     pub angle: u16,
     #[serde(default)]
     pub shape: StairShape,
-    /// Length of the second flight of a quarter-turn staircase, after the landing; 0 for the other shapes.
+    /// Length of the second flight of a staircase that turns (quarter or winder), after the turn; 0 for the
+    /// other shapes.
     #[serde(default)]
     pub length2_cm: i32,
-    /// Turns the other way: a quarter-turn staircase goes left instead of right, a spiral one counter-clockwise.
+    /// Turns the other way: a staircase that turns goes left instead of right, a spiral one counter-clockwise.
     #[serde(default)]
     pub mirror: bool,
 }
@@ -1475,6 +1491,17 @@ pub struct Document {
     pub floors: Vec<Floor>,
 }
 
+/// 29 (15 December 2026): a staircase turning on winders (`StairShape::Winder`), and stairs of any size a
+/// drawing needs: a flight from 10 cm, 20 cm wide, a spiral 50 cm across (`plan::stair_ok`). A format 28 file
+/// opens as it was.
+/// 28 (15 December 2026): three levels of differentials in a board (`MAX_DIFFERENTIAL_DEPTH`), such as a 10 mA under
+/// a 30 mA under the 300 mA head. A format 27 file opens as it was: it has two levels at most.
+/// 27 (15 December 2026): orientable cone motion detectors with a wide or narrow beam (`control_detector_wide`,
+/// `control_detector_narrow`). A format 26 file opens as it was.
+/// 26 (15 December 2026): double doors, sliding doors and bay windows (`OpeningKind::DoubleDoor`, `SlidingDoor`,
+/// `BayWindow`). A format 25 file opens as it was; its existing doors and windows take the refined drawing.
+/// 25 (15 December 2026): a shared earth electrode and where its disconnector stands (`Supply::common_earth`,
+/// `Supply::common_earth_switch`). A format 24 file opens as it was, with an earth of its own.
 /// 24 (13 December 2026): the symbols of the position plan keep one size on paper (`SymbolSize::paper_mm`), the
 /// screen shows the plan as printed, a label may be moved by hand (`Placement::label`), and the dossier may print
 /// lighting apart (`Meta::dossier_split_lights`). A format 23 file opens as it was.
@@ -1535,7 +1562,7 @@ pub struct Document {
 /// level: every point is still to place.
 /// 5 (11 November 2026): socket options on a point. A format 4 file opens as it was: its sockets get the
 /// default options (earth and child protection), which is how they were drawn.
-pub const FORMAT_VERSION: u32 = 24;
+pub const FORMAT_VERSION: u32 = 29;
 
 /// A differential, or a sub-board's feed: what a circuit hangs on, and what a differential sits under.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1630,6 +1657,49 @@ impl Document {
 
     pub fn differential(&self, id: Id) -> Option<&Differential> {
         self.differentials.iter().find(|d| d.id == id)
+    }
+
+    /// Level of a differential in its board: 1 for a head, 2 under a head, 3 under that. Bounded so that a damaged
+    /// document cannot loop (more than the differentials there are: a loop).
+    pub fn differential_depth(&self, id: Id) -> usize {
+        let mut depth = 0;
+        let mut at = self.differential(id);
+        while let Some(d) = at {
+            depth += 1;
+            if depth > self.differentials.len() {
+                break;
+            }
+            at = d.parent.and_then(|p| self.differential(p));
+        }
+        depth
+    }
+
+    /// Whether the differential `id` hangs, at any level, under the differential `above` (never under itself).
+    pub fn is_under(&self, id: Id, above: Id) -> bool {
+        let mut at = self.differential(id).and_then(|d| d.parent);
+        let mut steps = 0;
+        while let Some(p) = at {
+            if p == above {
+                return true;
+            }
+            steps += 1;
+            if steps > self.differentials.len() {
+                break;
+            }
+            at = self.differential(p).and_then(|d| d.parent);
+        }
+        false
+    }
+
+    /// How many levels of differentials hang under `id`: 0 when none.
+    pub fn levels_below(&self, id: Id) -> usize {
+        let base = self.differential_depth(id);
+        self.differentials
+            .iter()
+            .filter(|d| self.is_under(d.id, id))
+            .map(|d| self.differential_depth(d.id).saturating_sub(base))
+            .max()
+            .unwrap_or(0)
     }
 
     pub fn circuit(&self, id: Id) -> Option<&Circuit> {
@@ -1772,7 +1842,7 @@ impl Document {
     }
 
     /// What carries circuits on one board, in drawing order: the board itself for those right on a sub-board's
-    /// feed, then each head differential followed by its children.
+    /// feed, then each head differential followed by those under it, depth first.
     pub fn board_holders(&self, board: Id) -> Vec<Id> {
         let mut out = vec![board];
         for head in self
@@ -1780,15 +1850,19 @@ impl Document {
             .iter()
             .filter(|d| d.parent.is_none() && d.board == board)
         {
-            out.push(head.id);
-            out.extend(
-                self.differentials
-                    .iter()
-                    .filter(|d| d.parent == Some(head.id))
-                    .map(|d| d.id),
-            );
+            self.visit_differential(head.id, &mut out);
         }
         out
+    }
+
+    fn visit_differential(&self, id: Id, out: &mut Vec<Id>) {
+        if out.contains(&id) {
+            return;
+        }
+        out.push(id);
+        for d in self.differentials.iter().filter(|d| d.parent == Some(id)) {
+            self.visit_differential(d.id, out);
+        }
     }
 
     /// The circuits of one board in drawing order: holder after holder (`board_holders`).

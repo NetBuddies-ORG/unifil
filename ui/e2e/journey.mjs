@@ -34,8 +34,10 @@ const server = createServer(async (req, res) => {
   const file = resolve(dist, `.${decodeURIComponent(pathname)}`);
   if (file !== dist && !file.startsWith(`${dist}${sep}`)) { res.writeHead(400).end(); return; }
   try {
-    const body = await readFile(file === dist ? resolve(dist, 'index.html') : file);
-    res.writeHead(200, { 'content-type': file === dist ? mime['.html'] : mime[extname(file)] ?? 'application/octet-stream' }).end(body);
+    // A path route (`/installation/liste`) has no file: the app itself, as the hosting serves it.
+    const page = file === dist || !extname(file);
+    const body = await readFile(page ? resolve(dist, 'index.html') : file);
+    res.writeHead(200, { 'content-type': page ? mime['.html'] : mime[extname(file)] ?? 'application/octet-stream' }).end(body);
   } catch {
     res.writeHead(404).end('Not found');
   }
@@ -74,6 +76,19 @@ try {
   if (navigation.errorText || navigation.isDownload) throw new Error(`Could not load the web app: ${JSON.stringify(navigation)}`);
   await waitFor('!!document.querySelector(".projects .topbar")', 'the Projects home');
 
+  // Home board: the example's visit starts by itself; its small pause button freezes it in place, then resumes it.
+  const visitStop = 'document.querySelector(".board .cap")?.textContent ?? ""';
+  const visitButton = (label) => `document.querySelector(".board .corner .pause")?.getAttribute("aria-label") === ${JSON.stringify(label)}`;
+  const toggleVisit = `(() => { const b = document.querySelector('.board .corner .pause'); if (!b) return false; b.click(); return true; })()`;
+  await waitFor(`${visitButton("Mettre l'aperçu en pause")} && !!document.querySelector(".board .swap.touring")`, 'the example visit playing, with its pause button');
+  await click(toggleVisit, 'pause the visit');
+  await waitFor(visitButton("Reprendre l'aperçu"), 'the pause button turned into resume');
+  const pausedOn = await page.evaluate(visitStop);
+  await sleep(3600);
+  if (await page.evaluate(visitStop) !== pausedOn) throw new Error('The paused visit moved on to another stop');
+  await click(toggleVisit, 'resume the visit');
+  await waitFor(`${visitButton("Mettre l'aperçu en pause")} && (${visitStop}) !== ${JSON.stringify(pausedOn)}`, 'the resumed visit on its next stop');
+
   await click(`(() => { const b = [...document.querySelectorAll('button')].find((x) => x.textContent.replace(/\\s+/g, ' ').trim().includes('Nouveau projet')); if (!b || b.disabled) return false; b.click(); return true; })()`, 'new project');
   await waitFor('!!document.querySelector("button[aria-label=\\"Installation\\"]")', 'the installation step');
   await waitFor('document.querySelector(".steps.ready .thumb")?.getBoundingClientRect().width > 0', 'the project step highlight');
@@ -98,6 +113,51 @@ try {
   if (Math.abs(afterMinimapClick.x - beforeMinimapClick.areaX) + Math.abs(afterMinimapClick.y - beforeMinimapClick.areaY) < 1) {
     throw new Error('Clicking the minimap did not move the visible-area rectangle');
   }
+
+  // The minimap stays on screen while the view is moved (wheel, then middle-button drag) and its rectangle follows the gesture.
+  // The gesture starts on bare ground (`ground`), wherever the open panels leave some: over the "add" popover, which
+  // floats above the canvas, the wheel would not reach the view.
+  const minimapWhileMoving = async (surface, ground, moving, name) => {
+    const at = await page.evaluate(`(() => {
+      const r = document.querySelector(${JSON.stringify(surface)}).getBoundingClientRect();
+      for (let y = r.top + 24; y < r.bottom - 80; y += 16) for (let x = r.left + 24; x < r.right - 80; x += 16) {
+        if (document.elementFromPoint(x, y)?.matches(${JSON.stringify(ground)})) return { x, y };
+      }
+      return null;
+    })()`);
+    if (!at) throw new Error(`${name}: no bare ground to move the view from`);
+    const sample = () => page.evaluate(`(() => {
+      const mini = document.querySelector(${JSON.stringify(`${surface} .minimap`)}), area = mini?.querySelector('.visible');
+      return { shown: !!area && !mini.classList.contains('hidden'), moving: ${moving}, area: area ? ['x', 'y', 'width', 'height'].map((a) => area.getAttribute(a)).join(' ') : '' };
+    })()`);
+    const check = (seen, gesture) => {
+      const live = seen.filter((s) => s.moving);
+      if (!live.length) throw new Error(`${name}: the ${gesture} did not move the view`);
+      if (seen.some((s) => !s.shown)) throw new Error(`${name}: the minimap went away during the ${gesture}`);
+      if (new Set(live.map((s) => s.area)).size < 2) throw new Error(`${name}: the minimap rectangle did not follow the ${gesture}`);
+    };
+    const wheel = [];
+    for (let i = 0; i < 8; i++) {
+      await page.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: at.x, y: at.y, deltaX: -12, deltaY: -12 });
+      await sleep(30);
+      wheel.push(await sample());
+    }
+    check(wheel, 'wheel');
+    await sleep(300);
+    const drag = [];
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y });
+    await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: at.x, y: at.y, button: 'middle', buttons: 4, clickCount: 1 });
+    for (let i = 1; i <= 6; i++) {
+      await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x + i * 10, y: at.y + i * 10, button: 'middle', buttons: 4 });
+      await sleep(30);
+      drag.push(await sample());
+    }
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: at.x + 60, y: at.y + 60, button: 'middle', clickCount: 1 });
+    check(drag, 'drag');
+    await sleep(300);
+    if (!(await sample()).shown) throw new Error(`${name}: the minimap did not stay after the view moved`);
+  };
+  await minimapWhileMoving('section.canvas', 'section.canvas, section.canvas .sheet, section.canvas svg.screen', `!!document.querySelector('.sheet.gesturing')`, 'Installation minimap');
 
   await click(`(() => { const b = document.querySelector('button[aria-label="Dézoomer"]'); if (!b) return false; for (let i = 0; i < 80; i++) b.click(); return true; })()`, 'zooming out to the limit');
   await sleep(300);
@@ -362,6 +422,8 @@ try {
   // Plan minimap appears when zoomed in
   await click(`(() => { const b = document.querySelector('.wrap footer.status .zoom button[aria-label="Zoomer"]'); if (!b) return false; for (let i = 0; i < 8; i++) b.click(); return true; })()`, 'zoom in on Plan for minimap');
   await waitFor('!!document.querySelector(".wrap .stage .minimap svg .visible")', 'Plan minimap visible when zoomed in');
+  await sleep(300);
+  await minimapWhileMoving('.wrap .stage', '.wrap .stage > svg', `!!document.querySelector('.wrap .stage svg g.world')?.style.transform`, 'Plan minimap');
   await click(`(() => { const b = document.querySelector('.wrap footer.status .zoom button:last-child'); if (!b) return false; b.click(); return true; })()`, 'fit Plan');
 
   // Add second floor and toggle ghost floor overlay
@@ -374,9 +436,130 @@ try {
 
   await click(`(() => { const b = document.querySelector('button[aria-label="Dossier"]'); if (!b || b.disabled) return false; b.click(); return true; })()`, 'Dossier');
   await waitFor('document.querySelectorAll(".wrap .pages svg.page").length > 0', 'the dossier pages');
+  await waitFor('location.pathname === "/dossier"', 'dossier path route');
+
+  // Lot B — Path routes, Back/Forward, view memory across steps/levels, reload and forged-route fallback.
+  await page.evaluate('history.back()');
+  await waitFor('location.pathname === "/plan" && location.search.startsWith("?niveau=") && !!document.querySelector(".wrap .stage svg")', 'Back returns to Plan with floor query');
+  const planPath = await page.evaluate('location.pathname + location.search');
+  // Zoom in on Plan (2nd floor) and remember its exact viewBox, then verify floor-to-floor memory too.
+  await click(`(() => { const b = document.querySelector('.wrap footer.status .zoom button[aria-label="Zoomer"]'); if (!b) return false; for (let i = 0; i < 4; i++) b.click(); return true; })()`, 'zoom in on Plan before leaving');
+  await sleep(150);
+  const planVb = await page.evaluate('document.querySelector(".wrap .stage svg").getAttribute("viewBox")');
+
+  // Go to Installation (Schema), clear selection so Plan returns to the last visited floor, zoom in and remember transform.
+  await click(`(() => { const b = [...document.querySelectorAll('nav.steps button')].find((x) => x.textContent.trim().startsWith('Installation')); if (!b) return false; b.click(); return true; })()`, 'Installation step');
+  await waitFor('!!document.querySelector(".viewbar .seg button")', 'Installation view switcher');
+  await click(`(() => { const b = document.querySelectorAll('.viewbar .seg button')[0]; if (!b) return false; b.click(); return true; })()`, 'Schema view');
+  await waitFor('location.pathname === "/installation" && !!document.querySelector("section.canvas .sheet")', 'Schema path route');
+  await page.evaluate(`document.querySelector('aside.panel .close')?.click()`);
+  await click(`(() => { const b = document.querySelector('footer.status .zoom button[aria-label="Zoomer"]'); if (!b) return false; for (let i = 0; i < 3; i++) b.click(); return true; })()`, 'zoom in on Schema');
+  await sleep(320);
+  const schemaTf = await page.evaluate('document.querySelector("section.canvas .sheet").style.transform');
+
+  await click(`(() => { const b = document.querySelectorAll('.viewbar .seg button')[1]; if (!b) return false; b.click(); return true; })()`, 'List view for route');
+  await waitFor('location.pathname === "/installation/liste" && !!document.querySelector("table")', 'List path route');
+  await click(`(() => { const b = document.querySelectorAll('.viewbar .seg button')[2]; if (!b) return false; b.click(); return true; })()`, 'Board view for route');
+  await waitFor('location.pathname === "/installation/tableau" && !!document.querySelector(".boards")', 'Board path route');
+
+  // Return to Plan: restores the last visited floor and its exact remembered camera!
+  await click(`(() => { const b = [...document.querySelectorAll('nav.steps button')].find((x) => x.textContent.trim().startsWith('Plan')); if (!b) return false; b.click(); return true; })()`, 'Plan step to verify remembered camera');
+  await waitFor(`location.pathname + location.search === ${JSON.stringify(planPath)} && !!document.querySelector(".wrap .stage svg")`, 'Plan restored on same floor');
+  const planVbBack = await page.evaluate('document.querySelector(".wrap .stage svg").getAttribute("viewBox")');
+  if (planVbBack !== planVb) throw new Error(`Plan camera not preserved: ${planVb} → ${planVbBack}`);
+
+  // Browser Back walks through Board → List → Schema, and Schema restores its remembered camera!
+  await page.evaluate('history.back()');
+  await waitFor('location.pathname === "/installation/tableau" && !!document.querySelector(".boards")', 'Back to Board');
+  await page.evaluate('history.back()');
+  await waitFor('location.pathname === "/installation/liste" && !!document.querySelector("table")', 'Back to List');
+  await page.evaluate('history.back()');
+  await waitFor('location.pathname === "/installation" && !!document.querySelector("section.canvas .sheet")', 'Back to Schema');
+  const schemaTfBack = await page.evaluate('document.querySelector("section.canvas .sheet").style.transform');
+  if (schemaTfBack !== schemaTf) throw new Error(`Schema camera not preserved: ${schemaTf} → ${schemaTfBack}`);
+
+  // Browser Forward moves back to List, and a full page reload reopens directly on List.
+  await page.evaluate('history.forward()');
+  await waitFor('location.pathname === "/installation/liste" && !!document.querySelector("table")', 'Forward to List');
+  await page.send('Page.reload');
+  await waitFor('location.pathname === "/installation/liste" && !!document.querySelector("table") && !document.querySelector(".splash")', 'reload restores current route');
+
+  // Unknown or forged path falls back safely to Home without error.
+  await page.evaluate(`history.pushState(null, '', '/inconnu/../../etc/passwd'); dispatchEvent(new PopStateEvent('popstate'))`);
+  await waitFor('location.pathname === "/" && !!document.querySelector(".home")', 'forged path redirects cleanly to Home');
+
+  // Several projects on the web (docs/adr/0046-plusieurs-projets-sur-le-web.md): the first one is a card; a second
+  // one starts without replacing it, and both are still there after a reload. Cards or list, the choice is kept.
+  const cards = 'document.querySelectorAll(".projects .collection.cards .card").length';
+  await waitFor(`${cards} === 1`, 'the first project as a card');
+  await click(`(() => { const b = document.querySelector('.projects .topbar button.primary'); if (!b) return false; b.click(); return true; })()`, 'second new project');
+  await click(`(() => { const b = document.querySelector('button[aria-label="Installation"]'); if (!b || b.disabled) return false; b.click(); return true; })()`, 'Installation of the second project');
+  await waitFor('!!document.querySelector(".viewbar .seg button")', 'the second project Installation');
+  await click(`(() => { const b = document.querySelectorAll('.viewbar .seg button')[0]; if (!b) return false; b.click(); return true; })()`, 'Schema view of the second project');
+  await waitFor('!!document.querySelector(".emptyactions button.primary")', 'the second project starting empty');
+  await click(`(() => { const b = document.querySelector('.emptyactions button.primary'); if (!b) return false; b.click(); return true; })()`, 'add a circuit to the second project');
+  await waitFor('!document.querySelector(".emptyactions")', 'the second project circuit');
+  await sleep(900); // the browser keeps a change 400 ms after it
+  await page.send('Page.navigate', { url: `http://127.0.0.1:${port}/` });
+  await waitFor(`${cards} === 2 && !document.querySelector(".splash")`, 'both projects kept after a reload');
+  await click(`(() => { const b = document.querySelectorAll('.projects .layout button')[1]; if (!b) return false; b.click(); return true; })()`, 'list layout');
+  await waitFor('document.querySelectorAll(".projects .collection:not(.cards) .row").length === 2', 'both projects as rows');
+  await page.send('Page.reload');
+  await waitFor('document.querySelectorAll(".projects .collection:not(.cards) .row").length === 2 && !document.querySelector(".splash")', 'the list layout kept after a reload');
+
+  // Several elements chosen together (Ctrl + click, Cmd + click on macOS), on the example project (never kept): both are
+  // marked and listed, dragging one takes both in one step, one undo puts them back, Delete removes both.
+  await click(`(() => { const b = [...document.querySelectorAll('.home nav button, .home aside button')].find((x) => x.textContent.trim() === 'Modèles'); if (!b) return false; b.click(); return true; })()`, 'Templates section');
+  await click(`(() => { const b = [...document.querySelectorAll('button, [role=button]')].find((x) => x.textContent.includes("Projet d'exemple")); if (!b) return false; b.click(); return true; })()`, 'the example project');
+  await waitFor('location.pathname === "/installation" && document.querySelectorAll("svg.screen rect.hit[data-t=point]").length > 10', 'the example diagram');
+  await click(`(() => { const b = document.querySelector('footer.status .zoom button[aria-label="Zoomer"]'); if (!b) return false; for (let i = 0; i < 4; i++) b.click(); return true; })()`, 'zoom in on the example');
+  await sleep(600);
+  const pair = await page.evaluate(`(() => {
+    const area = document.querySelector('section.canvas').getBoundingClientRect();
+    const hits = [...document.querySelectorAll('svg.screen rect.hit[data-t="point"]')].map((h) => { const r = h.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })
+      .filter((p) => p.x > area.left + 40 && p.x < area.left + area.width - 400 && p.y > area.top + 60 && p.y < area.bottom - 120);
+    const a = hits[0], bs = a ? hits.filter((p) => Math.abs(p.x - a.x) > 60) : [];
+    return a && bs.length ? { a, bs } : null;
+  })()`);
+  if (!pair) throw new Error('No two elements of different circuits on screen in the example');
+  const pickMod = process.platform === 'darwin' ? 4 : 2; // Meta on macOS, Ctrl elsewhere
+  const press = async (pt, modifiers = 0) => {
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: pt.x, y: pt.y, modifiers });
+    await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: pt.x, y: pt.y, button: 'left', clickCount: 1, modifiers });
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: pt.x, y: pt.y, button: 'left', clickCount: 1, modifiers });
+  };
+  const rows = 'JSON.stringify([...document.querySelectorAll("aside.panel .r.nav .val")].map((x) => x.textContent.trim()))';
+  // Two elements on different branches: an element and the box before it share one (the example's heaters), so the
+  // next candidate is tried after Escape.
+  let before = null;
+  for (const b of pair.bs.slice(0, 6)) {
+    await press(pair.a);
+    await press(b, pickMod);
+    await waitFor('document.querySelector("aside.panel h2")?.textContent.trim() === "2 éléments choisis" && document.querySelectorAll("svg.screen rect.selbox").length === 2', 'two elements chosen together');
+    const r = await page.evaluate(rows);
+    if (JSON.parse(r)[0] !== JSON.parse(r)[1]) { before = r; pair.b = b; break; }
+    await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await sleep(200);
+  }
+  if (!before) throw new Error('No two chosen elements on different branches in the example');
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: pair.a.x, y: pair.a.y });
+  await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: pair.a.x, y: pair.a.y, button: 'left', clickCount: 1 });
+  for (let k = 1; k <= 12; k++) {
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: pair.a.x + (pair.b.x - pair.a.x) * k / 12, y: pair.a.y + (pair.b.y - pair.a.y) * k / 12, button: 'left', buttons: 1 });
+    await sleep(30);
+  }
+  await waitFor('[...document.querySelectorAll("div.card[aria-hidden]")].some((x) => / éléments/.test(x.textContent))', 'the drag card naming the lot');
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: pair.b.x, y: pair.b.y, button: 'left', clickCount: 1 });
+  await waitFor(`document.body.innerText.includes("éléments déplacés ensemble") && (() => { const r = ${rows}; const v = JSON.parse(r); return v.length === 2 && v[0] === v[1]; })()`, 'both elements moved onto one branch');
+  await click(`(() => { const b = [...document.querySelectorAll('.toast button')].find((x) => x.textContent.trim() === 'Annuler'); if (!b) return false; b.click(); return true; })()`, 'undo the move of the lot');
+  await waitFor(`${rows} === ${JSON.stringify(before)}`, 'one undo putting both back');
+  await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Delete', code: 'Delete', windowsVirtualKeyCode: 46 });
+  await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Delete', code: 'Delete', windowsVirtualKeyCode: 46 });
+  await waitFor('document.body.innerText.includes("2 éléments supprimés")', 'Delete removing both');
 
   if (consoleErrors.length) throw new Error(`Browser console errors:\n${consoleErrors.join('\n')}`);
-  console.log('Journey passed: new project → add circuit → adaptive zoom and minimap → undo → plan UX → dossier pages.');
+  console.log('Journey passed: new project → add circuit → adaptive zoom and minimap → undo → plan UX → dossier pages → path routes & view memory.');
 } finally {
   await page?.close();
   await browser.close();

@@ -83,7 +83,7 @@
     <span class="sepv" aria-hidden="true"></span>
     <button class="quiet file" title="{fileName ?? (address || t('home.untitled'))} · {fileStatus} — {t('file.show')}" onclick={onfile}>
       <span class="fname">{fileName ?? (address || t('home.untitled'))}</span>
-      <span class="fstate" class:failed={saveFailed || notKept} class:busy={!saveFailed && !notKept && (web || saving || dirty)}><i></i><span>{fileStatus}</span></span>
+      <span class="fstate" class:failed={saveFailed || notKept} class:busy={!saveFailed && !notKept && (web || saving || dirty)} class:saving={!saveFailed && !notKept && saving}><i></i><span>{fileStatus}</span></span>
     </button>
   </div>
   <nav class="steps" class:ready={thumbReady} bind:this={stepsEl}>
@@ -97,17 +97,17 @@
   <div class="right">
     <!-- Deux flèches sans texte : exception à « jamais une icône seule » (`docs/adr/0022-barre-du-projet`). -->
     <div class="history">
-      <button class="quiet icon" disabled={!canUndo} title={t('action.undoTip')} aria-label={t('action.undo')} onclick={onundo}>
+      <button class="quiet icon undo" disabled={!canUndo} title={t('action.undoTip')} aria-label={t('action.undo')} onclick={onundo}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6.5 4.5 11 9 15.5M5 11h9.5a4.5 4.5 0 0 1 0 9H11" /></svg>
       </button>
-      <button class="quiet icon" disabled={!canRedo} title={t('action.redoTip')} aria-label={t('action.redo')} onclick={onredo}>
+      <button class="quiet icon redo" disabled={!canRedo} title={t('action.redoTip')} aria-label={t('action.redo')} onclick={onredo}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6.5 19.5 11 15 15.5M19 11H9.5a4.5 4.5 0 0 0 0 9H13" /></svg>
       </button>
     </div>
     <span class="sepv" aria-hidden="true"></span>
     {#if !demo}<button class="save" class:done={savedFlash} title={t(web ? 'file.downloadTip' : 'file.saveTip')} onclick={onsave}>
       <svg viewBox="0 0 24 24" aria-hidden="true">
-        {#if savedFlash}<path d="M5 12.5l4.5 4.5L19 7.5" />
+        {#if savedFlash}<path class="check" pathLength="1" d="M5 12.5l4.5 4.5L19 7.5" />
         {:else if web}<path d="M12 4.5V15M7.5 10.5 12 15l4.5-4.5M5 19.5h14" />
         {:else}<path d="M5.5 4.5h10.5l3.5 3.5v11.5h-14zM8.5 4.5v4.5h6.5V4.5M8.5 19.5v-6h7v6" />{/if}
       </svg>{t(web ? 'file.downloadProject' : 'file.save')}
@@ -128,39 +128,48 @@
   .right { justify-content: flex-end; gap: 8px; }
   .right svg { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
   .history { display: flex; gap: 2px; }
-  .right .icon { width: 40px; min-height: 40px; padding: 0; display: grid; place-items: center; color: var(--text); }
-  .right .icon svg { width: 20px; height: 20px; }
-  .right .save { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 14px 0 12px; background: transparent; }
+  .right .icon { width: 40px; min-height: 40px; padding: 0; display: grid; place-items: center; color: var(--text); transition: background-color .14s var(--ease), opacity .14s var(--ease); }
+  .right .icon svg { width: 20px; height: 20px; transition: transform .14s var(--ease); }
+  .right .icon.undo:active:not(:disabled) svg { transform: scale(.9) rotate(-12deg); }
+  .right .icon.redo:active:not(:disabled) svg { transform: scale(.9) rotate(12deg); }
+  .right .save { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 14px 0 12px; background: transparent; transition: background-color .16s var(--ease), border-color .16s var(--ease), color .16s var(--ease); }
+  .right .save.done { background: var(--ok-bg); border-color: rgba(29, 111, 66, .28); color: var(--ok); }
   .right .save.done svg { stroke: var(--ok); }
+  .right .save .check { stroke-dasharray: 1.05; stroke-dashoffset: 1.05; animation: draw-check .22s var(--ease) forwards; }
+  @keyframes draw-check { to { stroke-dashoffset: 0; } }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  .back { flex: none; display: inline-flex; align-items: center; gap: 10px; padding-left: 6px !important; }
+  .back { flex: none; display: inline-flex; align-items: center; gap: 10px; padding-left: 6px !important; transition: background-color .14s var(--ease), color .14s var(--ease); }
   .back .logo { width: 26px; height: 26px; margin: 0; }
   .back .logo rect { fill: var(--accent); stroke: none; }
   .back .logo path { fill: none; stroke: #fff; stroke-width: 2.4; }
   .back .logo circle { fill: var(--volt); stroke: none; }
   .sepv { flex: none; width: 1px; height: 20px; margin: 0 4px; background: var(--line); }
-  .file { flex: 0 1 auto; display: flex; align-items: center; gap: 10px; min-width: 0; overflow: hidden; }
+  .file { flex: 0 1 auto; display: flex; align-items: center; gap: 10px; min-width: 0; overflow: hidden; transition: background-color .14s var(--ease); }
   .fname { font-size: 15px; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .fstate { flex: 0 1000000 auto; min-width: 6px; height: 20px; display: inline-flex; flex-wrap: wrap; column-gap: 6px; color: var(--muted); line-height: 20px; white-space: nowrap; overflow: hidden; }
   .fstate span { flex: none; }
-  .fstate i { flex: none; width: 6px; height: 6px; margin: 7px 0; border-radius: 50%; background: var(--ok); }
+  .fstate i { flex: none; width: 6px; height: 6px; margin: 7px 0; border-radius: 50%; background: var(--ok); transition: background-color .18s var(--ease); }
   .fstate.busy i { background: #9aa3af; }
+  .fstate.saving i { animation: dot-pulse 1s ease-in-out infinite; }
+  @keyframes dot-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
   .fstate.failed { flex-shrink: 0; color: var(--err); font-weight: 600; }
   .fstate.failed i { background: var(--err); }
   .steps { position: relative; display: flex; align-items: center; gap: 4px; height: 36px; }
   .steps .thumb { position: absolute; top: 0; height: 36px; border-radius: 18px; background: var(--accent-bg); }
   .steps.ready .thumb { transition: left .26s var(--ease), width .26s var(--ease); }
-  .steps button { position: relative; display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 14px; border: 0; border-radius: 18px; background: transparent; color: var(--muted); font-size: 14px; font-weight: 560; transition: color .2s ease; }
+  .steps button { position: relative; display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 14px; border: 0; border-radius: 18px; background: transparent; color: var(--muted); font-size: 14px; font-weight: 560; transition: color .18s var(--ease); }
   .steps button:hover { background: transparent; color: var(--text); }
   .steps button.done, .steps button.on { color: var(--text); }
-  .steps .node { flex: none; width: 9px; height: 9px; border-radius: 50%; border: 2px solid currentColor; background: #fff; transition: background-color .2s ease; }
+  .steps .node { flex: none; width: 9px; height: 9px; border-radius: 50%; border: 2px solid currentColor; background: #fff; transition: background-color .2s var(--ease), border-color .2s var(--ease), transform .2s var(--ease); }
   .steps button.done .node, .steps button.on .node { background: var(--accent); border-color: var(--accent); }
-  .steps button.on .node { background: var(--volt); border-color: var(--volt); }
+  .steps button.on .node { background: var(--volt); border-color: var(--volt); transform: scale(1.1); }
   @media (max-width: 1180px) { .steps button { gap: 6px; padding: 0 9px; } .right .save { padding: 0 10px 0 8px; } .right { gap: 4px; } .bar { gap: 12px; } .back .lbl { display: none; } .back { padding: 0 6px !important; } }
   @media (max-width: 940px) { .steps button:not(.on) .lbl { display: none; } .steps button:not(.on) { padding: 0 8px; } }
-  .steps .badge { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; font-weight: 600; color: var(--err); font-variant-numeric: tabular-nums; }
+  .steps .badge { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; font-weight: 600; color: var(--err); font-variant-numeric: tabular-nums; animation: badge-in .16s var(--ease); }
+  @keyframes badge-in { from { opacity: 0; transform: scale(.85); } }
   .steps .badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--err); }
   .steps .badge.warn { color: var(--warn); }
   .steps .badge.warn::before { background: #d97706; }
+  @media (prefers-reduced-motion: reduce) { .right .save .check { stroke-dashoffset: 0; animation: none; } .fstate.saving i, .steps .badge { animation: none; } }
   @media print { .bar { display: none; } }
 </style>

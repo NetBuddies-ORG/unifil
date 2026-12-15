@@ -244,9 +244,12 @@ try {
           await mouse(p, 'mouseReleased', point.x, point.y);
           await sleep(500);
         }
-        // Plan step: level 1 of the reference project.
-        await clickButton(p, '3Plan');
+        // Plan step: level 1 of the reference project (Cave, the densest floor with 194 symbols).
+        const planTab = await p.evaluate(`(() => { const b = [...document.querySelectorAll('nav.steps button')].find((x) => x.textContent.trim() === 'Plan'); return b && __perf.center(b); })()`);
+        if (!planTab) throw new Error('bouton « Plan » introuvable dans nav.steps');
+        await click(p, planTab.x, planTab.y);
         await p.evaluate(`__perf.until(() => document.querySelectorAll('.stage g.item').length > 100)`);
+        await sleep(200);
         const items = await p.evaluate(`document.querySelectorAll('.stage g.item').length`);
         const stage = await p.evaluate(`(() => { const r = document.querySelector('.stage').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
         const item = await p.evaluate(`(() => { for (const g of document.querySelectorAll('.stage g.item')) { const c = __perf.center(g); const top = document.elementFromPoint(c.x, c.y); if (c.x > 100 && c.y > 100 && c.x < innerWidth - 100 && c.y < innerHeight - 100 && top && g.contains(top)) return c; } return null; })()`);

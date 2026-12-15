@@ -358,7 +358,12 @@ impl Reader<'_> {
         };
         let at = whole(t1.min(t2).max(0.0));
         let width = whole((t2 - t1).abs()).clamp(plan::MIN_OPENING_CM, plan::MAX_OPENING_CM);
-        if !self.im.run(Command::AddOpening { wall, kind, at }) {
+        if !self.im.run(Command::AddOpening {
+            wall,
+            kind,
+            at,
+            flip: 0,
+        }) {
             self.im.note("plan_opening", About::Nothing);
             return;
         }

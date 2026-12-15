@@ -3,7 +3,8 @@
   // « Affichage » (langue, taille du texte) et « À propos ». Les informations sont gardées par l'enveloppe (fichier de
   // configuration ou navigateur). Disposition décidée le 13 novembre 2026 (docs/adr/0005-accueil.md, « Réglages »).
   import { onMount } from 'svelte';
-  import { reference, t } from '../i18n';
+  import { loadLanguage, reference, t } from '../i18n';
+  import { pop, slidingPill } from '../motion';
   import { FileError, type CoreBridge } from '../bridge';
   import { emptyProfile, type Profile, type View } from '../types';
   import { TEXT_SIZES, setTextSize, textSize } from '../prefs';
@@ -45,7 +46,7 @@
 </script>
 
 <div class="page">
-  <div class="tabs" role="tablist" aria-label={t('settings.tabs')}>
+  <div class="tabs" role="tablist" aria-label={t('settings.tabs')} use:slidingPill>
     {#each TABS as name}
       <button role="tab" aria-selected={tab === name} class:on={tab === name} onclick={() => (tab = name)}>{t(TAB_LABEL[name])}</button>
     {/each}
@@ -81,7 +82,7 @@
       </section>
       <div class="actions">
         <button class="primary" type="submit">{t('settings.saveProfile')}</button>
-        {#if saved}<span class="ok" role="status"><span class="dot" aria-hidden="true"></span>{t('settings.saved')}</span>{/if}
+        {#if saved}<span class="ok" role="status" in:pop={{ y: -2, scale: 0.97, duration: 150 }}><span class="dot" aria-hidden="true"></span>{t('settings.saved')}</span>{/if}
         {#if error}<span class="err" role="alert">{error}</span>{/if}
       </div>
     </form>
@@ -94,9 +95,9 @@
         <p class="sub">{t('settings.languageSub')}</p>
       </div>
       <div class="control">
-        <div class="seg" role="radiogroup" aria-label={t('settings.language')}>
+        <div class="seg" role="radiogroup" aria-label={t('settings.language')} use:slidingPill>
           {#each LANGS as code}
-            <button role="radio" lang={code} aria-checked={locale.code === code} class:on={locale.code === code} onclick={() => setLanguage(code)}>{t(code === 'fr' ? 'settings.languageFr' : 'settings.languageNl')}</button>
+            <button role="radio" lang={code} aria-checked={locale.code === code} class:on={locale.code === code} onclick={() => { void loadLanguage(code).then(() => setLanguage(code)); }}>{t(code === 'fr' ? 'settings.languageFr' : 'settings.languageNl')}</button>
           {/each}
         </div>
         {#if locale.code === 'nl'}<p class="note">{t('settings.languageTest')}</p>{/if}
@@ -108,7 +109,7 @@
         <p class="sub">{t('settings.textSizeSub')}</p>
       </div>
       <div class="control">
-        <div class="seg" role="radiogroup" aria-label={t('settings.textSize')}>
+        <div class="seg" role="radiogroup" aria-label={t('settings.textSize')} use:slidingPill>
           {#each TEXT_SIZES as v}
             <button role="radio" aria-checked={size === v} class:on={size === v} onclick={() => resize(v)}>{v} %</button>
           {/each}

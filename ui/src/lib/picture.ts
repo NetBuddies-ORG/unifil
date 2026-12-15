@@ -58,6 +58,8 @@ export async function shrink(file: File, maxSide = MAX_SIDE): Promise<string> {
   ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
   bitmap.close();
   const url = canvas.toDataURL('image/jpeg', 0.85);
+  canvas.width = 0;
+  canvas.height = 0;
   return url.slice(url.indexOf(',') + 1);
 }
 
@@ -112,6 +114,8 @@ export async function openPdf(file: File): Promise<PdfDocument> {
       await page.render({ canvas, canvasContext: ctx, viewport }).promise;
       page.cleanup();
       const url = canvas.toDataURL('image/jpeg', 0.85);
+      canvas.width = 0;
+      canvas.height = 0;
       return url.slice(url.indexOf(',') + 1);
     },
     close() {

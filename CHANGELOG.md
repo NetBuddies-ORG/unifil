@@ -16,5 +16,9 @@ Première entrée du journal : état courant du prototype, sans tag ni publicati
 
 ### Modifié
 
+- Un seul projet d'exemple : « Projet d'exemple » (section Modèles, planche de l'accueil, visite sur desktop) ouvre le projet de démonstration « Rue de la Démo », au lieu d'une maison à part au cadre « Rue de l'Exemple ».
+- Escaliers : une quatrième forme « Marches tournantes » (trois marches dans le coin au lieu du palier) et des tailles libres, une volée dès 10 cm et 20 cm de large (format 29). L'escalier de la démonstration est refait : des marches tournantes au rez, une volée dans le couloir de l'étage (`docs/adr/0049-marches-tournantes-et-escaliers-de-toute-taille.md`).
+- Sur le schéma, Ctrl + clic (Cmd + clic sur Mac) choisit plusieurs éléments, qui se glissent ou se suppriment ensemble en une étape (`MoveItems`, `DetachItems`, `RemoveItems`) ; Ctrl + glisser ne déplace plus la vue (`docs/adr/0048-choix-multiple-sur-le-schema.md`).
+- Un tableau porte trois niveaux de différentiels (format 28) : l'import Trikker garde un 10 mA sous un 30 mA sous la tête, et le schéma le dessine sur une barre de plus (`docs/adr/0045-trois-niveaux-de-differentiels.md`).
 - La CI vérifie aussi le formatage et les avertissements Clippy ; `App.svelte` délègue désormais caméra, menu contextuel et rappel web à des modules/composants dédiés.
 - Le zoom du schéma accélère progressivement quand on est loin, reste borné, et une mini-carte permet de retrouver une zone hors écran.

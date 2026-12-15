@@ -10,6 +10,7 @@
     roomWidth,
     roomHeight,
     label,
+    hidden = false,
     selectedItemId = null,
     highlightedItemIds = null,
     onmove,
@@ -19,6 +20,7 @@
     roomWidth: number;
     roomHeight: number;
     label: string;
+    hidden?: boolean;
     selectedItemId?: number | null;
     highlightedItemIds?: ReadonlySet<number> | null;
     onmove: (camera: PlanCamera) => void;
@@ -26,6 +28,11 @@
 
   let dragging = false;
   let activePointer: number | null = null;
+  const wallPaths = $derived.by(() => {
+    const int: string[] = [], ext: string[] = [];
+    for (const w of plan.walls) (w.kind === 'exterior' ? ext : int).push(`M${w.x1} ${w.y1}L${w.x2} ${w.y2}`);
+    return { int: int.join(''), ext: ext.join('') };
+  });
 
   const box = $derived.by(() => {
     const b = plan.bounds;
@@ -115,6 +122,9 @@
 <button
   type="button"
   class="minimap"
+  class:hidden
+  aria-hidden={hidden || undefined}
+  tabindex={hidden ? -1 : undefined}
   aria-label={label}
   title={label}
   onpointerdown={pointerDown}
@@ -136,17 +146,12 @@
     {#each plan.stairs as s (s.id)}
       <polygon class="mstair" points={s.outline.map((c) => c.join(',')).join(' ')} />
     {/each}
-    {#each plan.walls as w (w.id)}
-      <line
-        class="mwall"
-        class:ext={w.kind === 'exterior'}
-        x1={w.x1}
-        y1={w.y1}
-        x2={w.x2}
-        y2={w.y2}
-        vector-effect="non-scaling-stroke"
-      />
-    {/each}
+    {#if wallPaths.int}
+      <path class="mwall" d={wallPaths.int} vector-effect="non-scaling-stroke" />
+    {/if}
+    {#if wallPaths.ext}
+      <path class="mwall ext" d={wallPaths.ext} vector-effect="non-scaling-stroke" />
+    {/if}
     {#each plan.items as it (it.id)}
       {@const isSel = it.id === selectedItemId}
       {@const isHl = highlightedItemIds ? highlightedItemIds.has(it.id) : false}
@@ -173,11 +178,14 @@
 </button>
 
 <style>
-  .minimap { position: absolute; z-index: 8; left: 16px; bottom: 16px; display: grid; place-items: center; min-height: 0; padding: 8px; border: 1px solid var(--line); border-radius: var(--radius); background: rgba(255, 255, 255, .88); backdrop-filter: blur(18px) saturate(1.5); -webkit-backdrop-filter: blur(18px) saturate(1.5); box-shadow: var(--glass-shadow); cursor: crosshair; }
+  .minimap { position: absolute; z-index: 8; left: 16px; bottom: 16px; display: grid; place-items: center; min-height: 0; padding: 8px; border: 1px solid var(--line); border-radius: var(--radius); background: rgba(255, 255, 255, .95); box-shadow: var(--glass-shadow); cursor: crosshair; opacity: 1; transform: none; transition: opacity .16s var(--ease), transform .16s var(--ease), visibility 0s linear 0s; animation: minimap-in .16s var(--ease); }
+  .minimap.hidden { opacity: 0; transform: translateY(6px) scale(.97); visibility: hidden; pointer-events: none; transition: opacity .14s var(--ease), transform .14s var(--ease), visibility 0s linear .14s; }
+  @keyframes minimap-in { from { opacity: 0; transform: translateY(6px) scale(.97); } }
+  @media (prefers-reduced-motion: reduce) { .minimap { animation: none; transition: none; } .minimap.hidden { transform: none; } }
   svg { display: block; max-width: 176px; max-height: 132px; overflow: hidden; touch-action: none; cursor: crosshair; }
   .mzone { fill-opacity: .42; stroke: none; }
   .mstair { fill: #e6ebf2; stroke: #8c96a3; stroke-width: 1px; vector-effect: non-scaling-stroke; }
-  .mwall { stroke: #7d8796; stroke-width: 1.2px; stroke-linecap: round; }
+  .mwall { fill: none; stroke: #7d8796; stroke-width: 1.2px; stroke-linecap: round; }
   .mwall.ext { stroke: #4b5565; stroke-width: 2px; }
   .mitem { fill: #1b2330; }
   .mitem.dim { opacity: .22; }

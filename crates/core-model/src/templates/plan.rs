@@ -121,7 +121,12 @@ impl Builder<'_> {
         flip_hinge: bool,
         flip_side: bool,
     ) -> Result<Id, CoreError> {
-        self.run(Command::AddOpening { wall, kind, at })?;
+        self.run(Command::AddOpening {
+            wall,
+            kind,
+            at,
+            flip: 0,
+        })?;
         let id = self
             .doc
             .floors
@@ -476,7 +481,7 @@ fn house(b: &mut Builder<'_>) -> Result<(), CoreError> {
         b.place_on_wall(ground, wall, along, side, p)?;
     }
 
-    // Kitchen sockets + hood, fridge, microwave (circuit 6).
+    // Kitchen sockets + hood, microwave (circuit 6).
     for (idx, (wall, along, side)) in [
         (top, 510, 1),
         (p_east, 110, 1),
@@ -491,8 +496,9 @@ fn house(b: &mut Builder<'_>) -> Result<(), CoreError> {
         b.place_on_wall(ground, wall, along, side, p)?;
     }
     b.place_plugged(ground, 6, 5, 570, 175, BELOW)?;
-    b.place_plugged(ground, 6, 6, 715, 340, BELOW)?;
-    b.place_plugged(ground, 6, 7, 505, 325, BELOW)?;
+    b.place_plugged(ground, 6, 6, 505, 325, BELOW)?;
+    // Fridge on its own circuit (circuit 10).
+    b.place_plugged(ground, 10, 0, 715, 340, BELOW)?;
 
     // Utility & garage sockets (circuit 12, 5 points: 2 utility, 3 garage).
     for (idx, (wall, along, side)) in [
@@ -505,7 +511,7 @@ fn house(b: &mut Builder<'_>) -> Result<(), CoreError> {
     .into_iter()
     .enumerate()
     {
-        let p = b.point(12, idx)?;
+        let p = b.point(13, idx)?;
         b.place_on_wall(ground, wall, along, side, p)?;
     }
 
@@ -583,18 +589,18 @@ fn house(b: &mut Builder<'_>) -> Result<(), CoreError> {
     .into_iter()
     .enumerate()
     {
-        let p = b.point(10, idx)?;
+        let p = b.point(11, idx)?;
         b.place_on_wall(upstairs, wall, along, side, p)?;
     }
 
     // Bathroom (circuit 11): ceiling light, basin wall light, 2 sockets clear of tub/shower, fan.
-    let sw_bath = b.switch(11, 0)?;
-    let lt_bath = b.point(11, 0)?;
-    let sw_mirror = b.switch(11, 1)?;
-    let wl_mirror = b.point(11, 1)?;
-    let sk_bath1 = b.point(11, 2)?;
-    let sk_bath2 = b.point(11, 3)?;
-    let fan = b.point(11, 4)?;
+    let sw_bath = b.switch(12, 0)?;
+    let lt_bath = b.point(12, 0)?;
+    let sw_mirror = b.switch(12, 1)?;
+    let wl_mirror = b.point(12, 1)?;
+    let sk_bath1 = b.point(12, 2)?;
+    let sk_bath2 = b.point(12, 3)?;
+    let fan = b.point(12, 4)?;
     b.place_on_wall(upstairs, u_mid, 285, 1, sw_bath)?;
     b.place(upstairs, lt_bath, 200, 585, 0)?;
     b.place_on_wall(upstairs, u_bath, 175, 1, sw_mirror)?; // y = 555
@@ -717,7 +723,7 @@ fn apartment(b: &mut Builder<'_>) -> Result<(), CoreError> {
         b.place_on_wall(floor, wall, along, side, p)?;
     }
 
-    // Kitchen & bathroom sockets + hood, fridge, microwave (circuit 6).
+    // Kitchen & bathroom sockets + hood, microwave (circuit 6).
     for (idx, (wall, along, side)) in [
         (top, 505, 1),
         (top, 710, 1),
@@ -732,8 +738,9 @@ fn apartment(b: &mut Builder<'_>) -> Result<(), CoreError> {
         b.place_on_wall(floor, wall, along, side, p)?;
     }
     b.place_plugged(floor, 6, 5, 560, 145, BELOW)?;
-    b.place_plugged(floor, 6, 6, 710, 250, BELOW)?;
-    b.place_plugged(floor, 6, 7, 710, 165, (-50, 0))?;
+    b.place_plugged(floor, 6, 6, 710, 165, (-50, 0))?;
+    // Fridge on its own circuit (circuit 9).
+    b.place_plugged(floor, 9, 0, 710, 250, BELOW)?;
 
     Ok(())
 }
@@ -785,7 +792,7 @@ fn renovation(b: &mut Builder<'_>) -> Result<(), CoreError> {
     b.place_on_wall(floor, left, 370, 1, wl)?; // y = 150
     b.place_on_wall(floor, p_mid, 120, 1, wl)?; // y = 120
 
-    // Kitchen sockets + hood, fridge, microwave (circuit 2) + dishwasher (circuit 3).
+    // Kitchen sockets + hood, microwave (circuit 2) + dishwasher (circuit 3).
     for (idx, (wall, along, side)) in [
         (top, 540, 1),
         (top, 780, 1),
@@ -800,9 +807,10 @@ fn renovation(b: &mut Builder<'_>) -> Result<(), CoreError> {
         b.place_on_wall(floor, wall, along, side, p)?;
     }
     b.place_plugged(floor, 2, 5, 755, 180, BELOW)?;
-    b.place_plugged(floor, 2, 6, 560, 455, BELOW)?;
-    b.place_plugged(floor, 2, 7, 785, 455, BELOW)?;
+    b.place_plugged(floor, 2, 6, 785, 455, BELOW)?;
     b.place_plugged(floor, 3, 0, 615, 115, BELOW)?;
+    // Fridge on its own circuit (circuit 4).
+    b.place_plugged(floor, 4, 0, 560, 455, BELOW)?;
 
     Ok(())
 }

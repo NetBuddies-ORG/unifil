@@ -219,7 +219,7 @@ fn board_tree(
         let _ = write!(o, " — {}", tr(texts, "ai.fedBy", &[("letter", letter)]));
     }
     let _ = writeln!(o, "\n");
-    // Circuits right on a sub-board's feed come first, then each head differential followed by its children.
+    // Circuits right on a sub-board's feed come first, then each head differential followed by those under it.
     for c in doc.circuits.iter().filter(|c| c.differential == board.id) {
         circuit(o, doc, labels, rooms, c, 0, texts);
     }
@@ -228,22 +228,31 @@ fn board_tree(
         .iter()
         .filter(|d| d.parent.is_none() && d.board == board.id)
     {
-        let _ = writeln!(o, "- {}", differential_line(texts, head));
-        for c in doc.circuits.iter().filter(|c| c.differential == head.id) {
-            circuit(o, doc, labels, rooms, c, 1, texts);
-        }
-        for child in doc
-            .differentials
-            .iter()
-            .filter(|d| d.parent == Some(head.id))
-        {
-            let _ = writeln!(o, "  - {}", differential_line(texts, child));
-            for c in doc.circuits.iter().filter(|c| c.differential == child.id) {
-                circuit(o, doc, labels, rooms, c, 2, texts);
-            }
-        }
+        differential_tree(o, doc, labels, rooms, head, 0, texts);
     }
     let _ = writeln!(o);
+}
+
+/// A differential, its circuits, then the differentials under it, one step further in.
+fn differential_tree(
+    o: &mut String,
+    doc: &Document,
+    labels: &Labels,
+    rooms: &RoomsOfPoints,
+    d: &Differential,
+    depth: usize,
+    texts: &Texts,
+) {
+    let _ = writeln!(o, "{}- {}", "  ".repeat(depth), differential_line(texts, d));
+    for c in doc.circuits.iter().filter(|c| c.differential == d.id) {
+        circuit(o, doc, labels, rooms, c, depth + 1, texts);
+    }
+    // Bounded: a document holds `MAX_DIFFERENTIAL_DEPTH` levels.
+    if depth + 1 < crate::command::MAX_DIFFERENTIAL_DEPTH {
+        for child in doc.differentials.iter().filter(|x| x.parent == Some(d.id)) {
+            differential_tree(o, doc, labels, rooms, child, depth + 1, texts);
+        }
+    }
 }
 
 fn circuit(

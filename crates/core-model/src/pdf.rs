@@ -858,11 +858,15 @@ fn sheet(c: &mut Canvas, sheet: &Sheet, scenes: &[Scene], texts: &Texts, images:
                 lines,
                 color,
                 width,
+                dashed,
             } => {
                 c.save();
                 c.stroke_color(color);
                 c.line_width(*width);
                 c.op("1 J 1 j");
+                if *dashed {
+                    c.op("[3 2.5] 0 d");
+                }
                 for line in lines {
                     let mut points = line.iter();
                     if let Some(first) = points.next() {
@@ -1121,5 +1125,27 @@ mod tests {
             sheets.len()
         );
         assert_eq!(pdf.matches("(4000 Li\\350ge) Tj").count(), sheets.len());
+    }
+
+    #[test]
+    fn dashed_opening_strokes_emit_pdf_dash_pattern() {
+        let mut c = Canvas::default();
+        let s = Sheet {
+            width: dossier::W,
+            height: dossier::H,
+            diagram: None,
+            items: vec![Item::Strokes {
+                lines: vec![vec![[10.0, 20.0], [50.0, 20.0]]],
+                color: "#7b8594",
+                width: 0.55,
+                dashed: true,
+            }],
+        };
+        let mut images = Images {
+            pictures: &Pictures::new(),
+            used: Vec::new(),
+        };
+        sheet(&mut c, &s, &[], &Texts::new(), &mut images);
+        assert!(c.out.contains("[3 2.5] 0 d"), "{}", c.out);
     }
 }

@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  import type { Project, Recent } from './bridge';
+  import type { Recent } from './bridge';
 
   /** Ce que l'accueil demande à l'application : tout ce qui ouvre ou crée un projet passe par elle. */
   export interface HomeActions {
@@ -7,19 +7,16 @@
     /** Un projet à partir d'un modèle personnel (son identifiant dans l'enveloppe, son nom). */
     createPersonal(id: string, name: string): void;
     open(): void;
-    /** Un nouveau projet à partir d'un fichier Trikker (docs/adr/0030-import-trikker.md). */
-    openTrikker(): void;
+    /** Un nouveau projet à partir du fichier d'un autre logiciel : Trikker seulement pour l'instant
+     * (docs/adr/0030-import-trikker.md). D'autres formats s'ajouteront derrière ce même bouton « Importer… ». */
+    importFile(): void;
     openRecent(path: string): void;
     duplicate(r: Recent, mode: 'version' | 'client'): void;
     pdf(r: Recent): void;
-    resume(): void;
-    download(): void;
     tour(): void;
     refresh(): Promise<void>;
     /** Web : ouvre le projet de démonstration, sans toucher au projet du navigateur. */
     openDemo(): void;
-    /** Web : le projet du navigateur a changé sans quitter l'accueil (mis à la corbeille, restauré). */
-    adopt(project: Project): void;
     dismissUnclean(): void;
     /** Desktop : reprendre, ou non, le travail de la copie de secours (docs/adr/0021-copie-de-secours.md). */
     resumeRecovery(): Promise<void>;
@@ -41,28 +38,27 @@
   import Settings from './home/Settings.svelte';
   import Trash from './home/Trash.svelte';
   import { seenNews, setSeenNews } from './prefs';
+  import type { HomeSection } from './route';
   import { AUTHOR, BETA } from './about';
 
-  let { bridge, view, recents, canNew, message, unclean, recovery = null, start = 'projects', actions }: {
+  let { bridge, view, recents, message, unclean, recovery = null, section = $bindable<HomeSection>('projects'), actions }: {
     bridge: CoreBridge;
     view: View;
     recents: Recent[];
-    /** Web : faux tant que le projet du navigateur a du travail qui n'est pas dans un fichier. */
-    canNew: boolean;
     message: string;
     /** Projet ouvert quand Unifil s'est arrêté sans se fermer normalement. */
     unclean: { path: string; name: string } | null;
     /** Projet dont les dernières modifications n'ont pas pu être écrites et attendent dans la copie de secours. */
     recovery?: string | null;
-    /** Section ouverte à l'arrivée (les modèles, depuis la carte d'un projet vide). */
-    start?: 'projects' | 'templates' | 'settings';
+    /** Section ouverte de l'accueil, synchronisée avec la route `/accueil/...`. */
+    section?: HomeSection;
     actions: HomeActions;
   } = $props();
 
-  type Section = 'projects' | 'templates' | 'trash' | 'learn' | 'rgie' | 'settings';
-  // L'accueil est recréé à chaque retour : `start` ne compte qu'à l'arrivée.
-  // svelte-ignore state_referenced_locally
-  let section = $state<Section>(start);
+  type Section = HomeSection;
+  // N'anime pas le premier affichage (docs/04-ux.md : aucune animation à l'ouverture d'un écran),
+  // uniquement les changements de section déclenchés ensuite.
+  let switched = $state(false);
   let settingsTab = $state<'profile' | 'display' | 'about'>('profile');
   let learnTab = $state<'prepare' | 'symbols' | 'glossary'>('prepare');
   let rgieTab = $state<'news' | 'rules'>('news');
@@ -93,6 +89,7 @@
 
   function go(s: Section, tab?: 'news' | 'rules') {
     if (tab) rgieTab = tab;
+    if (s !== section) switched = true;
     section = s;
   }
 </script>
@@ -133,28 +130,32 @@
   </aside>
 
   <main class="body">
-    {#if section === 'projects'}
-      <Projects {bridge} {view} {recents} {canNew} {message} {unclean} {recovery} {actions} ontemplates={() => (section = 'templates')} />
-    {:else}
-      <header class="topbar">
-        <h1>{t(TITLE[section])}</h1>
-        {#if section === 'learn'}<button class="quiet" onclick={actions.tour}>{t('home.tour')}</button>{/if}
-        {#if section === 'rgie'}<span class="aside">{t('rgie.book', { book: reference(view.reference.book), version: view.reference.version, date: view.reference.date.split('-').reverse().join('/') })}</span>{/if}
-      </header>
-      <div class="scroll">
-        {#if section === 'templates'}
-          <Templates {bridge} {canNew} {message} {actions} />
-        {:else if section === 'trash'}
-          <Trash {bridge} {canNew} {actions} />
-        {:else if section === 'learn'}
-          <Learn {view} bind:tab={learnTab} />
-        {:else if section === 'rgie'}
-          <Rgie {view} bind:tab={rgieTab} openSource={(url) => bridge.openSource(url)} />
+    {#key section}
+      <div class="section-view" class:enter={switched}>
+        {#if section === 'projects'}
+          <Projects {bridge} {recents} {message} {unclean} {recovery} {actions} ontemplates={() => go('templates')} onprofile={() => { settingsTab = 'profile'; go('settings'); }} />
         {:else}
-          <Settings {bridge} {view} bind:tab={settingsTab} />
+          <header class="topbar">
+            <h1>{t(TITLE[section])}</h1>
+            {#if section === 'learn'}<button class="quiet" onclick={actions.tour}>{t('home.tour')}</button>{/if}
+            {#if section === 'rgie'}<span class="aside">{t('rgie.book', { book: reference(view.reference.book), version: view.reference.version, date: view.reference.date.split('-').reverse().join('/') })}</span>{/if}
+          </header>
+          <div class="scroll">
+            {#if section === 'templates'}
+              <Templates {bridge} {message} {actions} />
+            {:else if section === 'trash'}
+              <Trash {bridge} {actions} />
+            {:else if section === 'learn'}
+              <Learn {view} bind:tab={learnTab} />
+            {:else if section === 'rgie'}
+              <Rgie {view} bind:tab={rgieTab} openSource={(url) => bridge.openSource(url)} />
+            {:else}
+              <Settings {bridge} {view} bind:tab={settingsTab} />
+            {/if}
+          </div>
         {/if}
       </div>
-    {/if}
+    {/key}
   </main>
 </div>
 
@@ -171,13 +172,17 @@
   nav { flex: 1; display: flex; flex-direction: column; gap: 2px; min-height: 0; }
   nav hr { width: calc(100% - 16px); margin: 8px auto; border: 0; border-top: 1px solid var(--line); }
   .grow { flex: 1; }
-  .nav { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 0 10px; border: 0; border-radius: var(--radius); background: transparent; color: var(--muted); font-weight: 540; text-align: left; }
+  .nav { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 0 10px; border: 0; border-radius: var(--radius); background: transparent; color: var(--muted); font-weight: 540; text-align: left; transition: background-color .14s var(--ease), color .14s var(--ease); }
   .nav .label { min-width: 0; overflow-wrap: anywhere; }
   .nav svg { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
-  .nav:hover { background: transparent; color: var(--text); }
+  .nav:hover { background: rgba(12, 13, 16, .03); color: var(--text); }
   .nav.on { background: rgba(12, 13, 16, .06); color: var(--text); font-weight: 600; }
   .dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--volt); box-shadow: 0 0 0 1.5px var(--accent); }
   .ver { margin: 0; padding: 6px 10px 2px; color: var(--muted); font-size: 12px; line-height: 1.5; }
   .body { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  .section-view { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  .section-view.enter { animation: section-in .15s var(--ease); }
+  @keyframes section-in { from { opacity: 0; transform: translateY(4px); } }
+  @media (prefers-reduced-motion: reduce) { .section-view.enter { animation: none; } }
   .scroll { flex: 1; min-height: 0; overflow: auto; }
 </style>

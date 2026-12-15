@@ -262,7 +262,7 @@
 <style>
   /* Comme la fiche (App.svelte) : un panneau de verre posé sur la droite du schéma, de la même largeur (PANEL_W). */
   aside.panel { position: absolute; top: var(--gap); right: var(--gap); bottom: var(--gap); z-index: 10; width: 336px; display: flex; flex-direction: column; border-radius: var(--radius-lg); overflow: hidden;
-    background: rgba(255, 255, 255, .97); backdrop-filter: blur(24px) saturate(1.7); -webkit-backdrop-filter: blur(24px) saturate(1.7); box-shadow: var(--glass-shadow); animation: slidein .22s var(--ease); }
+    background: rgba(255, 255, 255, .97); box-shadow: var(--glass-shadow); animation: slidein .22s var(--ease); }
   @keyframes slidein { from { transform: translateX(24px); opacity: 0; } }
   @media (prefers-reduced-motion: reduce) { aside.panel { animation: none; } }
   .close { position: absolute; z-index: 1; top: 6px; right: 6px; display: grid; place-items: center; width: 40px; min-height: 40px; padding: 0; background: var(--panel); }

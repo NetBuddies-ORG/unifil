@@ -103,24 +103,33 @@ function drawing(kind, inline, perBox, opts) {
   return symbols[inline ? `inline:socket/${n}${variant}` : n === 1 && !variant ? 'socket' : `socket/${n}${variant}`] ?? symbols.socket ?? '';
 }
 /** La première feuille du schéma d'exemple, retracée comme `ui/src/lib/Unifilaire.svelte` : mêmes traits, mêmes symboles.
- * `pathLength="1"` sur chaque trait permet de le faire apparaître en le traçant. */
+ * `pathLength="1"` sur chaque trait permet de le faire apparaître en le traçant ; `data-d` porte son délai précalculé. */
+const delaySteps = new Set();
 function schema(alt) {
-  const s = pages[0], n = num;
-  const out = [`<svg class="schema" viewBox="0 0 ${n(s.width)} ${n(s.height)}" role="img" aria-label="${alt}">`];
-  for (const l of s.lines) if (l.class !== 'ghost') out.push(`<line class="${among(l.class, ['wire', 'bus'])} draw" x1="${n(l.x1)}" y1="${n(l.y1)}" x2="${n(l.x2)}" y2="${n(l.y2)}" pathLength="1"/>`);
-  for (const c of s.contacts) out.push(`<path class="wire draw" d="M${n(c.x)} ${n(c.y)} V${n(c.y + 6)} M${n(c.x)} ${n(c.y + 30)} L${n(c.x - 9)} ${n(c.y + 8)}" pathLength="1"/><circle class="dot pop" cx="${n(c.x - 9)}" cy="${n(c.y + 8)}" r="2.6"/>`);
-  for (const m of s.masks) out.push(`<rect class="mask" x="${n(m.x)}" y="${n(m.y)}" width="${n(m.w)}" height="${n(m.h)}"/>`);
+  const s = pages[0], n = num, width = Math.max(1, n(s.width));
+  const stepOf = (x) => { const k = Math.max(0, Math.min(36, Math.round((Math.max(0, x) / width) * 36))); delaySteps.add(k); return k; };
+  const defIndex = new Map(), defList = [];
+  const symRef = (y) => {
+    const svg = drawing(y.kind, y.inline, y.per_box, y.opts);
+    let id = defIndex.get(svg);
+    if (!id) { id = `ss-${defList.length}`; defIndex.set(svg, id); defList.push({ id, svg }); }
+    return `#${id}`;
+  };
+  const body = [];
+  for (const l of s.lines) if (l.class !== 'ghost') body.push(`<line class="${among(l.class, ['wire', 'bus'])} draw" data-d="${stepOf(Math.min(n(l.x1), n(l.x2)))}" x1="${n(l.x1)}" y1="${n(l.y1)}" x2="${n(l.x2)}" y2="${n(l.y2)}" pathLength="1"/>`);
+  for (const c of s.contacts) { const d = stepOf(n(c.x) - 9); body.push(`<path class="wire draw" data-d="${d}" d="M${n(c.x)} ${n(c.y)} V${n(c.y + 6)} M${n(c.x)} ${n(c.y + 30)} L${n(c.x - 9)} ${n(c.y + 8)}" pathLength="1"/><circle class="dot pop" data-d="${d}" cx="${n(c.x - 9)}" cy="${n(c.y + 8)}" r="2.6"/>`); }
+  for (const m of s.masks) body.push(`<rect class="mask" x="${n(m.x)}" y="${n(m.y)}" width="${n(m.w)}" height="${n(m.h)}"/>`);
   for (const y of s.symbols) {
     const at = y.vertical ? `translate(${n(y.x)} ${n(y.y)}) rotate(-90) translate(-20 -26)` : `translate(${n(y.x)} ${n(y.y)}) scale(${n(y.scale)})`;
-    out.push(`<g class="sy pop" transform="${at}">${drawing(y.kind, y.inline, y.per_box, y.opts)}</g>`);
+    body.push(`<g class="sy pop" data-d="${stepOf(n(y.x))}" transform="${at}"><use href="${symRef(y)}"/></g>`);
   }
   for (const w of s.texts) {
     if (w.page_ref) continue; // renvois de page : propres au dossier imprimé
     const at = w.vertical ? `translate(${n(w.x)} ${n(w.y)}) rotate(-90)` : `translate(${n(w.x)} ${n(w.y)})`;
-    out.push(`<text class="pop${w.bold ? ' bold' : ''}" text-anchor="${among(w.anchor, ['start', 'middle', 'end'])}" transform="${at}">${esc(w.text)}</text>`);
+    body.push(`<text class="pop${w.bold ? ' bold' : ''}" data-d="${stepOf(n(w.x))}" text-anchor="${among(w.anchor, ['start', 'middle', 'end'])}" transform="${at}">${esc(w.text)}</text>`);
   }
-  out.push('</svg>');
-  return out.join('');
+  const defs = defList.length ? `<defs class="sy">${defList.map((d) => `<g id="${d.id}">${d.svg}</g>`).join('')}</defs>` : '';
+  return `<svg class="schema" viewBox="0 0 ${width} ${n(s.height)}" role="img" aria-label="${alt}">${defs}${body.join('')}</svg>`;
 }
 /** Un symbole du catalogue du cœur, dans sa case de 40 x 40 (décor : la page le masque aux lecteurs d'écran). */
 const symbol = (kind) => `<svg class="sy" viewBox="0 0 40 40" aria-hidden="true" focusable="false">${symbols[kind] ?? symbols.socket ?? ''}</svg>`;
@@ -150,7 +159,8 @@ writeFileSync(join(dist, 'index.html'), html);
 // parce que la politique de contenu de la page refuse les styles en ligne.
 const centre = (m) => `left:${Math.round((m.x + m.w / 2) * 10) / 10}%;top:${Math.round((m.y + m.h / 2) * 10) / 10}%`;
 const generated = `\n/* Généré par build.mjs depuis assets/marks.json et les dessins du cœur */\n.ring--schema{${centre(marks.schema)}}\n.ring--plan{${centre(marks.plan)}}\n`
-  + [...inlineStyles].map(([css, name]) => `.sy [data-sy="${name}"]{${css}}\n`).join('');
+  + [...inlineStyles].map(([css, name]) => `.sy [data-sy="${name}"]{${css}}\n`).join('')
+  + [...delaySteps].sort((a, b) => a - b).map((k) => `.schema [data-d="${k}"]{--d:${(k * 0.05).toFixed(2)}s}\n`).join('');
 writeFileSync(join(dist, 'style.css'), readFileSync(join(root, 'src', 'style.css'), 'utf8') + generated);
 for (const f of ['site.js', 'boot.js']) copyFileSync(join(root, 'src', f), join(dist, f));
 for (const f of used) copyFileSync(join(shots, f), join(dist, 'assets', 'shots', f));

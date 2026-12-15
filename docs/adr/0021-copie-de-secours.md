@@ -1,7 +1,7 @@
 # ADR 0021 — Copie de secours sur desktop, document du web dans IndexedDB
 
 - Date : 13 novembre 2026.
-- Statut : décidé ; réalisé et vérifié en local (voir Vérification).
+- Statut : décidé ; réalisé et vérifié en local (voir Vérification). Sur le web, le document unique (clé `current`) est remplacé le 15 décembre 2026 par un projet par identifiant ([ADR 0046](0046-plusieurs-projets-sur-le-web.md)).
 - Remplace : la « récupération par journal des commandes » laissée à faire par l'ADR 0003 (Conséquences) et reportée par l'ADR 0005 (Alternatives écartées).
 - Complète : [ADR 0003](0003-fichier-unifil.md) (fichier `.unifil`, enregistrement automatique), [ADR 0005](0005-accueil.md) (accueil, `session.lock`), [ADR 0018](0018-fond-de-plan.md) (images du web dans IndexedDB), [ADR 0002](0002-cible-web.md) (stockage du web).
 

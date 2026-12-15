@@ -8,6 +8,7 @@
     roomWidth,
     roomHeight,
     label,
+    hidden = false,
     onmove,
   }: {
     scene: Scene;
@@ -15,11 +16,21 @@
     roomWidth: number;
     roomHeight: number;
     label: string;
+    hidden?: boolean;
     onmove: (camera: Camera) => void;
   } = $props();
 
   let dragging = false;
   let activePointer: number | null = null;
+  const linePaths = $derived.by(() => {
+    const byClass = new Map<string, string[]>();
+    for (const l of scene.lines) {
+      let arr = byClass.get(l.class);
+      if (!arr) { arr = []; byClass.set(l.class, arr); }
+      arr.push(`M${l.x1} ${l.y1}L${l.x2} ${l.y2}`);
+    }
+    return [...byClass.entries()].map(([cls, parts]) => ({ cls, d: parts.join('') }));
+  });
   const size = $derived.by(() => {
     const width = Math.max(1, scene.width);
     const height = Math.max(1, scene.height);
@@ -89,6 +100,9 @@
 <button
   type="button"
   class="minimap"
+  class:hidden
+  aria-hidden={hidden || undefined}
+  tabindex={hidden ? -1 : undefined}
   aria-label={label}
   title={label}
   onpointerdown={pointerDown}
@@ -104,19 +118,22 @@
     width={size.width}
     height={size.height}
   >
-    {#each scene.lines as line}
-      <line class={line.class} x1={line.x1} y1={line.y1} x2={line.x2} y2={line.y2} vector-effect="non-scaling-stroke" />
+    {#each linePaths as lp (lp.cls)}
+      <path class={lp.cls} d={lp.d} vector-effect="non-scaling-stroke" />
     {/each}
     <rect class="visible" x={visible.x} y={visible.y} width={visible.width} height={visible.height} />
   </svg>
 </button>
 
 <style>
-  .minimap { position: absolute; z-index: 8; left: 16px; bottom: 16px; display: grid; place-items: center; min-height: 0; padding: 8px; border: 1px solid var(--line); border-radius: var(--radius); background: rgba(255, 255, 255, .86); backdrop-filter: blur(18px) saturate(1.5); -webkit-backdrop-filter: blur(18px) saturate(1.5); box-shadow: var(--glass-shadow); cursor: crosshair; }
+  .minimap { position: absolute; z-index: 8; left: 16px; bottom: 16px; display: grid; place-items: center; min-height: 0; padding: 8px; border: 1px solid var(--line); border-radius: var(--radius); background: rgba(255, 255, 255, .95); box-shadow: var(--glass-shadow); cursor: crosshair; opacity: 1; transform: none; transition: opacity .16s var(--ease), transform .16s var(--ease), visibility 0s linear 0s; animation: minimap-in .16s var(--ease); }
+  .minimap.hidden { opacity: 0; transform: translateY(6px) scale(.97); visibility: hidden; pointer-events: none; transition: opacity .14s var(--ease), transform .14s var(--ease), visibility 0s linear .14s; }
+  @keyframes minimap-in { from { opacity: 0; transform: translateY(6px) scale(.97); } }
+  @media (prefers-reduced-motion: reduce) { .minimap { animation: none; transition: none; } .minimap.hidden { transform: none; } }
   svg { display: block; max-width: 180px; max-height: 180px; overflow: hidden; touch-action: none; cursor: crosshair; }
-  line { stroke: #8c96a3; stroke-width: 1; stroke-linecap: round; }
-  line.bus { stroke: #687586; stroke-width: 1.4; }
-  line.ghost { stroke: #aab2bd; stroke-dasharray: 2 3; }
-  line.frame { stroke: #b2bac4; }
+  path { fill: none; stroke: #8c96a3; stroke-width: 1; stroke-linecap: round; }
+  path.bus { stroke: #687586; stroke-width: 1.4; }
+  path.ghost { stroke: #aab2bd; stroke-dasharray: 2 3; }
+  path.frame { stroke: #b2bac4; }
   .visible { fill: rgba(55, 105, 190, .12); stroke: #3769be; stroke-width: 1.5; }
 </style>

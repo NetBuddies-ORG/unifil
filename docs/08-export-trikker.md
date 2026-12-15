@@ -98,6 +98,7 @@ L'arbre : chaque nœud a ses enfants dans `Children` ; un enfant est câblé ou 
 | Porte de garage | `Garagepoort Gespiegeld` | vu |
 | Escalier droit | `Trap Breedte`, `P1` (pied), `P2` (tête) | vu ; sens déduit |
 | Escalier quart tournant | deux `Trap` | vu (deux volées dans l'exemple) |
+| Escalier à marches tournantes | deux `Trap`, comme un quart tournant | approché : Trikker n'a pas de forme connue pour les marches tournantes |
 | Escalier hélicoïdal | une volée droite (signalé) | approché |
 | Meuble | `Vlak` (rectangle) `Breedte`, `Hoogte`, `Hoek`, `Transparantie`, `Center`, `KleurAsInt` | vu (signalé : l'exemple utilise des images) |
 | Fond de plan | `Figuur` `Breedte`, `Hoogte` (mm), `Hoek`, `FileName`, `ImageAsBase64`, `Center` | vu en PNG ; JPEG déduit (signalé) |

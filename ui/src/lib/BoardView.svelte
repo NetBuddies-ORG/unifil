@@ -43,8 +43,20 @@
   const x = (start: number, main: boolean) => (main ? METER : 0) + PADL + start * M;
   const rowTop = (row: number) => TOP + row * ROW;
   const y = (row: number) => rowTop(row) + BUS;
-  /** La hauteur d'un peigne : 0 ce qui est sur l'arrivée, 1 sous un différentiel de tête, 2 sous un différentiel en aval. */
-  const busY = (row: number, level: number) => rowTop(row) + 8 + level * 11;
+  /** La hauteur d'un peigne : 0 ce qui est sur l'arrivée, 1 sous un différentiel de tête, 2 et 3 sous un différentiel
+   * en aval. Le peigne du niveau 3 et son neutre restent au-dessus des appareils (`BUS`). */
+  const busY = (row: number, level: number) => rowTop(row) + 8 + level * 9;
+  /** Le niveau d'un différentiel dans son tableau : 1 pour une tête. */
+  function depth(id: number): number {
+    let n = 0;
+    let d = doc.differentials.find((x) => x.id === id);
+    while (d && n < 3) {
+      n++;
+      const parent: number | null = d.parent;
+      d = parent === null ? undefined : doc.differentials.find((x) => x.id === parent);
+    }
+    return n;
+  }
 
   const neutral = $derived(doc.network === 'mono230' || doc.network === 'tri400_n');
   const isNeutral = (s: BoardSlot, i: number) => neutral && (s.poles === 2 || s.poles === 4) && i === 0;
@@ -67,8 +79,7 @@
       const members = f.slots.filter((s) => s.holder === h && s.kind !== 'device');
       const source = f.slots.find((s) => s.kind === 'differential' && s.target.id === h);
       if (!members.length) continue;
-      const parent = doc.differentials.find((d) => d.id === h)?.parent;
-      const level = h === f.board ? 0 : parent === null ? 1 : 2;
+      const level = h === f.board ? 0 : depth(h);
       const rows = [...new Set([...members.map((s) => s.row), source?.row ?? 0])].sort((a, b) => a - b);
       const spans = h === f.board || rows.length > 1;
       const lx = (main ? METER : 0) + 10 + (spans ? lane++ % 5 : 0) * 9;

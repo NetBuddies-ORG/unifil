@@ -19,7 +19,7 @@ export * from './core.gen';
 export type Id = number;
 export type Stroke = [number, number][];
 export type SocketOption = 'earth' | 'child_safe' | 'waterproof' | 'switched' | 'controlled';
-export type TargetType = 'meter' | 'earth' | 'board' | 'differential' | 'circuit' | 'branch' | 'point' | 'surge';
+export type TargetType = 'meter' | 'earth' | 'board' | 'differential' | 'circuit' | 'branch' | 'point' | 'surge' | 'device';
 
 type OptionalProperties<T, K extends PropertyKey> = T extends object
   ? Omit<T, Extract<K, keyof T>> & Partial<Pick<T, Extract<K, keyof T>>>

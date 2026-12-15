@@ -341,6 +341,15 @@ pub const KINDS: &[Kind] = &[
         switch: true,
         ..k("control_detector", "switches", Some("E21"))
     },
+    // Motion detectors in the shape of a cone, orientable on the position plan (not in table 2.23: legend, format 27).
+    Kind {
+        switch: true,
+        ..k("control_detector_wide", "switches", None)
+    },
+    Kind {
+        switch: true,
+        ..k("control_detector_narrow", "switches", None)
+    },
 ];
 
 /// A word written by the symbol of a kind drawn with another kind's symbol: a key of the interface's texts.
@@ -562,6 +571,8 @@ mod tests {
         for key in [
             "led_strip",
             "control_dimmer_bipolar",
+            "control_detector_wide",
+            "control_detector_narrow",
             "battery",
             "tv_socket",
             "speaker",

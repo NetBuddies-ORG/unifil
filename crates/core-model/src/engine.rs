@@ -132,6 +132,14 @@ pub enum Request {
     },
     /// Answer a small picture of the diagram in `Reply::file` (`thumbnail::svg`). Changes nothing.
     Thumbnail,
+    /// Answer in `Reply::preview` the pictures of an installation and where a visit of them stops
+    /// (`thumbnail::preview`), for the home screen. `template`: a key of `templates::TEMPLATES` or
+    /// `templates::EXAMPLE`, to preview that template instead of the open document. Changes nothing.
+    Preview {
+        #[cfg_attr(test, ts(optional = nullable))]
+        #[serde(default)]
+        template: Option<String>,
+    },
     /// Switch to the project read from a `.unifil` file. Clears the history: undoing must never bring
     /// back the content of another file into this one.
     Open {
@@ -257,8 +265,8 @@ pub struct View {
 pub struct Reply {
     pub ok: bool,
     pub error: Option<CoreError>,
-    /// Omitted on requests that only answer a file, picture or template list (`Save`, `Thumbnail`, `Picture`,
-    /// `Pdf`, `ForAi`, `Trikker`, `Templates`, `SaveTemplate`, `RenameTemplate`).
+    /// Omitted on requests that only answer a file, picture or template list (`Save`, `Thumbnail`, `Preview`,
+    /// `Picture`, `Pdf`, `ForAi`, `Trikker`, `Templates`, `SaveTemplate`, `RenameTemplate`).
     #[cfg_attr(test, ts(optional))]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub view: Option<View>,
@@ -278,6 +286,10 @@ pub struct Reply {
     #[cfg_attr(test, ts(optional))]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ai: Option<Vec<crate::ai::Proposal>>,
+    /// Only in the reply to `Preview`.
+    #[cfg_attr(test, ts(optional))]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preview: Option<thumbnail::Preview>,
 }
 
 /// Requests that only produce a file, picture or template list do not need the full `View` to be recomputed
@@ -287,6 +299,7 @@ fn needs_view(request: &Request) -> bool {
         request,
         Request::Save
             | Request::Thumbnail
+            | Request::Preview { .. }
             | Request::Picture { .. }
             | Request::Pdf
             | Request::ForAi { .. }
@@ -322,6 +335,8 @@ pub struct Engine {
     report: Option<Vec<crate::trikker::Note>>,
     /// What the last `ReadAi` or `ApplyAi` request found, handed to its reply.
     pub(crate) ai: Option<Vec<crate::ai::Proposal>>,
+    /// What the last `Preview` request drew, handed to its reply.
+    preview: Option<thumbnail::Preview>,
 }
 
 impl Default for Engine {
@@ -343,6 +358,7 @@ impl Engine {
             pictures: Pictures::new(),
             report: None,
             ai: None,
+            preview: None,
         }
     }
 
@@ -581,6 +597,17 @@ impl Engine {
                 self.prune_pictures();
             }
             Request::Thumbnail => return Ok(Some(thumbnail::svg(&self.doc))),
+            Request::Preview { template } => {
+                self.preview = Some(match template {
+                    // Built apart, like the templates of the home screen (`templates::infos`).
+                    Some(key) => {
+                        let mut doc = Document::new();
+                        templates::build(&mut doc, &key, &Texts::new())?;
+                        thumbnail::preview(&doc)
+                    }
+                    None => thumbnail::preview(&self.doc),
+                });
+            }
             Request::Templates { .. } => return Ok(None),
             Request::SaveTemplate { name } => {
                 return file::write_template(&self.doc, &name).map(Some)
@@ -774,6 +801,7 @@ impl Engine {
             };
         let report = self.report.take();
         let ai = self.ai.take();
+        let preview = self.preview.take();
         let reply = Reply {
             ok: error.is_none(),
             error,
@@ -782,6 +810,7 @@ impl Engine {
             templates,
             report,
             ai,
+            preview,
         };
         serde_json::to_string(&reply).unwrap_or_else(|_| String::from("{\"ok\":false}"))
     }
@@ -899,7 +928,7 @@ mod tests {
         };
         let notes = ["", "salon", "  lave-linge  ", "x\ny", "é", "<b>"];
         let note = String::from(rng.pick(&notes).unwrap_or(""));
-        match rng.below(27) {
+        match rng.below(30) {
             0 => Command::AddCircuit {
                 differential: doc.differentials[1].id,
             },
@@ -968,6 +997,19 @@ mod tests {
                 x: 100 + at as i32 * 50,
                 y: 100,
                 angle: 0,
+            },
+            26 | 27 => Command::MoveItems {
+                points: vec![point, control],
+                branch,
+                at,
+            },
+            28 => Command::DetachItems {
+                points: vec![control, point],
+                circuit,
+                at,
+            },
+            29 => Command::RemoveItems {
+                points: vec![point, control],
             },
             _ => Command::DuplicateCircuit { circuit },
         }
@@ -1981,6 +2023,74 @@ mod tests {
         assert!(thumb["file"].as_str().unwrap().starts_with("<svg"));
     }
 
+    #[test]
+    fn a_preview_answers_the_pictures_and_their_stops_and_changes_nothing() {
+        let ask = |e: &mut Engine, request: &str| -> serde_json::Value {
+            serde_json::from_str(&e.dispatch(request)).unwrap()
+        };
+        let keys = |reply: &serde_json::Value| -> Vec<String> {
+            reply["preview"]["stops"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|s| s["key"].as_str().unwrap().to_string())
+                .collect()
+        };
+        let mut e = engine();
+        add_circuit(&mut e);
+        add_circuit(&mut e);
+        e.handle(Request::Undo).unwrap();
+        show(&mut e, Screen::Installation);
+        let state = |e: &Engine| {
+            let v = e.view();
+            (v.document, v.dirty, v.can_undo, v.can_redo, e.screen)
+        };
+        let before = state(&e);
+        assert_eq!((before.1, before.2, before.3), (true, true, true));
+        let reply = ask(&mut e, r#"{"op":"preview"}"#);
+        assert_eq!(reply["ok"], true);
+        assert!(reply.get("view").is_none(), "only the pictures");
+        assert_eq!(
+            reply["preview"]["diagram"]["svg"],
+            thumbnail::svg(e.document())
+        );
+        assert!(reply["preview"]["diagram"]["width"].as_f64().unwrap() > 0.0);
+        assert!(reply["preview"]["plan"].is_null(), "nothing is placed");
+        assert_eq!(keys(&reply), ["supply", "breakers"]);
+        assert_eq!(state(&e), before, "nothing changed");
+        // Only when asked.
+        assert!(ask(&mut e, r#"{"op":"get"}"#).get("preview").is_none());
+
+        // A template is previewed apart: the open document stays empty.
+        let mut e = engine();
+        let reply = ask(&mut e, r#"{"op":"preview","template":"example"}"#);
+        assert_eq!(reply["ok"], true);
+        assert!(reply.get("view").is_none());
+        let mut example = Document::new();
+        templates::build(&mut example, templates::EXAMPLE, &Texts::new()).unwrap();
+        let direct = serde_json::to_string(&thumbnail::preview(&example)).unwrap();
+        assert_eq!(
+            reply["preview"],
+            serde_json::from_str::<serde_json::Value>(&direct).unwrap()
+        );
+        assert!(reply["preview"]["plan"]["svg"]
+            .as_str()
+            .unwrap()
+            .starts_with("<svg"));
+        assert_eq!(
+            keys(&reply),
+            ["supply", "breakers", "points", "floor", "labels"]
+        );
+        assert_eq!(*e.document(), Document::new());
+        assert!(!e.view().dirty && !e.view().can_undo);
+        // An unknown template: the error of `templates::build`, no picture.
+        let reply = ask(&mut e, r#"{"op":"preview","template":"castle"}"#);
+        assert_eq!(reply["ok"], false);
+        assert_eq!(reply["error"]["code"], "invalid_value");
+        assert!(reply.get("preview").is_none() && reply.get("view").is_none());
+        assert_eq!(*e.document(), Document::new());
+    }
+
     /// A personal template saved from a project of the house template, its title block filled in.
     fn saved_template(e: &mut Engine, name: &str) -> String {
         e.handle(Request::New {
@@ -2619,6 +2729,7 @@ mod tests {
                 wall,
                 kind: OpeningKind::Door,
                 at: 100,
+                flip: 0,
             },
         })
         .unwrap();
@@ -2824,6 +2935,8 @@ mod tests {
         for req in [
             r#"{"op":"save"}"#,
             r#"{"op":"thumbnail"}"#,
+            r#"{"op":"preview"}"#,
+            r#"{"op":"preview","template":"example"}"#,
             r#"{"op":"pdf"}"#,
             r#"{"op":"templates","personal":[]}"#,
             r#"{"op":"save_template","name":"Mon modèle"}"#,

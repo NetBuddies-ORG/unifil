@@ -765,7 +765,7 @@ impl Ex<'_> {
                 self.x.open("Children", &[]);
                 out.push("Schakelaar");
             }
-            "control_detector" => {
+            "control_detector" | "control_detector_wide" | "control_detector_narrow" => {
                 self.x.open("Bewegingsdetector", &[("Id", first)]);
                 self.x.open("Children", &[]);
                 out.push("Bewegingsdetector");
@@ -1173,8 +1173,8 @@ impl Ex<'_> {
                 let p1 = (w.x1 as f64 + ux * a0, w.y1 as f64 + uy * a0);
                 let p2 = (w.x1 as f64 + ux * a1, w.y1 as f64 + uy * a1);
                 let (tag, attrs): (&str, Vec<(&str, String)>) = match o.kind {
-                    OpeningKind::Window => ("Raam", vec![]),
-                    OpeningKind::Door => {
+                    OpeningKind::Window | OpeningKind::BayWindow => ("Raam", vec![]),
+                    OpeningKind::Door | OpeningKind::DoubleDoor | OpeningKind::SlidingDoor => {
                         self.note("door_side", String::new());
                         (
                             "Deur",
@@ -1292,7 +1292,7 @@ impl Ex<'_> {
                 let h = s.length_cm as f64 / 2.0;
                 strip(self, (cx - dx * h, cy - dy * h), (cx + dx * h, cy + dy * h));
             }
-            StairShape::Quarter => {
+            StairShape::Quarter | StairShape::Winder => {
                 // First flight up, then a quarter turn (right, or left when mirrored) for the second.
                 let h = s.length_cm as f64 / 2.0;
                 let foot = (cx - dx * h, cy - dy * h);

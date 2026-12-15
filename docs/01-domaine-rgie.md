@@ -184,6 +184,7 @@ Toutes concernent les installations domestiques nouvelles. Chaque règle codée 
 | R17 | Domestique : le courant de court-circuit présumé en monophasé aux bornes aval des premiers dispositifs contre les surintensités placés après le ou les différentiels généraux n'excède pas **3000 A** ; en amont de ces bornes, les dispositifs contre les surintensités ont un pouvoir de coupure **d'au moins 3000 A** (marquage « 3000 » encadré pour les petits disjoncteurs) et les disjoncteurs de première ligne portent le marquage de la **classe de limitation d'énergie 3** (sauf disjoncteurs à broches) ; ceux du gestionnaire de réseau, **6000 A** au moins | 5.3.5.5 e, p. 170-171 (NL p. 174 concordant) | ✅ (codage : voir « Protection, câble et tronçons ») |
 | R18 | Domestique : « les canalisations électriques comportent un **conducteur de protection**, à l'exception de celles aboutissant aux interrupteurs, de celles à très basse tension de sécurité et de celles en amont du ou des différentiels généraux » | 5.4.3.6, p. 181 (NL p. 184-185 concordant) | ✅ |
 | R19 | Réaction au feu : câble posé seul au moins **F1 ou Eca** ; en faisceau ou en nappe au moins **F2 ou Cca** ; exceptions de 5.2.7.1 (encastré à 3 cm au moins dans un revêtement non combustible, souterrain, caniveau rempli de sable, ligne aérienne, extrémités de 3 m au plus) | 5.2.7.1 à 5.2.7.3, p. 140-141 ; classes : tableau 4.6, p. 110-111 | ✅ texte ; codage limité (voir « Protection, câble et tronçons ») |
+| R20 | Domestique : prise de terre « réalisée conformément aux dispositions de la sous-section 5.4.2.1. et sa résistance de dispersion est inférieure à 100 Ω » | 4.2.3.2, p. 84 (lu le 15 décembre 2026) | ✅ (`earth_above_100_ohm`, erreur dès 100,0 Ω) |
 
 **Tableau 4.11 — calibre maximal de la protection selon la section** ✅
 
@@ -202,6 +203,33 @@ Toutes concernent les installations domestiques nouvelles. Chaque règle codée 
 | 35 | 100 A | 125 A |
 
 Note sur R11 : le tableau 5.1 a été relu à l'œil le 11 novembre 2026 (p. 129, version 07) ; l'association section / ligne donnée dans R11 est confirmée ✅.
+
+### R5 dans Unifil (15 décembre 2026)
+
+Texte : R5 ci-dessus (4.2.4.3 b, p. 101, ✅). Ne s'applique que si la résistance de terre est **déclarée** au-delà de 30 Ω (`supply.earth_ohm_x10` > 300) ; sans valeur, aucun constat.
+
+| Code | Gravité | Condition codée |
+|---|---|---|
+| `earth_needs_two_30ma` | erreur | moins de deux protections à haute sensibilité : différentiels de 30 mA au plus, plus les disjoncteurs différentiels de 30 mA au plus d'un circuit ; seulement si le document a au moins un circuit |
+| `earth_too_many_sockets` | erreur | pour un différentiel de 30 mA au plus : somme, sur les circuits terminaux dont il est le plus proche en amont (comptage de R3), des `quantity` des prises et du nombre de points d'appareils fixes (`Kind.fixed`) > 16. Les luminaires ne comptent pas (lecture la plus prudente : jamais d'erreur à tort) ; un appareil branché sur une prise ne compte pas, la prise compte |
+| `earth_needs_100ma` | erreur | circuit terminal sans aucun différentiel de 100 mA au plus en amont ni disjoncteur différentiel de 100 mA au plus ; pas répété quand `needs_30ma` est déjà signalé sur ce circuit |
+
+Lecture 🟡 : « par circuit ou groupe de circuits » est lu comme « un différentiel de 100 mA au plus quelque part en amont, ou sur le circuit » ; un 30 mA en amont satisfait donc la condition.
+
+### Salle de bain et prise de terre commune dans Unifil (15 décembre 2026)
+
+Décidé dans `docs/adr/0044-salle-de-bain-deduite-du-plan.md`. Textes lus par l'agent `expert-rgie` (« Lecture du 15 décembre 2026 »), pas relus à l'œil.
+
+- Lieu de 7.1 : calculé depuis les baignoires et douches du plan (`crates/core-model/src/bathroom.rs`), 4 m sans mur dessiné ; volumes vus de dessus, sans la hauteur.
+- Erreurs : `bathroom_needs_30ma` (7.1.4.3), `bathroom_board_in_volume` (7.1.5.2 a), `common_earth_switch_missing` et `common_earth_above_30_ohm` (5.4.2.1 c, p. 177).
+- Avertissements, à vérifier sur place : `bathroom_socket_volume`, `bathroom_control_volume` (7.1.5.2 c), `bathroom_socket_10ma` (7.1.5.2 d), `bathroom_box_volume0` (7.1.5.2 a), `bathroom_differential_inside` (7.1.4.3). Un élément après un transformateur est lu comme TBTS 🟡 : le modèle ne dit pas que le transformateur est de sécurité.
+- Les numéros de page des règles 7.1 dans `rules::REFERENCE` (232 à 234) sont 🟡 à relire.
+
+### Conseil Unifil : circuit mixte à 16 A (15 décembre 2026)
+
+- *État vérifié* ✅ : aucun article lu ne limite un circuit mixte à 16 A. 5.3.5.2 b (p. 167) applique à un circuit mixte les règles des circuits de prises ; avec un socle, la section est d'au moins 2,5 mm² (5.2.1.2, tableau 5.1) ; le tableau 4.11 (4.4.1.4) admet un disjoncteur de 20 A sur 2,5 mm². La limite de 16 A ne se trouve que sur des forums, sans article cité.
+- *Décision (demande de l'utilisateur du 15 décembre 2026, « jouons la sécurité »)* : conseil de prudence propre à Unifil, **pas une règle du RGIE**. Code `mixed_breaker_advice`, avertissement, référence vide, `verified: false`, hors de `REFERENCE.rules` (comme les contrôles de cohérence). Condition : au moins une prise et au moins un point lumineux comptés sur le circuit (`loads`), disjoncteur au-dessus de 16 A (`MIXED_ADVICE_A`), et calibre déjà permis par le tableau 4.11 (sinon seule l'erreur `breaker_too_high` parle). Un appareil fixe avec des prises ou de l'éclairage n'est pas visé. À l'écran : « Précaution conseillée par Unifil, pas une exigence du RGIE », sans lien vers un article, et une correction « Passer à 16 A ». La démonstration du web a ses 12 circuits concernés passés à 16 A par la commande `SetBreaker`, pour rester sans constat (ADR 0036).
+- *Question ouverte* ❓ : demander à un organisme agréé s'il attend 16 A sur un circuit mixte, et sur quelle base. Si une source officielle est trouvée, le conseil devient une règle avec son article.
 
 ### Prise réservée à un appareil fixe et 30 mA (13 décembre 2026)
 
@@ -308,7 +336,7 @@ Contexte : passage d'un tableau unique à un arbre (arrivée, tableau principal,
 - Cadre en tirets autour de la partie du gestionnaire de réseau : absent du tableau 2.23 ; il était défini dans la légende (3.1.2.1 a, p. 61) ✅. Retiré le 22 novembre 2026 à la demande de l'utilisateur : plus de symbole hors tableau, donc plus de ligne de légende. Le tableau 2.23 B (p. 50) a aussi un symbole « Coffret de branchement », non utilisé.
 - Pouvoirs de coupure proposés pour le disjoncteur de branchement : 6000 et 10000 A ou non indiqué (5.3.5.5 e : au moins 6000 A) ✅ ; 3000 et 4500 A non proposés (décision de l'utilisateur, 13 novembre 2026). Tension avec 1.2.2 non tranchée ❓.
 - Câbles d'arrivée : nombre total de conducteurs choisi (C12), proposé à partir des conducteurs actifs du réseau ; « X » sans conducteur de protection (figure 3.1 ; sens de G / X 🟡).
-- R19 (`fire_class_fca`) s'applique au câble compteur → tableau d'après 5.2.7 ✅, non codé dans ce lot (lacune assumée). Aucune règle sur le câble réseau (1.2.2).
+- R19 s'applique au câble compteur → tableau d'après 5.2.7 ✅ ; codé le 15 décembre 2026 (`supply_fire_class_fca`, avertissement, même lecture que `fire_class_fca`). Aucune règle sur le câble réseau (1.2.2).
 - Résistance de terre : écrite « R = 30,4 Ω » près de la prise de terre (lettre « R » choisie par l'utilisateur, absente du Livre), sans règle ; saisie au dixième (seuil de R5 « supérieure à 30 ohms »). Aucune borne dans le Livre 1 ; Unifil accepte 0,1 à 999,9 Ω.
 
 Si le différentiel général est **dans** le tableau principal (et non entre compteur et tableau), le câble compteur → tableau doit être de classe II ou d'isolation équivalente (4.2.4.3 b ✅). Savoir si un XVB satisfait cette condition n'est pas tranché dans les passages lus (définition de 2.7.1, p. 34, lue mais non appliquée à un type de câble) ❓ : ne pas coder.
@@ -324,7 +352,7 @@ Notations : un circuit **terminal** porte des points ; un **départ** alimente u
 | R2 (30 mA pour prises, éclairage, salles d'eau, machines à laver) | Le différentiel qui compte est le plus proche en amont, dans le même tableau ou dans un tableau amont. Erreur si aucun différentiel ≤ 30 mA n'est en amont d'un tel circuit | ✅ |
 | R2, « immédiatement en aval » | Un 30 mA placé dans un sous-tableau a un disjoncteur entre lui et le 300 mA. Le texte ne dit pas si cela reste « immédiatement en aval » : **aucun constat** | ❓ |
 | R3 (8 circuits terminaux par différentiel 30 mA) | Compter les circuits **terminaux** dont c'est le différentiel ≤ 30 mA le plus proche en amont, sous-tableaux compris ; un départ ne compte pas. Erreur au-delà de 8. Si un sous-tableau a son propre 30 mA, ses circuits comptent pour lui seul ; le total de tous les circuits en aval > 8 donne un avertissement | ✅ comptage le plus proche ; ❓ total en aval |
-| R5 (16 socles par différentiel si terre > 30 ohms) | Même comptage que R3 (le plus proche en amont) | ✅ texte, non codé |
+| R5 (16 socles par différentiel si terre > 30 ohms) | Même comptage que R3 (le plus proche en amont) ; codé le 15 décembre 2026, voir « R5 dans Unifil » | ✅ |
 | R7, R9, R11, R12 (par circuit) | Inchangées : elles portent sur les circuits terminaux ; un départ n'a pas de points | ✅ |
 | R10 (tableau 4.11) | S'applique aussi au **câble d'alimentation** de chaque sous-tableau, protégé par son disjoncteur de départ. Le tableau 4.11 du code doit couvrir 0,5 à 35 mm² (16 mm² → 80 A, 25 → 100 A, 35 → 125 A) | ✅ |
 | R13 (borne : différentiel individuel) | Le différentiel ≤ 30 mA le plus proche en amont de la borne ne doit protéger **aucun autre circuit terminal**, sous-tableaux compris | ✅ |
@@ -492,6 +520,36 @@ Ces règles vérifient le dessin, pas l'installation : la définition d'un symbo
 
 *Observation à signaler* ❓ : après l'abrogation de l'alinéa 3, les renvois internes « 5ème alinéa » et « 8ème alinéa » de 4.2.4.3 b (p. 101), ainsi que « 5ème », « 6ème » et « 10ème alinéa » de 6.5.8.1 point 1 (p. 207), semblent compter les alinéas d'avant l'abrogation (décalage d'un rang). Unifil cite donc 4.2.4.3 b par son contenu, jamais par un numéro d'alinéa. Point à soumettre au SPF Économie, sans trancher.
 
+### Lecture du 15 décembre 2026 (agent `expert-rgie`, version 07 FR)
+
+Pages imprimées lues en image : 34-35, 39-41, 84-85, 89, 100-101, 120-121, 153-161, 172-181, 215-235 (sauf 225-226), 266-270, 288-290. Version NL non comparée pour ces passages. Aucune version plus récente que la 07 (page du SPF du 30 octobre 2026).
+
+**Corrections du code faites le même jour**
+- `earth_above_100_ohm` : référence 4.2.3.2 (p. 84), `verified: true`, erreur dès 100,0 Ω (« inférieure à 100 Ω »). Avant : 4.2.4.3 b, non vérifié, erreur au-delà de 100 Ω.
+- `pv_reinjection_rating` : 4.4.1.4 ne contient que le calibre selon la section (tableau 4.11) ; aucun article lu n'additionne le courant du compteur et celui d'une source. Devenu un **conseil Unifil** sans article (référence vide, `verified: false`, hors de `REFERENCE.rules`), comme `mixed_breaker_advice`.
+
+**Chapitre 7.1, lieux avec baignoire ou douche (p. 215-235)** ✅
+- Domaine (7.1.1.1) : jusqu'à 3 m de hauteur et 4 m des arrivées d'eau fixes, limité par des parois fixes d'au moins 2,25 m. Projets entamés avant le 1er mars 2025 : dispositions transitoires (7.1.1.2).
+- Volumes (7.1.3.2) : 0 (intérieur de la baignoire, ou du receveur ; sans receveur, 0,10 m au-dessus du sol dans 1,20 m des arrivées d'eau), 1 (jusqu'à 2,25 m, bord de la baignoire ; rayon de 1,20 m pour une douche), 2 (bande de 0,60 m autour du volume 1 d'une baignoire ; « pas défini pour une douche »).
+- Degré IP (7.1.4.1 a, tableau 7.3 p. 233, tableau 5.4 p. 153-154) : volume 0 AD7 (IPX7), volume 1 AD4 (IPX4), volume 2 AD4 (IPX4), hors volumes AD2 (IPX1). Note « *** » : les socles BT n'auraient pas de degré imposé contre l'eau en volume 2 et hors volumes 🟡.
+- 7.1.5.2 a (p. 233) : boîtes interdites en volume 0 ; tableaux interdits dans les volumes 0, 1 et 2 ; pas de matériel qui alimente ou protège d'autres lieux dans les volumes 0 à 2. Les circuits du lieu peuvent alimenter d'autres locaux : **aucun circuit dédié** à la salle de bain.
+- Volume 0 : appareils fixes en TBTS seulement, ni socle ni commande. Volume 1 : socles et commandes en TBTS seulement ; appareils fixes BT raccordés à demeure, jamais par une prise. Volume 2 : socles BT derrière un différentiel à très haute sensibilité (10 mA au plus) ou chacun derrière un transformateur de séparation de 100 W au plus (7.1.5.2 b à d, p. 234).
+- Différentiel (7.1.4.3, p. 232) : haute ou très haute sensibilité, en aval de ceux de l'origine, **installés hors du lieu**. Liaison équipotentielle supplémentaire obligatoire (7.1.4.4). Canalisations sans élément métallique autre que les âmes (7.1.5.2 e).
+- Aucune mention propre au schéma ou au plan dans 7.1 ❓.
+
+**Terre et liaisons (4.2.3, 5.4)** ✅
+- Liaison équipotentielle principale obligatoire dans chaque bâtiment (4.2.3.4 a.4, p. 89) ; éléments à relier : 4.2.3.2, p. 85.
+- Boucle de terre à fond de fouille, 35 mm² cuivre, pour un bâtiment neuf aux fondations d'au moins 60 cm (5.4.2.1 b). Conducteur de terre : 16 mm² cuivre protégé contre la corrosion, 25 mm² sinon, 50 mm² aluminium ou acier (5.4.2.2). Conducteur de protection en cuivre en domestique, sections du tableau 5.10 (p. 180). Liaison principale : moitié du plus gros conducteur de protection, 6 mm² au moins, 25 mm² au plus utiles (5.4.4.1 a). Liaison supplémentaire : 2,5 mm² protégée, 4 mm² sinon (5.4.4.2 a).
+- Prise de terre commune (5.4.2.1 c, p. 176-177) : obligatoire pour un immeuble à appartements construit à partir du 1er juin 2020 ; 30 Ω au plus ; un seul sectionneur commun ; schéma et plan mentionnent la prise commune et la localisation du sectionneur. Seules mentions de schéma exigées par 5.4.
+
+**Sectionnement (5.3.3, p. 156-161)** ✅ : rien de vérifiable sur le schéma au-delà de ce qui est codé, sauf la **refermeture automatique** : le schéma la mentionne, et elle n'est jamais couplée au différentiel des circuits des points 3 et 4 de 4.2.4.3 b (5.3.3.5). Le modèle n'a pas cet appareil.
+
+**Photovoltaïque et batteries** : 7.112 (domestique jusqu'à 10 kVA) demande repérage CC/CA, panneaux d'avertissement et mise à la terre des cadres, et les pièces du dossier (9.1.2) ; rien à dessiner de plus. Aucun type de différentiel imposé (4.2.3.1 reste général). Batteries domestiques hors de 7.103 ❓.
+
+**À ne pas coder** : parafoudre obligatoire (4.5.1 renvoie aux règles de l'art ; recherche plein texte à faire) ; circuit dédié à la salle de bain ; type B pour le photovoltaïque ; « XVB = classe II » (2.7.1 ne nomme aucun câble ; question au SPF) ; degré IP des prises extérieures.
+
+**Règles possibles, en attente d'une donnée nouvelle** : `bathroom_needs_30ma`, `bathroom_socket_volume`, `bathroom_control_volume`, `bathroom_box_volume0`, `bathroom_board_in_volume`, `bathroom_ip_low` (savoir qu'un point est dans le lieu, et dans quel volume) ; `common_earth_mention` et `common_earth_above_30_ohm` (prise de terre commune) ; `auto_reclose_forbidden` (appareil de refermeture automatique). Décision de l'utilisateur à prendre avant tout codage.
+
 ### Propositions de règles futures (non codées)
 
 - **TN-C interdit** ✅ texte : 4.2.3.4 b.3, p. 92 : « Le schéma TN-C est interdit : […] 2. dans les installations domestiques, les parties communes d'un ensemble résidentiel […] ; 4. pour le circuit dédié d'une borne de charge pour véhicules électriques » ; repris en 7.22.4.1 b, p. 250 : « L'application d'un schéma TN-C pour le circuit dédié est interdit. » Le modèle n'a pas de champ « schéma de liaison à la terre » : proposition seulement, à reprendre si ce champ est ajouté.
@@ -505,7 +563,7 @@ Ces règles vérifient le dessin, pas l'installation : la définition d'un symbo
 | Différentiel 30 mA pour la salle de bain et les machines à eau seulement | Faux pour le neuf : il couvre aussi **toutes les prises ordinaires et l'éclairage** |
 | Pas de limite connue de circuits par différentiel | **8 circuits terminaux** par différentiel à haute sensibilité |
 | Borne de recharge : « type A + 6 mA DC ou type B » | Le texte exige 30 mA et une tenue à la composante continue, sans nommer ces types ni la valeur de 6 mA (7.22.4.1 b, relu le 11 novembre 2026). Le rapport au Roi de l'AR du 10 juillet 2022 (Moniteur belge du 16 août 2022, numac 2022015445) les cite **comme exemples** : « comme par exemple un dispositif type B », ou « un dispositif type A associé à un dispositif de détection à courant différentiel-résiduel continu de 6mA ». Un rapport au Roi éclaire le texte, il ne l'ajoute pas ✅ (lu sur ejustice le 11 novembre 2026) |
-| Refus au-delà de 100 Ω de résistance de terre | **Non trouvé** dans le texte lu ; seul le seuil de 30 ohms apparaît en 4.2.4.3 ❓ |
+| Refus au-delà de 100 Ω de résistance de terre | Exact, mais dans un autre article : « inférieure à 100 Ω », 4.2.3.2, p. 84 ✅ (lu le 15 décembre 2026 ; avant, cherché seulement en 4.2.4.3) |
 | Section minimale 1,5 mm² éclairage, 2,5 mm² prises | Formulé autrement : 2,5 mm² partout, sauf exceptions du tableau 5.1 |
 | Signature du propriétaire supprimée en 2023 | Cohérent : seuls le responsable des travaux et l'organisme signent |
 | Mise à la terre TT à indiquer au cartouche | Non exigé en domestique |
@@ -522,10 +580,10 @@ Le champ d'application exact de chaque section (dates charnières) reste à lire
 
 1. ~~Relever la forme des symboles et les figures 3.1 et 3.2~~ — fait, `docs/06-symboles-rgie.md`.
 2. ~~Lire les figures 4.10 et 4.11~~ — fait, même document. ~~Relire à l'œil le tableau 5.1~~ — fait le 11 novembre 2026.
-3. Lire en entier : chapitre 7.1 (salles de bain), ~~5.3.5.1 (tableaux)~~ (lu le 11 novembre 2026, p. 166-167), 5.3.3 (sectionnement), 5.4 (terre et équipotentielles), 7.22 (bornes), les passages sur le photovoltaïque et les batteries, la Partie 8.
+3. Lire en entier : ~~chapitre 7.1 (salles de bain)~~, ~~5.3.5.1 (tableaux)~~ (lu le 11 novembre 2026, p. 166-167), ~~5.3.3 (sectionnement)~~, ~~5.4 (terre et équipotentielles)~~, ~~photovoltaïque (7.112) et batteries (7.103.1)~~ (lus le 15 décembre 2026, voir « Lecture du 15 décembre 2026 »), 7.22 (bornes), la Partie 8. Reste aussi une recherche plein texte (`pdftotext`) de « parafoudre » et « batterie », et les pages 225-226 (figures de 7.1.3.4 b et c).
 4. Comparer avec la version néerlandaise (fait pour 5.2.1.2, 5.3.5.2 b, 4.2.4.3 b, 5.3.5.5 e et 5.4.3.6 ; 4.4.1.4 et le tableau 4.11 relus en NL le 13 novembre 2026 pour la terminologie ; reste notamment 5.2.7). Glossaire vérifié : §10.
 5. Faire relire les règles R1 à R16 par un agent d'organisme agréé, avec trois à cinq dossiers réels acceptés. Questions à lui poser en priorité : décompte des points lumineux dans un circuit mixte (R9), section d'un circuit éclairage + appareil fixe sans socle, pompe à chaleur et sèche-serviettes dans le chauffage (R12), sélectivité d'un 30 mA de borne en aval du 300 mA. Sous-tableaux (§7, « Arrivée et sous-tableaux ») : repérage des circuits d'un sous-tableau (suite unique de lettres ?) et lettre du départ ; un 30 mA placé dans un sous-tableau est-il « immédiatement en aval » du 300 mA ? les 8 circuits d'un 30 mA comptent-ils ceux d'un sous-tableau qui a son propre 30 mA ? un XVB entre compteur et tableau principal satisfait-il la condition « classe II ou équivalente » quand le différentiel général est dans le tableau ? Protection et câbles (§7, « Protection, câble et tronçons ») : un disjoncteur différentiel placé en tête doit-il avoir 40 A (5.3.5.3 a) ? quel contrôle de longueur (Icc minimal, 5.3.5.5 h) l'organisme attend-il, et L est-il l'aller seul ou l'aller et retour ? Interrupteurs (§7, « Interrupteurs et chaînes de commande ») : un interrupteur dessiné sur le fil commun d'un circuit coupe-t-il ce qui suit ? un ensemble de luminaires commandé par un même interrupteur compte-t-il pour un seul point dans R9 (5.3.5.2 b, « appareil de manœuvre commun ») ? un appareil branché sur une prise doit-il figurer sur l'unifilaire et le plan ? repère « A2, A3 » d'un interrupteur ou d'un double allumage commandant deux points ; chaîne va-et-vient dessinée par un seul symbole sur l'unifilaire ; bouton-poussoir commandant par télérupteur un point d'un autre circuit. Arrivée complète (§7, point 5) : un pouvoir de coupure de branchement sous 6000 A se rencontre-t-il ? quelle notation de la résistance de terre l'organisme attend-il sur le schéma ?
-6. Veille : la page du SPF annonce chaque arrêté modificatif. **Dernière veille : 13 novembre 2026** — page FR du SPF mise à jour le 30 octobre 2026 ; Livre 1 FR en version 07 ; page NL de la FOD mise à jour le 30 octobre 2026, Boek 1 NL en versie 07 (PDF relu le 13 novembre 2026) ; aucune version plus récente. Dernier arrêté : AR du 13 août 2026 (voir §7).
+6. Veille : la page du SPF annonce chaque arrêté modificatif. **Dernière veille : 15 décembre 2026** (page du SPF du 30 octobre 2026, version 07, relue par l'agent `expert-rgie`) ; précédente le 13 novembre 2026 — page FR du SPF mise à jour le 30 octobre 2026 ; Livre 1 FR en version 07 ; page NL de la FOD mise à jour le 30 octobre 2026, Boek 1 NL en versie 07 (PDF relu le 13 novembre 2026) ; aucune version plus récente. Dernier arrêté : AR du 13 août 2026 (voir §7).
 
 ## 10. Glossaire FR / NL
 

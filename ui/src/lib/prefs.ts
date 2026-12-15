@@ -25,9 +25,11 @@ export const TEXT_SIZES = [100, 115, 130, 150] as const;
 export const textSize = () => { const v = Number(read('text-size')); return (TEXT_SIZES as readonly number[]).includes(v) ? v : 100; };
 export const setTextSize = (v: number) => write('text-size', String(v));
 
+/** Accueil, section Projets : des cartes (`grid`, par défaut) ou une liste (docs/adr/0046-plusieurs-projets-sur-le-web.md). */
 export type ListView = 'list' | 'grid';
-export const listView = (): ListView => (read('list-view') === 'grid' ? 'grid' : 'list');
-export const setListView = (v: ListView) => write('list-view', v);
+// Nouvelle clé : l'ancienne (`list-view`), sans effet depuis le retrait de la grille, ne doit pas cacher les cartes.
+export const listView = (): ListView => (read('projects-view') === 'list' ? 'list' : 'grid');
+export const setListView = (v: ListView) => write('projects-view', v);
 
 export type Sort = 'date' | 'address' | 'client';
 export const sortOrder = (): Sort => { const v = read('sort'); return v === 'address' || v === 'client' ? v : 'date'; };
@@ -36,10 +38,6 @@ export const setSortOrder = (v: Sort) => write('sort', v);
 /** Date (ISO) de la dernière nouveauté vue : au-delà, « Apprendre » porte une pastille. */
 export const seenNews = () => read('seen-news') ?? '';
 export const setSeenNews = (date: string) => write('seen-news', date);
-
-/** Web : le projet de démonstration retiré de la liste des projets (docs/adr/0036-projet-de-demonstration.md). */
-export const demoHidden = () => read('demo-hidden') === '1';
-export const setDemoHidden = (hidden: boolean) => write('demo-hidden', hidden ? '1' : '0');
 
 /** Dernier téléchargement du projet du navigateur (web), en millisecondes. */
 export const lastDownload = () => Number(read('last-download')) || 0;
@@ -69,3 +67,8 @@ export function recentKinds(): string[] {
   }
 }
 export const pushRecentKind = (key: string) => write('recent-kinds', JSON.stringify([key, ...recentKinds().filter((k) => k !== key)].slice(0, RECENT_MAX)));
+
+/** Étape Plan : volumes de la salle de bain affichés autour des baignoires et douches (à l'écran seulement,
+ *  docs/adr/0044-salle-de-bain-deduite-du-plan.md). Affichés tant que l'appareil ne les a pas cachés. */
+export const showVolumes = () => read('bath-volumes') !== 'hidden';
+export const setShowVolumes = (on: boolean) => write('bath-volumes', on ? 'shown' : 'hidden');

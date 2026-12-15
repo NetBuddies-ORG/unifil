@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::catalog;
+use crate::file;
 use crate::model::*;
 use crate::plan;
 
@@ -18,8 +19,8 @@ use plan_ops::{
     zone_mut,
 };
 use tree::{
-    add_branch, add_differential, add_item, board_name, circuit_slot, detach_run,
-    differential_slot, move_run, renew_ids, take_item,
+    add_branch, add_differential, add_item, board_name, circuit_slot, detach_picked, detach_run,
+    differential_slot, move_picked, move_run, remove_picked, renew_ids, take_item,
 };
 
 /// Ready-made circuit templates for fast entry on site.
@@ -61,10 +62,10 @@ pub enum Command {
         board: Option<Id>,
         at: u32,
     },
-    /// Moves the differential, with its circuits (and, for a head, the differentials under it), to position `at`
-    /// among the head differentials of its board (`parent == None`) or among those under the head `parent`, before
-    /// the one now there (`at` = their number: last). Within its board only; a head that has differentials under
-    /// it stays a head (two levels at most).
+    /// Moves the differential, with its circuits and the differentials under it, to position `at` among the head
+    /// differentials of its board (`parent == None`) or among those under `parent`, before the one now there (`at` =
+    /// their number: last). Within its board only, never under itself, and `MAX_DIFFERENTIAL_DEPTH` levels at most
+    /// with what hangs under it.
     MoveDifferential {
         differential: Id,
         parent: Option<Id>,
@@ -112,6 +113,13 @@ pub enum Command {
     /// points under new identifiers (still to place on the plan). Not the feed of a sub-board.
     DuplicateCircuit {
         circuit: Id,
+    },
+    /// Inserts a validated copy of `circuit` under `holder` (a differential or a sub-board's feed) at position `at`
+    /// among those of `holder` (`at` = their number: last). All identifiers are renewed (still to place on the plan).
+    PasteCircuit {
+        holder: Id,
+        at: u32,
+        circuit: Circuit,
     },
     /// Moves the circuit under `holder` (a differential, or a sub-board's feed) of the same board, before the
     /// circuit now at position `at` among those of `holder` (`at` = their number: last). Letters follow.
@@ -221,6 +229,13 @@ pub enum Command {
     DuplicateBranch {
         branch: Id,
     },
+    /// Inserts a validated copy of `branch` at position `at` of `circuit` (`at` = number of branches: last),
+    /// under new identifiers (still to place on the plan). Not on the feed of a sub-board.
+    PasteBranch {
+        circuit: Id,
+        at: u32,
+        branch: Branch,
+    },
     RemoveBranch {
         branch: Id,
     },
@@ -234,6 +249,13 @@ pub enum Command {
         branch: Id,
         kind: String,
         at: u32,
+    },
+    /// Inserts a validated copy of `point` at position `at` of `branch` (`at` = number of elements: last),
+    /// under a new identifier (still to place on the plan).
+    PasteItem {
+        branch: Id,
+        at: u32,
+        point: Point,
     },
     /// Moves the element into `branch` (its own or another, in any circuit), before the element now at `at`. A
     /// branch left empty goes in the same step.
@@ -266,6 +288,26 @@ pub enum Command {
     /// Removes the element; a branch left empty goes with it.
     RemoveItem {
         point: Id,
+    },
+    /// Moves the elements chosen together on the diagram (1 to `MAX_PICKED`, from any branches and circuits) into
+    /// `branch`, side by side before the element now at `at`, in the order the diagram reads them. A control brings its
+    /// group, as with `MoveGroup`; an element named twice counts once. All or nothing: refused with `BranchFull` when
+    /// `branch` would hold more than `MAX_ITEMS`. Branches left empty go in the same step.
+    MoveItems {
+        points: Vec<Id>,
+        branch: Id,
+        at: u32,
+    },
+    /// Like `MoveItems`, into one new branch at position `at` of `circuit` (places counted before anything moves).
+    DetachItems {
+        points: Vec<Id>,
+        circuit: Id,
+        at: u32,
+    },
+    /// Removes the elements chosen together, each alone (a control without what it switches), in one step; branches
+    /// left empty go.
+    RemoveItems {
+        points: Vec<Id>,
     },
     SetQuantity {
         point: Id,
@@ -478,12 +520,15 @@ pub enum Command {
     RemovePlacement {
         placement: Id,
     },
-    /// Opens `wall` for a door, a window or a garage door, `at` centimetres from its start (brought back inside
-    /// the wall if needed), at the usual width of its kind, or the length of the wall when it is shorter.
+    /// Opens `wall` for a door, double door, sliding door, window, bay window or garage door, `at` centimetres
+    /// from its start (brought back inside the wall if needed), at the usual width of its kind, or the length of
+    /// the wall when it is shorter. `flip` sets its initial orientation (checked with `plan::opening_flip_ok`).
     AddOpening {
         wall: Id,
         kind: OpeningKind,
         at: i32,
+        #[serde(default)]
+        flip: u8,
     },
     /// Slides the opening along its wall, or onto another wall of the same level.
     MoveOpening {
@@ -495,8 +540,9 @@ pub enum Command {
         opening: Id,
         width_cm: i32,
     },
-    /// Without `side`, a door puts its hinges at the other edge ("inverser"); with `side`, a door or a garage
-    /// door opens on the other side of the wall ("retourner"). Anything else is refused.
+    /// Without `side`, puts the hinges or sliding leaf at the other edge ("inverser": door, sliding door, bay
+    /// window); with `side`, opens on the other side of the wall ("retourner": door, double door, garage door).
+    /// Anything else is refused.
     FlipOpening {
         opening: Id,
         #[serde(default)]
@@ -676,7 +722,7 @@ pub enum CoreError {
     TooManyBoards,
     UnknownPoint,
     UnknownKind,
-    /// A differential can only hang under a head differential (two levels at most).
+    /// A differential hangs `MAX_DIFFERENTIAL_DEPTH` levels deep at most, never under itself.
     DifferentialTooDeep,
     /// The differential still protects circuits or other differentials, or it is the last one.
     DifferentialInUse,
@@ -757,20 +803,18 @@ pub fn apply(doc: &mut Document, cmd: &Command) -> Result<(), CoreError> {
                 .ok_or(CoreError::UnknownDifferential)?;
             let board = doc.differentials[i].board;
             if let Some(p) = parent {
-                let head = doc.differential(*p).ok_or(CoreError::UnknownDifferential)?;
-                // Under a head of the same board, never under itself.
-                if head.parent.is_some() || *p == *differential {
-                    return Err(CoreError::DifferentialTooDeep);
-                }
-                if head.board != board {
-                    return Err(CoreError::InvalidValue);
-                }
-                if doc
-                    .differentials
-                    .iter()
-                    .any(|d| d.parent == Some(*differential))
+                let above = doc.differential(*p).ok_or(CoreError::UnknownDifferential)?;
+                // In the same board, never under itself nor under one that hangs under it, and with what hangs
+                // under it, `MAX_DIFFERENTIAL_DEPTH` levels at most.
+                if *p == *differential
+                    || doc.is_under(*p, *differential)
+                    || doc.differential_depth(*p) + 1 + doc.levels_below(*differential)
+                        > MAX_DIFFERENTIAL_DEPTH
                 {
                     return Err(CoreError::DifferentialTooDeep);
+                }
+                if above.board != board {
+                    return Err(CoreError::InvalidValue);
                 }
             }
             let mut slot = differential_slot(doc, board, *parent, *at as usize)
@@ -892,6 +936,33 @@ pub fn apply(doc: &mut Document, cmd: &Command) -> Result<(), CoreError> {
                 renew_ids(doc, b);
             }
             doc.circuits.insert(i + 1, copy);
+        }
+        Command::PasteCircuit {
+            holder,
+            at,
+            circuit,
+        } => {
+            doc.holder(*holder).ok_or(CoreError::UnknownDifferential)?;
+            let slot = circuit_slot(doc, *holder, *at as usize).ok_or(CoreError::InvalidValue)?;
+            if !file::circuit_fields_ok(circuit) {
+                return Err(CoreError::InvalidValue);
+            }
+            let total_points: usize = doc.circuits.iter().map(|c| c.items().count()).sum();
+            if doc.circuits.len() >= file::MAX_CIRCUITS
+                || total_points + circuit.items().count() > file::MAX_POINTS
+            {
+                return Err(CoreError::InvalidValue);
+            }
+            let mut copy = circuit.clone();
+            copy.id = doc.fresh_id();
+            copy.differential = *holder;
+            if !doc.network.is_three_phase() {
+                copy.three_phase = false;
+            }
+            for b in &mut copy.branches {
+                renew_ids(doc, b);
+            }
+            doc.circuits.insert(slot, copy);
         }
         Command::MoveCircuit {
             circuit,
@@ -1159,6 +1230,32 @@ pub fn apply(doc: &mut Document, cmd: &Command) -> Result<(), CoreError> {
             renew_ids(doc, &mut copy);
             doc.circuits[c].branches.insert(j + 1, copy);
         }
+        Command::PasteBranch {
+            circuit,
+            at,
+            branch,
+        } => {
+            if doc.fed_board(*circuit).is_some() {
+                return Err(CoreError::BoardInUse);
+            }
+            let c = doc.circuit(*circuit).ok_or(CoreError::UnknownCircuit)?;
+            if c.branches.len() >= MAX_BRANCHES {
+                return Err(CoreError::CircuitFull);
+            }
+            if *at as usize > c.branches.len() || !file::branch_ok(branch) {
+                return Err(CoreError::InvalidValue);
+            }
+            let total_points: usize = doc.circuits.iter().map(|c| c.items().count()).sum();
+            if total_points + branch.items.len() > file::MAX_POINTS {
+                return Err(CoreError::InvalidValue);
+            }
+            let mut copy = branch.clone();
+            renew_ids(doc, &mut copy);
+            doc.circuit_mut(*circuit)
+                .ok_or(CoreError::UnknownCircuit)?
+                .branches
+                .insert(*at as usize, copy);
+        }
         Command::RemoveBranch { branch } => {
             let c = doc
                 .circuits
@@ -1187,6 +1284,25 @@ pub fn apply(doc: &mut Document, cmd: &Command) -> Result<(), CoreError> {
             }
             add_item(doc, *branch, kind, *at as usize)?;
         }
+        Command::PasteItem { branch, at, point } => {
+            let b = doc.branch(*branch).ok_or(CoreError::UnknownBranch)?;
+            if b.items.len() >= MAX_ITEMS {
+                return Err(CoreError::BranchFull);
+            }
+            if *at as usize > b.items.len() || !file::point_ok(point) {
+                return Err(CoreError::InvalidValue);
+            }
+            let total_points: usize = doc.circuits.iter().map(|c| c.items().count()).sum();
+            if total_points + 1 > file::MAX_POINTS {
+                return Err(CoreError::InvalidValue);
+            }
+            let mut copy = point.clone();
+            copy.id = doc.fresh_id();
+            doc.branch_mut(*branch)
+                .ok_or(CoreError::UnknownBranch)?
+                .items
+                .insert(*at as usize, copy);
+        }
         Command::MoveItem { point, branch, at } => {
             move_run(doc, *point, false, *branch, *at as usize)?
         }
@@ -1202,6 +1318,15 @@ pub fn apply(doc: &mut Document, cmd: &Command) -> Result<(), CoreError> {
         Command::RemoveItem { point } => {
             take_item(doc, *point)?;
         }
+        Command::MoveItems { points, branch, at } => {
+            move_picked(doc, points, *branch, *at as usize)?
+        }
+        Command::DetachItems {
+            points,
+            circuit,
+            at,
+        } => detach_picked(doc, points, *circuit, *at as usize)?,
+        Command::RemoveItems { points } => remove_picked(doc, points)?,
         Command::SetQuantity { point, quantity } => {
             let p = doc.point_mut(*point).ok_or(CoreError::UnknownPoint)?;
             if !(1..=8).contains(quantity) || p.is_control() && *quantity != 1 {
@@ -1655,7 +1780,15 @@ pub fn apply(doc: &mut Document, cmd: &Command) -> Result<(), CoreError> {
                 .ok_or(CoreError::UnknownPlanItem)?;
             f.placements.retain(|p| p.id != *placement);
         }
-        Command::AddOpening { wall, kind, at } => {
+        Command::AddOpening {
+            wall,
+            kind,
+            at,
+            flip,
+        } => {
+            if !plan::opening_flip_ok(*kind, *flip) {
+                return Err(CoreError::InvalidValue);
+            }
             let id = doc.fresh_id();
             let f = doc
                 .floors
@@ -1680,7 +1813,7 @@ pub fn apply(doc: &mut Document, cmd: &Command) -> Result<(), CoreError> {
                 kind: *kind,
                 at: *at,
                 width_cm: plan::default_width(*kind).min(length),
-                flip: 0,
+                flip: *flip,
             });
         }
         Command::MoveOpening { opening, wall, at } => {
@@ -1739,8 +1872,12 @@ pub fn apply(doc: &mut Document, cmd: &Command) -> Result<(), CoreError> {
                 .find(|o| o.id == *opening)
                 .ok_or(CoreError::UnknownPlanItem)?;
             match (o.kind, side) {
-                (OpeningKind::Door, false) => o.flip ^= 1,
-                (OpeningKind::Door | OpeningKind::Garage, true) => o.flip ^= 2,
+                (OpeningKind::Door | OpeningKind::SlidingDoor | OpeningKind::BayWindow, false) => {
+                    o.flip ^= 1
+                }
+                (OpeningKind::Door | OpeningKind::DoubleDoor | OpeningKind::Garage, true) => {
+                    o.flip ^= 2
+                }
                 _ => return Err(CoreError::InvalidValue),
             }
         }
@@ -1866,7 +2003,7 @@ pub fn apply(doc: &mut Document, cmd: &Command) -> Result<(), CoreError> {
             let s = stair_mut(doc, *stair)?;
             match shape {
                 StairShape::Spiral => (s.width_cm, s.length2_cm) = (plan::SPIRAL_CM, 0),
-                StairShape::Quarter => {
+                StairShape::Quarter | StairShape::Winder => {
                     if s.shape == StairShape::Spiral {
                         s.width_cm = plan::STAIR_CM.0;
                     }

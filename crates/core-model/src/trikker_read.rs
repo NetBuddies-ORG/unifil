@@ -694,10 +694,10 @@ impl Im {
             .unwrap_or(self.defaults[0])
     }
 
-    /// A differential and what is after it. `head`: the head differential it sits under, when it is not a head itself.
-    /// Unifil holds two levels in a board: a differential found under a second level goes under the head, and is
-    /// reported.
-    fn differential(&mut self, el: &El, board: Id, head: Option<Id>) {
+    /// A differential and what is after it. `parent`: the differential it sits under, when it is not a head itself.
+    /// Unifil holds `MAX_DIFFERENTIAL_DEPTH` levels in a board: a differential found deeper goes beside the last
+    /// level, under the same parent, and is reported.
+    fn differential(&mut self, el: &El, board: Id, parent: Option<Id>) {
         let Some(ma) = number(el.attr("VerliesStroomsterkte")) else {
             // A breaker at the head with no residual current: what is after it is read as if it were not there.
             self.note("main_breaker", About::Nothing);
@@ -705,13 +705,13 @@ impl Im {
                 self.board(
                     board,
                     v.children(),
-                    head.is_none() && board == self.doc.main_board(),
+                    parent.is_none() && board == self.doc.main_board(),
                 );
             }
             return;
         };
         if !self.run(Command::AddDifferential {
-            parent: head,
+            parent,
             board: Some(board),
         }) {
             self.note("differential", About::Nothing);
@@ -746,19 +746,21 @@ impl Im {
                 name,
             });
         }
-        // Its children hang under it; theirs, two levels down, under the head.
+        // Its children hang under it; on the last level, beside it.
         for v in el.children().iter().filter(|c| c.name == "Verdeelbord") {
-            self.under_differential(v.children(), board, id, head);
+            self.under_differential(v.children(), board, id, parent);
         }
     }
 
-    /// What a differential carries: differentials under it (`under` the head), circuits on it.
-    fn under_differential(&mut self, kids: &[El], board: Id, id: Id, head: Option<Id>) {
-        let under = head.unwrap_or(id);
+    /// What a differential carries: differentials under it (beside it, under `parent`, when it is on the last
+    /// level), circuits on it.
+    fn under_differential(&mut self, kids: &[El], board: Id, id: Id, parent: Option<Id>) {
+        let full = self.doc.differential_depth(id) >= command::MAX_DIFFERENTIAL_DEPTH;
+        let under = if full { parent } else { Some(id) };
         for k in kids {
             match k.name.as_str() {
                 "AutomatischeSchakelaar" if is_differential(k) => {
-                    if head.is_some() {
+                    if full {
                         self.note(
                             "differential_depth",
                             About::Text(format!(
@@ -767,10 +769,10 @@ impl Im {
                             )),
                         );
                     }
-                    self.differential(k, board, Some(under));
+                    self.differential(k, board, under);
                 }
                 "AutomatischeSchakelaar" => self.circuit(k, id),
-                "Verdeelbord" => self.under_differential(k.children(), board, id, head),
+                "Verdeelbord" => self.under_differential(k.children(), board, id, parent),
                 "Aardingsstrip" | "Aarding" | "Nota" => {}
                 other => self.note("outside_circuit", About::Text(line(other, 30).0)),
             }
@@ -1691,6 +1693,24 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_fourth_level_of_differentials_goes_beside_the_third_and_is_reported() {
+        let fourth = r#"<AutomatischeSchakelaar Id="90" StartSubkring="Automatisch" VerliesStroomsterkte="10" VerliesstroomschakelaarType="Type A" NominaleStroomsterkte="25"><Children><Verdeelbord Id="91"><Children><AutomatischeSchakelaar Id="92" StartSubkring="Automatisch" Kortsluitstroom="3000" NominaleStroomsterkte="16" Uitschakelcurve="C"><Children><Leiding Id="93" GeleiderType="XVB" GeleiderDoorsnede="2,5" AantalGeleiders="3" Plaatsing="InWand"><Children><Contactdoos Id="94" Width="6" /></Children></Leiding></Children></AutomatischeSchakelaar></Children></Verdeelbord></Children></AutomatischeSchakelaar>"#;
+        let text = SAMPLE.replacen(
+            r#"<AutomatischeSchakelaar Id="42" "#,
+            &format!(r#"{fourth}<AutomatischeSchakelaar Id="42" "#),
+            1,
+        );
+        let (doc, notes) = read(&text).unwrap();
+        file::validate(&doc).unwrap();
+        let [_, rdc, ten, extra] = [0, 1, 2, 3].map(|i| &doc.differentials[i]);
+        assert_eq!(doc.differential_depth(ten.id), 3);
+        // Under the 30 mA, beside the 10 mA it was written under; its circuit stays on it.
+        assert_eq!((extra.parent, extra.rating_a), (Some(rdc.id), 25));
+        assert!(doc.circuits.iter().any(|c| c.differential == extra.id));
+        assert!(codes(&notes).contains(&"differential_depth"));
+    }
+
+    #[test]
     fn a_trikker_file_becomes_a_project() {
         let (doc, notes) = read(SAMPLE).unwrap();
         file::validate(&doc).unwrap();
@@ -1711,17 +1731,20 @@ pub(crate) mod tests {
             (street.cable.as_str(), street.laying.as_str()),
             ("EXVB", "buried")
         );
-        // Differentials: the 300 mA head, the 30 mA under it, the 10 mA brought up beside it (two levels).
-        let ds: Vec<(u32, bool, &str)> = doc
+        // Differentials: the 300 mA head, the 30 mA under it, the 10 mA under that one (three levels, as written).
+        let ds: Vec<(u32, usize, &str)> = doc
             .differentials
             .iter()
-            .map(|d| (d.sensitivity_ma, d.parent.is_some(), d.name.as_str()))
+            .map(|d| {
+                (
+                    d.sensitivity_ma,
+                    doc.differential_depth(d.id),
+                    d.name.as_str(),
+                )
+            })
             .collect();
-        assert_eq!(
-            ds,
-            vec![(300, false, ""), (30, true, "RDC"), (10, true, "")]
-        );
-        assert!(codes(&notes).contains(&"differential_depth"));
+        assert_eq!(ds, vec![(300, 1, ""), (30, 2, "RDC"), (10, 3, "")]);
+        assert!(!codes(&notes).contains(&"differential_depth"));
         // Circuits.
         assert_eq!(doc.circuits.len(), 3);
         let sockets = &doc.circuits[0];

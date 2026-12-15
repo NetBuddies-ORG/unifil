@@ -7,113 +7,48 @@
   import { createBridge, FileError, type CoreBridge, type Project as OpenProject, type Recent } from './lib/bridge';
   import { dictionary, reference, t } from './lib/i18n';
   import { locale } from './lib/locale.svelte';
-  import { drawings, layingIcon, symbolSvg } from './lib/symbols.svelte';
+  import { drawings, symbolSvg } from './lib/symbols.svelte';
   import Home, { type HomeActions } from './lib/Home.svelte';
-  import Tour from './lib/Tour.svelte';
   import { installationView, lastDownload, libraryOpen, pushRecentKind, recentKinds, setInstallationView, setLastDownload, setLibraryOpen, textSize, type InstallationView } from './lib/prefs';
   import Library from './lib/Library.svelte';
   import Project from './lib/Project.svelte';
-  import Dossier from './lib/Dossier.svelte';
-  import Plan from './lib/Plan.svelte';
   import Unifilaire from './lib/Unifilaire.svelte';
-  import BoardView from './lib/BoardView.svelte';
-  import CircuitTable from './lib/CircuitTable.svelte';
   import AddSlots, { type Mark } from './lib/AddSlots.svelte';
+  import DragCard, { type Box } from './lib/DragCard.svelte';
   import WebReminder from './lib/WebReminder.svelte';
   import ContextMenu from './lib/ContextMenu.svelte';
+  import DetailPanel from './lib/DetailPanel.svelte';
   import ProjectHeader from './lib/ProjectHeader.svelte';
   import Minimap from './lib/Minimap.svelte';
-  import AiPanel from './lib/AiPanel.svelte';
+  import Splash from './lib/Splash.svelte';
+  import LoadingPill from './lib/LoadingPill.svelte';
+  import { pop, slidingPill } from './lib/motion';
+
+  // Écrans secondaires chargés à la demande : allège le bundle initial et accélère le démarrage sur les machines faibles.
+  type PlanModule = typeof import('./lib/Plan.svelte');
+  type DossierModule = typeof import('./lib/Dossier.svelte');
+  type BoardViewModule = typeof import('./lib/BoardView.svelte');
+  type CircuitTableModule = typeof import('./lib/CircuitTable.svelte');
+  type TourModule = typeof import('./lib/Tour.svelte');
+  type AiPanelModule = typeof import('./lib/AiPanel.svelte');
+  let PlanComp = $state.raw<PlanModule['default'] | null>(null);
+  let DossierComp = $state.raw<DossierModule['default'] | null>(null);
+  let BoardViewComp = $state.raw<BoardViewModule['default'] | null>(null);
+  let CircuitTableComp = $state.raw<CircuitTableModule['default'] | null>(null);
+  let TourComp = $state.raw<TourModule['default'] | null>(null);
+  let AiPanelComp = $state.raw<AiPanelModule['default'] | null>(null);
   import { STEPS, type ProjectStep } from './lib/steps';
   import { clampCamera, fitCamera, minZoom, scenePoint, zoomCameraAt, zoomSpeed, ZOOM_MAX, type Camera } from './lib/camera';
-  import { MAX_DIFFERENTIAL_NAME, MAX_NOTE_CHARS } from './lib/types';
-  import type { AiProposal, Branch, Circuit, Command, Curve, Differential, DifferentialType, Kind, Network, Placed, Point, Reply, Scene, Segment, Supply, Target, View, SocketOption, TrikkerNote } from './lib/types';
+  import type { PlanCamera } from './lib/plan-snap';
+  import { formatRoute, parseRoute, resolveFloor, sameRoute, type AppRoute, type HomeSection } from './lib/route';
+  import type { AiProposal, Branch, Circuit, Command, Differential, Kind, Placed, Point, Reply, Scene, Target, View, TrikkerNote } from './lib/types';
   import { floorsOf } from './lib/cross';
-  import { articleOf, quickFix, solutionKey } from './lib/findings';
+  import { articleOf, noArticleKey, quickFix, solutionKey } from './lib/findings';
 
   const BREAKERS = [10, 16, 20, 25, 32, 40, 50, 63, 80, 100];
   const SECTIONS = [15, 25, 40, 60, 100, 160, 250, 350];
-  // Arrivée : câble du compteur au tableau principal et disjoncteur du gestionnaire de réseau (command.rs).
-  const SUPPLY_SECTIONS = [60, 100, 160, 250, 350];
-  const METER_A = [25, 32, 40, 50, 63];
-  /** Pouvoirs de coupure du disjoncteur de branchement, en dixièmes de kA : 6000 A au moins (5.3.5.5 e). */
-  const METER_BREAKING = [60, 100];
-  /** L'arrivée, réglée d'un coup (`set_supply`) : une seule commande, une seule étape à annuler. */
-  /** Une pose qui peut être dans un tube (toutes sauf aérien, catalog.rs). */
-  const conduitOk = (laying: string) => !!view?.layings.find((l) => l.key === laying)?.conduit;
-  /** Les marques dessinées pour une pose, dans un tube ou non. */
-  const marksOf = (laying: string, inConduit: boolean | undefined) => (inConduit && view?.layings.find((l) => l.key === laying)?.conduit?.key) || laying;
-  function setSupply(change: Partial<Supply>) {
-    if (doc) run({ type: 'set_supply', supply: { ...doc.supply, ...change } });
-  }
-  /** Une résistance tapée, en dixièmes d'ohm (« 30,4 » donne 304), dans les bornes du cœur (0,1 à 999,9 Ω). */
-  const EARTH_OHM_MAX_X10 = 9_999;
-  const earthTextValue = (v: number | null) => (v === null ? '' : String(v / 10).replace('.', ','));
-  let earthError = $state(false);
-  function setEarth(raw: string, input: HTMLInputElement) {
-    const trimmed = raw.trim();
-    if (!trimmed) {
-      earthError = false;
-      if (doc && doc.supply.earth_ohm_x10 !== null) setSupply({ earth_ohm_x10: null });
-      return;
-    }
-    const n = Math.round(Number(trimmed.replace(',', '.')) * 10);
-    if (!Number.isFinite(n) || n < 1 || n > EARTH_OHM_MAX_X10) {
-      earthError = true;
-      input.value = earthTextValue(doc?.supply.earth_ohm_x10 ?? null);
-      return;
-    }
-    earthError = false;
-    input.value = earthTextValue(n);
-    if (doc && doc.supply.earth_ohm_x10 !== n) setSupply({ earth_ohm_x10: n });
-  }
-  // Protection et câble d'un circuit (command.rs, catalog.rs) : 3 kA au moins dans un logement (5.3.5.5 e).
-  const CURVES: Curve[] = ['B', 'C', 'D'];
-  const BREAKING = [30, 45, 60, 100];
-  const RCBO_SENSITIVITIES = [10, 30, 100, 300];
-  const RCD_TYPES: DifferentialType[] = ['A', 'B', 'F'];
-  const CONDUCTORS = [2, 3, 4, 5];
-  const FIRE_CLASSES = ['Aca', 'B1ca', 'B2ca', 'Cca', 'Dca', 'Eca', 'Fca'];
-  /** Nombre de conducteurs que le cœur prend quand on suit le réseau (layout::conductors). */
-  function autoConductors(c: Circuit): number {
-    const withEarth = !c.three_phase ? 3 : doc?.network === 'tri230' ? 4 : 5;
-    return c.protective ? withEarth : withEarth - 1;
-  }
-  const ka = (x10: number) => String(x10 / 10).replace('.', ',') + ' kA';
-  /** Une longueur tapée : un nombre entier de mètres, ou rien. */
-  const metres = (v: string) => { const n = Math.round(Number(v.replace(',', '.'))); return v.trim() && n > 0 ? n : null; };
-  /** Le câble propre d'une dérivation : il part de celui du circuit, puis se règle case par case. */
-  function setSegment(b: Branch, change: Partial<Segment> | null, c: Circuit) {
-    const base: Segment = b.segment ?? { cable: c.cable, section_x10: c.section_x10, laying: c.laying, in_conduit: !!c.in_conduit, length_m: null };
-    const next = { ...base, ...change };
-    // Une pose aérienne n'est jamais dans un tube : la case se décoche avec elle.
-    run({ type: 'set_segment', branch: b.id, segment: change === null ? null : { ...next, in_conduit: !!next.in_conduit && conduitOk(next.laying) } });
-  }
-  // Transformateur / alimentation (docs/adr/0026-transformateur-et-texte-libre.md) : valeurs courantes proposées ;
-  // bornes du cœur (1 à 1000 V, 1 à 20 000 W).
-  const VOLTS_OUT = [5, 12, 24];
-  const VOLTS_MAX = 1000, POWER_MAX = 20000;
-  /** Un nombre entier tapé, dans ses bornes, ou rien. */
-  const whole = (v: string, max: number) => { const n = Number(v.trim().replace(',', '.')); return v.trim() && Number.isInteger(n) && n >= 1 && n <= max ? n : null; };
-  /** Le champ du transformateur refusé (état de l'écran seulement) : un message lisible dit les limites. */
-  let tfError = $state<{ point: number; field: 'in' | 'out' | 'power' } | null>(null);
-  /** Un seul `set_transformer` par changement, avec les trois valeurs. */
-  function setTransformer(p: Point, field: 'in' | 'out' | 'power', raw: string, input?: HTMLInputElement) {
-    const n = whole(raw, field === 'power' ? POWER_MAX : VOLTS_MAX);
-    // Refusé : le champ reprend la valeur du projet, et le message dit les limites.
-    if (n === null) { tfError = { point: p.id, field }; if (input) input.value = String(field === 'in' ? p.volts_in ?? 230 : field === 'out' ? p.volts_out ?? 12 : p.power_w ?? 60); return; }
-    tfError = null;
-    const v = { volts_in: p.volts_in ?? 230, volts_out: p.volts_out ?? 12, power_w: p.power_w ?? 60 };
-    run({ type: 'set_transformer', point: p.id, ...v, [field === 'in' ? 'volts_in' : field === 'out' ? 'volts_out' : 'power_w']: n });
-  }
-  const SENSITIVITIES = [10, 30, 100, 300];
-  const RATINGS = [16, 25, 40, 63];
-  const NETWORKS: Network[] = ['mono230', 'bi230', 'tri230', 'tri400_n'];
   // « Voir tous les symboles » du menu d'ajout ; les commandes (`switches`) y ont leur propre rangée, toujours visible.
   const CATEGORIES = ['sockets', 'lighting', 'kitchen', 'heating', 'energy', 'signal', 'other'];
-  const SOCKET_OPTIONS: SocketOption[] = ['earth', 'child_safe', 'waterproof', 'switched'];
-  // Lettres des options dans le nom d'un dessin de prise, dans l'ordre du cœur (`Point::socket_flags`).
-  const SOCKET_LETTER: Record<SocketOption, string> = { earth: 'e', child_safe: 'c', waterproof: 'w', switched: 's', controlled: '' };
 
   let step = $state<ProjectStep>('installation');
   // Au lancement, l'accueil : on choisit son projet avant de travailler.
@@ -136,6 +71,10 @@
   }
   let message = $state('');
   let selected = $state<Target | null>(null);
+  /** Plusieurs éléments choisis ensemble sur le schéma (Ctrl ou Cmd + clic) : leurs points, dans l'ordre des clics. Vide
+   * pour un choix simple ; sinon `selected` est l'un d'eux (le dernier cliqué), et le lot se glisse (`move_items`,
+   * `detach_items`) ou se supprime (`remove_items`) en une étape. Rien n'est gardé dans le projet. */
+  let picked = $state<number[]>([]);
   // `at` : le menu insère à cette position, entre deux dérivations d'un circuit (cible `circuit`) ou entre deux
   // éléments d'une dérivation (cible `branch`).
   let popover = $state<{ target: Target; x: number; y: number; at?: number } | null>(null);
@@ -143,13 +82,25 @@
   let popHover = $state<string | null>(null);
   // Glisser un symbole depuis la bibliothèque : `over` est l'endroit du schéma où il se brancherait.
   // `at` : pour un élément lâché sur un circuit ou une dérivation, sa place (repère du cœur le plus proche).
-  let drag = $state<{ key: string; x0: number; y0: number; x: number; y: number; active: boolean; over: Target | null; at?: number } | null>(null);
+  // `ok` : le lâcher ajouterait le symbole (la carte du glisser le dit).
+  let drag = $state<{ key: string; x0: number; y0: number; x: number; y: number; active: boolean; over: Target | null; at?: number; ok: boolean } | null>(null);
   // Déplacer un élément, une dérivation, un circuit ou un différentiel du schéma en le glissant : `drop` est l'endroit
   // où il tomberait, un repère donné par le cœur (`Scene.item_inserts`, `inserts`, `circuit_inserts`,
   // `differential_inserts`). `item` : sur une dérivation ; `detach` : un élément qui part seul sur une nouvelle
   // dérivation ; `branch` : une dérivation entière. `stay` : c'est sa place actuelle, rien ne bougera.
   type Drop = ({ t: 'item'; branch: number } | { t: 'detach'; circuit: number } | { t: 'branch'; circuit: number } | { t: 'circuit'; holder: number } | { t: 'differential'; parent: number | null }) & { at: number; stay: boolean };
-  let move = $state<{ what: Target; x0: number; y0: number; x: number; y: number; active: boolean; drop: Drop | null } | null>(null);
+  // `many` : les éléments choisis ensemble qui partent avec `what` (`picked`), sinon `null`.
+  let move = $state<{ what: Target; x0: number; y0: number; x: number; y: number; active: boolean; copy: boolean; drop: Drop | null; many: number[] | null } | null>(null);
+  // Presse-papiers du schéma (Ctrl + C / X / V) : conservé en mémoire entre projets dans la même fenêtre.
+  type Clip =
+    | { mode: 'copy' | 'cut'; t: 'circuit'; sourceId: number; docToken: number; data: Circuit; label: string }
+    | { mode: 'copy' | 'cut'; t: 'branch'; sourceId: number; docToken: number; data: Branch; label: string }
+    | { mode: 'copy' | 'cut'; t: 'point'; sourceId: number; docToken: number; data: Point; label: string };
+  let clip = $state.raw<Clip | null>(null);
+  /** Mode « Coller ici » : actif quand Ctrl + V est appelé sans cible sélectionnée compatible. */
+  let pastePick = $state(false);
+  /** Identifiant de session de document : permet de distinguer un couper-coller dans le même projet ou entre deux projets. */
+  let docToken = 0;
   // Après une suppression, un déplacement ou une copie : ce qui s'est passé, et « Annuler » (docs/04-ux.md, pas de
   // boîte de confirmation). Le message s'efface à la commande suivante.
   let notice = $state<{ text: string; n: number } | null>(null);
@@ -158,8 +109,26 @@
   // Vue du schéma : position et zoom, comme dans les outils de dessin.
   let cam = $state<{ x: number; y: number; k: number } | null>(null);
   let viewport = $state<HTMLElement | null>(null);
-  let pan: { x: number; y: number; cx: number; cy: number; moved: boolean } | null = null;
-  let panActive = $state(false);
+  let sheetEl = $state<HTMLDivElement | null>(null);
+  /** La carte qui suit le pointeur pendant un glisser, puis rejoint l'élément déposé ou retourne d'où elle vient. */
+  let card = $state<ReturnType<typeof DragCard>>();
+  /** La ligne de la bibliothèque d'où part le glisser : la carte y retourne si on renonce. */
+  let dragSource: HTMLElement | null = null;
+  /** Le symbole de la bibliothèque dont la carte est encore en route après le lâcher : sa ligne reste pâle. */
+  let flyKey = $state<string | null>(null);
+  let pan: { x: number; y: number; cx: number; cy: number; moved: boolean; pointerId?: number } | null = null;
+  /** Geste continu sur la caméra (pan ou molette/zoom) : la transformation vit sur `.sheet` jusqu'à la fin du geste. */
+  let camGesturing = $state(false);
+  let liveCam: Camera | null = null;
+  /** La caméra du geste en cours, lue par la seule mini-carte : son rectangle suit le geste sans redessiner le schéma. */
+  let miniCam = $state.raw<Camera | null>(null);
+  let wheelRaf = 0;
+  let wheelCommitTimer: ReturnType<typeof setTimeout> | undefined;
+  let pendingWheel: { dx: number; dy: number; zoomLog: number; cx: number; cy: number } | null = null;
+  let ptrMoveRaf = 0;
+  let pendingPtr: { x: number; y: number } | null = null;
+  let movePos = { x: 0, y: 0 };
+  let dragPos = { x: 0, y: 0 };
   let spaceHeld = false;
   let swallowClick = false;
   // Cadrage : « Tout voir » se refait tout seul (schéma agrandi, fenêtre redimensionnée) tant que
@@ -177,8 +146,8 @@
   /** La souris sur le schéma, depuis son coin haut gauche : les boutons d'ajout grandissent quand elle s'en approche. */
   let pointer = $state<{ x: number; y: number } | null>(null);
   let hoverTimer: ReturnType<typeof setTimeout> | undefined;
-  // Élément qui vient d'être ajouté : un bref éclair sur le schéma.
-  let flash = $state<{ target: Target; n: number } | null>(null);
+  // Élément qui vient d'être ajouté : un bref éclair sur le schéma (`short` : après un glisser, quand la carte l'a rejoint).
+  let flash = $state<{ target: Target; n: number; short?: boolean } | null>(null);
   let libOpen = $state(libraryOpen());
   // Étape Installation : le schéma, ou la liste des circuits (CircuitTable.svelte). Dans la liste, le volet de
   // réglages ne s'ouvre que sur demande (« Plus de réglages »), pour ne pas couvrir les cases qu'on modifie.
@@ -187,6 +156,8 @@
   let findingsOpen = $state(false);
   /** Tiroir « Assistant IA » de la barre d'état (docs/adr/0038-echange-avec-une-ia.md). */
   let aiOpen = $state(false);
+  /** Assistant IA masqué pour l'instant (demande de l'utilisateur, 15 décembre 2026) : le code reste, `true` le remet. */
+  const AI_ENABLED = false;
   let sourceFailed = $state<string | null>(null);
   let helpOpen = $state(false);
   function followSource(e: MouseEvent, url: string) {
@@ -248,6 +219,26 @@
   // Web : le navigateur refuse de garder le projet (stockage plein ou désactivé) ; dit tant que cela dure.
   let notKept = $state(false);
   let touring = $state(false);
+  $effect(() => {
+    if (screen === 'project' && step === 'plan' && !PlanComp) {
+      import('./lib/Plan.svelte').then((m) => (PlanComp = m.default));
+    }
+    if (screen === 'project' && step === 'dossier' && !DossierComp) {
+      import('./lib/Dossier.svelte').then((m) => (DossierComp = m.default));
+    }
+    if (screen === 'project' && step === 'installation' && instView === 'board' && !BoardViewComp) {
+      import('./lib/BoardView.svelte').then((m) => (BoardViewComp = m.default));
+    }
+    if (screen === 'project' && step === 'installation' && instView === 'list' && !CircuitTableComp) {
+      import('./lib/CircuitTable.svelte').then((m) => (CircuitTableComp = m.default));
+    }
+    if (touring && !TourComp) {
+      import('./lib/Tour.svelte').then((m) => (TourComp = m.default));
+    }
+    if (AI_ENABLED && screen === 'project' && step === 'installation' && !AiPanelComp) {
+      import('./lib/AiPanel.svelte').then((m) => (AiPanelComp = m.default));
+    }
+  });
   // Un fichier glissé au-dessus de la fenêtre (web : on l'ouvre nous-mêmes ; desktop : l'enveloppe s'en charge).
   let dropping = $state(false);
   // Web : rappel de télécharger quand le travail n'est gardé que par le navigateur depuis un moment.
@@ -270,29 +261,132 @@
     untrack(() => bridge!.send({ op: 'texts', texts: dictionary() })).then((reply) => { if (reply.view) view = keep(reply.view); }).catch(() => {});
   });
 
+  // Démarrage : on attend la reprise locale (`init`, `startup`, projets récents) avant de révéler l'accueil,
+  // pour ne jamais montrer une page vide qui saute ensuite. La chorégraphie du logo démarre au premier rendu
+  // peint, en parallèle du chargement, afin qu'un blocage WASM ne la coupe jamais en plein milieu.
+  const MIN_SPLASH_MS = 850;
+  const SPLASH_EXIT_MS = 240;
+  let bootStage = $state<'starting' | 'local'>('starting');
+  let booted = $state(false);
+  let splashVisible = $state(true);
+  let splashLeaving = $state(false);
+  // Retour visuel pendant la lecture locale d'un projet (docs/04-ux.md : rien au-dessus de 100 ms sans retour).
+  let busyLabel = $state<string | null>(null);
+
+  /** Lit la route actuelle, tout en acceptant temporairement les anciens liens `#/...`. */
+  function routeAddress() {
+    return window.location.hash.startsWith('#/')
+      ? window.location.hash
+      : `${window.location.pathname}${window.location.search}`;
+  }
+
+  function isCanonicalAddress(address: string) {
+    return window.location.hash === '' && `${window.location.pathname}${window.location.search}` === address;
+  }
+
   onMount(async () => {
-    bridge = await createBridge();
-    // D'abord reprendre le projet gardé (web), puis seulement le reste.
-    await bridge.init(today());
-    // Le cœur écrit le dossier imprimé avec nos traductions : il ne contient aucun texte lui-même.
-    const initial = await bridge.send({ op: 'texts', texts: dictionary() });
-    if (initial.view) view = keep(initial.view);
-    textsLang = locale.code;
-    ready = true;
-    if (textSize() !== 100) bridge.setZoom(textSize() / 100).catch(() => {});
-    if (bridge.target === 'web' && !lastDownload()) setLastDownload(Date.now());
-    await bridge.onExternalOpen?.((e) => {
-      if (e.opened) { show(e.opened); if (e.opened.reply.ok) afterOpen(enter('installation')); }
-      else if (e.error) message = t('error.' + e.error);
-    });
-    bridge.onKept?.((kept) => (notKept = !kept));
-    const start = await bridge.startup();
-    recovery = start.recovery;
-    // Le bandeau de la copie de secours dit déjà l'arrêt : un seul message.
-    if (start.unclean && start.unclean_name && !recovery) unclean = { path: start.unclean, name: start.unclean_name };
-    if (start.opened) { show(start.opened); if (start.opened.reply.ok) afterOpen(enter('installation')); }
-    await loadRecents();
+    const initialRoute = parseRoute(routeAddress());
+    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+    const minDisplay = reduced
+      ? Promise.resolve()
+      : new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, MIN_SPLASH_MS))));
+    try {
+      bridge = await createBridge();
+      bootStage = 'local';
+      // D'abord reprendre le projet gardé (web), puis seulement le reste.
+      await bridge.init(today());
+      // Le cœur écrit le dossier imprimé avec nos traductions : il ne contient aucun texte lui-même.
+      const initial = await bridge.send({ op: 'texts', texts: dictionary() });
+      if (initial.view) view = keep(initial.view);
+      textsLang = locale.code;
+      ready = true;
+      if (textSize() !== 100) bridge.setZoom(textSize() / 100).catch(() => {});
+      if (bridge.target === 'web' && !lastDownload()) setLastDownload(Date.now());
+      await bridge.onExternalOpen?.((e) => {
+        if (e.opened) { show(e.opened); if (e.opened.reply.ok) afterOpen(enter('installation')); }
+        else if (e.error) message = t('error.' + e.error);
+      });
+      bridge.onKept?.((kept) => (notKept = !kept));
+      const start = await bridge.startup();
+      recovery = start.recovery;
+      // Le bandeau de la copie de secours dit déjà l'arrêt : un seul message.
+      if (start.unclean && start.unclean_name && !recovery) unclean = { path: start.unclean, name: start.unclean_name };
+      if (start.opened) {
+        show(start.opened);
+        if (start.opened.reply.ok) {
+          afterOpen(() => {
+            if (initialRoute.screen === 'project') applyProjectRoute(initialRoute);
+            else enter('installation')();
+          });
+        }
+      } else if (initialRoute.screen === 'project' && bridge.target === 'web' && view) {
+        applyProjectRoute(initialRoute);
+      } else {
+        homeSection = initialRoute.screen === 'home' ? initialRoute.section : 'projects';
+      }
+      routeReady = true;
+      const canonical = formatRoute(currentRoute);
+      if (!isCanonicalAddress(canonical)) history.replaceState(null, '', canonical);
+      await loadRecents();
+    } finally {
+      await minDisplay;
+      booted = true;
+      if (reduced) {
+        splashVisible = false;
+      } else {
+        splashLeaving = true;
+        setTimeout(() => (splashVisible = false), SPLASH_EXIT_MS);
+      }
+    }
   });
+
+  /** Retour à l'accueil : le projet en cours est d'abord écrit dans son fichier, puis refermé. */
+  /** Section active de l'accueil, synchronisée avec l'adresse `/accueil/...`. */
+  let homeSection = $state<HomeSection>('projects');
+  /** Mémoire de vue d'un projet ouvert (caméras par niveau du plan et positions de défilement) : vidée à sa fermeture. */
+  const planCameras = new Map<number, PlanCamera>();
+  const scrollMemory = new Map<string, number>();
+  let lastPlanFloor: number | null = null;
+  function resetViewMemory() {
+    commitLiveCam();
+    cam = null;
+    autoFit = true;
+    planCameras.clear();
+    scrollMemory.clear();
+    lastPlanFloor = null;
+  }
+  function keepScroll(node: HTMLElement, key: string) {
+    const saved = scrollMemory.get(key) ?? 0;
+    if (saved > 0) requestAnimationFrame(() => { node.scrollTop = saved; });
+    const save = () => scrollMemory.set(key, node.scrollTop);
+    node.addEventListener('scroll', save, { passive: true });
+    return { destroy: () => { save(); node.removeEventListener('scroll', save); } };
+  }
+  async function goHome(start: HomeSection = 'projects') {
+    homeSection = start;
+    busyLabel = t('loading.local');
+    try {
+      await flush();
+      const back = await bridge?.home().catch(() => null);
+      // En quittant la démonstration, le moteur reprend le projet du navigateur.
+      if (back) { show(back); afterOpen(); }
+      else resetViewMemory();
+      demo = false;
+      touring = false;
+      popover = null;
+      drag = null;
+      move = null;
+      findingsOpen = false;
+      message = '';
+      pdfNotice = '';
+      trikkerReport = null;
+      importReport = null;
+      screen = 'home';
+      await loadRecents();
+    } finally {
+      busyLabel = null;
+    }
+  }
 
   async function loadRecents() {
     if (!bridge) return;
@@ -303,35 +397,79 @@
     }
   }
 
-  /** Retour à l'accueil : le projet en cours est d'abord écrit dans son fichier, puis refermé. */
-  /** Section de l'accueil à l'arrivée : « Mes projets », ou les modèles depuis la carte d'un projet vide. */
-  let homeStart = $state<'projects' | 'templates' | 'settings'>('projects');
-  async function goHome(start: 'projects' | 'templates' | 'settings' = 'projects') {
-    homeStart = start;
-    await flush();
-    const back = await bridge?.home().catch(() => null);
-    // En quittant la démonstration, le moteur reprend le projet du navigateur.
-    if (back) { show(back); afterOpen(); }
-    demo = false;
-    touring = false;
-    popover = null;
-    drag = null;
-    findingsOpen = false;
-    message = '';
-    pdfNotice = '';
-    trikkerReport = null;
-    importReport = null;
-    screen = 'home';
-    await loadRecents();
+  /** Le niveau affiché par l'étape Plan (`Plan.svelte`) : un état de l'écran, annoncé avec lui. */
+  let planFloor = $state<number | null>(null);
+  // Routes locales : l'adresse reflète l'écran courant pour Retour, Avancer et le rechargement,
+  // sans jamais écrire d'identifiant ni de chemin de projet (ADR 0021).
+  let routeReady = $state(false);
+  let applyingRoute = 0;
+  const currentRoute = $derived<AppRoute>(
+    screen === 'home'
+      ? { screen: 'home', section: homeSection }
+      : step === 'installation'
+        ? { screen: 'project', step: 'installation', view: instView }
+        : step === 'plan'
+          ? { screen: 'project', step: 'plan', floor: planFloor }
+          : { screen: 'project', step },
+  );
+  function applyProjectRoute(route: Extract<AppRoute, { screen: 'project' }>) {
+    screen = 'project';
+    step = route.step;
+    if (route.step === 'installation') {
+      instView = route.view;
+      setInstallationView(route.view);
+    } else if (route.step === 'plan') {
+      const resolved = resolveFloor(route.floor, view?.document.floors ?? []);
+      planFloor = resolved;
+      if (resolved !== null) lastPlanFloor = resolved;
+    }
   }
-
-  // Web : un seul projet, gardé par le navigateur. On n'en commence un autre que si celui-ci est dans un fichier
-  // ou encore vide, pour ne rien perdre (docs/04-ux.md).
-  const canNew = $derived.by(() => {
-    if (bridge?.target !== 'web' || !view) return true;
-    const m = view.document.meta;
-    const blank = view.document.circuits.length === 0 && !view.address && !m.client && !m.responsible && !m.number;
-    return !view.dirty || blank;
+  $effect(() => {
+    const r = currentRoute;
+    if (!routeReady || applyingRoute > 0) return;
+    const next = formatRoute(r);
+    if (isCanonicalAddress(next)) return;
+    // Migration des anciens liens en `#/...` : remplace l'adresse sans ajouter une étape à Retour.
+    if (window.location.hash.startsWith('#/')) {
+      history.replaceState(null, '', next);
+    } else {
+      history.pushState(null, '', next);
+    }
+  });
+  $effect(() => {
+    const onRouteEvent = async () => {
+      if (!routeReady || applyingRoute > 0) return;
+      const target = parseRoute(routeAddress());
+      const canonical = formatRoute(target);
+      if (sameRoute(target, currentRoute)) {
+        if (!isCanonicalAddress(canonical)) history.replaceState(null, '', canonical);
+        return;
+      }
+      applyingRoute++;
+      try {
+        if (target.screen === 'home') {
+          if (screen === 'project') await goHome(target.section);
+          else homeSection = target.section;
+        } else if (screen === 'project' || (bridge?.target === 'web' && !!view)) {
+          applyProjectRoute(target);
+        } else {
+          // Desktop sans projet ouvert : une adresse de projet ramène proprement à l'accueil, sans erreur.
+          screen = 'home';
+          homeSection = 'projects';
+        }
+        await tick();
+        const finalAddress = formatRoute(currentRoute);
+        if (!isCanonicalAddress(finalAddress)) history.replaceState(null, '', finalAddress);
+      } finally {
+        applyingRoute--;
+      }
+    };
+    window.addEventListener('popstate', onRouteEvent);
+    window.addEventListener('hashchange', onRouteEvent);
+    return () => {
+      window.removeEventListener('popstate', onRouteEvent);
+      window.removeEventListener('hashchange', onRouteEvent);
+    };
   });
 
   const errorText = (reply: Reply) => (reply.ok ? '' : t('error.' + (reply.error?.code ?? 'generic')));
@@ -345,12 +483,10 @@
   let sent = 0;
   // La vue « Tableau » de l'étape Installation est un écran à part pour le cœur : lui seul reçoit les tableaux.
   const shown = $derived(screen === 'home' ? 'home' : step === 'installation' && instView === 'board' ? 'board' : step);
-  /** Le niveau affiché par l'étape Plan (`Plan.svelte`) : un état de l'écran, annoncé avec lui. */
-  let planFloor = $state<number | null>(null);
   $effect(() => {
     const s = shown;
-    // En quittant le plan, on revient au premier niveau à la prochaine visite (docs/adr/0014-niveaux-du-plan.md).
-    const floor = s === 'plan' ? planFloor : untrack(() => (planFloor = null));
+    const floor = s === 'plan' ? planFloor : null;
+    if (s === 'plan' && planFloor !== null) lastPlanFloor = planFloor;
     if (!ready || !bridge) return;
     const mine = ++sent;
     untrack(() => bridge!.send({ op: 'show', screen: s, ...(floor === null ? {} : { floor }) })).then((reply) => {
@@ -359,11 +495,15 @@
   });
 
   // Sélection croisée : `selected` vaut pour les deux étapes. Vers le plan, on ouvre le niveau où l'élément choisi
-  // est posé (le premier du bas vers le haut), sinon le premier niveau (docs/adr/0014-niveaux-du-plan.md).
+  // est posé (le premier du bas vers le haut), sinon le dernier niveau visité ou le premier niveau.
   /** Ce que l'étape Plan doit prendre dans « À placer » en s'ouvrant (bouton « Placer sur le plan »). */
   let planPlace = $state<Placed | null>(null);
   function openStep(name: (typeof STEPS)[number]) {
-    if (name === 'plan' && step !== 'plan') planFloor = view ? floorsOf(view.document.floors, selected)[0]?.id ?? null : null;
+    if (name === 'plan' && step !== 'plan') {
+      const floors = view?.document.floors ?? [];
+      const ofSelected = view ? floorsOf(floors, selected)[0]?.id ?? null : null;
+      planFloor = ofSelected ?? resolveFloor(lastPlanFloor, floors);
+    }
     step = name;
   }
   /** « Voir sur le plan » ou « Placer sur le plan » depuis la fiche d'un point ou d'un tableau. */
@@ -428,25 +568,29 @@
   }
 
   /** Nouveau, ouvrir, enregistrer une copie : le projet en cours est d'abord écrit dans son fichier. */
-  async function fileAction(action: (b: CoreBridge) => Promise<OpenProject | null>, then?: () => void) {
+  async function fileAction(action: (b: CoreBridge) => Promise<OpenProject | null>, then?: () => void, busy?: string) {
     if (!bridge) return;
-    await flush();
+    if (busy) busyLabel = busy;
     try {
+      await flush();
       const project = await action(bridge);
       if (!project) return;
       show(project);
       if (project.reply.ok) afterOpen(then);
     } catch (e) {
       message = fileError(e);
+    } finally {
+      if (busy) busyLabel = null;
     }
   }
   function afterOpen(then?: () => void) {
+    docToken += 1;
+    pastePick = false;
     saveFailed = false;
     selected = null;
     planPlace = null;
     popover = null;
-    cam = null;
-    autoFit = true;
+    resetViewMemory();
     findingsOpen = false;
     unclean = null;
     then?.();
@@ -454,11 +598,11 @@
   const enter = (first: (typeof STEPS)[number]) => () => { screen = 'project'; step = first; };
   const newProject = (template: string | null = null) => {
     const stem = template === 'example' ? t('templates.example') : template ? `${t('template.' + template)} ${today()}` : defaultName();
-    return fileAction((b) => b.newProject(today(), stem, template), enter(template ? 'installation' : 'project'));
+    return fileAction((b) => b.newProject(today(), stem, template), enter(template ? 'installation' : 'project'), t('loading.project'));
   };
   /** Un projet à partir d'un modèle personnel : son nom et la date pour le fichier, comme un modèle d'Unifil. */
   const newFromPersonal = (id: string, name: string) =>
-    fileAction((b) => b.newProject(today(), `${name} ${today()}`, null, id), enter('installation'));
+    fileAction((b) => b.newProject(today(), `${name} ${today()}`, null, id), enter('installation'), t('loading.project'));
   /** Garde l'installation du projet ouvert comme modèle personnel ; le projet lui-même ne change pas. */
   async function saveTemplate(name: string): Promise<{ ok: boolean; text: string }> {
     if (!bridge) return { ok: false, text: t('error.generic') };
@@ -481,8 +625,8 @@
     const project = await b.openDemo!();
     if (project.reply.ok) demo = true;
     return project;
-  }, enter('installation'));
-  const openRecent = (path: string) => fileAction((b) => b.openRecent!(path), enter('installation'));
+  }, enter('installation'), t('loading.project'));
+  const openRecent = (path: string) => fileAction((b) => b.openRecent!(path), enter('installation'), t('loading.project'));
   /** Rend vrai si la copie a bien été écrite (ou téléchargée). */
   const saveCopy = async () => {
     let done = false;
@@ -510,13 +654,13 @@
     create: (template) => newProject(template),
     createPersonal: newFromPersonal,
     open: openProject,
-    openTrikker,
+    importFile: openTrikker,
     openDemo,
     openRecent,
     duplicate: (r, mode) => {
       const v = Number(r.version) || 1;
       const stem = mode === 'version' ? t('home.versionStem', { name: r.name, v: v + 1 }) : t('home.clientStem', { name: r.name });
-      fileAction((b) => b.duplicateRecent!(r.path, mode, today(), stem), enter(mode === 'version' ? 'project' : 'project'));
+      fileAction((b) => b.duplicateRecent!(r.path, mode, today(), stem), enter(mode === 'version' ? 'project' : 'project'), t('loading.project'));
     },
     // Le PDF d'un projet récent, sans quitter l'accueil : on l'ouvre, on enregistre le PDF, on le referme.
     pdf: async (r) => {
@@ -525,24 +669,19 @@
       await bridge?.home().catch(() => {});
       await loadRecents();
     },
-    resume: enter('installation'),
-    download: saveCopy,
-    // Desktop : la visite se fait sur le projet d'exemple. Web : sur le projet du navigateur (on ne remplace pas le
-    // travail gardé).
+    // Desktop : la visite se fait sur un projet d'exemple. Web : sur la démonstration, qui n'est jamais gardée : aucun
+    // projet de la liste ne change.
     tour: async () => {
-      if (bridge?.target === 'web') enter('installation')();
+      if (bridge?.target === 'web') await openDemo();
       else await newProject('example');
       if (screen === 'project') { step = 'installation'; instView = 'schema'; libOpen = true; touring = true; }
     },
     refresh: loadRecents,
-    // Web : le projet du navigateur mis à la corbeille ou restauré, sans quitter l'accueil
-    // (docs/adr/0034-corbeille-des-projets.md).
-    adopt: (project) => { show(project); if (project.reply.ok) afterOpen(); },
     dismissUnclean: () => (unclean = null),
     // Le fichier du projet, puis le travail repris en une étape (« Annuler » ramène la version du fichier), écrit
     // aussitôt dans le fichier. S'il ne peut pas l'être, la copie de secours reste et la barre le dit.
     resumeRecovery: async () => {
-      await fileAction((b) => b.resumeRecovery!(), enter('installation'));
+      await fileAction((b) => b.resumeRecovery!(), enter('installation'), t('loading.project'));
       recovery = null;
       if (screen === 'project') await flush(true);
     },
@@ -563,7 +702,7 @@
     if (!e.dataTransfer?.files.length) return;
     e.preventDefault();
     const file = [...e.dataTransfer.files].find((f) => f.name.toLowerCase().endsWith('.unifil'));
-    if (file && bridge?.openFile) await fileAction((b) => b.openFile!(file), enter('installation'));
+    if (file && bridge?.openFile) await fileAction((b) => b.openFile!(file), enter('installation'), t('loading.project'));
   }
   const fileStatus = $derived(
     demo ? t('demo.status') : bridge?.target === 'web' ? (notKept ? t('file.notKept') : t('file.browser')) : saveFailed ? t('file.failed') : saving || view?.dirty ? t('file.saving') : t('file.saved'),
@@ -633,6 +772,7 @@
     if (!s || !doc) return false;
     if (s.t === 'point') return !!selPoint;
     if (s.t === 'branch') return !!selBranch;
+    if (s.t === 'device') return !!selDevice;
     if (s.t === 'circuit') return !!selCircuit && !fedBoard(s.id);
     if (s.t === 'differential') return !!selDiff;
     if (s.t === 'surge') return doc.surge;
@@ -659,8 +799,10 @@
   }
   const selPoint = $derived(selected?.t === 'point' && doc ? findItem(selected.id) : null);
   const selBranch = $derived(selected?.t === 'branch' && doc ? findBranch(selected.id) : null);
+  /** L'appareil de tableau choisi : celui de sa dérivation, tant qu'elle en porte un. */
+  const selDevice = $derived.by(() => { if (selected?.t !== 'device' || !doc) return null; const f = findBranch(selected.id); return f?.b.device ? f : null; });
   /** Le volet de réglages ne s'ouvre que pour un élément choisi : sinon, tout l'écran va au schéma. */
-  const fiche = $derived(!!selected && (instView !== 'list' || listMore) && (selected.t === 'meter' || selected.t === 'earth' || (selected.t === 'surge' && !!doc?.surge) || !!selDiff || !!selBoard || !!selCircuit || !!selBranch || !!selPoint));
+  const fiche = $derived(!!selected && (instView !== 'list' || listMore) && (selected.t === 'meter' || selected.t === 'earth' || (selected.t === 'surge' && !!doc?.surge) || !!selDiff || !!selBoard || !!selCircuit || !!selBranch || !!selDevice || !!selPoint));
   /** Le panneau de droite : l'assistant IA quand il est ouvert, sinon la fiche de l'élément choisi. */
   const panelOpen = $derived(aiOpen || fiche);
   const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -696,14 +838,12 @@
     toCheck ? t(toFix ? 'status.toCheckShort' : toCheck > 1 ? 'status.toCheckN' : 'status.toCheck', { n: toCheck }) : '',
   ].filter(Boolean).join(' · ') || t('findings.none'));
   const focusIn = (node: HTMLElement) => { node.focus({ preventScroll: true }); };
-  const focusSelect = (node: HTMLInputElement, on: boolean) => { if (on) { node.focus({ preventScroll: true }); node.select(); } };
-  $effect(() => { const _ = selected; earthError = false; });
   const kindOf = (key: string): Kind | undefined => view?.catalog.find((k) => k.key === key);
   const letterOf = (id: number | null) => (view && id !== null ? view.labels.circuits[String(id)] ?? '' : '');
   const pointLabel = (id: number) => view?.labels.points[String(id)] ?? '';
   const circuitOf = (point: number) => findItem(point)?.c;
   /** Le circuit d'un endroit du schéma : lui-même, celui d'une dérivation ou d'un élément. */
-  const circuitOfTarget = (x: Target | null) => (x?.t === 'circuit' ? x.id : x?.t === 'branch' ? findBranch(x.id)?.c.id : x?.t === 'point' ? circuitOf(x.id)?.id : undefined);
+  const circuitOfTarget = (x: Target | null) => (x?.t === 'circuit' ? x.id : x?.t === 'branch' || x?.t === 'device' ? findBranch(x.id)?.c.id : x?.t === 'point' ? circuitOf(x.id)?.id : undefined);
   /** Les repères des charges d'une dérivation (« A1, A2 ») ; un appareil branché porte celui de sa prise. */
   const branchLabels = (b: Branch) => [...new Set(b.items.filter((p) => !kindOf(p.kind)?.switch).map((p) => pointLabel(p.id)).filter(Boolean))].join(', ');
   /** Ce qu'on lit d'un élément : son repère et son nom. Une commande n'a pas de numéro (3.1.2.1 a) : son nom seul, le
@@ -725,10 +865,39 @@
   /** Les différentiels d'un tableau dans l'ordre du schéma : chaque tête, puis ceux qui sont dessous. */
   function boardDiffs(board: number): Differential[] {
     const diffs = doc?.differentials.filter((d) => d.board === board) ?? [];
-    return diffs.filter((d) => d.parent === null).flatMap((head) => [head, ...diffs.filter((x) => x.parent === head.id)]);
+    const visit = (d: Differential): Differential[] => [d, ...diffs.filter((x) => x.parent === d.id).flatMap(visit)];
+    return diffs.filter((d) => d.parent === null).flatMap(visit);
+  }
+  /** Niveaux de différentiels dans un tableau : `MAX_DIFFERENTIAL_DEPTH` du cœur. */
+  const MAX_DIFF_DEPTH = 3;
+  /** Niveau d'un différentiel dans son tableau : 1 pour une tête, 0 s'il n'existe pas. */
+  function diffDepth(id: number | null): number {
+    let n = 0;
+    let d = doc?.differentials.find((x) => x.id === id);
+    while (d && n <= MAX_DIFF_DEPTH) {
+      n++;
+      const parent: number | null = d.parent;
+      d = parent === null ? undefined : doc?.differentials.find((x) => x.id === parent);
+    }
+    return n;
+  }
+  /** Si `id` est, à n'importe quel niveau, sous le différentiel `above`. */
+  function diffUnder(id: number, above: number): boolean {
+    let d = doc?.differentials.find((x) => x.id === id);
+    for (let n = 0; d && d.parent !== null && n <= MAX_DIFF_DEPTH; n++) {
+      if (d.parent === above) return true;
+      const parent: number = d.parent;
+      d = doc?.differentials.find((x) => x.id === parent);
+    }
+    return false;
+  }
+  /** Combien de niveaux de différentiels pendent sous `id`. */
+  function diffLevelsBelow(id: number): number {
+    const base = diffDepth(id);
+    return Math.max(0, ...(doc?.differentials.filter((x) => diffUnder(x.id, id)).map((x) => diffDepth(x.id) - base) ?? []));
   }
   const diffLabel = (d: Differential) => t(d.parent === null ? 'move.diffHead' : 'move.diffChild', { n: boardDiffs(d.board).findIndex((x) => x.id === d.id) + 1, ma: d.sensitivity_ma, a: d.rating_a });
-  /** Ceux qui sont au même niveau : les têtes du tableau, ou ceux qui sont sous la même tête. */
+  /** Ceux qui sont au même niveau : les têtes du tableau, ou ceux qui sont sous le même différentiel. */
   const diffSiblings = (d: { board: number; parent: number | null }) => doc?.differentials.filter((x) => x.board === d.board && x.parent === d.parent) ?? [];
   /** Les circuits qui peuvent recevoir une dérivation, par ordre des lettres. */
   const pointHolders = $derived(doc ? doc.circuits.filter((c) => !doc!.boards.some((b) => b.feed === c.id)).sort((a, b) => letterOf(a.id).length - letterOf(b.id).length || letterOf(a.id).localeCompare(letterOf(b.id))) : []);
@@ -773,12 +942,12 @@
     return at === 0 ? t('pop.insertFirst', { letter }) : at !== undefined ? t('pop.insert', { b: at + 1, letter }) : t('pop.circuit', { letter });
   });
 
-  // Ce qui se branche où : un différentiel après le compteur ou sous un différentiel de tête, un circuit sous un
+  // Ce qui se branche où : un différentiel après le compteur ou sous un différentiel des deux premiers niveaux, un circuit sous un
   // différentiel, un appareil de tableau sur une dérivation, tout élément (commandes comprises) sur une dérivation ou
   // dans un circuit, où il ouvre une nouvelle dérivation.
   function accepts(target: Target, key: string): boolean {
     if (!doc) return false;
-    if (key === 'differential') return target.t === 'meter' || target.t === 'board' || (target.t === 'differential' && doc.differentials.find((d) => d.id === target.id)?.parent === null);
+    if (key === 'differential') return target.t === 'meter' || target.t === 'board' || (target.t === 'differential' && diffDepth(target.id) > 0 && diffDepth(target.id) < MAX_DIFF_DEPTH);
     if (key === 'circuit') return target.t === 'differential' || target.t === 'board';
     if (key === 'board') return target.t === 'circuit' && !fedBoard(target.id) && !!doc.circuits.find((c) => c.id === target.id && c.branches.length === 0);
     if (key === 'surge_arrester') return target.t === 'meter';
@@ -859,6 +1028,8 @@
     let ids: number[] = [];
     if (drag?.active) {
       if (kindOf(drag.key)?.switch && drag.over?.t === 'branch' && drag.at !== undefined) ids = would(drag.over.id, drag.at);
+    } else if (move?.active && move.many) {
+      ids = pickedRun(move.many).filter((id) => id !== move!.what.id);
     } else if (move?.active) {
       const g = move.what.t === 'point' ? groupSpan(move.what.id) : null;
       if (g) ids = g.f.b.items.slice(g.start, g.end).map((p) => p.id).filter((id) => id !== move!.what.id);
@@ -868,7 +1039,13 @@
     return ids.join(',');
   });
   const lit = $derived(litIds ? new Set(litIds.split(',').map(Number)) : null);
-  const flashOn = (target: Target) => (flash = { target, n: (flash?.n ?? 0) + 1 });
+  /** Pendant qu'un glisser se termine (`settle`), l'éclair attend : la carte rejoint d'abord l'élément arrivé. */
+  let landing = false;
+  let landed: Target | null = null;
+  function flashOn(target: Target, short = false) {
+    if (landing) landed = target;
+    else flash = { target, n: (flash?.n ?? 0) + 1, short };
+  }
 
   /** Ajoute `key` à l'endroit visé. `keepOpen` : le menu d'ajout reste ouvert pour enchaîner : ce qui suit s'ajoute à la
    * suite, sur la même dérivation (« interrupteur ─ lampe »). */
@@ -892,7 +1069,7 @@
     } else if (key === 'surge_arrester') {
       if (await run({ type: 'set_surge', on: true })) { selected = { t: 'surge', id: 0 }; flashOn(selected); }
     } else if (key.startsWith('device_')) {
-      if (target.t === 'branch' && await run({ type: 'set_device', branch: target.id, device: key.slice('device_'.length) })) { selected = target; flashOn(target); }
+      if (target.t === 'branch' && await run({ type: 'set_device', branch: target.id, device: key.slice('device_'.length) })) { selected = { t: 'device', id: target.id }; flashOn(selected); }
     } else if (target.t === 'circuit' || target.t === 'branch') {
       const before = new Set(doc.circuits.flatMap((c) => c.branches.flatMap((b) => [b.id, ...b.items.map((p) => p.id)])));
       const command: Command = target.t === 'circuit'
@@ -951,8 +1128,8 @@
   function branchIs(x: Target | null, slot: Target) {
     if (!x || !doc) return false;
     if (x.t === slot.t && x.id === slot.id) return true;
-    if (slot.t === 'circuit') return (x.t === 'point' || x.t === 'branch') && circuitOfTarget(x) === slot.id;
-    return slot.t === 'branch' && x.t === 'point' && findItem(x.id)?.b.id === slot.id;
+    if (slot.t === 'circuit') return (x.t === 'point' || x.t === 'branch' || x.t === 'device') && circuitOfTarget(x) === slot.id;
+    return slot.t === 'branch' && ((x.t === 'point' && findItem(x.id)?.b.id === slot.id) || (x.t === 'device' && x.id === slot.id));
   }
   /** Une branche encore vide : son bouton est la suite évidente. */
   function emptyBranch(slot: Target): boolean {
@@ -1054,9 +1231,12 @@
   }
   /** Ce que montre un repère entre deux dérivations : la place visée pendant un glisser, sinon « Insérer ici ». */
   function lineMark(m: Scene['inserts'][number]): Mark {
+    if (pastePick && clip && (clip.t === 'branch' || clip.t === 'point')) {
+      return fedBoard(m.circuit) ? 'hidden' : 'shown';
+    }
     if (move?.active) {
       const d = move.drop;
-      return (d?.t === 'detach' || d?.t === 'branch') && d.circuit === m.circuit ? (d.at === m.at && !d.stay ? 'target' : 'shown') : 'hidden';
+      return (d?.t === 'detach' || d?.t === 'branch') && d.circuit === m.circuit ? (d.at === m.at && (!d.stay || move.copy) ? 'target' : 'shown') : 'hidden';
     }
     if (drag?.active) return drag.over?.t === 'circuit' && drag.over.id === m.circuit && drag.at !== undefined ? (drag.at === m.at ? 'target' : 'shown') : 'hidden';
     if (popover?.target.t === 'circuit' && popover.target.id === m.circuit && popover.at === m.at) return 'target';
@@ -1064,9 +1244,10 @@
   }
   /** Ce que montre un repère entre deux éléments d'une dérivation. */
   function itemMark(m: Scene['item_inserts'][number]): Mark {
+    if (pastePick && clip && clip.t === 'point') return 'shown';
     if (move?.active) {
       const d = move.drop;
-      return d?.t === 'item' && d.branch === m.branch ? (d.at === m.at && !d.stay ? 'target' : 'shown') : 'hidden';
+      return d?.t === 'item' && d.branch === m.branch ? (d.at === m.at && (!d.stay || move.copy) ? 'target' : 'shown') : 'hidden';
     }
     if (drag?.active) return drag.over?.t === 'branch' && drag.over.id === m.branch && drag.at !== undefined ? (drag.at === m.at ? 'target' : 'shown') : 'hidden';
     if (popover?.target.t === 'branch' && popover.target.id === m.branch && popover.at === m.at) return 'target';
@@ -1077,11 +1258,12 @@
   // de ses points, ceux du rail en plus chargeraient le schéma.
   const showBays = (holder: number) => [hover, selected].some((x) => !!x && (x.t === 'differential' || x.t === 'board') && x.id === holder);
   function circuitMark(m: Scene['circuit_inserts'][number]): Mark {
+    if (pastePick && clip && clip.t === 'circuit') return 'shown';
     if (move?.active) {
       const c = move.what.t === 'circuit' ? doc?.circuits.find((x) => x.id === move!.what.id) : undefined;
-      if (!c || holderBoard(c.differential) !== m.board) return 'hidden';
+      if (!c || (!move.copy && holderBoard(c.differential) !== m.board)) return 'hidden';
       const d = move.drop;
-      return d?.t === 'circuit' && d.holder === m.holder && d.at === m.at && !d.stay ? 'target' : 'shown';
+      return d?.t === 'circuit' && d.holder === m.holder && d.at === m.at && (!d.stay || move.copy) ? 'target' : 'shown';
     }
     if (drag?.active || popover || m.end) return 'hidden';
     return showBays(m.holder) ? 'shown' : 'hidden';
@@ -1102,14 +1284,14 @@
       if (x.t !== 'differential') return false;
       const d = doc.differentials.find((y) => y.id === x.id);
       if (!d) return false;
-      return d.parent === null ? (m.parent === null && m.board === d.board) || m.parent === d.id : m.parent === d.parent;
+      return (d.parent === null ? m.parent === null && m.board === d.board : m.parent === d.parent) || m.parent === d.id;
     }) ? 'shown' : 'hidden';
   }
-  /** Où un différentiel peut aller : dans son tableau ; sous une tête seulement s'il n'a rien dessous, jamais sous lui-même. */
+  /** Où un différentiel peut aller : dans son tableau, jamais sous lui-même ni sous ce qu'il porte, trois niveaux au plus avec ce qu'il porte. */
   function diffAllowed(id: number, m: Scene['differential_inserts'][number]) {
     const d = doc?.differentials.find((x) => x.id === id);
     if (!d || m.board !== d.board) return false;
-    return m.parent === null || (m.parent !== id && !doc!.differentials.some((x) => x.parent === id));
+    return m.parent === null || (m.parent !== id && !diffUnder(m.parent, id) && diffDepth(m.parent) + 1 + diffLevelsBelow(id) <= MAX_DIFF_DEPTH);
   }
   async function insertDifferential(m: Scene['differential_inserts'][number]) {
     if (!doc || swallowClick) return;
@@ -1144,6 +1326,7 @@
   const diffBranch = (m: Scene['differential_inserts'][number]): Target =>
     m.parent !== null ? { t: 'differential', id: m.parent } : m.board === doc?.boards[0]?.id ? { t: 'meter', id: 0 } : { t: 'board', id: m.board };
   function hoverBranch(target: Target | null) {
+    if (pan || camGesturing || move?.active || drag?.active) return;
     clearTimeout(hoverTimer);
     if (target) hover = target;
     else hoverTimer = setTimeout(() => (hover = null), 300);
@@ -1156,15 +1339,77 @@
     if (target) addTo(target, key); else message = where(key);
   }
 
-  // Fonction dérivée seulement de la clé glissée (et non des coordonnées x/y) pour éviter de réévaluer toutes les
-  // zones `hit` à chaque `pointermove`.
-  const dragKey = $derived(drag?.active ? drag.key : null);
-  const dragDroppable = $derived(dragKey ? (target: Target) => accepts(target, dragKey) : null);
+  // Cible déplacée stable tant que `move.what` ne change pas : changer `move.drop` ne redessine plus `Unifilaire`.
+  const movedTarget = $derived.by(() => (move?.active ? move.what : null));
+  const moveCarries = $derived(movedTarget ? carries(movedTarget) : false);
+
+  // --- la carte du glisser (docs/04-ux.md, « Mouvement », glisser-déposer) : ce qu'on tient, et si le lâcher serait
+  // accepté. Des valeurs simples : la carte ne se redessine pas à chaque mouvement du pointeur.
+  /** Le dessin de ce qu'on tient : le symbole glissé ; pour une dérivation, celui de son premier élément. */
+  const heldDrawing = $derived.by(() => {
+    if (drag?.active) return symbolSvg(drag.key);
+    if (!movedTarget) return '';
+    if (movedTarget.t === 'circuit' || movedTarget.t === 'differential') return symbolSvg(movedTarget.t);
+    const p = movedTarget.t === 'branch' ? findBranch(movedTarget.id)?.b.items[0] : findItem(movedTarget.id)?.p;
+    return p ? symbolSvg(p.kind) : '';
+  });
+  const heldLabel = $derived(drag?.active ? t('kind.' + drag.key) : move?.active && move.many ? t('move.many', { n: pickedRun(move.many).length }) : move?.active ? (moveCarries && !move.copy ? t('move.withControlled', { name: moveLabel }) : moveLabel) : '');
+  const holding = $derived(!!drag?.active || !!move?.active);
+  const held = $derived(holding ? { drawing: heldDrawing, label: heldLabel } : null);
+  /** Le lâcher changerait quelque chose : une cible pour le symbole glissé, une autre place pour l'élément déplacé. */
+  const heldOk = $derived(drag?.active ? drag.ok : move?.active ? !!move.drop && (!move.drop.stay || move.copy) : false);
+  const heldAdds = $derived(!!drag?.active || (!!move?.active && move.copy));
+  /** L'élément tenu, en fantôme à l'endroit où il tomberait : la place vient du repère visé (`ghost`), ses symboles de
+   * son type (`Scene.stands`), tous deux calculés par le cœur. Pour un élément d'une dérivation ou une dérivation ; un
+   * circuit, un différentiel ou un appareil de tableau n'ont que leur repère. Un élément qu'on déplace garde le dessin
+   * d'un élément neuf de son type (une prise double y paraît simple). */
+  const phantom = $derived.by(() => {
+    if (!view) return null;
+    const s = view.scene;
+    const item = (branch: number, at?: number) => s.item_inserts.find((m) => m.branch === branch && (at === undefined ? m.end : m.at === at))?.ghost;
+    const line = (circuit: number, at?: number) => s.inserts.find((m) => m.circuit === circuit && (at === undefined ? m.end : m.at === at))?.ghost;
+    let kind: string | undefined, ghost: Scene['inserts'][number]['ghost'] | undefined;
+    if (drag?.active) {
+      if (!drag.over || !isPointKind(drag.key)) return null;
+      kind = drag.key;
+      ghost = drag.over.t === 'branch' ? item(drag.over.id, drag.at) : drag.over.t === 'circuit' ? line(drag.over.id, drag.at) : undefined;
+    } else if (move?.active && move.drop && !move.many && (!move.drop.stay || move.copy)) {
+      const d = move.drop, w = move.what;
+      kind = w.t === 'point' ? findItem(w.id)?.p.kind : w.t === 'branch' ? findBranch(w.id)?.b.items[0]?.kind : undefined;
+      ghost = d.t === 'item' ? item(d.branch, d.at) : d.t === 'detach' || d.t === 'branch' ? line(d.circuit, d.at) : undefined;
+    }
+    const stand = kind ? s.stands.find((x) => x.kind === kind) : undefined;
+    return ghost && stand ? { x: ghost.x, y: ghost.y, lines: ghost.lines ?? [], symbols: stand.symbols } : null;
+  });
+  /** Où un élément est dessiné à l'écran : sa zone du schéma (donnée par le cœur), vue par la caméra vers laquelle on
+   * va. `null` s'il n'est pas dans la partie visible. */
+  function screenBox(target: Target): Box | null {
+    const hit = view?.scene.hits.find((h) => h.target.t === target.t && h.target.id === target.id);
+    const c = camGoal ?? cam;
+    if (!hit || !c || !vpRect) return null;
+    const box = { x: vpRect.left + c.x + hit.x * c.k, y: vpRect.top + c.y + hit.y * c.k, w: hit.w * c.k, h: hit.h * c.k };
+    return insideViewport(box.x + box.w / 2, box.y + box.h / 2) ? box : null;
+  }
+  /** Fin d'un glisser qui change le projet. Pendant que le cœur répond, la carte reste où on l'a lâchée ; elle rejoint
+   * ensuite l'élément arrivé, à la place que le cœur lui donne, puis l'éclair, plus court. Si rien n'est arrivé
+   * (commande refusée), elle retourne d'où elle vient (`back`). */
+  async function settle(action: () => Promise<unknown>, back: () => Box | null) {
+    landing = true;
+    landed = null;
+    let failed = true;
+    try { await action(); failed = false; } finally { landing = false; if (failed) { flyKey = null; card?.hide(); } }
+    const target = landed;
+    landed = null;
+    // La vue a pu partir vers l'élément (« Tout voir », volet ouvert) : on vise là où il sera.
+    await tick();
+    const done = () => { flyKey = null; if (target) flashOn(target, true); };
+    if (card) card.land(target ? screenBox(target) : back(), done); else done();
+  }
 
   let pointerRaf = 0;
   let pendingPointer: { x: number; y: number } | null = null;
   function queuePointer(e: PointerEvent) {
-    if (!vpRect || e.pointerType === 'touch') return;
+    if (!vpRect || e.pointerType === 'touch' || pan || camGesturing || move?.active || drag?.active) return;
     pendingPointer = { x: e.clientX - vpRect.left, y: e.clientY - vpRect.top };
     if (!pointerRaf) {
       pointerRaf = requestAnimationFrame(() => {
@@ -1208,8 +1453,34 @@
 
   // --- vue : zoom et déplacement
   const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+  const WHEEL_COMMIT_MS = 110;
+  function clearWheelTimers() {
+    if (wheelRaf) { cancelAnimationFrame(wheelRaf); wheelRaf = 0; }
+    clearTimeout(wheelCommitTimer);
+    wheelCommitTimer = undefined;
+    pendingWheel = null;
+  }
+  /** Applique immédiatement une caméra sur `.sheet` pendant un geste continu : Svelte ne met à jour que la mini-carte. */
+  function applyLiveCam(next: Camera) {
+    liveCam = next;
+    miniCam = next;
+    if (!camGesturing) camGesturing = true;
+    if (sheetEl) sheetEl.style.transform = `translate3d(${next.x}px, ${next.y}px, 0) scale(${next.k})`;
+  }
+  /** Reporte la caméra gestuelle dans l'état réactif `cam` (dessin, grille, mini-carte et boutons `+` synchronisés). */
+  function commitLiveCam() {
+    clearWheelTimers();
+    if (liveCam) {
+      const next = liveCam;
+      liveCam = null;
+      cam = next;
+    }
+    miniCam = null;
+    if (camGesturing) camGesturing = false;
+  }
   /** Va vers une vue : en glissant doucement, sauf pour un geste direct ou si le système limite les animations. */
   function moveTo(next: { x: number; y: number; k: number }, animate = true) {
+    commitLiveCam();
     cancelAnimationFrame(camAnim);
     if (!cam || !animate || reducedMotion()) { cam = next; camGoal = null; return; }
     camGoal = next;
@@ -1225,26 +1496,28 @@
   function takeView() { cancelAnimationFrame(camAnim); camGoal = null; autoFit = false; }
   /** Largeur visible du schéma : le volet de réglages, qui flotte dessus, en cache la droite. La bibliothèque est une
    * colonne à côté du schéma (22 novembre 2026) : elle ne cache rien. */
-  const roomW = () => Math.max(0, (viewport?.clientWidth ?? 0) - (panelOpen ? PANEL_W : 0));
+  const roomW = () => Math.max(0, (vpRect?.width ?? viewport?.clientWidth ?? 0) - (panelOpen ? PANEL_W : 0));
+  const roomH = () => vpRect?.height ?? viewport?.clientHeight ?? 0;
   const currentMinZoom = () => view && viewport
-    ? minZoom(view.scene, { width: roomW(), height: viewport.clientHeight }, FIT_PAD)
+    ? minZoom(view.scene, { width: roomW(), height: roomH() }, FIT_PAD)
     : 0.25;
-  const currentZoom = () => camGoal?.k ?? cam?.k ?? 1;
+  const currentZoom = () => liveCam?.k ?? camGoal?.k ?? cam?.k ?? 1;
   const boundedCamera = (camera: Camera) => view && viewport
-    ? clampCamera(camera, view.scene, { width: roomW(), height: viewport.clientHeight })
+    ? clampCamera(camera, view.scene, { width: roomW(), height: roomH() })
     : camera;
   function fit(animate = true) {
     if (!viewport || !view) return;
     const { width: w, height: h } = view.scene;
-    const W = roomW(), H = viewport.clientHeight;
+    const W = roomW(), H = roomH();
     autoFit = true;
     moveTo(fitCamera({ width: w, height: h }, { width: W, height: H }, FIT_MAX, FIT_PAD), animate);
   }
   function zoomAt(factor: number, cx?: number, cy?: number, animate = false) {
     if (!viewport || !cam) return;
+    commitLiveCam();
     const base = camGoal ?? cam;
     takeView();
-    const r = viewport.getBoundingClientRect();
+    const r = vpRect ?? viewport.getBoundingClientRect();
     const px = (cx ?? r.left + roomW() / 2) - r.left, py = (cy ?? r.top + r.height / 2) - r.top;
     moveTo(boundedCamera(zoomCameraAt(base, factor, px, py, currentMinZoom(), ZOOM_MAX)), animate);
   }
@@ -1296,41 +1569,78 @@
   });
   // L'élément choisi ne reste pas caché sous le volet de réglages.
   $effect(() => { const s = selected; if (s && panelOpen) untrack(() => ensureVisible(s)); });
-  $effect(() => { if (step !== 'installation') { cam = null; popover = null; drag = null; move = null; notice = null; } });
+  // La caméra du schéma reste mémorisée tant que le projet est ouvert ; seuls les gestes passagers s'effacent.
+  $effect(() => { if (step !== 'installation') { commitLiveCam(); popover = null; drag = null; move = null; notice = null; flyKey = null; } });
   $effect(() => {
     // La molette doit pouvoir empêcher le défilement de la page : écouteur non passif.
+    // Les deltas sont additionnés et appliqués une fois par image (`requestAnimationFrame`) sur `.sheet` ;
+    // la caméra réactive est reportée une fois le geste arrêté.
     const el = viewport; if (!el) return;
+    const flushWheel = () => {
+      wheelRaf = 0;
+      const w = pendingWheel;
+      pendingWheel = null;
+      if (!w || !cam) return;
+      takeView();
+      let next = liveCam ?? cam;
+      if (w.dx || w.dy) next = boundedCamera({ ...next, x: next.x - w.dx, y: next.y - w.dy });
+      if (w.zoomLog) {
+        const r = vpRect ?? el.getBoundingClientRect();
+        const px = w.cx - r.left, py = w.cy - r.top;
+        next = boundedCamera(zoomCameraAt(next, Math.exp(w.zoomLog), px, py, currentMinZoom(), ZOOM_MAX));
+      }
+      applyLiveCam(next);
+      clearTimeout(wheelCommitTimer);
+      wheelCommitTimer = setTimeout(commitLiveCam, WHEEL_COMMIT_MS);
+    };
     const onwheel = (e: WheelEvent) => {
       if (!cam) return;
       e.preventDefault();
-      popover = null;
-      ctx = null;
+      if (popover) popover = null;
+      if (ctx) ctx = null;
+      if (!pendingWheel) pendingWheel = { dx: 0, dy: 0, zoomLog: 0, cx: e.clientX, cy: e.clientY };
       if (e.ctrlKey || e.metaKey) {
-        const speed = zoomSpeed(currentZoom(), currentMinZoom());
-        zoomAt(Math.exp(-e.deltaY * 0.002 * speed), e.clientX, e.clientY);
+        const k = (liveCam ?? cam).k;
+        const speed = zoomSpeed(k, currentMinZoom());
+        pendingWheel.zoomLog += -e.deltaY * 0.002 * speed;
+        pendingWheel.cx = e.clientX;
+        pendingWheel.cy = e.clientY;
+      } else {
+        pendingWheel.dx += e.shiftKey ? e.deltaY : e.deltaX;
+        pendingWheel.dy += e.shiftKey ? 0 : e.deltaY;
       }
-      else { takeView(); cam = boundedCamera({ ...cam, x: cam.x - (e.shiftKey ? e.deltaY : e.deltaX), y: cam.y - (e.shiftKey ? 0 : e.deltaY) }); }
+      if (!wheelRaf) wheelRaf = requestAnimationFrame(flushWheel);
     };
     el.addEventListener('wheel', onwheel, { passive: false });
-    return () => el.removeEventListener('wheel', onwheel);
+    return () => { el.removeEventListener('wheel', onwheel); clearWheelTimers(); };
   });
 
   function viewportDown(e: PointerEvent) {
     if (!cam) return;
     const onElement = (e.target as Element).closest('[data-t], .empty, .toast, .remind');
-    if (e.button === 1 || (e.button === 0 && (spaceHeld || e.ctrlKey || !onElement))) {
-      pan = { x: e.clientX, y: e.clientY, cx: cam.x, cy: cam.y, moved: false };
-      panActive = true;
+    // Ctrl (Cmd sur Mac) + clic choisit plusieurs éléments (15 décembre 2026) : il ne déplace plus la vue.
+    if (e.button === 1 || (e.button === 0 && (spaceHeld || !onElement))) {
+      commitLiveCam();
+      pan = { x: e.clientX, y: e.clientY, cx: cam.x, cy: cam.y, moved: false, pointerId: e.pointerId };
+      try { viewport?.setPointerCapture(e.pointerId); } catch {}
       e.preventDefault();
       return;
     }
-    // Un différentiel, un circuit, une dérivation ou un élément du schéma se déplace en le glissant ; un simple clic le choisit.
+    // Un différentiel, un circuit, une dérivation ou un élément du schéma se déplace en le glissant ; Alt + glisser dépose une copie.
     const hit = (e.target as Element).closest('.hit') as SVGElement | null;
     const kind = hit?.dataset.t;
     if (e.button === 0 && hit && (kind === 'circuit' || kind === 'branch' || kind === 'point' || kind === 'differential')) {
-      move = { what: { t: kind, id: Number(hit.dataset.id) }, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, active: false, drop: null };
+      const target: Target = { t: kind, id: Number(hit.dataset.id) };
+      // Un des éléments choisis ensemble emmène tout le lot ; un lot ne se copie pas.
+      const many = kind === 'point' && picked.length > 1 && picked.includes(target.id) ? [...picked] : null;
+      const copy = !many && e.altKey && canCopyTarget(target);
+      movePos = { x: e.clientX, y: e.clientY };
+      move = { what: target, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, active: false, copy, drop: null, many };
+      commitLiveCam();
       e.preventDefault(); // pas de sélection de texte pendant le geste
+      return;
     }
+    commitLiveCam();
   }
 
   // --- glisser : où tombe un élément ou une dérivation, où se range un circuit. Seulement le choix du repère le plus
@@ -1360,9 +1670,8 @@
     // Sur une dérivation ou un circuit survolé, toujours une place ; ailleurs, seulement tout près d'un repère.
     return best && (branch !== undefined || circuit !== undefined || dist * cam.k <= 60) ? best : null;
   }
-  /** La place d'un circuit glissé, dans son tableau : entre les circuits de la branche survolée (au plus près en
-   * largeur), sinon le repère le plus proche à moins de 80 px. */
-  function circuitDrop(cx: number, cy: number, circuit: number): { holder: number; at: number } | null {
+  /** La place d'un circuit glissé, dans son tableau (ou tout tableau lors d'un Alt + glisser). */
+  function circuitDrop(cx: number, cy: number, circuit: number, anyBoard = false): { holder: number; at: number } | null {
     const s = toScene(cx, cy);
     const c = doc?.circuits.find((x) => x.id === circuit);
     if (!s || !view || !cam || !c) return null;
@@ -1371,7 +1680,7 @@
     const underId = circuitOfTarget(under);
     const underCircuit = underId === undefined ? undefined : doc!.circuits.find((x) => x.id === underId);
     const holder = underCircuit?.differential ?? (under?.t === 'differential' || under?.t === 'board' ? under.id : undefined);
-    const mine = view.scene.circuit_inserts.filter((m) => m.board === board);
+    const mine = anyBoard ? view.scene.circuit_inserts : view.scene.circuit_inserts.filter((m) => m.board === board);
     const pool = mine.filter((m) => m.holder === holder);
     let best: Scene['circuit_inserts'][number] | null = null, dist = Infinity;
     for (const m of pool.length ? pool : mine) {
@@ -1395,10 +1704,11 @@
     const i = diffSiblings(best).findIndex((x) => x.id === id);
     return { t: 'differential', parent: best.parent, at: best.at, stay: i >= 0 && (best.at === i || best.at === i + 1) };
   }
-  function moveDrop(what: Target, cx: number, cy: number): Drop | null {
+  function moveDrop(what: Target, cx: number, cy: number, copying = false, many: number[] | null = null): Drop | null {
+    if (many) return manyDrop(many, cx, cy);
     if (what.t === 'differential') return diffDrop(cx, cy, what.id);
     if (what.t === 'circuit') {
-      const d = circuitDrop(cx, cy, what.id);
+      const d = circuitDrop(cx, cy, what.id, copying);
       if (!d) return null;
       const i = holderCircuits(d.holder).findIndex((x) => x.id === what.id);
       return { t: 'circuit', ...d, stay: i >= 0 && (d.at === i || d.at === i + 1) };
@@ -1422,6 +1732,72 @@
     // Seul sur sa dérivation, il ne bouge pas s'il est lâché juste avant ou juste après elle.
     return { t: 'detach', circuit: d.circuit, at: d.at, stay: f.b.items.length === 1 && f.c.id === d.circuit && (d.at === f.j || d.at === f.j + 1) };
   }
+  /** Ce qu'emportent les éléments choisis ensemble : chacun, une commande avec son groupe (`groupSpan`), chacun une
+   * fois ; le même calcul que le cœur (`picked_runs`). */
+  function pickedRun(points: number[]): number[] {
+    const take = new Set<number>();
+    for (const id of points) {
+      const g = groupSpan(id);
+      if (g) for (const p of g.f.b.items.slice(g.start, g.end)) take.add(p.id);
+      else if (findItem(id)) take.add(id);
+    }
+    // L'ordre du document suffit ici : seul compte celui des éléments d'une même dérivation.
+    const out: number[] = [];
+    for (const c of doc?.circuits ?? []) for (const b of c.branches) for (const p of b.items) if (take.has(p.id)) out.push(p.id);
+    return out;
+  }
+  /** La place des éléments choisis ensemble : sur une dérivation, ou une nouvelle dérivation. `stay` : ils s'y
+   * suivent déjà, sur cette dérivation, autour de ce repère. */
+  function manyDrop(points: number[], cx: number, cy: number): Drop | null {
+    const d = placeAt(cx, cy, targetAt(cx, cy));
+    if (!d) return null;
+    const run = pickedRun(points);
+    const first = run.length ? findItem(run[0]) : null;
+    const together = !!first && run.every((id, k) => first.b.items[first.i + k]?.id === id);
+    if (d.t === 'item') return { t: 'item', branch: d.branch, at: d.at, stay: together && first!.b.id === d.branch && d.at >= first!.i && d.at <= first!.i + run.length };
+    const whole = together && first!.i === 0 && first!.b.items.length === run.length;
+    return { t: 'detach', circuit: d.circuit, at: d.at, stay: whole && first!.c.id === d.circuit && (d.at === first!.j || d.at === first!.j + 1) };
+  }
+  /** Déplace les éléments choisis ensemble en une étape (`move_items`, `detach_items`) et le dit. */
+  async function applyMoveMany(points: number[], drop: Drop) {
+    if (drop.stay || (drop.t !== 'item' && drop.t !== 'detach')) return;
+    const n = pickedRun(points).length;
+    const command: Command = drop.t === 'item'
+      ? { type: 'move_items', points, branch: drop.branch, at: drop.at }
+      : { type: 'detach_items', points, circuit: drop.circuit, at: drop.at };
+    if (!(await run(command))) return;
+    const lead = selected;
+    if (lead) { flashOn(lead); await tick(); ensureVisible(lead); }
+    say(t('notice.manyMoved', { n }));
+  }
+  /** Ctrl ou Cmd + clic : ajoute l'élément au choix, ou l'en retire. Autre chose qu'un élément se choisit seul. */
+  function togglePick(target: Target) {
+    if (target.t !== 'point') { picked = []; selected = target; return; }
+    const now = picked.length ? picked : selected?.t === 'point' ? [selected.id] : [];
+    const next = now.includes(target.id) ? now.filter((id) => id !== target.id) : [...now, target.id];
+    picked = next.length > 1 ? next : [];
+    selected = next.length ? { t: 'point', id: next.includes(target.id) ? target.id : next[next.length - 1] } : null;
+  }
+  // Le choix multiple ne vaut que sur le schéma, tant que l'un de ses éléments est l'élément choisi ; un élément
+  // supprimé en sort.
+  $effect(() => {
+    const s = selected, d = doc, here = screen === 'project' && step === 'installation' && instView === 'schema';
+    untrack(() => {
+      if (!picked.length) return;
+      const live = d && here ? picked.filter((id) => findItem(id)) : [];
+      if (s?.t !== 'point' || !live.includes(s.id) || live.length < 2) picked = [];
+      else if (live.length !== picked.length) picked = live;
+    });
+  });
+  const pickedSet = $derived(picked.length > 1 ? new Set(picked) : null);
+  /** La fiche du choix multiple : chaque élément, avec son circuit et sa dérivation. */
+  const pickedItems = $derived.by(() => {
+    if (picked.length < 2 || !doc) return null;
+    return picked.flatMap((id) => {
+      const f = findItem(id);
+      return f ? [{ id, name: itemName(f.p), where: `${t('circuit.title', { letter: letterOf(f.c.id) })} · ${t('detail.branchNum', { n: f.j + 1 })}` }] : [];
+    });
+  });
   const say = (text: string) => {
     clearTimeout(noticeTimer);
     notice = { text, n: (notice?.n ?? 0) + 1 };
@@ -1486,6 +1862,214 @@
     flashOn(selected);
     say(t('notice.detached'));
   }
+
+  // --- Copier / Couper / Coller (Ctrl + C / X / V, menu contextuel, Alt + glisser) ---
+  function canCopyTarget(target: Target | null): boolean {
+    if (!target || !doc) return false;
+    if (target.t === 'circuit') return !fedBoard(target.id);
+    return target.t === 'branch' || target.t === 'point';
+  }
+  function canPasteOn(target: Target | null): boolean {
+    if (!clip || !target || !doc) return false;
+    if (clip.t === 'circuit') return target.t === 'circuit' || target.t === 'differential' || target.t === 'board';
+    if (clip.t === 'branch') return (target.t === 'circuit' && !fedBoard(target.id)) || target.t === 'branch' || target.t === 'point';
+    if (clip.t === 'point') return target.t === 'point' || target.t === 'branch' || (target.t === 'circuit' && !fedBoard(target.id));
+    return false;
+  }
+  function copyTarget(target: Target | null, mode: 'copy' | 'cut') {
+    if (!target || !doc || !canCopyTarget(target)) return;
+    pastePick = false;
+    if (target.t === 'circuit') {
+      const c = doc.circuits.find((x) => x.id === target.id);
+      if (!c) return;
+      const label = t('circuit.title', { letter: letterOf(c.id) });
+      clip = { mode, t: 'circuit', sourceId: c.id, docToken, data: structuredClone(c), label };
+      say(t(mode === 'cut' ? 'clip.cut' : 'clip.copied', { what: label }));
+      return;
+    }
+    if (target.t === 'branch') {
+      const f = findBranch(target.id);
+      if (!f) return;
+      const label = t('detail.branchHeading', { n: f.j + 1 });
+      clip = { mode, t: 'branch', sourceId: f.b.id, docToken, data: structuredClone(f.b), label };
+      say(t(mode === 'cut' ? 'clip.cut' : 'clip.copied', { what: label }));
+      return;
+    }
+    if (target.t === 'point') {
+      const f = findItem(target.id);
+      if (!f) return;
+      const label = itemName(f.p);
+      clip = { mode, t: 'point', sourceId: f.p.id, docToken, data: structuredClone(f.p), label };
+      say(t(mode === 'cut' ? 'clip.cut' : 'clip.copied', { what: label }));
+    }
+  }
+  async function pasteCircuitAt(data: Circuit, holder: number, at: number, isCut: boolean, sourceId?: number) {
+    if (!doc) return;
+    if (isCut && sourceId !== undefined) {
+      const src = doc.circuits.find((c) => c.id === sourceId);
+      if (src && holderBoard(src.differential) === holderBoard(holder)) {
+        const sib = holderCircuits(src.differential);
+        const i = sib.findIndex((c) => c.id === sourceId);
+        const stay = src.differential === holder && (at === i || at === i + 1);
+        clip = null;
+        if (!stay) await applyMove({ t: 'circuit', id: sourceId }, { t: 'circuit', holder, at, stay: false });
+        return;
+      }
+    }
+    const before = new Set(doc.circuits.map((c) => c.id));
+    if (!(await run({ type: 'paste_circuit', holder, at, circuit: structuredClone(data) }))) return;
+    const added = view!.document.circuits.find((c) => !before.has(c.id));
+    if (added) {
+      selected = { t: 'circuit', id: added.id };
+      flashOn(selected);
+      await tick();
+      ensureVisible(selected);
+      const count = added.branches.reduce((n, b) => n + b.items.length, 0);
+      say(count > 0
+        ? t('clip.pastedCircuitPlan', { letter: letterOf(added.id), n: count })
+        : t('clip.pastedCircuit', { letter: letterOf(added.id) }));
+    }
+    if (isCut) clip = null;
+  }
+  async function pasteBranchAt(data: Branch, circuitId: number, at: number, isCut: boolean, sourceId?: number) {
+    if (!doc || fedBoard(circuitId)) return;
+    if (isCut && sourceId !== undefined && findBranch(sourceId)) {
+      const f = findBranch(sourceId)!;
+      const stay = f.c.id === circuitId && (at === f.j || at === f.j + 1);
+      clip = null;
+      if (!stay) await applyMove({ t: 'branch', id: sourceId }, { t: 'branch', circuit: circuitId, at, stay: false });
+      return;
+    }
+    const before = new Set(doc.circuits.find((c) => c.id === circuitId)?.branches.map((b) => b.id) ?? []);
+    if (!(await run({ type: 'paste_branch', circuit: circuitId, at, branch: structuredClone(data) }))) return;
+    const added = view!.document.circuits.find((c) => c.id === circuitId)?.branches.find((b) => !before.has(b.id));
+    if (added) {
+      selected = { t: 'branch', id: added.id };
+      flashOn(selected);
+      await tick();
+      ensureVisible(selected);
+      say(t('clip.pastedBranch', { n: added.items.length }));
+    }
+    if (isCut) clip = null;
+  }
+  async function pasteItemAt(data: Point, branchId: number, at: number, isCut: boolean, sourceId?: number) {
+    if (!doc) return;
+    if (isCut && sourceId !== undefined && findItem(sourceId)) {
+      const f = findItem(sourceId)!;
+      const stay = f.b.id === branchId && (at === f.i || at === f.i + 1);
+      clip = null;
+      if (!stay) await applyMove({ t: 'point', id: sourceId }, { t: 'item', branch: branchId, at, stay: false });
+      return;
+    }
+    const before = new Set(findBranch(branchId)?.b.items.map((p) => p.id) ?? []);
+    if (!(await run({ type: 'paste_item', branch: branchId, at, point: structuredClone(data) }))) return;
+    const added = findBranch(branchId)?.b.items.find((p) => !before.has(p.id));
+    if (added) {
+      selected = { t: 'point', id: added.id };
+      flashOn(selected);
+      await tick();
+      ensureVisible(selected);
+      say(t('clip.pastedItem', { name: itemName(added) }));
+    }
+    if (isCut) clip = null;
+  }
+  async function pasteItemAsBranchAt(data: Point, circuitId: number, at: number, isCut: boolean, sourceId?: number) {
+    if (!doc || fedBoard(circuitId)) return;
+    if (isCut && sourceId !== undefined && findItem(sourceId)) {
+      const f = findItem(sourceId)!;
+      const stay = f.b.items.length === 1 && f.c.id === circuitId && (at === f.j || at === f.j + 1);
+      clip = null;
+      if (!stay) await applyMove({ t: 'point', id: sourceId }, { t: 'detach', circuit: circuitId, at, stay: false });
+      return;
+    }
+    const singleBranch: Branch = { id: 0, items: [structuredClone(data)], segment: null, device: null, buttons: 0 };
+    const before = new Set(doc.circuits.find((c) => c.id === circuitId)?.branches.map((b) => b.id) ?? []);
+    if (!(await run({ type: 'paste_branch', circuit: circuitId, at, branch: singleBranch }))) return;
+    const addedBranch = view!.document.circuits.find((c) => c.id === circuitId)?.branches.find((b) => !before.has(b.id));
+    const added = addedBranch?.items[0];
+    if (added) {
+      selected = { t: 'point', id: added.id };
+      flashOn(selected);
+      await tick();
+      ensureVisible(selected);
+      say(t('clip.pastedItem', { name: itemName(added) }));
+    }
+    if (isCut) clip = null;
+  }
+  async function pasteOnTarget(target: Target | null) {
+    if (!clip || !doc) return;
+    const isCut = clip.mode === 'cut' && clip.docToken === docToken;
+    if (clip.t === 'circuit') {
+      if (target?.t === 'circuit') {
+        const c = doc.circuits.find((x) => x.id === target.id);
+        if (c) {
+          const sib = holderCircuits(c.differential);
+          const idx = sib.findIndex((x) => x.id === c.id);
+          await pasteCircuitAt(clip.data, c.differential, idx + 1, isCut, clip.sourceId);
+          return;
+        }
+      } else if (target?.t === 'differential' || target?.t === 'board') {
+        await pasteCircuitAt(clip.data, target.id, holderCircuits(target.id).length, isCut, clip.sourceId);
+        return;
+      }
+    } else if (clip.t === 'branch') {
+      if (target?.t === 'branch') {
+        const f = findBranch(target.id);
+        if (f && !fedBoard(f.c.id)) { await pasteBranchAt(clip.data, f.c.id, f.j + 1, isCut, clip.sourceId); return; }
+      } else if (target?.t === 'point') {
+        const f = findItem(target.id);
+        if (f && !fedBoard(f.c.id)) { await pasteBranchAt(clip.data, f.c.id, f.j + 1, isCut, clip.sourceId); return; }
+      } else if (target?.t === 'circuit' && !fedBoard(target.id)) {
+        const c = doc.circuits.find((x) => x.id === target.id);
+        if (c) { await pasteBranchAt(clip.data, c.id, c.branches.length, isCut, clip.sourceId); return; }
+      }
+    } else if (clip.t === 'point') {
+      if (target?.t === 'point') {
+        const f = findItem(target.id);
+        if (f) { await pasteItemAt(clip.data, f.b.id, f.i + 1, isCut, clip.sourceId); return; }
+      } else if (target?.t === 'branch') {
+        const f = findBranch(target.id);
+        if (f) { await pasteItemAt(clip.data, f.b.id, f.b.items.length, isCut, clip.sourceId); return; }
+      } else if (target?.t === 'circuit' && !fedBoard(target.id)) {
+        const c = doc.circuits.find((x) => x.id === target.id);
+        if (c) { await pasteItemAsBranchAt(clip.data, c.id, c.branches.length, isCut, clip.sourceId); return; }
+      }
+    }
+    // Aucune cible compatible sélectionnée : on montre les zones bleues « Coller ici » sur le schéma.
+    pastePick = true;
+    popover = null;
+    say(t('clip.pickWhere', { what: clip.label }));
+  }
+  async function pasteAtPick(where: { t: 'circuit'; holder: number; at: number } | { t: 'line'; circuit: number; at: number } | { t: 'item'; branch: number; at: number }) {
+    if (!clip) { pastePick = false; return; }
+    const current = clip;
+    const isCut = current.mode === 'cut' && current.docToken === docToken;
+    pastePick = false;
+    if (where.t === 'circuit' && current.t === 'circuit') {
+      await pasteCircuitAt(current.data, where.holder, where.at, isCut, current.sourceId);
+    } else if (where.t === 'line' && current.t === 'branch') {
+      await pasteBranchAt(current.data, where.circuit, where.at, isCut, current.sourceId);
+    } else if (where.t === 'line' && current.t === 'point') {
+      await pasteItemAsBranchAt(current.data, where.circuit, where.at, isCut, current.sourceId);
+    } else if (where.t === 'item' && current.t === 'point') {
+      await pasteItemAt(current.data, where.branch, where.at, isCut, current.sourceId);
+    }
+  }
+  async function applyCopyDrop(what: Target, drop: Drop) {
+    if (!doc) return;
+    if (what.t === 'circuit' && drop.t === 'circuit') {
+      const c = doc.circuits.find((x) => x.id === what.id);
+      if (c && !fedBoard(c.id)) await pasteCircuitAt(c, drop.holder, drop.at, false);
+    } else if (what.t === 'branch' && drop.t === 'branch') {
+      const f = findBranch(what.id);
+      if (f) await pasteBranchAt(f.b, drop.circuit, drop.at, false);
+    } else if (what.t === 'point') {
+      const f = findItem(what.id);
+      if (!f) return;
+      if (drop.t === 'item') await pasteItemAt(f.p, drop.branch, drop.at, false);
+      else if (drop.t === 'detach') await pasteItemAsBranchAt(f.p, drop.circuit, drop.at, false);
+    }
+  }
   /** Monter (-1) ou descendre (+1) l'élément choisi parmi ses voisins : les boutons du volet, Alt + flèche, le menu.
    * Un élément recule (-1) ou avance (+1) sur sa dérivation. */
   function nudgeDrop(target: Target, dir: -1 | 1): Drop | null {
@@ -1526,9 +2110,11 @@
   function openContext(e: MouseEvent) {
     const hit = (e.target as Element).closest('.hit') as SVGElement | null;
     const kind = hit?.dataset.t;
-    if (!hit || (kind !== 'circuit' && kind !== 'branch' && kind !== 'point' && kind !== 'differential')) return;
+    if (!hit || (kind !== 'circuit' && kind !== 'branch' && kind !== 'point' && kind !== 'differential' && kind !== 'device')) return;
     e.preventDefault();
     const target: Target = { t: kind, id: Number(hit.dataset.id) };
+    // Sur l'un des éléments choisis ensemble, le menu vaut pour tout le lot ; ailleurs, l'élément est choisi seul.
+    if (!(target.t === 'point' && picked.includes(target.id))) picked = [];
     selected = target;
     popover = null;
     ctx = { target, x: Math.min(e.clientX, window.innerWidth - 228), y: Math.min(e.clientY, window.innerHeight - 200) };
@@ -1544,42 +2130,78 @@
     clearTimeout(noticeTimer);
     send({ op: 'undo' });
   }
-  function pointerMove(e: PointerEvent) {
+  function sameDrop(a: Drop | null, b: Drop | null): boolean {
+    if (a === b) return true;
+    if (!a || !b || a.t !== b.t || a.at !== b.at || a.stay !== b.stay) return false;
+    if (a.t === 'item' && b.t === 'item') return a.branch === b.branch;
+    if ((a.t === 'detach' || a.t === 'branch') && (b.t === 'detach' || b.t === 'branch')) return a.circuit === b.circuit;
+    if (a.t === 'circuit' && b.t === 'circuit') return a.holder === b.holder;
+    if (a.t === 'differential' && b.t === 'differential') return a.parent === b.parent;
+    return false;
+  }
+  const sameTarget = (a: Target | null, b: Target | null) => a === b || (!!a && !!b && a.t === b.t && a.id === b.id);
+
+  function flushPointerMove() {
+    ptrMoveRaf = 0;
+    const pt = pendingPtr;
+    pendingPtr = null;
+    if (!pt) return;
     if (pan && cam) {
-      const dx = e.clientX - pan.x, dy = e.clientY - pan.y;
+      const dx = pt.x - pan.x, dy = pt.y - pan.y;
       if (Math.abs(dx) + Math.abs(dy) > 3) pan.moved = true;
-      if (pan.moved) { takeView(); cam = boundedCamera({ ...cam, x: pan.cx + dx, y: pan.cy + dy }); }
+      if (pan.moved) {
+        takeView();
+        applyLiveCam(boundedCamera({ ...(liveCam ?? cam), x: pan.cx + dx, y: pan.cy + dy }));
+      }
       return;
     }
     if (move) {
-      const active = move.active || Math.hypot(e.clientX - move.x0, e.clientY - move.y0) >= 6;
-      if (active && !move.active) popover = null;
-      move = { ...move, x: e.clientX, y: e.clientY, active, drop: active ? moveDrop(move.what, e.clientX, e.clientY) : null };
+      const active = move.active || Math.hypot(pt.x - move.x0, pt.y - move.y0) >= 6;
+      if (active && !move.active) { popover = null; pastePick = false; clearTimeout(hoverTimer); hover = null; }
+      movePos = { x: pt.x, y: pt.y };
+      card?.move(pt.x, pt.y);
+      const nextDrop = active ? moveDrop(move.what, pt.x, pt.y, move.copy, move.many) : null;
+      if (active !== move.active || !sameDrop(move.drop, nextDrop)) {
+        move = { ...move, x: pt.x, y: pt.y, active, drop: nextDrop };
+      }
       if (active) edgeScroll();
       return;
     }
     if (!drag) return;
-    const active = drag.active || Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) >= 6;
+    const active = drag.active || Math.hypot(pt.x - drag.x0, pt.y - drag.y0) >= 6;
     if (active && !drag.active) popover = null;
-    drag = { ...drag, x: e.clientX, y: e.clientY, active };
-    if (active) { dragTarget(); edgeScroll(); }
+    dragPos = { x: pt.x, y: pt.y };
+    card?.move(pt.x, pt.y);
+    if (active !== drag.active) drag = { ...drag, x: pt.x, y: pt.y, active };
+    if (active) { dragTarget(pt.x, pt.y); edgeScroll(); }
+  }
+  function pointerMove(e: PointerEvent) {
+    if (!pan && !move && !drag) return;
+    pendingPtr = { x: e.clientX, y: e.clientY };
+    if (!ptrMoveRaf) ptrMoveRaf = requestAnimationFrame(flushPointerMove);
   }
   /** Où se brancherait le symbole glissé depuis la bibliothèque, à l'endroit du pointeur. */
-  function dragTarget() {
+  function dragTarget(x = dragPos.x, y = dragPos.y) {
     if (!drag?.active) return;
     // Encore au-dessus de la bibliothèque, à gauche du schéma : rien n'est visé.
-    if (viewport && drag.x < viewport.getBoundingClientRect().left) { drag = { ...drag, over: null, at: undefined }; return; }
-    const under = targetAt(drag.x, drag.y);
+    const r = vpRect ?? viewport?.getBoundingClientRect();
+    if (r && x < r.left) {
+      if (drag.over !== null || drag.at !== undefined || drag.ok) drag = { ...drag, over: null, at: undefined, ok: false };
+      return;
+    }
+    const under = targetAt(x, y);
     let over = resolve(under, drag.key);
     // Un élément lâché sur une dérivation prend la place du repère le plus proche entre ses éléments ; sur un circuit,
     // une nouvelle dérivation à la place du repère le plus proche ; lâché hors de toute zone, celle du repère tout proche.
     let at: number | undefined;
     if (isPointKind(drag.key)) {
-      const d = over?.t === 'branch' || over?.t === 'circuit' ? placeAt(drag.x, drag.y, over) : over ? null : placeAt(drag.x, drag.y, null);
+      const d = over?.t === 'branch' || over?.t === 'circuit' ? placeAt(x, y, over) : over ? null : placeAt(x, y, null);
       if (d?.t === 'item' && accepts({ t: 'branch', id: d.branch }, drag.key)) { over = { t: 'branch', id: d.branch }; at = d.at; }
       else if (d?.t === 'line') { over = { t: 'circuit', id: d.circuit }; at = d.at; }
     }
-    drag = { ...drag, over, at };
+    // Ce que ferait le lâcher (`pointerUp`) : sur la cible, sinon à l'endroit par défaut du symbole.
+    const ok = !!(over ?? (insideViewport(x, y) ? resolve(null, drag.key) : null));
+    if (!sameTarget(drag.over, over) || drag.at !== at || drag.ok !== ok) drag = { ...drag, over, at, ok };
   }
 
   // Pendant un glisser, le pointeur près d'un bord du schéma fait défiler la vue : on peut emmener un élément vers
@@ -1595,9 +2217,9 @@
   }
   function edgeTick() {
     edgeAnim = 0;
-    const p = move?.active ? move : drag?.active ? drag : null;
+    const p = move?.active ? movePos : drag?.active ? dragPos : null;
     if (!p || !cam || !viewport) return;
-    const r = viewport.getBoundingClientRect(), left = r.left, right = left + roomW();
+    const r = vpRect ?? viewport.getBoundingClientRect(), left = r.left, right = left + roomW();
     // Seulement dans la partie visible du schéma : pas depuis la bibliothèque ni au-dessus du volet de réglages.
     if (p.x < left || p.x > right || p.y < r.top || p.y > r.bottom) return;
     const push = (d: number) => (d < EDGE ? EDGE_SPEED * (1 - d / EDGE) : 0);
@@ -1608,45 +2230,84 @@
     takeView();
     cam = next;
     // La vue a bougé sous le pointeur immobile : l'endroit visé change.
-    if (move?.active) move = { ...move, drop: moveDrop(move.what, move.x, move.y) };
-    else dragTarget();
+    if (move?.active) {
+      const nextDrop = moveDrop(move.what, p.x, p.y, move.copy, move.many);
+      if (!sameDrop(move.drop, nextDrop)) move = { ...move, drop: nextDrop };
+    } else dragTarget(p.x, p.y);
     edgeAnim = requestAnimationFrame(edgeTick);
   }
   function pointerUp(e: PointerEvent) {
+    if (ptrMoveRaf) { cancelAnimationFrame(ptrMoveRaf); ptrMoveRaf = 0; }
+    if (pendingPtr) {
+      const last = pendingPtr;
+      pendingPtr = null;
+      if (pan && cam) {
+        const dx = last.x - pan.x, dy = last.y - pan.y;
+        if (Math.abs(dx) + Math.abs(dy) > 3) pan.moved = true;
+        if (pan.moved) applyLiveCam(boundedCamera({ ...(liveCam ?? cam), x: pan.cx + dx, y: pan.cy + dy }));
+      }
+    }
     if (pan) {
+      if (pan.pointerId !== undefined) { try { viewport?.releasePointerCapture(pan.pointerId); } catch {} }
+      commitLiveCam();
       if (pan.moved) { swallowClick = true; setTimeout(() => (swallowClick = false), 0); }
       pan = null;
-      panActive = false;
       return;
     }
     stopEdgeScroll();
     if (move) {
       const m = move;
+      const copy = !m.many && (m.copy || (e.altKey && canCopyTarget(m.what)));
+      const finalDrop = m.active ? moveDrop(m.what, e.clientX, e.clientY, copy, m.many) : null;
+      // La carte reste à l'écran après le glisser, le temps de rejoindre l'élément.
+      if (m.active) card?.keep();
       move = null;
       if (!m.active) return; // simple clic : la sélection
       swallowClick = true; setTimeout(() => (swallowClick = false), 0);
-      if (m.drop) applyMove(m.what, m.drop, m.what.t === 'point' && !!groupSpan(m.what.id));
+      const home = () => screenBox(m.what);
+      if (finalDrop && m.many && !finalDrop.stay) { const many = m.many; settle(() => applyMoveMany(many, finalDrop), home); }
+      else if (finalDrop && copy) settle(() => applyCopyDrop(m.what, finalDrop), home);
+      else if (finalDrop && !finalDrop.stay) settle(() => applyMove(m.what, finalDrop, m.what.t === 'point' && !!groupSpan(m.what.id)), home);
+      // Rien ne change : la carte retourne à l'élément.
+      else card?.land(home());
       return;
     }
     if (!drag) return;
     const d = drag;
+    if (d.active) card?.keep();
     drag = null;
     if (!d.active) return; // simple clic : géré par `pick`
     swallowClick = true; setTimeout(() => (swallowClick = false), 0);
     const inside = insideViewport(e.clientX, e.clientY);
     const target = d.over ?? (inside ? resolve(null, d.key) : null);
-    if (target) addTo(target, d.key, false, target === d.over ? d.at : undefined); else if (inside) message = where(d.key);
+    // La ligne de la bibliothèque d'où vient le symbole, si elle est encore à l'écran.
+    const row = dragSource;
+    const home = (): Box | null => {
+      const r = row?.isConnected ? row.getBoundingClientRect() : null;
+      return r && r.width > 0 ? { x: r.left, y: r.top, w: r.width, h: r.height } : null;
+    };
+    flyKey = d.key;
+    if (target) settle(() => addTo(target, d.key, false, target === d.over ? d.at : undefined), home);
+    else {
+      if (inside) message = where(d.key);
+      // Rien n'est ajouté : la carte retourne à sa ligne.
+      if (card) card.land(home(), () => (flyKey = null)); else flyKey = null;
+    }
   }
 
   /** Supprime sans demander : le message qui suit offre « Annuler » (docs/04-ux.md). */
   async function remove(command: Command, text = t('notice.removed')) {
     if (await run(command)) { selected = null; say(text); }
   }
-  /** Touche Suppr : ce que ferait le bouton « Supprimer » du volet. */
+  /** Touche Suppr : ce que ferait le bouton « Supprimer » du volet. L'appareil de tableau d'une dérivation se choisit et
+   * se retire seul, la dérivation reste (15 décembre 2026 : l'interrupteur horaire supprimé emportait la dérivation). */
   function removeSelected() {
     const s = selected;
     if (!s || !doc) return;
-    if (s.t === 'point') { const p = findItem(s.id)?.p; remove({ type: 'remove_item', point: s.id }, t('notice.itemRemoved', { name: p ? itemName(p) : '' })); }
+    if (picked.length > 1) { const n = picked.length; remove({ type: 'remove_items', points: [...picked] }, t('notice.manyRemoved', { n })); return; }
+    const device = s.t === 'device' ? findBranch(s.id)?.b.device : null;
+    if (device) remove({ type: 'set_device', branch: s.id, device: null }, t('notice.deviceRemoved', { name: t('kind.device_' + device) }));
+    else if (s.t === 'point') { const p = findItem(s.id)?.p; remove({ type: 'remove_item', point: s.id }, t('notice.itemRemoved', { name: p ? itemName(p) : '' })); }
     else if (s.t === 'branch') remove({ type: 'remove_branch', branch: s.id }, t('notice.branchRemoved'));
     else if (s.t === 'circuit') remove({ type: 'remove_circuit', circuit: s.id }, t('notice.circuitRemoved', { letter: letterOf(s.id) }));
     else if (s.t === 'differential') remove({ type: 'remove_differential', differential: s.id });
@@ -1656,9 +2317,14 @@
 
   const typing = (e: KeyboardEvent) => /^(INPUT|SELECT|TEXTAREA)$/.test((e.target as Element).tagName);
   function onkey(e: KeyboardEvent) {
+    if (e.defaultPrevented) return;
+    if (e.key === 'Alt' && move && !move.many && canCopyTarget(move.what) && !move.copy) {
+      move = { ...move, copy: true, drop: move.active ? moveDrop(move.what, movePos.x, movePos.y, true) : null };
+    }
     if (e.key === 'Escape') {
-      // Du plus passager au plus durable : menu, listes du bas, puis la sélection.
+      // Du plus passager au plus durable : menu, mode coller, listes du bas, puis la sélection.
       if (ctx) ctx = null;
+      else if (pastePick) pastePick = false;
       else if (popover || drag || move) { popover = null; drag = null; move = null; stopEdgeScroll(); }
       else if (findingsOpen || helpOpen || aiOpen) { findingsOpen = false; helpOpen = false; aiOpen = false; }
       else if (screen === 'project' && step === 'installation' && !touring && !typing(e)) { if (instView === 'list' && listMore) listMore = false; else selected = null; }
@@ -1669,7 +2335,7 @@
       e.preventDefault();
       if (demo) return; // la démonstration ne s'enregistre pas et n'est remplacée que depuis l'accueil
       if (e.key === 'o') openProject();
-      else if (e.key === 'n') { if (screen === 'home' && canNew) newProject(); }
+      else if (e.key === 'n') { if (screen === 'home') newProject(); }
       else if (screen === 'project') saveNow();
       else if (bridge?.target === 'desktop') flush();
       else saveCopy();
@@ -1690,18 +2356,38 @@
       if ((e.key === 'Delete' || e.key === 'Backspace') && selected && !popover) { e.preventDefault(); removeSelected(); return; }
       // Alt + ↑ / ↓ : monter ou descendre l'élément choisi, comme les boutons du volet ; Alt + ← / → : un élément
       // recule ou avance sur sa dérivation (↑ et ↓ font de même pour lui).
-      if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown' || ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && selected?.t === 'point')) && selected) {
+      // Plusieurs éléments choisis : seuls Suppr et le glisser valent pour le lot.
+      if (picked.length > 1) { if (e.altKey || e.ctrlKey || e.metaKey) return; }
+      else if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown' || ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && selected?.t === 'point')) && selected) {
         e.preventDefault();
         nudge(selected, e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? -1 : 1);
         return;
       }
-      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'd') {
-        e.preventDefault();
-        if (selected?.t === 'circuit' && !fedBoard(selected.id)) duplicate(selected.id);
-        else if (selected?.t === 'branch') duplicateBranch(selected.id);
-        // Un élément choisi : sa dérivation entière (« interrupteur ─ lampe »), qu'on choisit rarement en tant que telle.
-        else if (selected?.t === 'point') { const f = findItem(selected.id); if (f) duplicateBranch(f.b.id); }
-        return;
+      if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+        const k = e.key.toLowerCase();
+        if (k === 'c' && !window.getSelection()?.toString() && canCopyTarget(selected)) {
+          e.preventDefault();
+          copyTarget(selected, 'copy');
+          return;
+        }
+        if (k === 'x' && !window.getSelection()?.toString() && canCopyTarget(selected)) {
+          e.preventDefault();
+          copyTarget(selected, 'cut');
+          return;
+        }
+        if (k === 'v' && clip) {
+          e.preventDefault();
+          pasteOnTarget(selected);
+          return;
+        }
+        if (k === 'd') {
+          e.preventDefault();
+          if (selected?.t === 'circuit' && !fedBoard(selected.id)) duplicate(selected.id);
+          else if (selected?.t === 'branch') duplicateBranch(selected.id);
+          // Un élément choisi : sa dérivation entière (« interrupteur ─ lampe »), qu'on choisit rarement en tant que telle.
+          else if (selected?.t === 'point') { const f = findItem(selected.id); if (f) duplicateBranch(f.b.id); }
+          return;
+        }
       }
     }
     if (e.code === 'Space') { spaceHeld = true; e.preventDefault(); }
@@ -1709,6 +2395,9 @@
   }
   function onkeyup(e: KeyboardEvent) {
     if (e.code === 'Space') spaceHeld = false;
+    if (e.key === 'Alt' && move?.copy) {
+      move = { ...move, copy: false, drop: move.active ? moveDrop(move.what, movePos.x, movePos.y, false) : null };
+    }
   }
 </script>
 
@@ -1724,7 +2413,7 @@
   </button>
 {/snippet}
 
-{#if screen === 'project'}
+{#if booted && screen === 'project'}
   <ProjectHeader
     step={step}
     fileName={fileName}
@@ -1753,113 +2442,6 @@
 {/if}
 
 <!-- Toujours présent (vide le plus souvent) : le rappel du web s'insère sans décaler la page. -->
-<!-- Le câble propre et l'appareil de tableau d'une dérivation : dans sa fiche, et dans celle de chacun de ses éléments. -->
-{#snippet branchSettings(b: Branch, c: Circuit)}
-  <label class="chk"><input type="checkbox" checked={b.segment !== null} onchange={(e) => setSegment(b, e.currentTarget.checked ? {} : null, c)} /> {t('point.segment')}</label>
-  {#if b.segment}
-    {@const sg = b.segment}
-    <p class="muted">{t('point.segmentHelp')}</p>
-    <label class="f">{t('circuit.cable')}
-      <select value={sg.cable} onchange={(e) => setSegment(b, { cable: e.currentTarget.value }, c)}>
-        {#each view?.cables ?? [] as cable}<option value={cable}>{t('cable.' + cable)}</option>{/each}
-      </select>
-    </label>
-    <label class="f">{t('circuit.section')}
-      <select value={sg.section_x10} onchange={(e) => setSegment(b, { section_x10: +e.currentTarget.value }, c)}>
-        {#each SECTIONS as x}<option value={x}>{section(x)}</option>{/each}
-      </select>
-    </label>
-    <label class="f">{t('circuit.laying')}
-      <select value={sg.laying} onchange={(e) => setSegment(b, { laying: e.currentTarget.value }, c)}>
-        {#each view?.layings ?? [] as l (l.key)}<option value={l.key}>{t('laying.' + l.key)}</option>{/each}
-      </select>
-    </label>
-    <label class="chk"><input type="checkbox" checked={!!sg.in_conduit} disabled={!conduitOk(sg.laying)} onchange={(e) => setSegment(b, { in_conduit: e.currentTarget.checked }, c)} /> {t('circuit.inConduit')}</label>
-    <label class="f">{t('circuit.length')}
-      <input type="number" min="1" max="1000" inputmode="numeric" value={sg.length_m ?? ''} onchange={(e) => setSegment(b, { length_m: metres(e.currentTarget.value) }, c)} />
-    </label>
-  {/if}
-  <label class="f">{t('point.device')}
-    <select value={b.device ?? ''} onchange={(e) => run({ type: 'set_device', branch: b.id, device: e.currentTarget.value || null })}>
-      <option value="">{t('point.noDevice')}</option>
-      {#each (view?.devices ?? []).filter((d) => !d.light_only || d.key === b.device || b.items.some(switchable)) as d}<option value={d.key}>{t('kind.device_' + d.key)}</option>{/each}
-    </select>
-  </label>
-  {#if b.device === 'teleswitch' || b.device === 'timer'}
-    <!-- Les boutons-poussoirs du télérupteur ou de la minuterie : un nombre réglé sur lui, dessinés en parallèle au-dessus
-         de la dérivation et placés un à un sur le plan (docs/adr/0025-telerupteur-et-boutons-poussoirs.md,
-         docs/adr/0028-minuterie-et-prise-commandee.md). Des boutons de 1 à 10, comme les intermédiaires du va-et-vient :
-         on voit tous les choix, sans rien taper. Une minuterie peut n'en avoir aucun (0), comme avant le format 19. -->
-    <fieldset class="opts">
-      <legend>{t('branch.buttons')}</legend>
-      <div class="choice five">
-        {#each b.device === 'timer' ? [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10] : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as n}<button class:on={b.buttons === n} aria-pressed={b.buttons === n} onclick={() => { if (b.buttons !== n) run({ type: 'set_buttons', branch: b.id, buttons: n }); }}>{n}</button>{/each}
-      </div>
-      <p class="muted">{t(b.device === 'timer' ? 'branch.buttonsHelpTimer' : 'branch.buttonsHelp')}</p>
-    </fieldset>
-  {/if}
-{/snippet}
-<!-- Un transformateur : trois réglages visibles d'emblée, des valeurs courantes proposées et des champs bornés avec leur unité. -->
-{#snippet transformerSettings(p: Point)}
-  {@const vin = p.volts_in ?? 230}
-  {@const vout = p.volts_out ?? 12}
-  {@const pw = p.power_w ?? 60}
-  <h3>{t('transformer.title')}</h3>
-  <label class="f">{t('transformer.in')}
-    <span class="unit"><input inputmode="numeric" maxlength="4" value={vin} aria-invalid={tfError?.point === p.id && tfError.field === 'in'} onchange={(e) => setTransformer(p, 'in', e.currentTarget.value, e.currentTarget)} /><span>V</span></span>
-  </label>
-  <fieldset class="opts">
-    <legend>{t('transformer.out')}</legend>
-    <div class="choice">
-      {#each VOLTS_OUT as v}<button class:on={vout === v} aria-pressed={vout === v} onclick={() => { if (vout !== v) setTransformer(p, 'out', String(v)); }}>{v} V</button>{/each}
-    </div>
-    <label class="f">{t('transformer.other')}
-      <span class="unit"><input inputmode="numeric" maxlength="4" value={vout} aria-invalid={tfError?.point === p.id && tfError.field === 'out'} onchange={(e) => setTransformer(p, 'out', e.currentTarget.value, e.currentTarget)} /><span>V</span></span>
-    </label>
-  </fieldset>
-  <label class="f">{t('transformer.power')}
-    <span class="unit"><input inputmode="numeric" maxlength="5" value={pw} aria-invalid={tfError?.point === p.id && tfError.field === 'power'} onchange={(e) => setTransformer(p, 'power', e.currentTarget.value, e.currentTarget)} /><span>W</span></span>
-  </label>
-  {#if tfError?.point === p.id}
-    <p class="bad" role="alert">{t(tfError.field === 'power' ? 'transformer.badPower' : 'transformer.badVolts', { max: tfError.field === 'power' ? POWER_MAX : VOLTS_MAX })}</p>
-  {/if}
-{/snippet}
-<!-- La résistance de terre : modifiée depuis la barrette de terre, ou depuis le compteur. -->
-{#snippet earthField(autoFocus = false)}
-  {#if doc}
-    <label class="f">{t('supply.earth')}
-      <input type="text" inputmode="decimal" maxlength="6" use:focusSelect={autoFocus} placeholder={t('supply.earthUnknown')}
-        value={earthTextValue(doc.supply.earth_ohm_x10)} aria-invalid={earthError}
-        oninput={() => { if (earthError) earthError = false; }}
-        onchange={(e) => setEarth(e.currentTarget.value, e.currentTarget)}
-        onkeydown={(e) => {
-          if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur(); }
-          else if (e.key === 'Escape') { e.preventDefault(); e.currentTarget.value = earthTextValue(doc?.supply.earth_ohm_x10 ?? null); earthError = false; e.currentTarget.blur(); if (autoFocus) selected = null; }
-        }} />
-    </label>
-    {#if earthError}<p class="bad" role="alert">{t('supply.earthBad')}</p>{/if}
-    <p class="muted">{t('supply.earthHelp')}</p>
-  {/if}
-{/snippet}
-<!-- La note libre d'un élément : une ligne, validée en quittant le champ ou à Entrée ; un seul `set_note` annulable. -->
-{#snippet noteField(p: Point)}
-  <label class="f note">{t('note.label')}
-    <input value={p.note ?? ''} maxlength={MAX_NOTE_CHARS} placeholder={t('note.placeholder')} onchange={(e) => run({ type: 'set_note', point: p.id, note: e.currentTarget.value })}
-      onkeydown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
-  </label>
-  <p class="muted">{t('note.help', { max: MAX_NOTE_CHARS })}</p>
-{/snippet}
-<!-- Sélection croisée : dans la fiche d'un point ou d'un tableau, le chemin vers son symbole sur le plan. -->
-{#snippet onPlan(target: Target)}
-  <button onclick={() => showOnPlan(target)}>{t(view && floorsOf(view.document.floors, target).length ? 'cross.showOnPlan' : 'cross.placeOnPlan')}</button>
-{/snippet}
-<!-- Sous la rangée des gestes : les niveaux où il est posé, quand la maison en a plusieurs. -->
-{#snippet placedOn(target: Target)}
-  {@const where = view ? floorsOf(view.document.floors, target) : []}
-  {#if where.length && doc && doc.floors.length > 1}
-    <p class="muted">{t('cross.placedOn')} {where.map((f) => f.name || t('floor.default')).join(', ')}</p>
-  {/if}
-{/snippet}
 <!-- Posé par-dessus le haut de l'étape, sans rien décaler : il apparaît après une modification, parfois en plein geste.
      À l'étape Installation, il se pose sur le schéma, à gauche du volet de réglages. -->
 <div class="remindwrap">
@@ -1870,7 +2452,7 @@
 
 {#if importReport && screen === 'project'}
   <!-- Après l'ouverture d'un fichier Trikker : ce que le fichier disait autrement, une fois, jusqu'à « Fermer ». -->
-  <section class="import glass" aria-labelledby="import-report">
+  <section class="import glass" aria-labelledby="import-report" in:pop={{ y: -6, scale: 0.98, duration: 170 }} out:pop={{ y: -4, scale: 0.98, duration: 110, exit: true }}>
     <div class="ihead">
       <h2 id="import-report">{t(importReport.length ? 'trikkerImport.title' : 'trikkerImport.none')}</h2>
       <button class="link" onclick={() => (importReport = null)}>{t('trikker.close')}</button>
@@ -1887,30 +2469,36 @@
 {/if}
 
 <div class="content" class:proj={screen === 'project'}>
-{#if !view || !doc || !bridge}
-  <p class="loading">{t('loading')}</p>
+{#if !booted || !view || !doc || !bridge}
+  <!-- Couvert par l'écran de démarrage (Splash) pendant la lecture locale. -->
 {:else if screen === 'home'}
-  <Home {bridge} {view} {recents} {canNew} {message} {unclean} {recovery} start={homeStart} actions={homeActions} />
+  <Home {bridge} {view} {recents} {message} {unclean} {recovery} bind:section={homeSection} actions={homeActions} />
 {:else if step === 'project'}
   <Project meta={doc.meta} address={view?.address ?? ""} {run} onnext={() => (step = 'installation')} target={bridge.target} {fileName} {message} {demo} onsavecopy={saveCopy} onsavetemplate={saveTemplate}
     onlogo={async (data) => { await send({ op: 'logo', data }); }}
-    picture={async (key) => (await bridge!.send({ op: 'picture', key })).file ?? ''} />
-{:else if step === 'plan'}
-  <Plan {view} {run} {message} onundo={() => send({ op: 'undo' })} bind:floorId={planFloor} {selected} onselect={(target) => (selected = target)} onshow={showInSchema}
-    arrive={planPlace} onplaced={() => (planPlace = null)} onadded={(key) => { pushRecentKind(key); recent = recentKinds(); }}
-    background={(floor, data) => send({ op: 'background', floor, data })}
-    image={(floor, data, x, y) => send({ op: 'image', floor, data, x, y })}
-    picture={async (key) => (await bridge!.send({ op: 'picture', key })).file ?? ''} />
-{:else if step === 'dossier'}
-  <Dossier {view} busy={pdfBusy} notice={pdfNotice} {message} onpdf={exportPdf} ontrikker={demo ? undefined : exportTrikker} report={trikkerReport}
-    onclosereport={() => (trikkerReport = null)}
-    onpaper={(a3) => { pdfNotice = ''; run({ type: 'set_paper', a3 }); }}
-    onunit={(on) => { pdfNotice = ''; run({ type: 'set_milliamps', on }); }}
-    onboards={(on) => { pdfNotice = ''; run({ type: 'set_dossier_boards', on }); }}
-    onlabels={(on) => { pdfNotice = ''; run({ type: 'set_dossier_labels', on }); }}
-    onsplit={(on) => { pdfNotice = ''; run({ type: 'set_dossier_split_lights', on }); }}
     picture={async (key) => (await bridge!.send({ op: 'picture', key })).file ?? ''}
-    onfix={() => (step = 'installation')} />
+    scrollY={scrollMemory.get('project') ?? 0} onscroll={(y) => scrollMemory.set('project', y)} />
+{:else if step === 'plan'}
+  {#if PlanComp}
+    <PlanComp {view} {run} {message} onundo={() => send({ op: 'undo' })} bind:floorId={planFloor} cameras={planCameras} selected={selected?.t === 'device' ? { t: 'branch', id: selected.id } : selected} onselect={(target) => (selected = target)} onshow={showInSchema}
+      arrive={planPlace} onplaced={() => (planPlace = null)} onadded={(key) => { pushRecentKind(key); recent = recentKinds(); }}
+      background={(floor, data) => send({ op: 'background', floor, data })}
+      image={(floor, data, x, y) => send({ op: 'image', floor, data, x, y })}
+      picture={async (key) => (await bridge!.send({ op: 'picture', key })).file ?? ''} />
+  {/if}
+{:else if step === 'dossier'}
+  {#if DossierComp}
+    <DossierComp {view} busy={pdfBusy} notice={pdfNotice} {message} onpdf={exportPdf} ontrikker={demo ? undefined : exportTrikker} report={trikkerReport}
+      onclosereport={() => (trikkerReport = null)}
+      onpaper={(a3) => { pdfNotice = ''; run({ type: 'set_paper', a3 }); }}
+      onunit={(on) => { pdfNotice = ''; run({ type: 'set_milliamps', on }); }}
+      onboards={(on) => { pdfNotice = ''; run({ type: 'set_dossier_boards', on }); }}
+      onlabels={(on) => { pdfNotice = ''; run({ type: 'set_dossier_labels', on }); }}
+      onsplit={(on) => { pdfNotice = ''; run({ type: 'set_dossier_split_lights', on }); }}
+      picture={async (key) => (await bridge!.send({ op: 'picture', key })).file ?? ''}
+      onfix={() => (step = 'installation')}
+      scrollY={scrollMemory.get('dossier') ?? 0} onscroll={(y) => scrollMemory.set('dossier', y)} />
+  {/if}
 {:else}
   <main class:withlib={instView === 'schema'}>
     {#if instView !== 'schema'}
@@ -1918,7 +2506,8 @@
     {:else if libOpen}
       <aside class="lib">
         <Library catalog={view.catalog} devices={view.devices} onpick={pick} oncollapse={() => { libOpen = false; setLibraryOpen(false); }}
-          ondragstart={(key, e) => { drag = { key, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, active: false, over: null }; }} />
+          held={drag?.active ? drag.key : flyKey}
+          ondragstart={(key, e) => { dragPos = { x: e.clientX, y: e.clientY }; dragSource = e.currentTarget as HTMLElement; drag = { key, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, active: false, over: null, ok: false }; }} />
       </aside>
     {:else}
       <aside class="lib folded">
@@ -1930,7 +2519,7 @@
 
     <div class="work" class:wide={instView !== 'schema'}>
       <div class="viewbar">
-        <div class="seg" role="group" aria-label={t('installation.view')}>
+        <div class="seg" role="group" aria-label={t('installation.view')} use:slidingPill>
           <button class:on={instView === 'schema'} aria-pressed={instView === 'schema'} onclick={() => showInstallation('schema')}>{t('installation.schema')}</button>
           <button class:on={instView === 'list'} aria-pressed={instView === 'list'} onclick={() => showInstallation('list')}>{t('installation.list')}</button>
           <button class:on={instView === 'board'} aria-pressed={instView === 'board'} onclick={() => showInstallation('board')}>{t('installation.board')}</button>
@@ -1942,45 +2531,50 @@
       </div>
       <div class="stage">
         {#if instView === 'board'}
-          <div class="listwrap" style="right: {panelOpen ? PANEL_W : 0}px">
-            <BoardView {view} {selected} {boardName} onselect={(target) => { selected = target; popover = null; findingsOpen = false; helpOpen = false; }} />
+          <div class="listwrap" use:keepScroll={'installation:board'} style="right: {panelOpen ? PANEL_W : 0}px">
+            {#if BoardViewComp}
+              <BoardViewComp {view} {selected} {boardName} onselect={(target) => { selected = target; popover = null; findingsOpen = false; helpOpen = false; }} />
+            {/if}
           </div>
           {#if message}<p class="msg" role="alert">{message}</p>{/if}
           {#if notice}
-            <div class="toast" role="status" style="left: calc(50% - {(panelOpen ? PANEL_W : 0) / 2}px); bottom: 24px">
+            <div class="toast" role="status" style="left: calc(50% - {(panelOpen ? PANEL_W : 0) / 2}px); bottom: 24px" in:pop={{ y: 8, scale: 0.98, duration: 160 }} out:pop={{ y: 6, scale: 0.98, duration: 110, exit: true }}>
               <span>{notice.text}</span>
               {#if view.can_undo}<button onclick={undoNotice}>{t('action.undo')}</button>{/if}
             </div>
           {/if}
         {:else if instView === 'list'}
-          <div class="listwrap" style="right: {panelOpen ? PANEL_W : 0}px">
-            <CircuitTable {view} {selected} breakers={BREAKERS} sections={SECTIONS} {section} {boardName} {holderLabel} {run}
-              onfix={applyQuickFix} openSource={(url) => bridge!.openSource(url)}
-              onselect={(id) => { selected = { t: 'circuit', id }; }} onmore={(id) => { selected = { t: 'circuit', id }; listMore = true; }} onschema={() => showInstallation('schema')} />
+          <div class="listwrap" use:keepScroll={'installation:list'} style="right: {panelOpen ? PANEL_W : 0}px">
+            {#if CircuitTableComp}
+              <CircuitTableComp {view} {selected} breakers={BREAKERS} sections={SECTIONS} {section} {boardName} {holderLabel} {run}
+                onfix={applyQuickFix} openSource={(url) => bridge!.openSource(url)}
+                onselect={(id) => { selected = { t: 'circuit', id }; }} onmore={(id) => { selected = { t: 'circuit', id }; listMore = true; }} onschema={() => showInstallation('schema')} />
+            {/if}
           </div>
           {#if message}<p class="msg" role="alert">{message}</p>{/if}
           {#if notice}
-            <div class="toast" role="status" style="left: calc(50% - {(panelOpen ? PANEL_W : 0) / 2}px); bottom: 24px">
+            <div class="toast" role="status" style="left: calc(50% - {(panelOpen ? PANEL_W : 0) / 2}px); bottom: 24px" in:pop={{ y: 8, scale: 0.98, duration: 160 }} out:pop={{ y: 6, scale: 0.98, duration: 110, exit: true }}>
               <span>{notice.text}</span>
               {#if view.can_undo}<button onclick={undoNotice}>{t('action.undo')}</button>{/if}
             </div>
           {/if}
         {:else}
         <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-        <section class="canvas" class:dragging={drag?.active || move?.active} oncontextmenu={openContext} bind:this={viewport} onpointerdown={viewportDown}
+        <section class="canvas" class:dragging={drag?.active || move?.active} class:copying={!!move?.active && move.copy} oncontextmenu={openContext} bind:this={viewport} onpointerdown={viewportDown}
           onpointermove={queuePointer} onpointerleave={clearPointer}
           style="background-position: {cam?.x ?? 0}px {cam?.y ?? 0}px; background-size: {grid}px {grid}px"
-          onclick={(e) => { ctx = null; if (swallowClick) return; findingsOpen = false; helpOpen = false; if (!(e.target as Element).closest('[data-t]')) { selected = null; popover = null; } }}>
+          onclick={(e) => { ctx = null; if (swallowClick) return; findingsOpen = false; helpOpen = false; if (!(e.target as Element).closest('[data-t]')) { selected = null; popover = null; pastePick = false; } }}>
           {#if cam}
-            <div class="sheet" style="transform: translate({cam.x}px, {cam.y}px) scale({cam.k})">
-              <Unifilaire scene={view.scene} {selected} {flash} droppable={dragDroppable} over={drag?.over ?? null} moved={move?.active ? move.what : null} {lit}
-                onselect={(target) => { if (swallowClick) return; selected = target; popover = null; findingsOpen = false; helpOpen = false; }} onhover={hoverBranch} />
+            <div class="sheet" class:gesturing={camGesturing} bind:this={sheetEl} style="transform: translate3d({cam.x}px, {cam.y}px, 0) scale({cam.k})">
+              <Unifilaire scene={view.scene} {selected} {flash} over={drag?.over ?? null} ghost={phantom} moved={movedTarget} {lit} also={pickedSet}
+                onselect={(target, add) => { if (swallowClick) return; pastePick = false; if (add && target) togglePick(target); else { picked = []; selected = target; } popover = null; findingsOpen = false; helpOpen = false; }} onhover={hoverBranch} />
             </div>
-            <AddSlots scene={view.scene} {cam} {pointer} rail={railSlot} open={slotOpen} shown={slotShown} preview={slotPreview} label={slotLabel} short={slotShort} over={drag?.over ?? null} active={popover?.at === undefined ? popover?.target ?? null : null}
-              moving={!!drag?.active || !!move?.active} hidePlus={!!move?.active} {lineMark} {insertLabel} {itemMark} {itemInsertLabel} {circuitMark} {circuitInsertLabel} {diffMark} oninsertdiff={insertDifferential} {holderBranch} {diffBranch} onhover={hoverBranch} room={(vpRect?.width ?? 0) - (panelOpen ? PANEL_W : 0)} onadd={openAdd} oninsertcircuit={insertCircuit} />
-            {#if viewport && !panActive && !drag?.active && !move?.active && (view.scene.width * cam.k > roomW() + 1 || view.scene.height * cam.k > viewport.clientHeight + 1)}
-              <Minimap scene={view.scene} camera={cam} roomWidth={roomW()} roomHeight={viewport.clientHeight} label={t('minimap.label')}
-                onmove={(next) => { takeView(); cam = boundedCamera(next); }} />
+            <AddSlots scene={view.scene} {cam} {pointer} gesturing={camGesturing} rail={railSlot} open={slotOpen} shown={slotShown} preview={slotPreview} label={slotLabel} short={slotShort} over={drag?.over ?? null} active={popover?.at === undefined ? popover?.target ?? null : null}
+              moving={!!drag?.active || !!move?.active} ghosted={!!phantom} pasting={pastePick} hidePlus={!!move?.active || pastePick} {lineMark} {insertLabel} {itemMark} {itemInsertLabel} {circuitMark} {circuitInsertLabel} {diffMark} oninsertdiff={insertDifferential} {holderBranch} {diffBranch} onhover={hoverBranch} room={(vpRect?.width ?? 0) - (panelOpen ? PANEL_W : 0)} roomH={roomH()} onadd={openAdd} oninsertcircuit={insertCircuit} onpaste={pasteAtPick} />
+            {#if viewport && (view.scene.width * cam.k > roomW() + 1 || view.scene.height * cam.k > roomH() + 1)}
+              <Minimap scene={view.scene} camera={miniCam ?? cam} roomWidth={roomW()} roomHeight={roomH()} label={t('minimap.label')}
+                hidden={!!drag?.active || !!move?.active}
+                onmove={(next) => { commitLiveCam(); takeView(); cam = boundedCamera(next); }} />
             {/if}
           {/if}
           {#if cam && startDiff && !drag?.active}
@@ -1999,7 +2593,7 @@
               ondownload={saveCopy} onlater={() => { remind = false; remindQuietUntil = Date.now() + REMIND_AFTER_MS; }} />
           {/if}
           {#if notice && !drag?.active && !move?.active}
-            <div class="toast" role="status" style="left: calc(50% - {(panelOpen ? PANEL_W : 0) / 2}px); bottom: {startDiff ? 160 : 24}px">
+            <div class="toast" role="status" style="left: calc(50% - {(panelOpen ? PANEL_W : 0) / 2}px); bottom: {startDiff ? 160 : 24}px" in:pop={{ y: 8, scale: 0.98, duration: 160 }} out:pop={{ y: 6, scale: 0.98, duration: 110, exit: true }}>
               <span>{notice.text}</span>
               {#if view.can_undo}<button onclick={(e) => { e.stopPropagation(); undoNotice(); }}>{t('action.undo')}</button>{/if}
             </div>
@@ -2008,439 +2602,25 @@
         {/if}
 
         <!-- L'assistant IA prend la place de la fiche ; il reste monté pour garder la réponse collée quand on le ferme. -->
-        <AiPanel open={aiOpen} prepare={forAi} read={readAi} apply={applyAi} onclose={() => (aiOpen = false)} onselect={(target) => (selected = target)} />
-        {#if fiche && !aiOpen}
-          <!-- La fiche : tout est visible, rangé en blocs titrés, sans repli (22 novembre 2026). Le corps défile ; les gestes
-               sont une rangée fine sous le titre ; « Supprimer » reste au pied, toujours visible. -->
-          <aside class="panel">
-            <button class="quiet close" title={t('panel.close')} aria-label={t('panel.close')} onclick={() => { if (instView === 'list') listMore = false; else { selected = null; popover = null; } }}>
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
-            </button>
-          <div class="pbody">
-          {#if selected?.t === 'meter'}
-            <h2>{t('target.meter')}</h2>
-            <label class="f">{t('network.label')}
-              <select value={doc.network} onchange={(e) => run({ type: 'set_network', network: e.currentTarget.value as Network })}>
-                {#each NETWORKS as n}<option value={n}>{t('network.' + n)}</option>{/each}
-              </select>
-            </label>
-            <label class="chk"><input type="checkbox" checked={doc.surge} onchange={(e) => run({ type: 'set_surge', on: e.currentTarget.checked })} /> {t('surge.add')}</label>
-            {@const sp = doc.supply}
-            {@const live = doc.network === 'mono230' || doc.network === 'bi230' ? 2 : doc.network === 'tri230' ? 3 : 4}
-            <h3>{t('supply.title')}</h3>
-            <label class="f">{t('supply.cable')}
-              <select value={sp.cable} onchange={(e) => setSupply({ cable: e.currentTarget.value })}>
-                {#each view.cables as cable}<option value={cable}>{t('cable.' + cable)}</option>{/each}
-              </select>
-            </label>
-            <label class="f">{t('supply.section')}
-              <select value={sp.section_x10} onchange={(e) => setSupply({ section_x10: +e.currentTarget.value })}>
-                {#each SUPPLY_SECTIONS as x}<option value={x}>{section(x)}</option>{/each}
-              </select>
-            </label>
-            <label class="f">{t('supply.conductors')}
-              <select value={sp.conductors ?? ''} onchange={(e) => setSupply({ conductors: e.currentTarget.value ? +e.currentTarget.value : null })}>
-                <option value="">{t('circuit.conductorsAuto', { n: live })}</option>
-                {#each CONDUCTORS.filter((n) => n >= live) as n}<option value={n}>{n}</option>{/each}
-              </select>
-            </label>
-            <label class="f">{t('supply.laying')}
-              <select value={sp.laying} onchange={(e) => setSupply({ laying: e.currentTarget.value, in_conduit: !!sp.in_conduit && conduitOk(e.currentTarget.value) })}>
-                {#each view.layings as l (l.key)}<option value={l.key}>{t('laying.' + l.key)}</option>{/each}
-              </select>
-            </label>
-            <label class="chk"><input type="checkbox" checked={!!sp.in_conduit} disabled={!conduitOk(sp.laying)} onchange={(e) => setSupply({ in_conduit: e.currentTarget.checked })} /> {t('circuit.inConduit')}</label>
-            <label class="f">{t('circuit.fire')}
-              <select value={sp.fire_class ?? ''} onchange={(e) => setSupply({ fire_class: e.currentTarget.value || null })}>
-                <option value="">{t('circuit.fireUnknown')}</option>
-                {#each FIRE_CLASSES as f}<option value={f}>{f}</option>{/each}
-              </select>
-            </label>
-            <h3>{t('supply.operator')}</h3>
-            <label class="f">{t('supply.meter')}
-              <select value={sp.meter_a ?? ''} onchange={(e) => setSupply({ meter_a: e.currentTarget.value ? +e.currentTarget.value : null })}>
-                <option value="">{t('supply.meterUnknown')}</option>
-                {#each METER_A as a}<option value={a}>{a} A</option>{/each}
-              </select>
-            </label>
-            <label class="f">{t('supply.breaking')}
-              <select value={sp.meter_breaking_ka_x10 ?? ''} onchange={(e) => setSupply({ meter_breaking_ka_x10: e.currentTarget.value ? +e.currentTarget.value : null })}>
-                <option value="">{t('supply.meterUnknown')}</option>
-                {#each METER_BREAKING as k}<option value={k}>{k * 100} A</option>{/each}
-              </select>
-            </label>
-            <label class="f">{t('supply.street')}
-              <select value={sp.street?.cable ?? ''} onchange={(e) => { const cable = e.currentTarget.value; setSupply({ street: cable ? { cable, section_x10: sp.street?.section_x10 ?? sp.section_x10, conductors: sp.street?.conductors ?? null, laying: sp.street?.laying ?? 'buried', in_conduit: !!sp.street?.in_conduit } : null }); }}>
-                <option value="">{t('supply.meterUnknown')}</option>
-                {#each view.cables as cable}<option value={cable}>{t('cable.' + cable)}</option>{/each}
-              </select>
-            </label>
-            {#if sp.street}
-              {@const st = sp.street}
-              <label class="f">{t('supply.streetSection')}
-                <select value={st.section_x10} onchange={(e) => setSupply({ street: { ...st, section_x10: +e.currentTarget.value } })}>
-                  {#each SUPPLY_SECTIONS as x}<option value={x}>{section(x)}</option>{/each}
-                </select>
-              </label>
-              <label class="f">{t('supply.streetConductors')}
-                <select value={st.conductors ?? ''} onchange={(e) => setSupply({ street: { ...st, conductors: e.currentTarget.value ? +e.currentTarget.value : null } })}>
-                  <option value="">{t('circuit.conductorsAuto', { n: live })}</option>
-                  {#each CONDUCTORS.filter((n) => n >= live) as n}<option value={n}>{n}</option>{/each}
-                </select>
-              </label>
-              <label class="f">{t('supply.streetLaying')}
-                <select value={st.laying} onchange={(e) => setSupply({ street: { ...st, laying: e.currentTarget.value, in_conduit: !!st.in_conduit && conduitOk(e.currentTarget.value) } })}>
-                  {#each view.layings as l (l.key)}<option value={l.key}>{t('laying.' + l.key)}</option>{/each}
-                </select>
-              </label>
-              <label class="chk"><input type="checkbox" checked={!!st.in_conduit} disabled={!conduitOk(st.laying)} onchange={(e) => setSupply({ street: { ...st, in_conduit: e.currentTarget.checked } })} /> {t('circuit.inConduit')}</label>
-            {/if}
-            <p class="muted">{t('supply.help')}</p>
-            <h3>{t('supply.earthTitle')}</h3>
-            {@render earthField(false)}
-          {:else if selected?.t === 'earth'}
-            <h2>{t('target.earth')}</h2>
-            {@render earthField(true)}
-          {:else if selected?.t === 'surge' && doc.surge}
-            <h2>{t('target.surge')}</h2>
-            <p class="muted">{t('surge.where')}</p>
-            <p class="muted">{t('point.legend')}</p>
-          {:else if selDiff}
-            {@const d = selDiff}
-            <h2>{t('target.differential')}</h2>
-            <p class="muted">{d.parent === null ? t('differential.head') : t('differential.child')}{#if d.board !== doc.boards[0]?.id} · {boardName(d.board)}{/if}</p>
-            {@const sib = diffSiblings(d)}
-            {@const idx = sib.findIndex((x) => x.id === d.id)}
-            {@const me = { t: 'differential', id: d.id } as Target}
-            {@const leads = doc.differentials.some((x) => x.parent === d.id)}
-            <div class="acts">
-              <button disabled={!nudgeDrop(me, -1)} onclick={() => nudge(me, -1)}>{t('move.up')}</button>
-              <button disabled={!nudgeDrop(me, 1)} onclick={() => nudge(me, 1)}>{t('move.down')}</button>
-            </div>
-            <!-- Un nom libre (« Étage », « Salle de bain »), écrit à côté du différentiel ; jamais une majuscule seule,
-                 qui se confondrait avec la lettre d'un circuit. -->
-            <label class="f wide">{t('differential.name')}
-              <input value={d.name ?? ''} maxlength={MAX_DIFFERENTIAL_NAME} placeholder={t('differential.namePlaceholder')}
-                onchange={async (e) => { const el = e.currentTarget; if (!(await run({ type: 'rename_differential', differential: d.id, name: el.value }))) el.value = d.name ?? ''; }}
-                onkeydown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
-            </label>
-            <p class="muted">{t('differential.nameHelp')}</p>
-            <label class="f">{t('differential.sensitivity')}
-              <select value={d.sensitivity_ma} onchange={(e) => run({ type: 'set_differential', differential: d.id, sensitivity_ma: +e.currentTarget.value, kind: d.kind, rating_a: d.rating_a })}>
-                {#each SENSITIVITIES as s}<option value={s}>{s} mA</option>{/each}
-              </select>
-            </label>
-            <label class="f">{t('differential.type')}
-              <select value={d.kind} onchange={(e) => run({ type: 'set_differential', differential: d.id, sensitivity_ma: d.sensitivity_ma, kind: e.currentTarget.value as 'A' | 'B', rating_a: d.rating_a })}>
-                <option value="A">Type A</option><option value="B">Type B</option>
-              </select>
-            </label>
-            <label class="f">{t('differential.rating')}
-              <select value={d.rating_a} onchange={(e) => run({ type: 'set_differential', differential: d.id, sensitivity_ma: d.sensitivity_ma, kind: d.kind, rating_a: +e.currentTarget.value })}>
-                {#each RATINGS as a}<option value={a}>{a} A</option>{/each}
-              </select>
-            </label>
-            {#if !leads}
-              <label class="f wide">{t('move.placedUnder')}
-                <select value={d.parent ?? ''} onchange={(e) => { const v = e.currentTarget.value; const parent = v ? +v : null; applyMove(me, { t: 'differential', parent, at: diffSiblings({ board: d.board, parent }).length, stay: false }); }}>
-                  <option value="">{t('move.asHead')}</option>
-                  {#each doc.differentials.filter((x) => x.board === d.board && x.parent === null && x.id !== d.id) as h (h.id)}<option value={h.id}>{diffLabel(h)}</option>{/each}
-                </select>
-              </label>
-            {:else}
-              <p class="muted">{t('move.leadsHelp')}</p>
-            {/if}
-            <h3>{t('preset.title')}</h3>
-            <div class="acts">
-              {#each [['sockets20a', 'preset.sockets20a'], ['lighting16a', 'preset.lighting16a'], ['dedicated20a', 'preset.dedicated20a'], ['dedicated32a', 'preset.dedicated32a']] as [preset, labelKey]}
-                <button onclick={async () => {
-                  const before = new Set(doc.circuits.map((c) => c.id));
-                  if (await run({ type: 'add_preset_circuit', differential: d.id, preset: preset as 'sockets20a' | 'lighting16a' | 'dedicated20a' | 'dedicated32a', name: t(labelKey) })) {
-                    const added = view!.document.circuits.find((c) => !before.has(c.id));
-                    if (added) { selected = { t: 'circuit', id: added.id }; flashOn(selected); }
-                  }
-                }}>{t(labelKey)}</button>
-              {/each}
-            </div>
-          {:else if selBoard}
-            {@const b = selBoard}
-            <h2>{t('target.board')}</h2>
-            <div class="acts">{@render onPlan({ t: 'board', id: b.id })}</div>
-            {@render placedOn({ t: 'board', id: b.id })}
-            <label class="f">{t('board.name')}
-              <input value={b.name} placeholder={b.feed === null ? t('board.main') : ''} maxlength="40" onchange={(e) => run({ type: 'rename_board', board: b.id, name: e.currentTarget.value })} />
-            </label>
-            {#if b.feed !== null}
-              {@const feed = b.feed}
-              <p class="muted">{t('board.fedBy', { letter: letterOf(feed) })}</p>
-              <button onclick={() => { selected = { t: 'circuit', id: feed }; }}>{t('board.openFeed', { letter: letterOf(feed) })}</button>
-              <p class="muted">{t('board.covered')}</p>
-              <button onclick={() => addTo({ t: 'board', id: b.id }, 'differential')}>{t('board.differential')}</button>
-              {#if doc.circuits.some((c) => c.differential === b.id) || doc.differentials.some((d) => d.board === b.id)}
-                <p class="muted">{t('board.removeHelp')}</p>
-              {/if}
-            {/if}
-          {:else if selCircuit}
-            {@const c = selCircuit}
-            <h2>{t('circuit.title', { letter: letterOf(c.id) })}</h2>
-            {@const fed = fedBoard(c.id)}
-            {@const sib = holderCircuits(c.differential)}
-            {@const idx = sib.findIndex((x) => x.id === c.id)}
-            {@const me = { t: 'circuit', id: c.id } as Target}
-            <div class="acts">
-              {#if !fed}<button onclick={() => duplicate(c.id)} title={t('circuit.duplicateHelp')}>{t('circuit.duplicate')}</button>{/if}
-              <button disabled={!nudgeDrop(me, -1)} onclick={() => nudge(me, -1)}>{t('move.up')}</button>
-              <button disabled={!nudgeDrop(me, 1)} onclick={() => nudge(me, 1)}>{t('move.down')}</button>
-            </div>
-            <label class="f">{t('circuit.name')}
-              <input value={c.name} onchange={(e) => run({ type: 'rename_circuit', circuit: c.id, name: e.currentTarget.value })} />
-            </label>
-            <label class="chk"><input type="checkbox" checked={!!c.old_part} onchange={(e) => run({ type: 'set_old_part', circuit: c.id, on: e.currentTarget.checked })} /> {t('circuit.oldPart')}</label>
-            <!-- Dans l'ordre du schéma : la protection (du différentiel au disjoncteur), puis le câble, puis le sous-tableau. -->
-            <h3>{t('circuit.protection')}</h3>
-            <!-- Une liste déroulante sur toute la largeur, le libellé au-dessus : avec plusieurs différentiels (300, 30,
-                 10 mA…), la liste de tous les choix devenait trop longue ; sur la largeur, le nom n'est plus coupé
-                 (choix de l'utilisateur, 22 novembre 2026). -->
-            <label class="f wide">{t('move.protectedBy')}
-              <select value={c.differential} onchange={(e) => { const id = +e.currentTarget.value; if (id !== c.differential) applyMove(me, { t: 'circuit', holder: id, at: holderCircuits(id).length, stay: false }); }}>
-                {#each holdersOf(holderBoard(c.differential)) as h (h.id)}<option value={h.id}>{h.label}</option>{/each}
-              </select>
-            </label>
-            <!-- Courbe et calibre se lisent ensemble, comme sur le schéma : « C20 ». -->
-            <div class="pair">
-              <label>{t('circuit.curveShort')}
-                <select value={c.curve} onchange={(e) => run({ type: 'set_curve', circuit: c.id, curve: e.currentTarget.value as Curve })}>
-                  {#each CURVES as k}<option value={k}>{k}</option>{/each}
-                </select>
-              </label>
-              <label>{t('circuit.breaker')}
-                <select value={c.breaker_a} onchange={(e) => run({ type: 'set_breaker', circuit: c.id, amps: +e.currentTarget.value })}>
-                  {#each BREAKERS as a}<option value={a}>{a} A</option>{/each}
-                </select>
-              </label>
-            </div>
-            <p class="muted">{t('circuit.curve.' + c.curve)}</p>
-            <label class="f">{t('circuit.breaking')}
-              <select value={c.breaking_ka_x10} onchange={(e) => run({ type: 'set_breaking_capacity', circuit: c.id, breaking_ka_x10: +e.currentTarget.value })}>
-                {#each BREAKING as x}<option value={x}>{ka(x)}</option>{/each}
-              </select>
-            </label>
-            {#if doc.network !== 'mono230' && doc.network !== 'bi230'}
-              <label class="chk"><input type="checkbox" checked={c.three_phase} onchange={(e) => run({ type: 'set_three_phase', circuit: c.id, on: e.currentTarget.checked })} /> {t('circuit.threePhase')}</label>
-            {/if}
-            {#if !fed}
-              <label class="chk"><input type="checkbox" checked={c.rcd !== null} onchange={(e) => run({ type: 'set_rcbo', circuit: c.id, rcd: e.currentTarget.checked ? { sensitivity_ma: 30, kind: 'A' } : null })} /> {t('circuit.rcbo')}</label>
-              {#if c.rcd}
-                {@const r = c.rcd}
-                <div class="pair">
-                  <label>{t('differential.sensitivity')}
-                    <select value={r.sensitivity_ma} onchange={(e) => run({ type: 'set_rcbo', circuit: c.id, rcd: { ...r, sensitivity_ma: +e.currentTarget.value } })}>
-                      {#each RCBO_SENSITIVITIES as x}<option value={x}>{x} mA</option>{/each}
-                    </select>
-                  </label>
-                  <label>{t('differential.type')}
-                    <select value={r.kind} onchange={(e) => run({ type: 'set_rcbo', circuit: c.id, rcd: { ...r, kind: e.currentTarget.value as DifferentialType } })}>
-                      {#each RCD_TYPES as k}<option value={k}>Type {k}</option>{/each}
-                    </select>
-                  </label>
-                </div>
-              {/if}
-            {/if}
-            <h3>{t('circuit.cableTitle')}</h3>
-            <label class="f">{t('circuit.cable')}
-              <select value={c.cable} onchange={(e) => run({ type: 'set_cable', circuit: c.id, cable: e.currentTarget.value })}>
-                {#each view.cables as cable}<option value={cable}>{t('cable.' + cable)}</option>{/each}
-              </select>
-            </label>
-            <!-- Conducteurs et section se lisent ensemble, comme sur le schéma : « 3G2,5 ». -->
-            <div class="pair">
-              <label>{t('circuit.conductorsShort')}
-                <select value={c.conductors ?? ''} onchange={(e) => run({ type: 'set_conductors', circuit: c.id, conductors: e.currentTarget.value ? +e.currentTarget.value : null })}>
-                  <option value="">{t('circuit.conductorsDefault', { n: autoConductors(c) })}</option>
-                  {#each CONDUCTORS as n}<option value={n}>{n}</option>{/each}
-                </select>
-              </label>
-              <label>{t('circuit.sectionShort')}
-                <select value={c.section_x10} onchange={(e) => run({ type: 'set_section', circuit: c.id, section_x10: +e.currentTarget.value })}>
-                  {#each SECTIONS as x}<option value={x}>{section(x)}</option>{/each}
-                </select>
-              </label>
-            </div>
-            <label class="f">{t('circuit.laying')}
-              <!-- Le symbole de la pose choisie, tel qu'il est dessiné sur le schéma, à côté de son nom. -->
-              <span class="withicon">
-                <svg viewBox="0 0 40 40" aria-hidden="true"><g class="sy">{@html layingIcon(marksOf(c.laying, c.in_conduit))}</g></svg>
-                <select value={c.laying} onchange={(e) => run({ type: 'set_laying', circuit: c.id, laying: e.currentTarget.value })}>
-                  {#each view.layings as l (l.key)}<option value={l.key}>{t('laying.' + l.key)}</option>{/each}
-                </select>
-              </span>
-            </label>
-            <!-- Dans un tube, quelle que soit la pose (format 21) ; jamais en aérien, la case est alors grisée. -->
-            <label class="chk"><input type="checkbox" checked={!!c.in_conduit} disabled={!conduitOk(c.laying)} onchange={(e) => run({ type: 'set_in_conduit', circuit: c.id, on: e.currentTarget.checked })} /> {t('circuit.inConduit')}</label>
-            <!-- Le matériau du tube, écrit devant le câble (« ICTA - XVB 3G2,5 ») : seulement pour un câble dans un tube. -->
-            {#if c.in_conduit}
-              <label class="f">{t('circuit.conduit')}
-                <select value={c.conduit ?? ''} onchange={(e) => run({ type: 'set_conduit', circuit: c.id, conduit: e.currentTarget.value || null })}>
-                  <option value="">{t('conduit.none')}</option>
-                  {#each view.conduits as m (m.key)}<option value={m.key}>{t('conduit.' + m.key)}</option>{/each}
-                </select>
-              </label>
-            {/if}
-            <label class="chk"><input type="checkbox" checked={c.protective} onchange={(e) => run({ type: 'set_protective_conductor', circuit: c.id, on: e.currentTarget.checked })} /> {t('circuit.protective')}</label>
-            <label class="f">{t('circuit.fire')}
-              <select value={c.fire_class ?? ''} onchange={(e) => run({ type: 'set_fire_class', circuit: c.id, fire_class: e.currentTarget.value || null })}>
-                <option value="">{t('circuit.fireUnknown')}</option>
-                {#each FIRE_CLASSES as f}<option value={f}>{f}</option>{/each}
-              </select>
-            </label>
-            <label class="f">{t('circuit.length')}
-              <input type="number" min="1" max="1000" inputmode="numeric" value={c.length_m ?? ''} onchange={(e) => run({ type: 'set_length', circuit: c.id, length_m: metres(e.currentTarget.value) })} />
-            </label>
-            <p class="muted">{t('circuit.lengthHelp')}</p>
-            {#if fed}
-              <h3>{t('target.board')}</h3>
-              <p class="muted">{t('board.feeds', { name: fed.name })}</p>
-              <button onclick={() => { selected = { t: 'board', id: fed.id }; }}>{t('board.open')}</button>
-            {:else if c.branches.length === 0}
-              <h3>{t('target.board')}</h3>
-              <p class="muted">{t('board.addHelp')}</p>
-              <button onclick={() => addBoard(c.id)}>{t('board.add')}</button>
-            {/if}
-          {:else if selBranch}
-            <!-- La fiche d'une dérivation : ses éléments dans l'ordre, ses gestes, son câble et son appareil de tableau. -->
-            {@const { c: bc, b, j } = selBranch}
-            {@const me = { t: 'branch', id: b.id } as Target}
-            <h2>{t('branch.title', { labels: branchLabels(b) }).trim()}</h2>
-            <p class="muted">{t('branch.where', { letter: letterOf(bc.id), n: j + 1 })}</p>
-            <div class="acts">
-              <button onclick={() => duplicateBranch(b.id)}>{t('circuit.duplicate')}</button>
-              <button disabled={!nudgeDrop(me, -1)} onclick={() => nudge(me, -1)}>{t('move.up')}</button>
-              <button disabled={!nudgeDrop(me, 1)} onclick={() => nudge(me, 1)}>{t('move.down')}</button>
-            </div>
-            <h3>{t('branch.items')}</h3>
-            <ol class="items">
-              {#each b.items as item (item.id)}
-                <li><button onclick={() => (selected = { t: 'point', id: item.id })}>
-                  <svg viewBox="0 0 40 40" aria-hidden="true"><g class="sy">{@html symbolSvg(item.kind, item.per_box)}</g></svg>
-                  <span>{itemName(item)}</span>
-                </button></li>
-              {/each}
-            </ol>
-            {#if b.items.length < 8}
-              <button onclick={(e) => openAdd(me, e.currentTarget.getBoundingClientRect())}>{t('branch.addItem')}</button>
-            {/if}
-            {@render branchSettings(b, bc)}
-            <label class="f">{t('move.inCircuit')}
-              <select value={bc.id} onchange={(e) => { const to = +e.currentTarget.value; applyMove(me, { t: 'branch', circuit: to, at: doc.circuits.find((x) => x.id === to)?.branches.length ?? 0, stay: false }); }}>
-                {#each pointHolders as x (x.id)}<option value={x.id}>{t('circuit.title', { letter: letterOf(x.id) })}{x.name ? ' · ' + x.name : ''}</option>{/each}
-              </select>
-            </label>
-          {:else if selPoint}
-            {@const { c: pc, b: pb, i: pi, j: pj, p } = selPoint}
-            {@const k = kindOf(p.kind)}
-            {@const me = { t: 'point', id: p.id } as Target}
-            <h2>{itemName(p)}</h2>
-            <p class="muted">{t('branch.where', { letter: letterOf(pc.id), n: pj + 1 })}</p>
-            <div class="acts">
-              <button disabled={!nudgeDrop(me, -1)} onclick={() => nudge(me, -1)}>{t('move.before')}</button>
-              <button disabled={!nudgeDrop(me, 1)} onclick={() => nudge(me, 1)}>{t('move.after')}</button>
-              {@render onPlan(me)}
-            </div>
-            {@render placedOn(me)}
-            {#if k?.switch}
-              <!-- Une commande : ce qu'elle commande se calcule (les lampes qui la suivent), ses réglages sont ici. -->
-              <p class="muted">{pointLabel(p.id) ? t('switch.controls', { labels: pointLabel(p.id) }) : t('switch.controlsNothing')}</p>
-              <fieldset class="opts">
-                <legend>{t('switch.kind')}</legend>
-                <div class="kinds">
-                  {#each switchKinds as key (key)}
-                    <button class:on={p.kind === key} aria-pressed={p.kind === key} onclick={() => { if (p.kind !== key) run({ type: 'set_switch_kind', point: p.id, kind: key }); }}>
-                      <svg viewBox="0 0 40 40" aria-hidden="true"><g class="sy">{@html symbolSvg(key)}</g></svg><span>{t('kind.' + key)}</span>
-                    </button>
-                  {/each}
-                </div>
-              </fieldset>
-              {#if p.kind === 'control_two_way'}
-                <fieldset class="opts">
-                  <legend>{t('point.intermediates')}</legend>
-                  <div class="choice">
-                    {#each [0, 1, 2, 3, 4] as n}<button class:on={p.intermediates === n} aria-pressed={p.intermediates === n} onclick={() => run({ type: 'set_intermediates', point: p.id, intermediates: n })}>{n}</button>{/each}
-                  </div>
-                  <p class="muted">{t('switch.total', { total: p.intermediates + 2 })}</p>
-                </fieldset>
-              {:else if p.kind === 'control_double'}
-                {@const lights = lightsAfter(pb, pi)}
-                {#if lights.length >= 2}
-                  {@const split = Math.min(p.split, lights.length - 1)}
-                  <fieldset class="opts">
-                    <legend>{t('switch.split')}</legend>
-                    <div class="choice">
-                      {#each lights.slice(0, -1) as _, n}<button class:on={split === n + 1} aria-pressed={split === n + 1} onclick={() => run({ type: 'set_split', point: p.id, split: n + 1 })}>{n + 1}</button>{/each}
-                    </div>
-                    <p class="muted">{t('switch.outputs', { a: lights.slice(0, split).map((x) => pointLabel(x.id)).join(', '), b: lights.slice(split).map((x) => pointLabel(x.id)).join(', ') })}</p>
-                  </fieldset>
-                {:else}
-                  <p class="muted">{t('switch.splitNeed')}</p>
-                {/if}
-              {/if}
-            {:else}
-              {#if p.kind === 'transformer'}{@render transformerSettings(p)}{/if}
-              {#if pi > 0 && !k?.socket && !k?.light && kindOf(pb.items[pi - 1].kind)?.socket}
-                <p class="muted">{t('point.plugged', { label: pointLabel(pb.items[pi - 1].id) })}</p>
-              {/if}
-              {#if k?.socket}
-                <label class="f">{t('point.perBox')}
-                  <select value={p.per_box} onchange={(e) => run({ type: 'set_per_box', point: p.id, per_box: +e.currentTarget.value })}>
-                    {#each [1, 2, 3, 4] as n}<option value={n}>{t('point.perBox.' + n)}</option>{/each}
-                  </select>
-                </label>
-                <fieldset class="opts">
-                  <legend>{t('socket.options')}</legend>
-                  {#each SOCKET_OPTIONS as option}
-                    <label class="chk"><input type="checkbox" checked={p[option]} onchange={(e) => run({ type: 'set_socket_option', point: p.id, option, on: e.currentTarget.checked })} /> {t('socket.' + option)}</label>
-                  {/each}
-                  <!-- Commandée par l'interrupteur juste avant elle (prise extérieure derrière un interrupteur bipolaire) :
-                       proposé seulement quand un interrupteur la précède (docs/adr/0028-minuterie-et-prise-commandee.md). -->
-                  {#if pi > 0 && kindOf(pb.items[pi - 1].kind)?.switch || p.controlled}
-                    <label class="chk"><input type="checkbox" checked={!!p.controlled} onchange={(e) => run({ type: 'set_socket_option', point: p.id, option: 'controlled', on: e.currentTarget.checked })} /> {t('socket.controlled')}</label>
-                  {/if}
-                </fieldset>
-              {/if}
-              <!-- Un luminaire étanche porte un « h » à côté de son symbole, expliqué en légende. -->
-              {#if k?.light}
-                <label class="chk"><input type="checkbox" checked={p.waterproof} onchange={(e) => run({ type: 'set_socket_option', point: p.id, option: 'waterproof', on: e.currentTarget.checked })} /> {t('light.waterproof')}</label>
-              {/if}
-              {#if !k?.dedicated}
-                <label class="f">{k?.socket ? t('point.boxes') : t('point.quantity')}
-                  <select value={p.quantity} onchange={(e) => run({ type: 'set_quantity', point: p.id, quantity: +e.currentTarget.value })}>
-                    {#each [1, 2, 3, 4, 5, 6, 7, 8] as n}<option value={n}>x{n}</option>{/each}
-                  </select>
-                </label>
-                {#if p.quantity > 1}
-                  <label class="chk"><input type="checkbox" checked={p.side_by_side} onchange={(e) => run({ type: 'set_side_by_side', point: p.id, on: e.currentTarget.checked })} /> {t('point.sideBySide')}</label>
-                {/if}
-              {/if}
-            {/if}
-            {@render noteField(p)}
-            {#if k?.official === null || (k?.light && p.waterproof) || (pb.device && view.devices.find((d) => d.key === pb.device)?.official === null) || (k?.socket && view.scene.legend.includes('socket/1:' + SOCKET_OPTIONS.filter((o) => p[o]).map((o) => SOCKET_LETTER[o]).join('')))}<p class="muted">{t('point.legend')}</p>{/if}
-            <!-- Le câble et l'appareil de tableau sont ceux de toute la dérivation : dit comme tel. -->
-            <h3>{t('branch.settings')}</h3>
-            {#if pb.items.length > 1}
-              <p class="muted">{t('branch.settingsHelp')}</p>
-              <button onclick={() => detach(p.id)}>{t('branch.detach')}</button>
-            {/if}
-            {@render branchSettings(pb, pc)}
-            <label class="f">{t('move.inCircuit')}
-              <select value={pc.id} onchange={(e) => { const to = +e.currentTarget.value; applyMove(me, { t: 'detach', circuit: to, at: doc.circuits.find((x) => x.id === to)?.branches.length ?? 0, stay: false }); }}>
-                {#each pointHolders as x (x.id)}<option value={x.id}>{t('circuit.title', { letter: letterOf(x.id) })}{x.name ? ' · ' + x.name : ''}</option>{/each}
-              </select>
-            </label>
-          {/if}
-          </div>
-          {#if canRemove}
-            <div class="pfoot"><button class="danger" onclick={removeSelected}>{t('action.remove')}</button></div>
-          {/if}
-          </aside>
+        {#if AI_ENABLED && AiPanelComp}
+        <AiPanelComp open={aiOpen} prepare={forAi} read={readAi} apply={applyAi} onclose={() => (aiOpen = false)} onselect={(target) => (selected = target)} />
+        {/if}
+        {#if fiche && !aiOpen && selected}
+          <DetailPanel
+            {view}
+            {doc}
+            {selected}
+            {canRemove}
+            many={pickedItems}
+            onclose={() => { if (instView === 'list') listMore = false; else { selected = null; popover = null; } }}
+            onselect={(target) => { picked = []; selected = target; popover = null; }}
+            onrun={run}
+            onremove={removeSelected}
+            ondetach={detach}
+            onshowonplan={showOnPlan}
+            onaddboard={addBoard}
+            onquickfix={applyQuickFix}
+          />
         {/if}
       </div>
 
@@ -2453,15 +2633,15 @@
             <svg class="chev" class:open={findingsOpen} viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6" /></svg>
           </button>
           {#if findingsOpen}
-            <div class="drawer" role="region" aria-label={t('findings.title')}>
+            <div class="drawer" role="region" aria-label={t('findings.title')} in:pop={{ y: 8, scale: 0.97, duration: 170 }} out:pop={{ y: 5, scale: 0.98, duration: 110, exit: true }}>
               <h2>{t('findings.title')}</h2>
               {#if sourceFailed}<p class="failed" role="alert">{t('rgie.openFailed')} <span class="url">{sourceFailed}</span></p>{/if}
               {#each view.findings as f}
                 {@const fix = quickFix(f, doc)}
                 {@const art = articleOf(f, view.reference)}
-                {@const val = f.code.startsWith('earth_above_') ? (f.value / 10).toString().replace('.', ',') : f.value}
+                {@const val = f.code.startsWith('earth_above_') || f.code === 'common_earth_above_30_ohm' ? (f.value / 10).toString().replace('.', ',') : f.value}
                 <div class="finding" class:warn={f.severity === 'warning'}>
-                  <button class="finding-go" onclick={() => { findingsOpen = false; if (f.code.startsWith('missing_')) step = 'project'; else if (f.code === 'points_to_place') openStep('plan'); else if (f.code.startsWith('earth_above_') && instView === 'list') listMore = true; selected = f.circuit !== null ? { t: 'circuit', id: f.circuit } : f.differential !== null ? { t: 'differential', id: f.differential } : f.code.startsWith('earth_above_') ? { t: 'earth', id: 0 } : null; }}>
+                  <button class="finding-go" onclick={() => { findingsOpen = false; if (f.code.startsWith('missing_')) step = 'project'; else if (f.code === 'points_to_place' || f.code === 'bathroom_board_in_volume') openStep('plan'); else if ((f.code.startsWith('earth_above_') || f.code.startsWith('common_earth_')) && instView === 'list') listMore = true; selected = f.circuit !== null ? { t: 'circuit', id: f.circuit } : f.differential !== null ? { t: 'differential', id: f.differential } : f.code.startsWith('earth_above_') || f.code.startsWith('common_earth_') ? { t: 'earth', id: 0 } : null; }}>
                     <span class="finding-msg">{t('finding.' + f.code, { letter: letterOf(f.circuit), value: val, limit: f.limit })}</span>
                     <span class="finding-sol">{t(solutionKey(f), { value: val, limit: f.limit })}</span>
                   </button>
@@ -2470,7 +2650,7 @@
                       <a class="finding-ref" href={art.url} target="_blank" rel="noopener noreferrer" onclick={(e) => followSource(e, art.url)}
                         aria-label={t('rgie.readArticleLabel', { ref: reference(f.reference), page: art.page })}>{t('findings.reference', { ref: reference(f.reference) })} · {t('rgie.readArticle', { page: art.page })} ↗</a>
                     {:else}
-                      <small>{f.reference ? t('findings.reference', { ref: reference(f.reference) }) : t('findings.consistency')}</small>
+                      <small>{f.reference ? t('findings.reference', { ref: reference(f.reference) }) : t(noArticleKey(f))}</small>
                     {/if}
                     {#if fix}
                       {@const label = t(fix.labelKey, fix.params)}
@@ -2484,9 +2664,11 @@
             </div>
           {/if}
         </div>
+        {#if AI_ENABLED}
         <button class="checks ai" data-ai-toggle aria-expanded={aiOpen} title={t('ai.openTitle')} onclick={() => { aiOpen = !aiOpen; findingsOpen = false; helpOpen = false; }}>
           <svg class="spark" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z" /></svg>{t('ai.open')}
         </button>
+        {/if}
         </div>
         {#if instView === 'schema'}
         <div class="tools">
@@ -2499,9 +2681,9 @@
           <div class="pin">
             <button class="help" aria-expanded={helpOpen} title={t('help.label')} aria-label={t('help.label')} onclick={() => { helpOpen = !helpOpen; findingsOpen = false; }}>?</button>
             {#if helpOpen}
-              <div class="bubble" role="note">
+              <div class="bubble" role="note" in:pop={{ y: 6, scale: 0.96, duration: 150 }} out:pop={{ y: 4, scale: 0.98, duration: 100, exit: true }}>
                 <b>{t('help.label')}</b>
-                <ul><li>{t('help.wheel')}</li><li>{t('help.zoom')}</li><li>{t('help.pan')}</li><li>{t('help.fit')}</li><li>{t('help.move')}</li><li>{t('help.delete')}</li><li>{t('help.duplicate')}</li><li>{t('help.undo')}</li><li>{t('help.nudge')}</li><li>{t('help.context')}</li></ul>
+                <ul><li>{t('help.wheel')}</li><li>{t('help.zoom')}</li><li>{t('help.pan')}</li><li>{t('help.fit')}</li><li>{t('help.move')}</li><li>{t('help.pick')}</li><li>{t('help.altDrag')}</li><li>{t('help.copy')}</li><li>{t('help.delete')}</li><li>{t('help.duplicate')}</li><li>{t('help.undo')}</li><li>{t('help.nudge')}</li><li>{t('help.context')}</li></ul>
               </div>
             {/if}
           </div>
@@ -2511,33 +2693,34 @@
     </div>
   </main>
 
-  {#if drag?.active}
-    <div class="ghost" style="left: {drag.x}px; top: {drag.y}px"><svg viewBox="0 0 40 40" aria-hidden="true"><g class="sy">{@html symbolSvg(drag.key)}</g></svg></div>
-  {/if}
-  {#if move?.active}
-    <div class="tag" style="left: {move.x}px; top: {move.y}px">{carries(move.what) ? t('move.withControlled', { name: moveLabel }) : moveLabel}</div>
-  {/if}
+  <DragCard bind:this={card} {held} ok={heldOk} adds={heldAdds} />
 
   {#if ctx}
     <ContextMenu
       target={ctx.target}
       x={ctx.x}
       y={ctx.y}
+      canCopy={canCopyTarget(ctx.target)}
+      canPaste={canPasteOn(ctx.target)}
       canDuplicateCircuit={ctx.target.t === 'circuit' && !fedBoard(ctx.target.id)}
       canDetach={ctx.target.t === 'point' && (findItem(ctx.target.id)?.b.items.length ?? 0) > 1}
       canMoveUp={!!nudgeDrop(ctx.target, -1)}
       canMoveDown={!!nudgeDrop(ctx.target, 1)}
+      onCopy={() => ctxRun((target) => copyTarget(target, 'copy'))}
+      onCut={() => ctxRun((target) => copyTarget(target, 'cut'))}
+      onPaste={() => ctxRun((target) => pasteOnTarget(target))}
       onDuplicateCircuit={() => ctxRun((target) => duplicate(target.id))}
       onDuplicateBranch={() => ctxRun((target) => duplicateBranch(target.id))}
       onNudge={(direction) => ctxRun((target) => nudge(target, direction))}
       onDetach={() => ctxRun((target) => detach(target.id))}
       onRemove={() => ctxRun(() => removeSelected())}
+      many={ctx.target.t === 'point' && picked.includes(ctx.target.id) ? picked.length : 0}
     />
   {/if}
 
   {#if popover && popPos}
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-    <div class="pop" role="dialog" tabindex="-1" aria-label={t('action.addHere')} bind:clientHeight={popH} style="left: {popPos.left}px; top: {popPos.top}px" onclick={(e) => e.stopPropagation()}>
+    <div class="pop" role="dialog" tabindex="-1" aria-label={t('action.addHere')} bind:clientHeight={popH} style="left: {popPos.left}px; top: {popPos.top}px" onclick={(e) => e.stopPropagation()} in:pop={{ y: -4, scale: 0.96, duration: 150 }} out:pop={{ y: -2, scale: 0.98, duration: 90, exit: true }}>
       <div class="pophead">
         <b>{popover.target.t === 'meter' ? t('pop.meter') : popover.target.t === 'board' ? t('pop.board', { name: boardName(popover.target.id) }) : popover.target.t === 'differential' ? t('pop.differential') : popHead}</b>
         <button class="quiet" aria-label={t('action.close')} onclick={() => (popover = null)}>✕</button>
@@ -2545,14 +2728,14 @@
       {#if popover.target.t === 'meter'}
         <div class="tiles">{@render tile('differential')}{#if !doc.surge}{@render tile('surge_arrester')}{/if}</div>
       {:else if popover.target.t === 'differential'}
-        <div class="tiles">{@render tile('circuit')}{#if popDiff?.parent === null}{@render tile('differential')}{/if}</div>
+        <div class="tiles">{@render tile('circuit')}{#if popDiff && diffDepth(popDiff.id) < MAX_DIFF_DEPTH}{@render tile('differential')}{/if}</div>
       {:else if popover.target.t === 'board'}
         <div class="tiles">{@render tile('circuit')}{@render tile('differential')}</div>
       {:else}
         {#if popover.at === undefined && accepts(popover.target, 'board')}<div class="tiles">{@render tile('board')}</div>{/if}
         <input class="popsearch" type="search" bind:value={popQuery} use:focusIn placeholder={t('pop.search')} aria-label={t('pop.search')}
           onkeydown={(e) => { if (e.key === 'Enter' && popHits.length) { e.preventDefault(); addHere(popHits[0]); popQuery = ''; } }} />
-        {#if popAdded}<p class="added" role="status"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg><span>{popAdded}<small>{t('pop.keepHint')}</small></span></p>{/if}
+        {#if popAdded}{#key popAdded}<p class="added" role="status"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="check" pathLength="1" d="M5 12.5l4.5 4.5L19 7.5" /></svg><span>{popAdded}<small>{t('pop.keepHint')}</small></span></p>{/key}{/if}
         {#if popQuery.trim()}
           {#if popHits.length}<div class="tiles">{#each popHits as key (key)}{@render tile(key)}{/each}</div>{:else}<p class="muted">{t('library.none')}</p>{/if}
         {:else}
@@ -2580,8 +2763,14 @@
 {/if}
 </div>
 
-{#if touring}<Tour onclose={() => (touring = false)} />{/if}
-{#if dropping}<div class="dropzone" aria-hidden="true"><span>{t('home.drop')}</span></div>{/if}
+{#if touring && TourComp}<TourComp onclose={() => (touring = false)} />{/if}
+{#if dropping}<div class="dropzone" aria-hidden="true" in:pop={{ y: 0, scale: 0.99, duration: 140 }} out:pop={{ y: 0, scale: 0.99, duration: 100, exit: true }}><span>{t('home.drop')}</span></div>{/if}
+{#if splashVisible}
+  <Splash label={t(bootStage === 'starting' ? 'loading.starting' : 'loading.local')} leaving={splashLeaving} />
+{/if}
+{#if busyLabel}
+  <LoadingPill label={busyLabel} />
+{/if}
 
 <style>
   /* Écrans d'un projet, sur le système visuel de l'accueil (app.css, docs/adr/0005-accueil.md). */
@@ -2602,7 +2791,6 @@
   .dropzone span { font-size: 18px; font-weight: 600; color: var(--accent); }
   @media print { :global(#app), .content { display: block; height: auto; } :global(body) { background: #fff; } }
   .muted { margin: 4px 0; font-size: 13px; color: var(--muted); }
-  .loading { padding: 24px; color: var(--muted); }
 
   /* Installation : bibliothèque, schéma, réglages. Trois colonnes séparées par des filets. */
   /* Installation : la bibliothèque (repliable), puis le schéma sur toute la place restante, la barre d'état dessous.
@@ -2629,7 +2817,9 @@
   /* Un plan de travail blanc, une grille de points qui suit la vue : le schéma y est posé, sans cadre. */
   .canvas { position: absolute; inset: 0; overflow: hidden; touch-action: none; background-color: #fff; background-image: radial-gradient(circle, #dde1e7 1px, transparent 1.2px); }
   .sheet { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
-  .canvas.dragging, .canvas.dragging :global(*) { cursor: grabbing !important; }
+  .sheet.gesturing { will-change: transform; }
+  .canvas.dragging { cursor: grabbing; }
+  .canvas.dragging .sheet { pointer-events: none; }
   /* Barre d'état. */
   .status { display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 48px; padding: 0 12px; border-top: 1px solid var(--line); background: var(--panel); }
   .pin { position: relative; }
@@ -2637,111 +2827,41 @@
   .checks.ai .spark { width: 16px; height: 16px; fill: var(--accent); }
   .checks.ai[aria-expanded='true'] { background: var(--hover); }
   .checks { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 10px; border-color: transparent; background: transparent; font-size: 14px; font-weight: 500; color: var(--text); }
-  .checks i { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+  .checks i { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); transition: background-color .18s var(--ease); }
   .checks.warn i { background: #d97706; }
   .checks.idle { color: var(--text-2); }
   .checks.idle i { background: #9aa3af; }
   .checks.bad i { background: var(--err); }
-  .checks .chev { width: 14px; height: 14px; fill: none; stroke: var(--muted); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transition: transform .12s ease; }
+  .checks .chev { width: 14px; height: 14px; fill: none; stroke: var(--muted); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transition: transform .16s var(--ease); }
   .checks .chev.open { transform: rotate(180deg); }
-  .drawer { position: absolute; left: -4px; bottom: calc(100% + 10px); z-index: 15; width: min(480px, calc(100vw - 32px)); max-height: min(65vh, 520px); overflow: auto; padding: 12px 20px 8px; border: 0; border-radius: var(--radius-lg); background: rgba(255, 255, 255, .94); backdrop-filter: blur(24px) saturate(1.7); -webkit-backdrop-filter: blur(24px) saturate(1.7); box-shadow: var(--glass-shadow); }
+  .drawer { position: absolute; left: -4px; bottom: calc(100% + 10px); z-index: 15; width: min(480px, calc(100vw - 32px)); max-height: min(65vh, 520px); overflow: auto; padding: 12px 20px 8px; border: 0; border-radius: var(--radius-lg); background: rgba(255, 255, 255, .97); box-shadow: var(--glass-shadow); transform-origin: bottom left; }
   .drawer h2 { margin-bottom: 4px; font-size: 13px; font-weight: 600; letter-spacing: 0; color: var(--text-2); }
   .tools { display: flex; align-items: center; gap: 8px; }
   .zoom { display: flex; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--panel); overflow: hidden; }
-  .zoom button { min-height: 32px; padding: 0 10px; border: 0; border-radius: 0; background: transparent; font-size: 13px; font-variant-numeric: tabular-nums; }
+  .zoom button { min-height: 32px; padding: 0 10px; border: 0; border-radius: 0; background: transparent; font-size: 13px; font-variant-numeric: tabular-nums; transition: background-color .12s var(--ease); }
   .zoom button + button { border-left: 1px solid var(--line); }
   .zoom button:hover { background: var(--hover); }
-  .help { width: 32px; min-height: 32px; padding: 0; border-radius: 50%; font-size: 14px; font-weight: 600; color: var(--text-2); }
-  .bubble { position: absolute; right: 0; bottom: calc(100% + 10px); z-index: 15; width: 320px; padding: 12px 16px; border: 0; border-radius: var(--radius-lg); background: rgba(255, 255, 255, .86); backdrop-filter: blur(24px) saturate(1.7); -webkit-backdrop-filter: blur(24px) saturate(1.7); box-shadow: var(--glass-shadow); font-size: 13px; }
+  .help { width: 32px; min-height: 32px; padding: 0; border-radius: 50%; font-size: 14px; font-weight: 600; color: var(--text-2); transition: background-color .14s var(--ease), border-color .14s var(--ease); }
+  .bubble { position: absolute; right: 0; bottom: calc(100% + 10px); z-index: 15; width: 320px; padding: 12px 16px; border: 0; border-radius: var(--radius-lg); background: rgba(255, 255, 255, .96); box-shadow: var(--glass-shadow); font-size: 13px; transform-origin: bottom right; }
   .bubble ul { margin: 6px 0 0; padding-left: 18px; color: var(--text-2); }
   .bubble li + li { margin-top: 4px; }
-  .ghost { position: fixed; z-index: 30; width: 52px; height: 52px; margin: -26px 0 0 -26px; padding: 8px; border: 1.5px solid var(--accent); border-radius: var(--radius); background: #fff; box-shadow: 0 4px 12px rgba(17, 24, 39, .12); pointer-events: none; }
-  .ghost svg { width: 100%; height: 100%; display: block; }
-  .ghost .sy { fill: none; stroke: var(--text); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-  .ghost .sy :global(.fill) { fill: var(--text); }
-  .ghost .sy :global(text) { fill: var(--text); stroke: none; font-family: var(--font); }
-  aside { padding: 16px 20px; border-left: 1px solid var(--line); background: var(--panel); overflow: auto; }
   aside.lib { position: relative; width: 288px; min-height: 0; display: flex; flex-direction: column; padding: 0; border: 0; border-radius: var(--radius-lg);
     background: var(--panel); box-shadow: 0 0 0 1px var(--line); overflow: hidden; }
   aside.lib.folded { width: 48px; align-items: center; padding-top: 8px; }
   .unfold { display: flex; flex-direction: column; align-items: center; gap: 10px; width: 40px; min-height: 0; padding: 10px 0; border-color: transparent; background: transparent; color: var(--text-2); font-size: 13px; font-weight: 600; }
   .unfold span { writing-mode: vertical-rl; }
   .unfold svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-  /* La fiche : un panneau de verre posé sur le schéma, détaché du bord. Avec son écart, elle occupe PANEL_W. */
-  aside.panel { position: absolute; top: var(--gap); right: var(--gap); bottom: var(--gap); z-index: 10; width: 336px; display: flex; flex-direction: column; padding: 0; border: 0; border-radius: var(--radius-lg); overflow: hidden;
-    /* Presque opaque : du texte de réglage sur les traits du schéma se lisait mal (22 novembre 2026). */
-    background: rgba(255, 255, 255, .97); backdrop-filter: blur(24px) saturate(1.7); -webkit-backdrop-filter: blur(24px) saturate(1.7); box-shadow: var(--glass-shadow); animation: slidein .22s var(--ease); }
-  @keyframes slidein { from { transform: translateX(24px); opacity: 0; } }
-  @media (prefers-reduced-motion: reduce) { aside.panel { animation: none; } }
-  /* Il reste en place quand le corps défile : un fond, pour rester lisible sur ce qui passe dessous. */
-  .panel .close { position: absolute; z-index: 1; top: 6px; right: 6px; display: grid; place-items: center; width: 40px; min-height: 40px; padding: 0; background: var(--panel); }
-  .panel .close:hover { background: var(--hover); }
-  .panel .close svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
-  .panel h2 { padding-right: 36px; }
-  /* Le corps de la fiche défile ; son pied (« Supprimer ») reste toujours visible. */
-  .pbody { flex: 1; min-height: 0; overflow: auto; padding: 16px 16px 20px; }
-  .pfoot { flex: none; padding: 8px 16px; border-top: 1px solid var(--line); }
-  .pfoot .danger { width: 100%; min-height: 40px; margin: 0; background: transparent; color: var(--err); }
-  .pfoot .danger:hover { background: var(--err-bg); }
-  /* Deux réglages liés sur une ligne, chacun son nom au-dessus : « C » et « 20 A », « 3 » et « 2,5 mm² ». */
-  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 4px 0 8px; }
-  .pair label { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 13px; font-weight: 500; line-height: 1.25; color: var(--muted); }
-  .pair select { width: 100%; min-width: 0; font-size: 15px; font-weight: 400; color: var(--text); text-overflow: ellipsis; }
   h2 { margin: 0 0 4px; font-size: 16px; font-weight: 650; letter-spacing: -0.01em; }
-  /* Un réglage par ligne, comme dans un tableau : le libellé à gauche, la valeur à droite, toutes alignées. */
-  label.f { display: grid; grid-template-columns: 112px minmax(0, 1fr); align-items: center; column-gap: 8px; min-height: 40px; margin: 4px 0; font-size: 13px; font-weight: 500; line-height: 1.25; color: var(--muted); }
-  /* Libellé au-dessus, valeur sur toute la largeur : pour un nom long (« Différentiel 2 — 30 mA, 40 A »). */
-  label.f.wide { grid-template-columns: minmax(0, 1fr); row-gap: 4px; }
-  label.f :global(select), label.f :global(input) { display: block; width: 100%; min-width: 0; min-height: 36px; margin: 0; font-size: 15px; font-weight: 400; color: var(--text); text-overflow: ellipsis; }
-  .withicon { display: flex; align-items: center; gap: 6px; min-width: 0; }
-  .withicon svg { width: 30px; height: 30px; flex: none; color: var(--text); }
-  .withicon .sy { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
-  .chk { display: flex; align-items: center; gap: 8px; min-height: 36px; }
-  .unit { display: flex; align-items: center; gap: 6px; min-width: 0; }
-  .unit input { width: 100%; min-width: 0; text-align: right; font-variant-numeric: tabular-nums; }
-  label.f :global(input[aria-invalid="true"]), .unit input[aria-invalid="true"] { border-color: var(--err); }
-  .bad { margin: 4px 0 8px; padding: 8px 10px; border-radius: var(--radius); background: var(--err-bg); color: var(--err); font-size: 14px; }
-  .opts { margin: 12px 0; padding: 0; border: 0; }
-  .opts legend { padding: 0; margin-bottom: 2px; font-size: 13px; font-weight: 500; color: var(--muted); }
-  .opts .chk { min-height: 32px; }
-  .chk input { width: 16px; height: 16px; min-height: 0; accent-color: var(--accent); }
-  .danger { min-height: 36px; margin-top: 12px; color: var(--err); }
-  /* Actions de l'élément choisi, sous son titre : visibles sans faire défiler le volet. Deux par ligne. */
-  /* Les gestes : une rangée fine sous le titre, des boutons à texte sans fond (40 px de haut). */
-  .acts { display: flex; flex-wrap: wrap; gap: 0 2px; margin: 4px 0 8px -8px; }
-  .acts button { min-height: 40px; margin: 0; padding: 0 8px; border-color: transparent; background: transparent; font-size: 15px; font-weight: 500; color: var(--text); }
-  .acts button:hover:not(:disabled) { background: var(--hover); }
-  /* Choix d'une commande : une liste, chaque ligne son symbole et son nom ; le choix en cours à l'encre. */
-  /* Genre de commande : des tuiles icône et nom sur deux colonnes, toutes visibles (pas de liste déroulante). */
-  .kinds { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; }
-  .kinds button { line-height: 1.2; }
-  .kinds button span { min-width: 0; }
-  .kinds button, .items button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 2px 8px; border-color: transparent; background: transparent; font-size: 15px; font-weight: 400; text-align: left; color: var(--text); }
-  .kinds button:hover, .items button:hover { background: var(--hover); }
-  .kinds button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
-  .kinds svg, .items svg { width: 28px; height: 28px; flex: none; }
-  .kinds .sy, .items .sy { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-  .kinds .sy :global(.fill), .items .sy :global(.fill) { fill: currentColor; }
-  .kinds .sy :global(text), .items .sy :global(text) { fill: currentColor; stroke: none; font-family: var(--font); }
-  /* Un nombre parmi quelques-uns (intermédiaires, boutons, sortie 1) : des boutons côte à côte, pas une liste déroulante. */
-  .choice { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; }
-  .choice button { min-width: 44px; min-height: 40px; padding: 0 12px; font-size: 15px; font-variant-numeric: tabular-nums; }
-  /* Dix choix sur deux rangées égales, 1 à 5 puis 6 à 10. */
-  .choice.five { display: grid; grid-template-columns: repeat(5, 1fr); }
-  .choice button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
-  .items { margin: 4px 0 8px; padding: 0; list-style: none; }
-  .panel h3 { margin: 16px 0 4px; }
   /* Après une suppression, un déplacement ou une copie : une ligne et « Annuler », sans boîte de confirmation. */
-  .toast { position: absolute; z-index: 6; display: flex; align-items: center; gap: 12px; max-width: min(560px, calc(100% - 32px)); padding: 6px 6px 6px 16px; transform: translateX(-50%); border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--panel); color: var(--text); font-size: 14px; animation: appear-up .16s ease-out; }
+  .toast { position: absolute; z-index: 6; display: flex; align-items: center; gap: 12px; max-width: min(560px, calc(100% - 32px)); padding: 6px 6px 6px 16px; transform: translateX(-50%); border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--panel); color: var(--text); font-size: 14px; }
   .toast button { flex: none; min-height: 32px; padding: 0 12px; font-weight: 600; color: var(--accent); }
-  @media (prefers-reduced-motion: reduce) { .toast { animation: none; } }
-  /* Ce qu'on déplace, sous le pointeur : son repère. */
-  .tag { position: fixed; z-index: 30; margin: 14px 0 0 14px; padding: 4px 10px; border: 1.5px solid var(--accent); border-radius: var(--radius); background: #fff; font-size: 13px; font-weight: 600; white-space: nowrap; pointer-events: none; }
+  /* Alt + glisser dépose une copie : le curseur le dit, avec le « + » de la carte du glisser. */
+  .canvas.copying { cursor: copy; }
   /* Vérification : une liste, un point de couleur par ligne, pas de bloc coloré. */
   .finding { position: relative; margin: 0 -20px; padding: 0; border-bottom: 1px solid var(--line); }
   .finding::before { content: ""; position: absolute; left: 20px; top: 17px; width: 8px; height: 8px; border-radius: 50%; background: var(--err); pointer-events: none; }
   .finding.warn::before { background: #d97706; }
-  .finding-go { display: block; width: 100%; height: auto; min-height: 0; padding: 10px 20px 6px 40px; border: 0; border-radius: 0; background: transparent; font-weight: 400; text-align: left; color: var(--text); }
+  .finding-go { display: block; width: 100%; height: auto; min-height: 0; padding: 10px 20px 6px 40px; border: 0; border-radius: 0; background: transparent; font-weight: 400; text-align: left; color: var(--text); transition: background-color .12s var(--ease); }
   .finding-go:hover { background: var(--hover); }
   .finding-msg { display: block; font-size: 14px; line-height: 1.4; }
   .finding-sol { display: block; margin-top: 3px; font-size: 13px; line-height: 1.4; color: var(--text-2); }
@@ -2765,17 +2885,21 @@
   .msg { position: absolute; left: 16px; top: 16px; max-width: 520px; margin: 0; padding: 10px 12px; border: 1px solid #f0c4c0; border-radius: var(--radius); background: var(--err-bg); color: var(--err); }
   .note { margin-top: 16px; }
   /* Ce qu'on ajoute à l'endroit d'un « + » : un menu flottant, seul élément ombré. */
-  .pop { position: fixed; z-index: 20; width: 360px; max-height: 460px; padding: 8px 12px 8px; border: 0; border-radius: var(--radius-lg); background: rgba(255, 255, 255, .86); backdrop-filter: blur(24px) saturate(1.7); -webkit-backdrop-filter: blur(24px) saturate(1.7); box-shadow: var(--glass-shadow); overflow: auto; }
+  .pop { position: fixed; z-index: 20; width: 360px; max-height: 460px; padding: 8px 12px 8px; border: 0; border-radius: var(--radius-lg); background: rgba(255, 255, 255, .96); box-shadow: var(--glass-shadow); overflow: auto; transform-origin: top left; }
   .pophead { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .pophead button { min-height: 32px; padding: 0 8px; }
   .pop h3 { margin: 8px 0 4px; font-size: 13px; font-weight: 600; color: var(--text-2); }
   .popsearch { display: block; width: 100%; min-height: 36px; margin: 4px 0 4px; }
-  .added { display: flex; gap: 8px; margin: 8px 0 4px; padding: 8px 10px; border-radius: var(--radius); background: var(--ok-bg); color: var(--ok); font-size: 13px; font-weight: 600; }
+  .added { display: flex; gap: 8px; margin: 8px 0 4px; padding: 8px 10px; border-radius: var(--radius); background: var(--ok-bg); color: var(--ok); font-size: 13px; font-weight: 600; animation: added-in .16s var(--ease); }
   .added svg { flex: none; width: 16px; height: 16px; margin-top: 1px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+  .added .check { stroke-dasharray: 1.05; stroke-dashoffset: 1.05; animation: added-check .2s var(--ease) forwards; }
+  @keyframes added-in { from { opacity: 0; transform: translateY(-3px); } }
+  @keyframes added-check { to { stroke-dashoffset: 0; } }
+  @media (prefers-reduced-motion: reduce) { .added, .added .check { animation: none; } .added .check { stroke-dashoffset: 0; } }
   .added small { display: block; font-weight: 400; color: var(--text-2); }
   .more { width: 100%; min-height: 36px; margin-top: 4px; border-color: var(--line); font-size: 13px; color: var(--accent); }
   .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding-bottom: 6px; }
-  .tile { display: flex; flex-direction: column; align-items: center; gap: 4px; min-height: 84px; padding: 8px 2px; border-color: transparent; background: transparent; font-size: 13px; font-weight: 400; line-height: 1.2; text-align: center; }
+  .tile { display: flex; flex-direction: column; align-items: center; gap: 4px; min-height: 84px; padding: 8px 2px; border-color: transparent; background: transparent; font-size: 13px; font-weight: 400; line-height: 1.2; text-align: center; transition: background-color .12s var(--ease); }
   .tile:hover { background: var(--hover); border-color: transparent; }
   .tile svg { width: 40px; height: 40px; flex: none; }
   .tile .sy { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }

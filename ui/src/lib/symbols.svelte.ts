@@ -19,11 +19,21 @@ function name(kind: string, inline: boolean, perBox: number, opts: string): stri
   return n === 1 && !variant ? 'socket' : `socket/${n}${variant}`;
 }
 
+/** Nom de clé d'un dessin droit (bibliothèque, légende, feuille de dossier). */
+export const symbolName = (kind: string, perBox = 1, opts = DEFAULT_SOCKET) => name(kind, false, perBox, opts);
+
+/** Nom de clé d'un dessin sur l'unifilaire. */
+export const sceneSymbolName = (kind: string, inline: boolean, perBox: number, opts: string) =>
+  name(kind, inline, perBox, inline || opts === WATERPROOF ? opts : DEFAULT_SOCKET);
+
+/** Contenu SVG brut d'un dessin identifié par sa clé. */
+export const symbolMarkup = (key: string) => get(key);
+
 /** Symbole droit, centré dans sa case (bibliothèque, légende). */
-export const symbolSvg = (kind: string, perBox = 1, opts = DEFAULT_SOCKET) => get(name(kind, false, perBox, opts));
+export const symbolSvg = (kind: string, perBox = 1, opts = DEFAULT_SOCKET) => get(symbolName(kind, perBox, opts));
 
 /** Symbole sur l'unifilaire : une prise suit le fil ; `opts` vient de la scène (options de la prise). */
-export const sceneSymbolSvg = (kind: string, inline: boolean, perBox: number, opts: string) => get(name(kind, inline, perBox, inline || opts === WATERPROOF ? opts : DEFAULT_SOCKET));
+export const sceneSymbolSvg = (kind: string, inline: boolean, perBox: number, opts: string) => get(sceneSymbolName(kind, inline, perBox, opts));
 
 /** Icône d'un mode de pose : les marques sur un trait horizontal. */
 export const layingIcon = (key: string) => drawings.map['icon:' + key] ?? '';

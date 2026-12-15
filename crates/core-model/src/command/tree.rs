@@ -1,4 +1,4 @@
-use super::{catalog, CoreError, MAX_BRANCHES};
+use super::{catalog, CoreError, MAX_BRANCHES, MAX_DIFFERENTIAL_DEPTH, MAX_PICKED};
 use crate::model::*;
 
 /// A board name as typed: without control characters, trimmed, at most `MAX_BOARD_NAME` characters, not empty.
@@ -27,7 +27,7 @@ pub(super) fn add_differential(
     let board = match parent {
         Some(p) => {
             let parent = doc.differential(p).ok_or(CoreError::UnknownDifferential)?;
-            if parent.parent.is_some() {
+            if doc.differential_depth(p) >= MAX_DIFFERENTIAL_DEPTH {
                 return Err(CoreError::DifferentialTooDeep);
             }
             parent.board
@@ -306,4 +306,139 @@ pub(super) fn renew_ids(doc: &mut Document, b: &mut Branch) {
     for p in &mut b.items {
         p.id = doc.fresh_id();
     }
+}
+
+/// The elements that the chosen `points` move with, in the order the diagram reads them (`ordered_circuits`):
+/// each one, or for a control the group it leads (`run_of`). Each once; at least one, at most `MAX_PICKED`.
+pub(super) fn picked_runs(
+    doc: &Document,
+    points: &[Id],
+    groups: bool,
+) -> Result<Vec<Id>, CoreError> {
+    if points.is_empty() || points.len() > MAX_PICKED {
+        return Err(CoreError::InvalidValue);
+    }
+    let mut take: Vec<Id> = Vec::new();
+    for &point in points {
+        let control = doc
+            .point(point)
+            .ok_or(CoreError::UnknownPoint)?
+            .is_control();
+        let (b, start, end) = run_of(doc, point, groups && control)?;
+        let b = doc.branch(b).ok_or(CoreError::UnknownBranch)?;
+        take.extend(b.items[start..end].iter().map(|p| p.id));
+    }
+    Ok(doc
+        .ordered_circuits()
+        .into_iter()
+        .flat_map(|c| c.items().map(|p| p.id))
+        .filter(|id| take.contains(id))
+        .collect())
+}
+
+/// Takes the elements `ids` out of their branches, in the order of `ids`. Branches left empty stay until
+/// `drop_empty`, so that places counted before still hold.
+fn take_points(doc: &mut Document, ids: &[Id]) -> Vec<Point> {
+    let mut got: Vec<Point> = Vec::with_capacity(ids.len());
+    for b in doc.circuits.iter_mut().flat_map(|c| c.branches.iter_mut()) {
+        if !b.items.iter().any(|p| ids.contains(&p.id)) {
+            continue;
+        }
+        let (taken, kept): (Vec<Point>, Vec<Point>) = std::mem::take(&mut b.items)
+            .into_iter()
+            .partition(|p| ids.contains(&p.id));
+        b.items = kept;
+        got.extend(taken);
+    }
+    got.sort_by_key(|p| ids.iter().position(|i| *i == p.id));
+    got
+}
+
+/// Branches left empty go.
+fn drop_empty(doc: &mut Document) {
+    for c in &mut doc.circuits {
+        c.branches.retain(|b| !b.items.is_empty());
+    }
+}
+
+/// Moves the chosen elements (`picked_runs`, controls with their group) into `branch`, side by side before the
+/// element now at `at`, in the order the diagram reads them. All or nothing; branches left empty go.
+pub(super) fn move_picked(
+    doc: &mut Document,
+    points: &[Id],
+    branch: Id,
+    at: usize,
+) -> Result<(), CoreError> {
+    let ids = picked_runs(doc, points, true)?;
+    let target = doc.branch(branch).ok_or(CoreError::UnknownBranch)?;
+    if at > target.items.len() {
+        return Err(CoreError::InvalidValue);
+    }
+    let before = target.items[..at]
+        .iter()
+        .filter(|p| ids.contains(&p.id))
+        .count();
+    let staying = target.items.iter().filter(|p| !ids.contains(&p.id)).count();
+    if staying + ids.len() > MAX_ITEMS {
+        return Err(CoreError::BranchFull);
+    }
+    let run = take_points(doc, &ids);
+    let at = at - before;
+    doc.branch_mut(branch)
+        .ok_or(CoreError::UnknownBranch)?
+        .items
+        .splice(at..at, run);
+    drop_empty(doc);
+    Ok(())
+}
+
+/// Takes the chosen elements (`picked_runs`) into one new branch at position `at` of `circuit`, in the order the
+/// diagram reads them. All or nothing; branches left empty go, and the places after them move up.
+pub(super) fn detach_picked(
+    doc: &mut Document,
+    points: &[Id],
+    circuit: Id,
+    at: usize,
+) -> Result<(), CoreError> {
+    if doc.fed_board(circuit).is_some() {
+        return Err(CoreError::BoardInUse);
+    }
+    let ids = picked_runs(doc, points, true)?;
+    if ids.len() > MAX_ITEMS {
+        return Err(CoreError::BranchFull);
+    }
+    if at
+        > doc
+            .circuit(circuit)
+            .ok_or(CoreError::UnknownCircuit)?
+            .branches
+            .len()
+    {
+        return Err(CoreError::InvalidValue);
+    }
+    let run = take_points(doc, &ids);
+    let id = doc.fresh_id();
+    doc.circuit_mut(circuit)
+        .ok_or(CoreError::UnknownCircuit)?
+        .branches
+        .insert(at, Branch::new(id, run));
+    drop_empty(doc);
+    if doc
+        .circuit(circuit)
+        .ok_or(CoreError::UnknownCircuit)?
+        .branches
+        .len()
+        > MAX_BRANCHES
+    {
+        return Err(CoreError::CircuitFull);
+    }
+    Ok(())
+}
+
+/// Removes the chosen elements, each alone (a control without its group); branches left empty go.
+pub(super) fn remove_picked(doc: &mut Document, points: &[Id]) -> Result<(), CoreError> {
+    let ids = picked_runs(doc, points, false)?;
+    take_points(doc, &ids);
+    drop_empty(doc);
+    Ok(())
 }

@@ -41,6 +41,7 @@ const CAPTION: &str = "#5d6878";
 /// Walls, doors, windows and stairs on the plan sheet: a landmark, grey so that the electrical symbols stand out
 /// (12 November 2026, `docs/04-ux.md`). Furniture, lighter still.
 const BUILDING: &str = CAPTION;
+const OPENING_DASH: &str = "#7b8594";
 const FURNITURE: &str = "#9aa3b0";
 const SIGN_LINE: &str = "#9aa3af";
 const HEAD_FILL: &str = "#eef1f5";
@@ -118,6 +119,7 @@ pub enum Item {
         lines: Vec<Vec<[f32; 2]>>,
         color: &'static str,
         width: f32,
+        dashed: bool,
     },
     /// A coloured zone of a position plan: a polygon filled half-transparent (format 20).
     Zone {
@@ -393,7 +395,8 @@ pub fn sheets(doc: &Document, pages: &[Scene], rows: &[Row], texts: &Texts) -> V
         let keep = |w: crate::model::Placed| part.is_none_or(|part| part.keeps(doc, w));
         let legend = legend_rows(&plan::legend_where(doc, floor, keep), texts);
         legend_block(&mut p, &legend);
-        plan_drawing(&mut p, scene, &keep);
+        plan_drawing(&mut p, scene, &keep, false);
+        common_earth_note(&mut p, doc);
         title_block(&mut p, doc, pages.len() + lists.len() + i + 1, total);
         out.push(Sheet {
             width: W,
@@ -556,16 +559,51 @@ pub fn plan_print(
     )
 }
 
+/// 5.4.2.1 c.2 7°: the plan mentions a shared earth and where its common disconnector stands, under the scale.
+fn common_earth_note(p: &mut Page, doc: &Document) {
+    if !doc.supply.common_earth {
+        return;
+    }
+    let mut text = p.t("diagram.common_earth", &[]);
+    if !doc.supply.common_earth_switch.is_empty() {
+        text = format!("{text} {}", doc.supply.common_earth_switch);
+    }
+    p.items.push(Item::Text {
+        x: W - 34.0,
+        y: 58.0,
+        text,
+        size: 10.0,
+        bold: false,
+        anchor: "end",
+        color: CAPTION,
+        rotate: 0.0,
+    });
+}
+
+/// One level as its sheet draws it, alone, for the picture of the home screen (`thumbnail::plan`): the same
+/// drawing as `plan_drawing`, from the corner of what is drawn (`PrintLayout::drawing`), without the scale and
+/// without anything the user wrote or brought (the pictures, the room names and the name of a board).
+pub(crate) fn plan_thumbnail(scene: &plan::PlanScene) -> Vec<Item> {
+    let texts = Texts::new();
+    let mut p = Page {
+        items: Vec::new(),
+        texts: &texts,
+    };
+    plan_drawing(&mut p, scene, &|_| true, true);
+    p.items
+}
+
 /// The walls, the room names, the symbols and their labels of one level, centred in the space between the
-/// title and the legend, with the scale written under the title.
+/// title and the legend, with the scale written under the title. `thumbnail`: see `plan_thumbnail`.
 fn plan_drawing(
     p: &mut Page,
     scene: &plan::PlanScene,
     keep: &dyn Fn(crate::model::Placed) -> bool,
+    thumbnail: bool,
 ) {
     let print = &scene.print;
     let k = print.k;
-    if let Some(n) = print.scale {
+    if let Some(n) = print.scale.filter(|_| !thumbnail) {
         let text = p.t("dossier.scale", &[("n", n.to_string())]);
         p.items.push(Item::Text {
             x: W - 34.0,
@@ -579,7 +617,11 @@ fn plan_drawing(
         });
     }
     // The sheet's area starts 30 units in and 62 down; `print.sheet` is that area on the plan.
-    let (ox, oy) = (30.0 - print.sheet[0] * k, 62.0 - print.sheet[1] * k);
+    let (ox, oy) = if thumbnail {
+        (-(print.drawing.x as f32) * k, -(print.drawing.y as f32) * k)
+    } else {
+        (30.0 - print.sheet[0] * k, 62.0 - print.sheet[1] * k)
+    };
     let at = |x: i32, y: i32| (ox + x as f32 * k, oy + y as f32 * k);
 
     let on_sheet = |lines: &[plan::Stroke]| {
@@ -589,7 +631,7 @@ fn plan_drawing(
             .collect::<Vec<Vec<[f32; 2]>>>()
     };
     // Pictures, then coloured zones, under the drawing of the building (format 20).
-    for i in &scene.images {
+    for i in scene.images.iter().filter(|_| !thumbnail) {
         let (x, y) = at(i.x, i.y);
         p.items.push(Item::Image {
             x,
@@ -622,6 +664,7 @@ fn plan_drawing(
             lines: furniture,
             color: FURNITURE,
             width: 0.5,
+            dashed: false,
         });
     }
     // A wall is drawn at the thickness of its kind (format 14) and lengthened by half of it at both ends, so that
@@ -663,9 +706,23 @@ fn plan_drawing(
             lines: thin,
             color: BUILDING,
             width: 0.8,
+            dashed: false,
         });
     }
-    for r in &scene.rooms {
+    let opening_dashed: Vec<Vec<[f32; 2]>> = scene
+        .openings
+        .iter()
+        .flat_map(|o| on_sheet(&o.dashed))
+        .collect();
+    if !opening_dashed.is_empty() {
+        p.items.push(Item::Strokes {
+            lines: opening_dashed,
+            color: OPENING_DASH,
+            width: 0.55,
+            dashed: true,
+        });
+    }
+    for r in scene.rooms.iter().filter(|_| !thumbnail) {
         let (x, y) = at(r.x, r.y);
         p.items.push(Item::Text {
             x,
@@ -691,7 +748,9 @@ fn plan_drawing(
             key: item.drawing.clone(),
             rotate: item.angle as f32,
         });
-        if !item.label.is_empty() {
+        // The label of a board is its name as written (`labels.rs`); the others are computed.
+        let typed = matches!(item.what, crate::model::Placed::Board { .. });
+        if !item.label.is_empty() && !(thumbnail && typed) {
             let (lx, ly) = off(item.label_at);
             p.items.push(Item::Text {
                 x: lx,
@@ -1644,6 +1703,41 @@ mod tests {
     /// demonstration project: each level with lights and other things gets two sheets at one scale; a light is only
     /// on the first, a socket only on the second, the board on both; together they show every symbol; unchecked,
     /// the dossier is as before.
+    /// 5.4.2.1 c.2 7°: a shared earth is mentioned by the earth of the diagram and on every plan sheet.
+    #[test]
+    fn a_common_earth_is_mentioned_on_the_diagram_and_the_plan() {
+        use crate::command::{apply, Command};
+        let mut doc =
+            crate::file::read(include_str!("../../../ui/src/lib/demo/demo.unifil")).unwrap();
+        let mut supply = doc.supply.clone();
+        supply.common_earth = true;
+        supply.common_earth_switch = "Local compteurs".into();
+        apply(&mut doc, &Command::SetSupply { supply }).unwrap();
+        let labels = crate::labels::compute(&doc);
+        let pages = crate::layout::printed(&doc, &labels);
+        let on_diagram = |key: Option<&str>, text: &str| {
+            pages
+                .iter()
+                .any(|p| p.texts.iter().any(|t| t.key == key && t.text == text))
+        };
+        assert!(on_diagram(Some("diagram.common_earth"), ""));
+        assert!(on_diagram(None, "Local compteurs"));
+        let rows = crate::listing::rows(&doc, &labels);
+        let texts: Texts = [("diagram.common_earth", "Terre commune, sectionneur :")]
+            .into_iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect();
+        let noted = sheets(&doc, &pages, &rows, &texts)
+            .iter()
+            .filter(|s| {
+                s.items.iter().any(|i| {
+                    matches!(i, Item::Text { text, .. } if text == "Terre commune, sectionneur : Local compteurs")
+                })
+            })
+            .count();
+        assert_eq!(noted, doc.floors.len());
+    }
+
     #[test]
     fn lighting_printed_apart_splits_each_level_in_two_sheets_that_cover_it() {
         use crate::command::{apply, Command};
@@ -1705,7 +1799,8 @@ mod tests {
         // Kept with the project; a format 23 file cannot carry it.
         let file = crate::file::write(&doc);
         assert!(crate::file::read(&file).unwrap().meta.dossier_split_lights);
-        let old = file.replace("\"format\": 24", "\"format\": 23");
+        let now = format!("\"format\": {}", crate::model::FORMAT_VERSION);
+        let old = file.replace(&now, "\"format\": 23");
         assert_ne!(old, file);
         assert!(crate::file::read(&old).is_err());
         // Unchecked: the same dossier, sheet for sheet.

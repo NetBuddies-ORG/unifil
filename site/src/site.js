@@ -22,32 +22,41 @@
   if (still) nodes.forEach((n) => n.classList.add('on'));
   else {
     let queued = false;
+    // Positions mises en cache au chargement, au redimensionnement et à l'ouverture d'une question : zéro lecture de
+    // géométrie dans le défilement.
+    let mainTop = 0, mainHeight = 1, scrollSpan = 1, nodeOffsets = [];
+    const measure = () => {
+      const sy = scrollY;
+      const r = main.getBoundingClientRect();
+      mainTop = r.top + sy;
+      mainHeight = Math.max(1, r.height);
+      scrollSpan = Math.max(1, document.documentElement.scrollHeight - innerHeight);
+      nodeOffsets = nodes.map((n) => n.getBoundingClientRect().top + sy - mainTop);
+    };
     const draw = () => {
       queued = false;
-      const r = main.getBoundingClientRect();
+      const sy = scrollY;
+      const rTop = mainTop - sy;
       // Jusqu'où le fil est arrivé, depuis le haut du contenu. Sur écran étroit, un point s'allume dès qu'il est bien entré.
-      const reach = innerHeight * (narrow.matches ? 0.82 : 0.55) - r.top;
-      const done = narrow.matches ? scrollY / Math.max(1, document.documentElement.scrollHeight - innerHeight) : reach / r.height;
+      const reach = innerHeight * (narrow.matches ? 0.82 : 0.55) - rTop;
+      const done = narrow.matches ? sy / scrollSpan : reach / mainHeight;
       wire.style.setProperty('--p', Math.max(0, Math.min(1, done)).toFixed(4));
-      for (const n of nodes) if (!n.classList.contains('on') && n.getBoundingClientRect().top - r.top <= reach) n.classList.add('on');
+      for (let i = 0; i < nodes.length; i++) {
+        if (!nodes[i].classList.contains('on') && nodeOffsets[i] <= reach) nodes[i].classList.add('on');
+      }
     };
     const ask = () => { if (!queued) { queued = true; requestAnimationFrame(draw); } };
+    const remeasure = () => { measure(); ask(); };
     addEventListener('scroll', ask, { passive: true });
-    addEventListener('resize', ask);
+    addEventListener('resize', remeasure);
+    addEventListener('load', remeasure);
+    for (const d of $$('details')) d.addEventListener('toggle', remeasure);
+    measure();
     draw();
   }
 
-  // --- Ce qui se trace une fois en arrivant : les cercles des deux vues, le schéma final. ---
+  // --- Ce qui se trace une fois en arrivant : les cercles des deux vues, le schéma final (délais précalculés par build.mjs). ---
   once($$('[data-reveal]'), (el) => el.classList.add('in'));
-  // Le schéma se trace de gauche à droite : chaque trait part un peu après son voisin de gauche.
-  for (const svg of $$('[data-draw] svg')) {
-    const width = svg.viewBox.baseVal.width || 1;
-    for (const el of $$('.draw, .pop', svg)) {
-      let x = 0;
-      try { x = el.getBBox().x + (el.transform?.baseVal.consolidate()?.matrix.e ?? 0); } catch { /* dessin pas encore mesurable */ }
-      el.style.setProperty('--d', (Math.max(0, x / width) * 1.8).toFixed(2) + 's');
-    }
-  }
 
   // --- Quatre étapes : un bouton par étape, comme la barre de l'application. Rien ne défile tout seul. ---
   const swap = (change) => (!still && document.startViewTransition ? document.startViewTransition(change) : change());

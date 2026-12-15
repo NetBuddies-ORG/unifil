@@ -3410,13 +3410,35 @@ fn a_differential_is_inserted_between_two_others() {
         ),
         Err(CoreError::InvalidValue)
     );
+    // A third level under a child (a 10 mA under a 30 mA under the head), never a fourth.
+    run(
+        &mut doc,
+        Command::InsertDifferential {
+            parent: Some(d1),
+            board: None,
+            at: 0,
+        },
+    );
+    let third = doc.differentials.iter().map(|d| d.id).max().unwrap();
+    assert_eq!(diff_ids(&doc, main, Some(d1)), [third]);
+    assert_eq!(doc.differential_depth(third), 3);
     assert_eq!(
         apply(
             &mut doc,
             &Command::InsertDifferential {
-                parent: Some(d1),
+                parent: Some(third),
                 board: None,
                 at: 0
+            }
+        ),
+        Err(CoreError::DifferentialTooDeep)
+    );
+    assert_eq!(
+        apply(
+            &mut doc,
+            &Command::AddDifferential {
+                parent: Some(third),
+                board: None,
             }
         ),
         Err(CoreError::DifferentialTooDeep)
@@ -3514,19 +3536,64 @@ fn a_differential_moves_with_its_circuits_within_its_board() {
         "its circuits follow"
     );
     file::validate(&doc).unwrap();
-    // Two levels at most, one board, no place beyond the last.
+    // Three levels at most, counting what hangs under it; never under itself or what it leads; one board; no place
+    // beyond the last.
     assert_eq!(
         apply(
             &mut doc,
             &Command::MoveDifferential {
                 differential: h1,
-                parent: Some(d1),
+                parent: Some(h2),
                 at: 0
             }
         ),
         Err(CoreError::DifferentialTooDeep),
         "h1 leads h2"
     );
+    run(
+        &mut doc,
+        Command::MoveDifferential {
+            differential: h1,
+            parent: Some(d1),
+            at: 0,
+        },
+    );
+    assert_eq!(
+        [d1, h1, h2].map(|d| doc.differential_depth(d)),
+        [1, 2, 3],
+        "h2 goes along, on the third level"
+    );
+    file::validate(&doc).unwrap();
+    run(
+        &mut doc,
+        Command::AddDifferential {
+            parent: None,
+            board: None,
+        },
+    );
+    let h3 = doc.differentials.last().unwrap().id;
+    assert_eq!(
+        apply(
+            &mut doc,
+            &Command::MoveDifferential {
+                differential: d1,
+                parent: Some(h3),
+                at: 0
+            }
+        ),
+        Err(CoreError::DifferentialTooDeep),
+        "d1 leads two levels: a fourth"
+    );
+    run(&mut doc, Command::RemoveDifferential { differential: h3 });
+    run(
+        &mut doc,
+        Command::MoveDifferential {
+            differential: h1,
+            parent: None,
+            at: 0,
+        },
+    );
+    assert_eq!(diff_ids(&doc, main, None), [h1, d1]);
     assert_eq!(
         apply(
             &mut doc,
@@ -3668,6 +3735,7 @@ fn levels_are_added_named_ordered_and_removed() {
             wall,
             kind: OpeningKind::Door,
             at: 100,
+            flip: 0,
         },
     );
     run(
@@ -4104,4 +4172,410 @@ fn a_socket_is_switched_by_the_switch_before_it_only_when_marked() {
         ),
         Err(CoreError::InvalidValue)
     );
+}
+
+#[test]
+fn paste_circuit_branch_and_item_renew_ids_validate_and_stay_unplaced() {
+    let mut doc = Document::new();
+    let head = doc.differentials[0].id;
+    let d = child_of_new();
+    let c1 = circuit(&mut doc, d, Some("socket"));
+    run(
+        &mut doc,
+        Command::RenameCircuit {
+            circuit: c1,
+            name: "Prises cuisine".into(),
+        },
+    );
+    let p1 = point_ids(&doc, c1)[0];
+    run(
+        &mut doc,
+        Command::SetPerBox {
+            point: p1,
+            per_box: 2,
+        },
+    );
+    let c2 = circuit(&mut doc, head, Some("light"));
+    let orig_circuit = doc.circuit(c1).unwrap().clone();
+    let orig_branch = orig_circuit.branches[0].clone();
+    let orig_point = orig_branch.items[0].clone();
+
+    // Place the original point on the plan: copies must stay unplaced.
+    let floor = doc.floors[0].id;
+    run(
+        &mut doc,
+        Command::Place {
+            floor,
+            what: Placed::Point {
+                point: orig_point.id,
+            },
+            x: 100,
+            y: 100,
+            angle: 0,
+        },
+    );
+
+    // 1. PasteCircuit under head differential, right after c2 (at = 1).
+    run(
+        &mut doc,
+        Command::PasteCircuit {
+            holder: head,
+            at: 1,
+            circuit: orig_circuit.clone(),
+        },
+    );
+    let head_circuits: Vec<Id> = doc
+        .circuits
+        .iter()
+        .filter(|c| c.differential == head)
+        .map(|c| c.id)
+        .collect();
+    assert_eq!(head_circuits.len(), 2);
+    assert_eq!(head_circuits[0], c2);
+    let pasted_c = doc.circuit(head_circuits[1]).unwrap();
+    assert_ne!(pasted_c.id, orig_circuit.id);
+    assert_eq!(pasted_c.name, "Prises cuisine");
+    assert_eq!(pasted_c.branches[0].items[0].per_box, 2);
+    assert_ne!(pasted_c.branches[0].id, orig_branch.id);
+    assert_ne!(pasted_c.branches[0].items[0].id, orig_point.id);
+    assert_eq!(
+        crate::plan::placed(
+            &doc,
+            Placed::Point {
+                point: pasted_c.branches[0].items[0].id
+            }
+        ),
+        0
+    );
+
+    // Three-phase circuit pasted into a single-phase document resets three_phase.
+    run(
+        &mut doc,
+        Command::SetNetwork {
+            network: Network::Mono230,
+        },
+    );
+    let mut tri_circuit = orig_circuit.clone();
+    tri_circuit.three_phase = true;
+    run(
+        &mut doc,
+        Command::PasteCircuit {
+            holder: d,
+            at: 0,
+            circuit: tri_circuit,
+        },
+    );
+    let pasted_tri = doc
+        .circuits
+        .iter()
+        .find(|c| c.differential == d && c.id != c1)
+        .unwrap();
+    assert!(!pasted_tri.three_phase);
+
+    // 2. PasteBranch into c2 at position 0.
+    run(
+        &mut doc,
+        Command::PasteBranch {
+            circuit: c2,
+            at: 0,
+            branch: orig_branch.clone(),
+        },
+    );
+    let c2_ref = doc.circuit(c2).unwrap();
+    assert_eq!(c2_ref.branches.len(), 2);
+    assert_ne!(c2_ref.branches[0].id, orig_branch.id);
+    assert_eq!(c2_ref.branches[0].items[0].per_box, 2);
+
+    // 3. PasteItem into c2's first branch at position 1.
+    let target_branch = c2_ref.branches[0].id;
+    run(
+        &mut doc,
+        Command::PasteItem {
+            branch: target_branch,
+            at: 1,
+            point: orig_point.clone(),
+        },
+    );
+    let target_b = doc.branch(target_branch).unwrap();
+    assert_eq!(target_b.items.len(), 2);
+    assert_ne!(target_b.items[1].id, orig_point.id);
+    assert_eq!(target_b.items[1].per_box, 2);
+
+    // File validation round-trip passes.
+    assert_eq!(file::read(&file::write(&doc)).unwrap(), doc);
+
+    // Invalid payloads and sub-board feeds are refused.
+    let (feed, _) = sub_board(&mut doc, d, "Garage");
+    assert_eq!(
+        apply(
+            &mut doc,
+            &Command::PasteBranch {
+                circuit: feed,
+                at: 0,
+                branch: orig_branch.clone(),
+            }
+        ),
+        Err(CoreError::BoardInUse)
+    );
+    let mut bad_circuit = orig_circuit.clone();
+    bad_circuit.breaker_a = 999;
+    assert_eq!(
+        apply(
+            &mut doc,
+            &Command::PasteCircuit {
+                holder: d,
+                at: 0,
+                circuit: bad_circuit,
+            }
+        ),
+        Err(CoreError::InvalidValue)
+    );
+    let mut bad_point = orig_point.clone();
+    bad_point.kind = "not_a_real_kind".into();
+    assert_eq!(
+        apply(
+            &mut doc,
+            &Command::PasteItem {
+                branch: target_branch,
+                at: 0,
+                point: bad_point,
+            }
+        ),
+        Err(CoreError::InvalidValue)
+    );
+}
+
+#[test]
+fn cone_motion_detectors_switch_orient_and_enter_legend_and_pdf() {
+    let mut doc = Document::new();
+    let (_, br, ids) = wired(&mut doc, &["control_detector_wide", "light"]);
+    let detector = ids[0];
+    let light = ids[1];
+    let g = &doc.branch(br).unwrap().groups()[0];
+    assert_eq!(g.controls, vec![detector]);
+    assert_eq!(g.out1, vec![light]);
+
+    // Placed on the position plan with an explicit angle, and mounted apex-to-wall (`turn = 180`).
+    let floor = doc.floors[0].id;
+    run(
+        &mut doc,
+        Command::Place {
+            floor,
+            what: Placed::Point { point: detector },
+            x: 200,
+            y: 120,
+            angle: 135,
+        },
+    );
+    let m = crate::plan::mount(&doc, Placed::Point { point: detector }).unwrap();
+    assert_eq!(m.turn, 180);
+    assert_eq!(m.offset_cm, 18);
+
+    // Appears in both the single-line legend and the position plan legend.
+    let labels = crate::labels::compute(&doc);
+    let scene = crate::layout::unifilaire(&doc, &labels);
+    assert!(scene.legend.contains(&"control_detector_wide".to_string()));
+    assert!(
+        crate::plan::legend(&doc, &doc.floors[0]).contains(&"control_detector_wide".to_string())
+    );
+
+    // Switching beam to narrow keeps its placement and orientation on the plan.
+    run(
+        &mut doc,
+        Command::SetSwitchKind {
+            point: detector,
+            kind: "control_detector_narrow".into(),
+        },
+    );
+    assert_eq!(doc.floors[0].placements.len(), 1);
+    assert_eq!(doc.floors[0].placements[0].angle, 135);
+    let labels = crate::labels::compute(&doc);
+    let pages = crate::layout::printed(&doc, &labels);
+    let rows = crate::listing::rows(&doc, &labels);
+    let texts = crate::dossier::Texts::new();
+    let sheets = crate::dossier::sheets(&doc, &pages, &rows, &texts);
+    let pictures = crate::picture::Pictures::new();
+    let pdf = crate::pdf::document(&sheets, &pages, &texts, false, "Test", &pictures);
+    assert!(pdf.starts_with("%PDF-1.4"));
+    assert!(
+        crate::plan::legend(&doc, &doc.floors[0]).contains(&"control_detector_narrow".to_string())
+    );
+
+    // Exports to Trikker as a motion detector.
+    let (xml, _) =
+        crate::trikker::export(&doc, &pictures, &texts, "2026-12-15T12:00:00+01:00", "fr");
+    assert!(xml.contains("<Bewegingsdetector"));
+}
+
+#[test]
+fn elements_chosen_together_move_side_by_side_in_reading_order() {
+    let mut doc = Document::new();
+    let (a, b1, ids) = wired(&mut doc, &["socket", "fridge", "socket"]);
+    let [s1, fridge, s2] = ids[..] else { panic!() };
+    let d = child(&doc);
+    let c = circuit(&mut doc, d, Some("light"));
+    let lone = point_ids(&doc, c)[0];
+    let target = doc.circuit(c).unwrap().branches[0].id;
+    // Named out of order, and one twice: they arrive in the order of the diagram, each once.
+    run(
+        &mut doc,
+        Command::MoveItems {
+            points: vec![fridge, s1, s1],
+            branch: target,
+            at: 0,
+        },
+    );
+    assert_eq!(shape(&doc, c), vec![vec![s1, fridge, lone]]);
+    assert_eq!(shape(&doc, a), vec![vec![s2]]);
+    // From two circuits at once; the branch they leave, emptied, goes.
+    run(
+        &mut doc,
+        Command::MoveItems {
+            points: vec![s2, lone],
+            branch: target,
+            at: 1,
+        },
+    );
+    assert_eq!(shape(&doc, c), vec![vec![s1, s2, lone, fridge]]);
+    assert!(shape(&doc, a).is_empty());
+    assert!(doc.branch(b1).is_none());
+    // Dropped onto their own place, nothing moves.
+    let before = doc.clone();
+    for at in 1..=3 {
+        run(
+            &mut doc,
+            Command::MoveItems {
+                points: vec![lone, s2],
+                branch: target,
+                at,
+            },
+        );
+        assert_eq!(doc, before, "at {at}");
+    }
+}
+
+#[test]
+fn elements_chosen_together_are_refused_all_or_nothing() {
+    let mut doc = Document::new();
+    let (_, full, _) = wired(&mut doc, &["socket"; 7]);
+    let (_, _, two) = wired(&mut doc, &["socket", "socket"]);
+    let before = doc.clone();
+    let mut probe = doc.clone();
+    assert_eq!(
+        apply(
+            &mut probe,
+            &Command::MoveItems {
+                points: two.clone(),
+                branch: full,
+                at: 0,
+            },
+        ),
+        Err(CoreError::BranchFull)
+    );
+    for cmd in [
+        Command::MoveItems {
+            points: vec![],
+            branch: full,
+            at: 0,
+        },
+        Command::MoveItems {
+            points: vec![two[0], 999_999],
+            branch: full,
+            at: 0,
+        },
+        Command::MoveItems {
+            points: two.clone(),
+            branch: full,
+            at: 99,
+        },
+        Command::RemoveItems {
+            points: vec![two[0]; MAX_PICKED + 1],
+        },
+    ] {
+        let mut probe = doc.clone();
+        assert!(apply(&mut probe, &cmd).is_err(), "{cmd:?}");
+    }
+    assert_eq!(doc, before);
+}
+
+#[test]
+fn a_chosen_switch_brings_what_it_switches() {
+    let mut doc = Document::new();
+    let (a, _, ids) = wired(&mut doc, &["control_switch", "light", "socket"]);
+    let [sw, light, socket] = ids[..] else {
+        panic!()
+    };
+    let (b, target, ids) = wired(&mut doc, &["socket", "fridge"]);
+    let [other, fridge] = ids[..] else { panic!() };
+    run(
+        &mut doc,
+        Command::MoveItems {
+            points: vec![fridge, sw],
+            branch: target,
+            at: 1,
+        },
+    );
+    assert_eq!(shape(&doc, b), vec![vec![other, sw, light, fridge]]);
+    assert_eq!(shape(&doc, a), vec![vec![socket]]);
+    // Removed together, a switch goes alone: what it switched stays.
+    run(
+        &mut doc,
+        Command::RemoveItems {
+            points: vec![sw, other, socket],
+        },
+    );
+    assert_eq!(shape(&doc, b), vec![vec![light, fridge]]);
+    assert!(shape(&doc, a).is_empty());
+}
+
+#[test]
+fn elements_chosen_together_make_one_new_branch() {
+    let mut doc = Document::new();
+    let (a, _, ids) = wired(&mut doc, &["socket", "fridge", "socket"]);
+    let [s1, fridge, s2] = ids[..] else { panic!() };
+    run(
+        &mut doc,
+        Command::AddBranch {
+            circuit: a,
+            kind: "light".into(),
+        },
+    );
+    let light = shape(&doc, a)[1][0];
+    // Places counted before anything moves: the light's branch, emptied, goes; the new one stands after the first.
+    run(
+        &mut doc,
+        Command::DetachItems {
+            points: vec![light, fridge],
+            circuit: a,
+            at: 2,
+        },
+    );
+    assert_eq!(shape(&doc, a), vec![vec![s1, s2], vec![fridge, light]]);
+    // Into another circuit, never onto the feed of a sub-board.
+    let d = child(&doc);
+    let (feed, _) = sub_board(&mut doc, d, "Garage");
+    let mut probe = doc.clone();
+    assert_eq!(
+        apply(
+            &mut probe,
+            &Command::DetachItems {
+                points: vec![s1],
+                circuit: feed,
+                at: 0,
+            },
+        ),
+        Err(CoreError::BoardInUse)
+    );
+    let c = circuit(&mut doc, d, None);
+    run(
+        &mut doc,
+        Command::DetachItems {
+            points: vec![s2, s1],
+            circuit: c,
+            at: 0,
+        },
+    );
+    assert_eq!(shape(&doc, c), vec![vec![s1, s2]]);
+    assert_eq!(shape(&doc, a), vec![vec![fridge, light]]);
+    file::validate(&doc).unwrap();
 }

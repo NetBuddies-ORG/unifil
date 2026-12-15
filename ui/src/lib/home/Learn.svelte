@@ -3,6 +3,7 @@
   // (le référentiel, ses nouveautés et les règles appliquées sont sur la page « RGIE »). Contenu relu contre docs/01-domaine-rgie.md (agent expert-rgie, 11 novembre 2026) :
   // chaque étape cite son article ; ce qui est d'usage sans être exigé est dit comme tel.
   import { reference, t } from '../i18n';
+  import { slidingPill } from '../motion';
   import { layingIcon, symbolSvg } from '../symbols.svelte';
   import type { View } from '../types';
 
@@ -31,7 +32,7 @@
 </script>
 
 <div class="page">
-  <div class="tabs" role="tablist">
+  <div class="tabs" role="tablist" use:slidingPill>
     {#each TABS as key}
       <button role="tab" aria-selected={tab === key} class:on={tab === key} onclick={() => (tab = key)}>{t(TAB_LABEL[key])}</button>
     {/each}
@@ -85,11 +86,9 @@
   .page { max-width: 960px; padding: 0 32px 40px; }
   /* Onglets en bascule (docs/adr/0023-le-fil.md) : l'onglet ouvert est une pastille blanche posée sur le gris. */
   .tabs { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 3px; border-radius: var(--radius); background: rgba(12, 13, 16, .055); }
-  .tabs button { min-height: 34px !important; padding: 0 14px !important; border: 0 !important; border-radius: 8px !important; background: transparent; color: var(--muted); font-size: 14px !important; font-weight: 540; }
+  .tabs button { min-height: 34px; padding: 0 14px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font-size: 14px; font-weight: 540; }
   .tabs button:hover { background: transparent; color: var(--text); }
-  .tabs button.on { background: #fff !important; color: var(--text) !important; font-weight: 620; box-shadow: 0 0 0 1px var(--line), 0 2px 6px -2px rgba(12, 13, 16, .25); }
-  .tabs button { min-height: 42px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; color: var(--muted); font-size: 15px; padding: 0 14px; margin-bottom: -1px; }
-  .tabs button.on { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
+  .tabs button.on { background: #fff; color: var(--text); font-weight: 620; box-shadow: 0 0 0 1px var(--line), 0 2px 6px -2px rgba(12, 13, 16, .25); }
   .intro { color: var(--muted); margin: 18px 0; max-width: 720px; }
   .steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
   .steps li { display: flex; gap: 14px; padding: 14px 16px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }

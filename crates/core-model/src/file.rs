@@ -12,12 +12,12 @@ use serde::{Deserialize, Serialize};
 use crate::catalog;
 use crate::command::{
     length_ok, segment_ok, supply_ok, CoreError, BREAKERS_A, BREAKING_KA_X10, CONDUCTORS,
-    DIFF_RATINGS_A, MAX_BOARDS, MAX_BOARD_DEPTH, RCBO_SENSITIVITIES_MA, SECTIONS_X10,
-    SENSITIVITIES_MA,
+    DIFF_RATINGS_A, MAX_BOARDS, MAX_BOARD_DEPTH, MAX_DIFFERENTIAL_DEPTH, RCBO_SENSITIVITIES_MA,
+    SECTIONS_X10, SENSITIVITIES_MA,
 };
 use crate::model::{
-    Board, Document, Floor, Id, Meta, Placed, Upstream, ADDRESS_FIELDS, FORMAT_VERSION,
-    MAX_BOARD_NAME, MAX_ITEMS, META_FIELDS,
+    Board, Branch, Circuit, Document, Floor, Id, Meta, Placed, Point, Upstream, ADDRESS_FIELDS,
+    FORMAT_VERSION, MAX_BOARD_NAME, MAX_ITEMS, META_FIELDS,
 };
 use crate::picture::{self, Pictures};
 use crate::plan;
@@ -44,9 +44,9 @@ pub const OLDEST_FORMAT: u32 = 4;
 // Bounds far above a real house (reference project: 3 boards, 40 circuits, 400 points),
 // so that a crafted file cannot make the app slow or exhaust its memory.
 const MAX_DIFFERENTIALS: usize = 64;
-const MAX_CIRCUITS: usize = 500;
+pub(crate) const MAX_CIRCUITS: usize = 500;
 /// Elements of the installation, controls included: format 16 may add a switch before each light of an older file.
-const MAX_POINTS: usize = 10_000;
+pub(crate) const MAX_POINTS: usize = 10_000;
 const MAX_ID: Id = 1_000_000_000;
 
 #[derive(Serialize)]
@@ -220,6 +220,9 @@ pub fn blank_title_block(doc: &mut Document) {
 pub fn blank_plan(doc: &mut Document) {
     // The resistance of the earth electrode was measured at that house.
     doc.supply.earth_ohm_x10 = None;
+    // A shared earth and the place of its disconnector belong to one building.
+    doc.supply.common_earth = false;
+    doc.supply.common_earth_switch.clear();
     doc.floors.truncate(1);
     for f in &mut doc.floors {
         f.name.clear();
@@ -371,7 +374,8 @@ pub fn upgrade(doc: &mut Document) -> Result<(), CoreError> {
         for o in doc.floors.iter_mut().flat_map(|f| f.openings.iter_mut()) {
             o.flip &= match o.kind {
                 crate::model::OpeningKind::Door => 3,
-                crate::model::OpeningKind::Garage => 2,
+                crate::model::OpeningKind::DoubleDoor | crate::model::OpeningKind::Garage => 2,
+                crate::model::OpeningKind::SlidingDoor | crate::model::OpeningKind::BayWindow => 1,
                 crate::model::OpeningKind::Window => 0,
             };
         }
@@ -387,6 +391,46 @@ pub fn upgrade(doc: &mut Document) -> Result<(), CoreError> {
         .flat_map(|f| f.placements.iter())
         .any(|p| p.label.is_some());
     if doc.format < 24 && (moved || doc.meta.dossier_split_lights) {
+        return Err(CoreError::FileDamaged);
+    }
+    // Before format 26 only door, window and garage door existed.
+    let new_opening = doc.floors.iter().flat_map(|f| f.openings.iter()).any(|o| {
+        matches!(
+            o.kind,
+            crate::model::OpeningKind::DoubleDoor
+                | crate::model::OpeningKind::SlidingDoor
+                | crate::model::OpeningKind::BayWindow
+        )
+    });
+    if doc.format < 26 && new_opening {
+        return Err(CoreError::FileDamaged);
+    }
+    // Before format 27 cone motion detectors (`control_detector_wide`, `control_detector_narrow`) did not exist.
+    let cone_detector = doc.circuits.iter().flat_map(|c| c.items()).any(|p| {
+        matches!(
+            p.kind.as_str(),
+            "control_detector_wide" | "control_detector_narrow"
+        )
+    });
+    if doc.format < 27 && cone_detector {
+        return Err(CoreError::FileDamaged);
+    }
+    // Before format 28 a board held two levels of differentials.
+    if doc.format < 28
+        && doc
+            .differentials
+            .iter()
+            .any(|d| doc.differential_depth(d.id) > 2)
+    {
+        return Err(CoreError::FileDamaged);
+    }
+    // Before format 29 no staircase turned on winders.
+    let winder = doc
+        .floors
+        .iter()
+        .flat_map(|f| f.stairs.iter())
+        .any(|s| s.shape == crate::model::StairShape::Winder);
+    if doc.format < 29 && winder {
         return Err(CoreError::FileDamaged);
     }
     doc.format = FORMAT_VERSION;
@@ -505,12 +549,12 @@ pub fn validate(doc: &Document) -> Result<(), CoreError> {
         {
             return bad;
         }
-        // Two levels at most: a child hangs under a head differential of the same board.
+        // A differential hangs under one of the same board, without a loop, `MAX_DIFFERENTIAL_DEPTH` levels at most.
         if let Some(parent) = d.parent {
             if parent == d.id
-                || doc
-                    .differential(parent)
-                    .is_none_or(|p| p.parent.is_some() || p.board != d.board)
+                || doc.differential(parent).is_none_or(|p| p.board != d.board)
+                || doc.is_under(parent, d.id)
+                || doc.differential_depth(d.id) > MAX_DIFFERENTIAL_DEPTH
             {
                 return bad;
             }
@@ -525,57 +569,84 @@ pub fn validate(doc: &Document) -> Result<(), CoreError> {
         let circuit_ok = matches!(
             doc.holder(c.differential),
             Some(Upstream::Differential(_)) | Some(Upstream::Board(_))
-        ) && BREAKERS_A.contains(&c.breaker_a)
-            && SECTIONS_X10.contains(&c.section_x10)
-            && (!c.three_phase || doc.network.is_three_phase())
-            && catalog::CABLES.contains(&c.cable.as_str())
-            && catalog::laying_ok(&c.laying, c.in_conduit)
-            && c.name.chars().count() <= 60
-            && BREAKING_KA_X10.contains(&c.breaking_ka_x10)
-            && c.rcd.is_none_or(|r| {
-                RCBO_SENSITIVITIES_MA.contains(&r.sensitivity_ma) && doc.fed_board(c.id).is_none()
-            })
-            && c.conductors.is_none_or(|n| CONDUCTORS.contains(&n))
-            && c.fire_class
-                .as_deref()
-                .is_none_or(|f| catalog::FIRE_CLASSES.contains(&f))
-            && c.conduit
-                .as_deref()
-                .is_none_or(|m| catalog::conduit(m).is_some() && c.in_conduit)
-            && length_ok(c.length_m)
-            && c.branches.len() <= crate::command::MAX_BRANCHES
-            && c.branches.iter().all(|b| {
-                // A teleswitch with nothing left to drive is a hint (`device_controls_nothing`), not a damaged file.
-                (1..=MAX_ITEMS).contains(&b.items.len())
-                    && b.segment.as_ref().is_none_or(segment_ok)
-                    && b.device.as_deref().is_none_or(|key| catalog::device(key).is_some())
-                    // Push-buttons belong to a teleswitch (at least one) or a timer (none in a format 18 file).
-                    && b.buttons_ok(b.buttons)
-            });
+        ) && (!c.three_phase || doc.network.is_three_phase())
+            && (c.rcd.is_none() || doc.fed_board(c.id).is_none())
+            && circuit_fields_ok(c);
         if !circuit_ok {
             return bad;
         }
-        for p in c.items() {
-            let Some(kind) = catalog::kind(&p.kind) else {
-                return bad;
-            };
-            let point_ok = (1..=8).contains(&p.quantity)
-                && (1..=4).contains(&p.per_box)
-                && (p.per_box == 1 || kind.socket)
-                // Socket options belong to sockets; a light may only be waterproof (format 20).
-                && (kind.socket || p.earth && p.child_safe && !p.switched && !p.controlled && (!p.waterproof || kind.light))
-                && (!kind.switch || p.quantity == 1 && !p.side_by_side)
-                && p.note == p.note.trim()
-                && crate::command::clean_note(&p.note).is_ok()
-                && if p.is_transformer() { crate::model::transformer_ok(p.volts_in, p.volts_out, p.power_w) } else { (p.volts_in, p.volts_out, p.power_w) == (0, 0, 0) }
-                && if p.kind == "control_two_way" { p.intermediates <= crate::command::MAX_INTERMEDIATES } else { p.intermediates == 0 }
-                && if p.kind == "control_double" { (1..=MAX_ITEMS as u8).contains(&p.split) } else { p.split == 1 };
-            if !point_ok {
-                return bad;
-            }
-        }
     }
     Ok(())
+}
+
+/// Checks every invariant of a single point (kind, options, note, transformer, switch settings).
+pub(crate) fn point_ok(p: &Point) -> bool {
+    let Some(kind) = catalog::kind(&p.kind) else {
+        return false;
+    };
+    (1..=8).contains(&p.quantity)
+        && (1..=4).contains(&p.per_box)
+        && (p.per_box == 1 || kind.socket)
+        // Socket options belong to sockets; a light may only be waterproof (format 20).
+        && (kind.socket
+            || p.earth
+                && p.child_safe
+                && !p.switched
+                && !p.controlled
+                && (!p.waterproof || kind.light))
+        && (!kind.switch || p.quantity == 1 && !p.side_by_side)
+        && p.note == p.note.trim()
+        && crate::command::clean_note(&p.note).is_ok()
+        && if p.is_transformer() {
+            crate::model::transformer_ok(p.volts_in, p.volts_out, p.power_w)
+        } else {
+            (p.volts_in, p.volts_out, p.power_w) == (0, 0, 0)
+        }
+        && if p.kind == "control_two_way" {
+            p.intermediates <= crate::command::MAX_INTERMEDIATES
+        } else {
+            p.intermediates == 0
+        }
+        && if p.kind == "control_double" {
+            (1..=MAX_ITEMS as u8).contains(&p.split)
+        } else {
+            p.split == 1
+        }
+}
+
+/// Checks every invariant of a branch and all of its elements.
+pub(crate) fn branch_ok(b: &Branch) -> bool {
+    // A teleswitch with nothing left to drive is a hint (`device_controls_nothing`), not a damaged file.
+    (1..=MAX_ITEMS).contains(&b.items.len())
+        && b.segment.as_ref().is_none_or(segment_ok)
+        && b.device
+            .as_deref()
+            .is_none_or(|key| catalog::device(key).is_some())
+        // Push-buttons belong to a teleswitch (at least one) or a timer (none in a format 18 file).
+        && b.buttons_ok(b.buttons)
+        && b.items.iter().all(point_ok)
+}
+
+/// Checks every intrinsic invariant of a circuit and its branches (independent of its holder or network).
+pub(crate) fn circuit_fields_ok(c: &Circuit) -> bool {
+    BREAKERS_A.contains(&c.breaker_a)
+        && SECTIONS_X10.contains(&c.section_x10)
+        && catalog::CABLES.contains(&c.cable.as_str())
+        && catalog::laying_ok(&c.laying, c.in_conduit)
+        && c.name.chars().count() <= 60
+        && BREAKING_KA_X10.contains(&c.breaking_ka_x10)
+        && c.rcd
+            .is_none_or(|r| RCBO_SENSITIVITIES_MA.contains(&r.sensitivity_ma))
+        && c.conductors.is_none_or(|n| CONDUCTORS.contains(&n))
+        && c.fire_class
+            .as_deref()
+            .is_none_or(|f| catalog::FIRE_CLASSES.contains(&f))
+        && c.conduit
+            .as_deref()
+            .is_none_or(|m| catalog::conduit(m).is_some() && c.in_conduit)
+        && length_ok(c.length_m)
+        && c.branches.len() <= crate::command::MAX_BRANCHES
+        && c.branches.iter().all(branch_ok)
 }
 
 #[cfg(test)]
@@ -829,7 +900,7 @@ mod tests {
                 f["document"]["floors"][0]["stairs"][0]["shape"] = "helix".into()
             },
             |f: &mut serde_json::Value| {
-                f["document"]["floors"][0]["stairs"][0]["width_cm"] = 60.into()
+                f["document"]["floors"][0]["stairs"][0]["width_cm"] = 40.into()
             },
         ] {
             assert_eq!(
@@ -1830,6 +1901,22 @@ mod tests {
         assert!(!back.supply.operator_drawn());
     }
 
+    /// Format 25: a shared earth and its disconnector are kept; a format 24 file has an earth of its own.
+    #[test]
+    fn a_common_earth_is_kept_and_a_format_24_file_has_none() {
+        let mut doc = sample();
+        doc.supply.common_earth = true;
+        doc.supply.common_earth_switch = "Local compteurs".into();
+        assert_eq!(read(&write(&doc)).unwrap().supply, doc.supply);
+        let old = tamper(&sample(), |f| {
+            f["format"] = 24.into();
+            f["document"]["format"] = 24.into();
+        });
+        let back = read(&old).unwrap();
+        assert!(!back.supply.common_earth && back.supply.common_earth_switch.is_empty());
+        assert!(!write(&back).contains("common_earth"));
+    }
+
     #[test]
     fn a_supply_no_command_would_produce_is_a_damaged_file() {
         use crate::command::{apply, Command};
@@ -1864,6 +1951,14 @@ mod tests {
             |f: &mut serde_json::Value| f["document"]["supply"]["fire_class"] = "Gca".into(),
             |f: &mut serde_json::Value| f["document"]["supply"]["conductors"] = 1.into(),
             |f: &mut serde_json::Value| f["document"]["supply"]["earth_ohm_x10"] = 0.into(),
+            // A place for the common disconnector without a shared earth, or with a line break (format 25).
+            |f: &mut serde_json::Value| {
+                f["document"]["supply"]["common_earth_switch"] = "Cave".into()
+            },
+            |f: &mut serde_json::Value| {
+                f["document"]["supply"]["common_earth"] = true.into();
+                f["document"]["supply"]["common_earth_switch"] = "Cave\nlocal".into()
+            },
         ] {
             assert_eq!(
                 read(&tamper(&doc, edit)).unwrap_err(),
@@ -2044,5 +2139,197 @@ mod tests {
         let mut doc = sample();
         doc.circuits[0].breaker_a = 32;
         assert_eq!(read(&write(&doc)).unwrap(), doc);
+    }
+
+    #[test]
+    fn format_26_openings_are_written_read_and_refused_in_older_files() {
+        use crate::command::{apply, Command};
+        use crate::model::{OpeningKind, WallKind};
+        let mut doc = sample();
+        let floor = doc.floors[0].id;
+        apply(
+            &mut doc,
+            &Command::AddWall {
+                floor,
+                x1: 0,
+                y1: 0,
+                x2: 800,
+                y2: 0,
+                kind: WallKind::Exterior,
+            },
+        )
+        .unwrap();
+        let wall = doc.floors[0].walls[0].id;
+        for (kind, at, flip) in [
+            (OpeningKind::DoubleDoor, 50, 2),
+            (OpeningKind::SlidingDoor, 250, 1),
+            (OpeningKind::BayWindow, 400, 1),
+        ] {
+            apply(
+                &mut doc,
+                &Command::AddOpening {
+                    wall,
+                    kind,
+                    at,
+                    flip,
+                },
+            )
+            .unwrap();
+        }
+        let text = write(&doc);
+        assert_eq!(read(&text).unwrap(), doc);
+        // A file claiming format 25 cannot carry format 26 opening kinds.
+        let older = tamper(&doc, |f| f["format"] = 25.into());
+        assert_eq!(read(&older).unwrap_err(), CoreError::FileDamaged);
+        // A format 25 file with a plain door still opens as it was.
+        let mut plain = sample();
+        let floor = plain.floors[0].id;
+        apply(
+            &mut plain,
+            &Command::AddWall {
+                floor,
+                x1: 0,
+                y1: 0,
+                x2: 400,
+                y2: 0,
+                kind: WallKind::Partition,
+            },
+        )
+        .unwrap();
+        let wall = plain.floors[0].walls[0].id;
+        apply(
+            &mut plain,
+            &Command::AddOpening {
+                wall,
+                kind: OpeningKind::Door,
+                at: 100,
+                flip: 0,
+            },
+        )
+        .unwrap();
+        let plain_25 = tamper(&plain, |f| f["format"] = 25.into());
+        assert_eq!(read(&plain_25).unwrap(), plain);
+    }
+
+    #[test]
+    fn format_27_cone_detectors_are_written_read_and_refused_in_older_files() {
+        use crate::command::{apply, Command};
+        let mut doc = sample();
+        let c = doc.circuits[0].id;
+        for kind in ["control_detector_wide", "control_detector_narrow"] {
+            apply(
+                &mut doc,
+                &Command::AddBranch {
+                    circuit: c,
+                    kind: kind.into(),
+                },
+            )
+            .unwrap();
+        }
+        let text = write(&doc);
+        assert_eq!(read(&text).unwrap(), doc);
+        let older = tamper(&doc, |f| f["format"] = 26.into());
+        assert_eq!(read(&older).unwrap_err(), CoreError::FileDamaged);
+        // A format 26 file with the official E21 detector still opens as it was.
+        let mut plain = sample();
+        let c = plain.circuits[0].id;
+        apply(
+            &mut plain,
+            &Command::AddBranch {
+                circuit: c,
+                kind: "control_detector".into(),
+            },
+        )
+        .unwrap();
+        let plain_26 = tamper(&plain, |f| f["format"] = 26.into());
+        assert_eq!(read(&plain_26).unwrap(), plain);
+    }
+
+    #[test]
+    fn format_28_third_level_differentials_are_written_read_and_refused_beyond() {
+        use crate::command::{apply, Command};
+        let mut doc = sample();
+        let child = doc
+            .differentials
+            .iter()
+            .find(|d| d.parent.is_some())
+            .unwrap()
+            .id;
+        apply(
+            &mut doc,
+            &Command::AddDifferential {
+                parent: Some(child),
+                board: None,
+            },
+        )
+        .unwrap();
+        let third = doc.differentials.last().unwrap().clone();
+        assert_eq!(read(&write(&doc)).unwrap(), doc);
+        // A file claiming format 27 held two levels at most; one of format 27 with two levels opens as it was.
+        let older = tamper(&doc, |f| f["format"] = 27.into());
+        assert_eq!(read(&older).unwrap_err(), CoreError::FileDamaged);
+        let plain = sample();
+        assert_eq!(
+            read(&tamper(&plain, |f| f["format"] = 27.into())).unwrap(),
+            plain
+        );
+        // A fourth level, or two differentials under each other, is a damaged file.
+        let mut fourth = doc.clone();
+        let mut d = third.clone();
+        d.id = fourth.fresh_id();
+        d.parent = Some(third.id);
+        fourth.differentials.push(d);
+        assert_eq!(read(&write(&fourth)).unwrap_err(), CoreError::FileDamaged);
+        let mut looped = doc.clone();
+        let i = looped
+            .differentials
+            .iter()
+            .position(|d| d.id == child)
+            .unwrap();
+        looped.differentials[i].parent = Some(third.id);
+        assert_eq!(read(&write(&looped)).unwrap_err(), CoreError::FileDamaged);
+    }
+
+    #[test]
+    fn format_29_winders_are_written_read_and_refused_in_older_files() {
+        use crate::command::{apply, Command};
+        use crate::model::StairShape;
+        let mut doc = sample();
+        let floor = doc.floors[0].id;
+        apply(
+            &mut doc,
+            &Command::AddStair {
+                floor,
+                x: 500,
+                y: 500,
+            },
+        )
+        .unwrap();
+        let stair = doc.floors[0].stairs[0].id;
+        apply(
+            &mut doc,
+            &Command::SetStairShape {
+                stair,
+                shape: StairShape::Winder,
+            },
+        )
+        .unwrap();
+        assert_eq!(read(&write(&doc)).unwrap(), doc);
+        let older = tamper(&doc, |f| f["format"] = 28.into());
+        assert_eq!(read(&older).unwrap_err(), CoreError::FileDamaged);
+        // A format 28 file with a landing opens as it was.
+        let mut plain = doc.clone();
+        apply(
+            &mut plain,
+            &Command::SetStairShape {
+                stair,
+                shape: StairShape::Quarter,
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            read(&tamper(&plain, |f| f["format"] = 28.into())).unwrap(),
+            plain
+        );
     }
 }

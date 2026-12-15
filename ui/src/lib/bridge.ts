@@ -4,17 +4,18 @@
 
 import { emptyProfile } from './types';
 import { AUTHOR_SITE } from './about';
-import type { Document, Profile, Reply, Request, StoredTemplate, TemplateInfo, TrikkerNote } from './types';
+import type { Document, Preview, Profile, Reply, Request, StoredTemplate, TemplateInfo, TrikkerNote, View } from './types';
 
 /** Le projet ouvert : la réponse du cœur et le nom de son fichier (`null` sur le web). */
 export interface Project { reply: Reply; name: string | null }
 
-/** Un projet récent de l'écran d'accueil (desktop). */
+/** Un projet de l'écran d'accueil. Desktop : un projet récent, par son chemin. Web : un projet gardé par le navigateur,
+ * par son identifiant (`path`), sans nom de fichier ni dossier (docs/adr/0046-plusieurs-projets-sur-le-web.md). */
 export interface Recent {
   path: string;
-  /** Nom du fichier sans extension. */
+  /** Nom du fichier sans extension ; vide sur le web. */
   name: string;
-  /** Dossier, avec `~` pour le dossier personnel. */
+  /** Dossier, avec `~` pour le dossier personnel ; vide sur le web. */
   folder: string;
   address: string;
   client: string;
@@ -29,6 +30,8 @@ export interface Recent {
   exists: boolean;
   /** Miniature du schéma (SVG autonome, affiché comme une image). */
   thumbnail: string | null;
+  /** Web : téléchargé depuis sa dernière modification. */
+  downloaded?: boolean;
 }
 
 /** Un projet de la corbeille d'Unifil (docs/adr/0034-corbeille-des-projets.md). L'interface ne rend que son `id`. */
@@ -79,29 +82,36 @@ export interface CoreBridge {
   discardRecovery?(): Promise<void>;
   /** Web : appelé quand le navigateur cesse (`false`) ou recommence (`true`) de garder le projet. */
   onKept?(handler: (kept: boolean) => void): void;
-  /** Retour à l'accueil : le projet est enregistré et refermé. Web : en quittant la démonstration, le projet du
-   * navigateur est relu et renvoyé ici ; sinon `null`. */
+  /** Retour à l'accueil : le projet est enregistré et refermé. Web : en quittant la démonstration, le dernier projet
+   * ouvert est relu et renvoyé ici ; sinon `null`. */
   home(): Promise<Project | null | void>;
   /** Web : ouvre le projet de démonstration (docs/adr/0036-projet-de-demonstration.md). Il se modifie, mais rien
    * n'est écrit dans le navigateur tant qu'il est ouvert ; le projet du navigateur reste tel quel. */
   openDemo?(): Promise<Project>;
-  /** Projets récents, épinglés d'abord. Web : aucun (un seul projet, celui du navigateur). */
+  /** Les dessins de l'exemple et les arrêts de sa visite, pour la planche de l'accueil
+   * (docs/adr/0047-visite-de-l-exemple.md) : ce que « Ouvrir l'exemple » ouvre. Web : la démonstration, dessinée par
+   * un second moteur aussitôt libéré. Desktop : le modèle `example`. Le document ouvert ne change pas. `null` si le
+   * cœur ne répond pas. */
+  examplePreview(): Promise<Preview | null>;
+  /** Projets récents, épinglés d'abord, puis du plus récent au plus ancien. Web : les projets gardés par le navigateur. */
   recent(): Promise<Recent[]>;
   openRecent?(path: string): Promise<Project>;
   forgetRecent?(path: string): Promise<void>;
   pinRecent?(path: string, pinned: boolean): Promise<void>;
   renameRecent?(path: string, stem: string): Promise<void>;
-  /** Une copie à côté du projet : nouvelle version du dossier, ou même schéma pour un autre client. */
+  /** Une copie à côté du projet : nouvelle version du dossier, ou même schéma pour un autre client. Web : un nouveau
+   * projet de la liste. */
   duplicateRecent?(path: string, mode: 'version' | 'client', date: string, stem: string): Promise<Project>;
+  /** Web : télécharge le fichier `.unifil` d'un projet de la liste, sans l'ouvrir. */
+  downloadRecent?(path: string, stem: string): Promise<void>;
   revealRecent?(path: string): Promise<void>;
-  /** Desktop : met le fichier d'un projet récent dans la corbeille d'Unifil ; renvoie son identifiant, pour « Annuler ». */
+  /** Met un projet de la liste dans la corbeille d'Unifil (desktop : son fichier) ; renvoie son identifiant dans la
+   * corbeille, pour « Annuler ». */
   trashRecent?(path: string): Promise<string>;
-  /** Web : met le projet du navigateur dans la corbeille ; le navigateur repart d'un projet vide, renvoyé ici. */
-  trashCurrent?(date: string): Promise<{ id: string; project: Project }>;
   /** La corbeille, les plus récemment supprimés d'abord ; ceux de plus de 30 jours sont effacés en la lisant. */
   trash(): Promise<Trashed[]>;
-  /** Remet un projet de la corbeille. Desktop : dans son dossier, en tête de la liste ; renvoie `null`. Web : il
-   * devient le projet du navigateur (seulement si celui-ci est vide ou téléchargé), renvoyé ici. */
+  /** Remet un projet de la corbeille en tête de la liste (desktop : dans son dossier). Le projet ouvert ne change pas ;
+   * renvoie `null`. */
   restoreTrash(id: string): Promise<Project | null>;
   /** Efface pour de bon un projet de la corbeille, ou toute la corbeille (`null`). */
   purgeTrash(id: string | null): Promise<void>;
@@ -122,15 +132,15 @@ export interface CoreBridge {
   deleteTemplate(id: string): Promise<void>;
   /** Un projet, vide ou à partir d'un modèle (intégré : `template` ; personnel : son identifiant `personal`), avec
    * « Mes informations » dans le cartouche. Desktop : dans un nouveau fichier ; le projet en cours est déjà enregistré.
-   * Web : remplace celui du navigateur. */
+   * Web : un nouveau projet de la liste, gardé dès sa première modification. */
   newProject(date: string, stem: string, template?: string | null, personal?: string | null): Promise<Project>;
   /** Ouvre un fichier choisi par l'utilisateur ; `null` s'il annule. */
   open(): Promise<Project | null>;
   /** Un nouveau projet à partir d'un fichier Trikker choisi par l'utilisateur (docs/adr/0030-import-trikker.md) ;
    * `null` s'il annule. Desktop : dans un nouveau fichier, nommé comme le fichier Trikker ; le projet en cours est déjà
-   * enregistré. Web : remplace celui du navigateur. Ce qui a été approché est dans `reply.report`. */
+   * enregistré. Web : un nouveau projet de la liste. Ce qui a été approché est dans `reply.report`. */
   openTrikker(date: string): Promise<Project | null>;
-  /** Web : ouvre un fichier glissé sur la page. */
+  /** Web : ouvre un fichier glissé sur la page, comme un nouveau projet de la liste. */
   openFile?(file: File): Promise<Project>;
   /** Desktop : écrit le projet dans son fichier (appelé peu après chaque changement). Web : rien à faire. */
   save(): Promise<Project>;
@@ -142,8 +152,8 @@ export interface CoreBridge {
   /** Produit le fichier Trikker (`.trik`) du projet. Desktop : l'enregistre où l'utilisateur choisit ; `null` s'il annule.
    * Web : le télécharge (`name` vaut `null`). `report` : ce qui a été approché (docs/adr/0029-export-trikker.md). */
   exportTrikker(stem: string, date: string, lang: string): Promise<{ name: string | null; report: TrikkerNote[] } | null>;
-  /** Web : miniature du schéma du projet du navigateur. */
-  thumbnail(): Promise<string>;
+  /** Les dessins du projet ouvert. Web : celui du navigateur, pour la planche de l'accueil. */
+  preview(): Promise<Preview | null>;
   /** Taille de toute l'interface, de 1 à 1,5. */
   setZoom(scale: number): Promise<void>;
   /** Ouvre une source officielle du RGIE (`rules::SOURCE_SITES`) dans le navigateur. Desktop : refusée par Rust
@@ -153,58 +163,113 @@ export interface CoreBridge {
   openAuthorSite(): Promise<void>;
 }
 
-// Ancienne place du document du web, avant IndexedDB ; encore utilisée si IndexedDB est refusé
-// (docs/adr/0021-copie-de-secours.md). Un document présent ici est toujours le plus récent : on n'y écrit que
-// quand IndexedDB échoue, et on l'efface dès qu'IndexedDB l'a relu à l'identique.
-const WEB_STORE = 'unifil-web-document';
-const WEB_PROFILE = 'unifil-profile';
-// Modèles personnels du web : `StoredTemplate[]`, les plus récents d'abord. Le cœur relit chacun avant de s'en servir.
-const WEB_TEMPLATES = 'unifil-templates';
-// Même limite que `file::MAX_FILE_BYTES` dans le cœur, vérifiée avant de lire le fichier en mémoire.
-const MAX_FILE_BYTES = 40 * 1024 * 1024;
-// Le travail du web est gardé dans IndexedDB, base `unifil-web` : le document (texte JSON, sous la clé `current`)
-// et les images des fonds de plan, trop lourdes pour `localStorage` (environ 5 Mo), par clé
-// (docs/adr/0018-fond-de-plan.md, docs/adr/0021-copie-de-secours.md).
+// Projets du web (docs/adr/0046-plusieurs-projets-sur-le-web.md) : autant qu'on veut, chacun dans IndexedDB, base
+// `unifil-web` : son document (texte JSON) dans le magasin `document`, par identifiant de projet, et ce que l'accueil
+// en montre (adresse, client, état, miniature…) dans le magasin `projects`, sous le même identifiant. Les images des
+// fonds de plan, trop lourdes pour `localStorage` (environ 5 Mo), sont dans `pictures`, par clé ; une clé naît du
+// contenu de l'image, donc deux projets peuvent partager la même (docs/adr/0018-fond-de-plan.md,
+// docs/adr/0021-copie-de-secours.md).
 const WEB_DB = 'unifil-web';
 const PICTURE_STORE = 'pictures';
 const DOCUMENT_STORE = 'document';
+const PROJECT_STORE = 'projects';
 // Corbeille du web (docs/adr/0034-corbeille-des-projets.md) : par identifiant, le fichier `.unifil` complet (images
 // comprises) et ce que la section « Corbeille » en montre.
 const TRASH_STORE = 'trash';
 const TRASH_DAYS = 30;
 type WebTrashed = Trashed & { file: string };
-const DOCUMENT_KEY = 'current';
+// Avant plusieurs projets, le seul document du web, sous cette clé du magasin `document` : repris au démarrage comme
+// premier projet de la liste, puis effacé une fois relu à l'identique.
+const LEGACY_KEY = 'current';
+// Repli si IndexedDB refuse (docs/adr/0021-copie-de-secours.md) : le document du projet ouvert (`WEB_STORE`), son
+// identifiant et son résumé. Un document présent ici est toujours le plus récent : on n'y écrit que quand IndexedDB
+// échoue, et on l'efface dès qu'IndexedDB l'a relu à l'identique. Sans identifiant, c'est l'ancien projet unique.
+const WEB_STORE = 'unifil-web-document';
+const WEB_STORE_ID = 'unifil-web-document-id';
+const WEB_STORE_SUMMARY = 'unifil-web-document-summary';
+// Le dernier projet ouvert : rouvert au démarrage (un rechargement dans un projet y revient).
+const WEB_LAST = 'unifil-web-last';
+const WEB_PROFILE = 'unifil-profile';
+// Modèles personnels du web : `StoredTemplate[]`, les plus récents d'abord. Le cœur relit chacun avant de s'en servir.
+const WEB_TEMPLATES = 'unifil-templates';
+// Même limite que `file::MAX_FILE_BYTES` dans le cœur, vérifiée avant de lire le fichier en mémoire.
+const MAX_FILE_BYTES = 40 * 1024 * 1024;
+
+/** Ce que l'accueil du web montre d'un projet, gardé à côté de son document pour ne pas relire chaque document. */
+interface WebProject {
+  id: string;
+  address: string;
+  client: string;
+  number: string;
+  version: string;
+  circuits: number;
+  errors: number;
+  pinned: boolean;
+  /** Dernière modification, en secondes depuis 1970. */
+  modified: number;
+  thumbnail: string | null;
+  /** Les clés des images que montre le document : une image qu'aucun projet ne montre quitte le navigateur. */
+  pictures: string[];
+  /** Téléchargé depuis sa dernière modification. */
+  downloaded: boolean;
+}
+const isWebProject = (x: unknown): x is WebProject => {
+  const p = x as WebProject;
+  return typeof p?.id === 'string' && typeof p.modified === 'number' && Array.isArray(p.pictures);
+};
+
 let webDb: Promise<IDBDatabase> | null = null;
-function store<T>(name: string, mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+function database(): Promise<IDBDatabase> {
   webDb ??= new Promise((resolve, reject) => {
-    // Version 1 : les images seules ; version 2 : le document aussi ; version 3 : la corbeille.
-    const r = indexedDB.open(WEB_DB, 3);
+    // Version 1 : les images seules ; 2 : le document aussi ; 3 : la corbeille ; 4 : plusieurs projets.
+    const r = indexedDB.open(WEB_DB, 4);
     r.onupgradeneeded = () => {
-      for (const s of [PICTURE_STORE, DOCUMENT_STORE, TRASH_STORE]) if (!r.result.objectStoreNames.contains(s)) r.result.createObjectStore(s);
+      for (const s of [PICTURE_STORE, DOCUMENT_STORE, TRASH_STORE, PROJECT_STORE]) if (!r.result.objectStoreNames.contains(s)) r.result.createObjectStore(s);
     };
     r.onsuccess = () => resolve(r.result);
     r.onerror = () => reject(r.error);
     r.onblocked = () => reject(new Error('blocked')); // un autre onglet garde l'ancienne version ouverte
   });
-  return webDb.then((db) => new Promise<T>((resolve, reject) => {
-    const tx = db.transaction(name, mode);
-    const r = run(tx.objectStore(name));
-    // Une écriture ne compte qu'une fois la transaction terminée (`oncomplete`), pas à la seule réponse de la requête.
-    let result: T;
-    r.onsuccess = () => { result = r.result; };
-    tx.oncomplete = () => resolve(result);
-    tx.onerror = () => reject(tx.error ?? r.error);
+  return webDb;
+}
+/** Une transaction sur un ou plusieurs magasins. Une écriture ne compte qu'une fois la transaction terminée
+ * (`oncomplete`), pas à la seule réponse de la requête. */
+function transact(names: string[], mode: IDBTransactionMode, run: (tx: IDBTransaction) => void): Promise<void> {
+  return database().then((db) => new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(names, mode);
+    run(tx);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
     tx.onabort = () => reject(tx.error ?? new Error('aborted'));
   }));
 }
+function store<T>(name: string, mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+  let result: T;
+  return transact([name], mode, (tx) => {
+    const r = run(tx.objectStore(name));
+    r.onsuccess = () => { result = r.result; };
+  }).then(() => result);
+}
 const pictures = <T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest<T>) => store(PICTURE_STORE, mode, run);
-const readDocument = () => store<unknown>(DOCUMENT_STORE, 'readonly', (s) => s.get(DOCUMENT_KEY)).then((v) => (typeof v === 'string' ? v : null));
-const writeDocument = (text: string) => store(DOCUMENT_STORE, 'readwrite', (s) => s.put(text, DOCUMENT_KEY));
+const readDocument = (id: string) => store<unknown>(DOCUMENT_STORE, 'readonly', (s) => s.get(id)).then((v) => (typeof v === 'string' ? v : null));
+const readSummary = (id: string) => store<unknown>(PROJECT_STORE, 'readonly', (s) => s.get(id)).then((v) => (isWebProject(v) ? v : null));
+const writeSummary = (p: WebProject) => store(PROJECT_STORE, 'readwrite', (s) => s.put(p, p.id));
+/** Le document et son résumé, dans une seule transaction : l'un n'est jamais écrit sans l'autre. */
+const writeProject = (text: string, p: WebProject) => transact([DOCUMENT_STORE, PROJECT_STORE], 'readwrite', (tx) => {
+  tx.objectStore(DOCUMENT_STORE).put(text, p.id);
+  tx.objectStore(PROJECT_STORE).put(p, p.id);
+});
+const deleteProject = (id: string) => transact([DOCUMENT_STORE, PROJECT_STORE], 'readwrite', (tx) => {
+  tx.objectStore(DOCUMENT_STORE).delete(id);
+  tx.objectStore(PROJECT_STORE).delete(id);
+});
 /** Les clés des images que montre le document (fonds de plan, images posées et logo du cartouche). */
 const shownPictures = (doc: Document) => [
   ...doc.floors.flatMap((f) => [...(f.background ? [f.background.picture] : []), ...(f.images ?? []).map((i) => i.picture)]),
   ...(doc.meta.logo ? [doc.meta.logo.picture] : []),
 ];
+/** Un identifiant de projet du web : l'heure en millisecondes sur 16 chiffres, puis du hasard (deux onglets). */
+const newProjectId = () => String(Date.now()).padStart(16, '0') + '-' + Math.random().toString(36).slice(2, 8);
 
 export async function createBridge(): Promise<CoreBridge> {
   if ('__TAURI_INTERNALS__' in window) return desktop();
@@ -274,7 +339,8 @@ async function desktop(): Promise<CoreBridge> {
     },
     exportPdf: (stem) => call<string | null>('export_pdf', { stem }),
     exportTrikker: (stem, date, lang) => call<{ name: string | null; report: TrikkerNote[] } | null>('export_trikker', { stem, date, lang }),
-    thumbnail: async () => (await send({ op: 'thumbnail' })).file ?? '',
+    examplePreview: async () => (await send({ op: 'preview', template: 'example' })).preview ?? null,
+    preview: async () => (await send({ op: 'preview' })).preview ?? null,
     setZoom: (scale) => call<void>('set_zoom', { scale }),
     openSource: (url) => call<void>('open_source', { url }),
     openAuthorSite: () => call<void>('open_author_site'),
@@ -286,11 +352,29 @@ async function web(): Promise<CoreBridge> {
   await wasm.default();
   const engine = new wasm.WasmEngine();
   const call = (request: Request) => JSON.parse(engine.dispatch(JSON.stringify(request))) as Reply;
+  /** Un second moteur, libéré aussitôt : pour lire un projet qui n'est pas ouvert sans toucher à celui qui l'est. */
+  const aside = <T>(run: (dispatch: (request: Request) => Reply) => T): T => {
+    const other = new wasm.WasmEngine();
+    try {
+      return run((request) => JSON.parse(other.dispatch(JSON.stringify(request))) as Reply);
+    } finally {
+      other.free();
+    }
+  };
+  const today = () => new Date().toISOString().slice(0, 10);
 
-  // Sur le web, le travail est gardé dans le navigateur ; le fichier `.unifil` se télécharge et s'ouvre à la demande.
-  // On ne réécrit le stockage qu'après une requête qui change le document : une lecture, les traductions ou le PDF
-  // ne doivent jamais écraser le projet gardé (ils arrivent parfois avant sa reprise).
-  const CHANGES: Request['op'][] = ['apply', 'apply_ai', 'undo', 'redo', 'new', 'import', 'open_trikker', 'background', 'image', 'logo'];
+  // Sur le web, chaque projet est gardé dans le navigateur ; le fichier `.unifil` se télécharge et s'ouvre à la
+  // demande. On ne réécrit un projet qu'après une requête qui change le document : une lecture, les traductions ou le
+  // PDF ne doivent jamais écraser le projet gardé (ils arrivent parfois avant sa reprise).
+  const CHANGES: Request['op'][] = ['apply', 'apply_ai', 'undo', 'redo', 'new', 'open', 'import', 'open_trikker', 'duplicate', 'background', 'image', 'logo'];
+  // Requêtes qui commencent un autre projet : celui qui est ouvert est d'abord écrit, et le nouveau reçoit son
+  // identifiant. Aucune ne remplace un projet gardé.
+  const SWITCH: Request['op'][] = ['new', 'open', 'open_trikker', 'duplicate'];
+
+  /** Le projet que tient le moteur ; il n'est dans la liste qu'après sa première modification. */
+  let current: string = newProjectId();
+  // Démonstration ouverte : le moteur tient l'exemple, et rien ne s'écrit (document, images, corbeille).
+  let demo = false;
 
   // Le navigateur garde-t-il le projet ? Faux quand IndexedDB et `localStorage` ont tous deux refusé : l'interface
   // le dit tant que dure le problème (rien ne se perd en silence).
@@ -301,22 +385,83 @@ async function web(): Promise<CoreBridge> {
     keptOk = ok;
     onKept?.(ok);
   };
-  // Écritures du document, l'une après l'autre : seul le dernier état attend, une ancienne version ne passe jamais
-  // après une plus récente, et un clic n'attend ni la sérialisation JSON ni l'écriture.
-  let waiting: Document | null = null;
+
+  /** Le résumé d'un projet d'après sa vue ; l'épingle et la miniature se gardent d'une écriture à l'autre. */
+  const summarize = (id: string, view: View, keep: WebProject | null, thumbnail: string | null | undefined, downloaded: boolean): WebProject => ({
+    id,
+    address: view.address,
+    client: view.document.meta.client,
+    number: view.document.meta.number,
+    version: view.document.meta.version,
+    circuits: view.document.circuits.length,
+    errors: view.findings.filter((f) => f.severity === 'error').length,
+    pinned: keep?.pinned ?? false,
+    modified: Math.floor(Date.now() / 1000),
+    thumbnail: thumbnail === undefined ? keep?.thumbnail ?? null : thumbnail,
+    pictures: shownPictures(view.document),
+    downloaded,
+  });
+  /** Le résumé gardé d'un projet : dans IndexedDB, ou dans le repli `localStorage` s'il y est plus récent. */
+  const summaryOf = async (id: string) => {
+    const local = readLocal();
+    if (local?.id === id && local.summary) return local.summary;
+    return readSummary(id).catch(() => null);
+  };
+  /** Le texte gardé d'un projet, même règle que `summaryOf`. */
+  const textOf = async (id: string) => {
+    const local = readLocal();
+    if (local?.id === id) return local.text;
+    return readDocument(id).catch(() => null);
+  };
+
+  /** Garde un projet : dans IndexedDB, sinon dans `localStorage`. Faux si aucun des deux n'en veut. */
+  const storeProject = async (text: string, p: WebProject): Promise<boolean> => {
+    try {
+      await writeProject(text, p);
+      // Une copie de `localStorage` serait plus ancienne, et reprise à sa place au prochain démarrage.
+      if (readLocal()?.id === p.id) removeLocal();
+      return true;
+    } catch {
+      return writeLocal(text, p);
+    }
+  };
+
+  // Écritures du projet ouvert, regroupées et l'une après l'autre : seul le dernier état attend, une ancienne version
+  // ne passe jamais après une plus récente, et des clics rapprochés n'encombrent ni le CPU ni IndexedDB.
+  const KEEP_DEBOUNCE_MS = 400;
+  let waiting: { id: string; view: View } | null = null;
+  let keepTimer: ReturnType<typeof setTimeout> | undefined;
   let writer: Promise<void> | null = null;
-  const keepDocument = (doc: Document) => {
-    waiting = doc;
+  const drainDocument = () => {
+    if (keepTimer !== undefined) { clearTimeout(keepTimer); keepTimer = undefined; }
+    if (waiting === null) return writer ?? Promise.resolve();
     writer ??= (async () => {
-      await new Promise<void>((r) => setTimeout(r, 0));
       while (waiting !== null) {
         const next = waiting;
         waiting = null;
-        setKept(await storeDocument(JSON.stringify(next)));
+        // La miniature, d'après le moteur tant qu'il tient ce projet (il le tient : on écrit avant d'en changer).
+        const thumbnail = next.id === current && !demo ? call({ op: 'thumbnail' }).file ?? null : undefined;
+        const old = await summaryOf(next.id);
+        setKept(await storeProject(JSON.stringify(next.view.document), summarize(next.id, next.view, old, thumbnail, false)));
       }
       writer = null;
     })();
+    return writer;
   };
+  const keepDocument = (view: View) => {
+    waiting = { id: current, view };
+    if (keepTimer !== undefined) clearTimeout(keepTimer);
+    keepTimer = setTimeout(() => { keepTimer = undefined; void drainDocument(); }, KEEP_DEBOUNCE_MS);
+  };
+  const flushOnLeave = () => {
+    if (waiting !== null) void drainDocument();
+  };
+  if (typeof window !== 'undefined') {
+    window.addEventListener('pagehide', flushOnLeave);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') flushOnLeave();
+    });
+  }
   // Les images déjà gardées dans IndexedDB : une image ne s'y écrit qu'une fois.
   const kept = new Set<string>();
   const keepPictures = async (doc: Document) => {
@@ -328,10 +473,23 @@ async function web(): Promise<CoreBridge> {
       kept.add(key);
     }
   };
-  // Les images qu'aucun niveau du document ne montre quittent le navigateur (poste partagé, autre projet).
-  // Si une annulation en ramène une, `keepPictures` la réécrit.
-  const forgetPictures = async (doc: Document) => {
-    const shown = new Set(shownPictures(doc));
+  /** Les images gardées que montre un document ; une image perdue ne coûte que le fond de son niveau. */
+  const picturesOf = async (doc: Document) => {
+    const found: Record<string, string> = {};
+    for (const key of shownPictures(doc)) {
+      const data = await pictures<string | undefined>('readonly', (s) => s.get(key)).catch(() => undefined);
+      if (typeof data === 'string') { found[key] = data; kept.add(key); }
+    }
+    return found;
+  };
+  // Au démarrage, les images qu'aucun projet gardé ne montre quittent le navigateur (poste partagé, projet supprimé).
+  // Si la liste des projets ne se lit pas, rien ne part.
+  const forgetPictures = async () => {
+    const all = await store<unknown[]>(PROJECT_STORE, 'readonly', (s) => s.getAll());
+    const shown = new Set(all.filter(isWebProject).flatMap((p) => p.pictures));
+    for (const k of readLocal()?.summary?.pictures ?? []) shown.add(k);
+    const open = call({ op: 'get' }).view?.document;
+    if (open) for (const k of shownPictures(open)) shown.add(k);
     const keys = await pictures<IDBValidKey[]>('readonly', (s) => s.getAllKeys());
     for (const k of keys) {
       if (shown.has(String(k))) continue;
@@ -339,17 +497,61 @@ async function web(): Promise<CoreBridge> {
       kept.delete(String(k));
     }
   };
-  // Démonstration ouverte : le moteur tient l'exemple, et rien ne s'écrit (document, images, corbeille).
-  let demo = false;
-  const send = async (request: Request) => {
-    const reply = call(request);
-    if (demo) return reply;
-    if (reply.ok && reply.view && (request.op === 'new' || request.op === 'import' || request.op === 'open_trikker')) {
-      // Une image restée là n'est qu'une copie de trop : on ne bloque pas le projet pour elle.
-      await forgetPictures(reply.view.document).catch(() => undefined);
+  /** Reprend un document gardé dans le moteur, avec ses images. `null` s'il est illisible ou refusé par le cœur ; le
+   * moteur garde alors le projet qu'il tenait. */
+  const resume = async (saved: string) => {
+    try {
+      const document = JSON.parse(saved) as Document;
+      const loaded = call({ op: 'load', document, pictures: await picturesOf(document) });
+      return loaded.ok ? call({ op: 'get' }) : null;
+    } catch {
+      return null;
     }
-    if (reply.ok && reply.view && CHANGES.includes(request.op)) {
-      keepDocument(reply.view.document);
+  };
+  /** Le fichier `.unifil` complet d'un projet (images comprises), tel qu'un téléchargement. */
+  const fileOf = async (id: string): Promise<string | undefined> => {
+    if (id === current && !demo) return call({ op: 'save' }).file;
+    const text = await textOf(id);
+    if (text === null) return undefined;
+    try {
+      const document = JSON.parse(text) as Document;
+      const found = await picturesOf(document);
+      return aside((d) => (d({ op: 'load', document, pictures: found }).ok ? d({ op: 'save' }).file : undefined));
+    } catch {
+      return undefined;
+    }
+  };
+  /** Le projet a été téléchargé : sa carte ne dit plus « Pas encore téléchargé ». */
+  const markDownloaded = async (id: string) => {
+    await drainDocument();
+    const s = await summaryOf(id);
+    if (s && !s.downloaded) await storeProjectSummary({ ...s, downloaded: true });
+  };
+  const storeProjectSummary = async (p: WebProject) => {
+    const local = readLocal();
+    if (local?.id === p.id) { writeLocal(local.text, p); return; }
+    try {
+      await writeSummary(p);
+    } catch {
+      throw new FileError('file_write_failed');
+    }
+  };
+
+  const send = async (request: Request) => {
+    if (demo) return call(request);
+    const switching = SWITCH.includes(request.op);
+    // Le projet ouvert est écrit avant que le moteur passe à un autre.
+    if (switching) await drainDocument();
+    const reply = call(request);
+    if (!reply.ok || !reply.view) return reply;
+    if (switching) {
+      current = newProjectId();
+      setLast(current);
+    }
+    // Un projet vide n'est gardé, et n'apparaît dans la liste, qu'à sa première modification.
+    const blank = request.op === 'new' && !request.template && !request.template_file;
+    if (CHANGES.includes(request.op) && !blank) {
+      keepDocument(reply.view);
       try {
         await keepPictures(reply.view.document);
       } catch {
@@ -362,8 +564,8 @@ async function web(): Promise<CoreBridge> {
   };
   const importFile = async (file: File): Promise<Project> => {
     if (file.size > MAX_FILE_BYTES) throw new FileError('file_too_large');
-    // Importé comme une étape annulable : le projet du navigateur reste à un « Annuler » près.
-    return { reply: await send({ op: 'import', file: await file.text() }), name: null };
+    // Un fichier ouvert devient un nouveau projet de la liste ; aucun projet gardé n'est remplacé.
+    return { reply: await send({ op: 'open', file: await file.text() }), name: null };
   };
   const storedTemplates = (): StoredTemplate[] => {
     try {
@@ -398,98 +600,175 @@ async function web(): Promise<CoreBridge> {
     }
   };
 
+  /** Ramène l'ancien projet unique (clé `current`, ou repli `localStorage` sans identifiant) comme un projet de la
+   * liste. L'ancienne place n'est effacée qu'une fois le projet relu à l'identique ; sinon il y reste, et sera repris
+   * au prochain démarrage. */
+  const migrate = async () => {
+    const local = readLocal();
+    if (local) {
+      const loaded = await resume(local.text);
+      if (loaded?.view) {
+        const id = local.id ?? newProjectId();
+        const p = summarize(id, loaded.view, local.summary, call({ op: 'thumbnail' }).file ?? null, local.summary?.downloaded ?? false);
+        if (await moveToIndexedDb(local.text, p)) {
+          removeLocal();
+          // L'ancien projet unique, plus récent ici que dans IndexedDB : sa copie d'IndexedDB est dépassée.
+          if (local.id === null) await store(DOCUMENT_STORE, 'readwrite', (s) => s.delete(LEGACY_KEY)).catch(() => undefined);
+        }
+        if (local.id === null || !getLast()) setLast(id);
+      }
+    }
+    const legacy = await readDocument(LEGACY_KEY).catch(() => null);
+    if (legacy === null) return;
+    const loaded = await resume(legacy);
+    if (!loaded?.view) return; // illisible : laissé tel quel, rien n'est effacé
+    const id = newProjectId();
+    const p = summarize(id, loaded.view, null, call({ op: 'thumbnail' }).file ?? null, false);
+    if (await moveToIndexedDb(legacy, p)) await store(DOCUMENT_STORE, 'readwrite', (s) => s.delete(LEGACY_KEY)).catch(() => undefined);
+    if (!getLast()) setLast(id);
+  };
+
   const bridge: CoreBridge = {
     target: 'web',
     send,
     init: async (date) => {
-      // Reprend un document gardé, avec les images de ses fonds ; une image perdue ne coûte que le fond de son
-      // niveau (le cœur le retire). `null` si le document est illisible ou refusé par le cœur.
-      const resume = async (saved: string) => {
-        try {
-          const document = JSON.parse(saved) as Document;
-          const found: Record<string, string> = {};
-          for (const key of shownPictures(document)) {
-            const data = await pictures<string | undefined>('readonly', (s) => s.get(key)).catch(() => undefined);
-            if (typeof data === 'string') { found[key] = data; kept.add(key); }
-          }
-          const loaded = call({ op: 'load', document, pictures: found });
-          return loaded.ok ? loaded : null;
-        } catch {
-          return null;
-        }
-      };
-      // Un document resté dans `localStorage` est le plus récent (IndexedDB refusé, ou ouvert avant IndexedDB) ;
-      // s'il est refusé, celui d'IndexedDB.
-      const old = readLocal();
-      let loaded = old === null ? null : await resume(old);
-      const fromLocal = loaded !== null;
-      if (!loaded) {
-        const stored = await readDocument().catch(() => null);
-        if (stored !== null) loaded = await resume(stored);
+      demo = false;
+      await migrate().catch(() => undefined);
+      // Le dernier projet ouvert revient dans le moteur : un rechargement dans un projet y revient. Sinon un projet
+      // neuf, qui n'est écrit qu'à sa première modification.
+      const last = getLast();
+      const text = last ? await textOf(last) : null;
+      const loaded = text === null ? null : await resume(text);
+      if (loaded && last) current = last;
+      else {
+        current = newProjectId();
+        call({ op: 'new', date, profile: getProfile() });
       }
-      // Plus d'annulation possible après un rechargement : les images qu'aucun niveau ne montre partent, même si le
-      // document a été refusé. Une image restée là n'est qu'une copie de trop : on ne bloque pas le démarrage.
-      await forgetPictures(loaded?.view ? loaded.view.document : ({ floors: [] } as unknown as Document)).catch(() => undefined);
-      if (loaded) {
-        // Passage dans IndexedDB : le texte tel qu'il était, effacé de `localStorage` seulement une fois relu à
-        // l'identique. Sinon il y reste, et sera repris au prochain démarrage.
-        if (fromLocal && (await moveToIndexedDb(old!))) removeLocal();
-        return call({ op: 'get' });
-      }
-      // Rien de gardé, ou rien de lisible : un document neuf, qui n'est écrit qu'à la première modification.
-      return call({ op: 'new', date, profile: getProfile() });
+      // Une image restée là n'est qu'une copie de trop : on ne bloque pas le démarrage pour elle.
+      await forgetPictures().catch(() => undefined);
+      return call({ op: 'get' });
     },
     startup: async () => ({ opened: null, unclean: null, unclean_name: null, recovery: null }),
     onKept: (handler) => { onKept = handler; handler(keptOk); },
     home: async () => {
+      await drainDocument();
       if (!demo) return null;
-      // Le moteur ne tient qu'un document : on relit celui du navigateur, comme au démarrage.
-      demo = false;
-      return { reply: await bridge.init(new Date().toISOString().slice(0, 10)), name: null };
+      // En quittant la démonstration, le moteur reprend le dernier projet ouvert, comme au démarrage.
+      return { reply: await bridge.init(today()), name: null };
+    },
+    examplePreview: async () => {
+      const file = (await import('./demo/demo.unifil?raw')).default;
+      return aside((d) => (d({ op: 'open', file }).ok ? d({ op: 'preview' }).preview ?? null : null));
     },
     openDemo: async () => {
-      // Ce qui attend d'être écrit l'est d'abord : le projet du navigateur est à jour avant que le moteur change.
-      await writer;
+      // Ce qui attend d'être écrit l'est d'abord : le projet ouvert est à jour avant que le moteur change.
+      await drainDocument();
       const file = (await import('./demo/demo.unifil?raw')).default;
       demo = true;
       const reply = call({ op: 'open', file });
       if (!reply.ok) demo = false;
       return { reply, name: null };
     },
-    recent: async () => [],
-    trashCurrent: async (date) => {
+    recent: async () => {
+      await drainDocument();
+      const all = (await store<unknown[]>(PROJECT_STORE, 'readonly', (s) => s.getAll()).catch(() => [] as unknown[])).filter(isWebProject);
+      const local = readLocal();
+      const list = local?.id && local.summary ? [local.summary, ...all.filter((p) => p.id !== local.id)] : all;
+      return list
+        .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.modified - a.modified || b.id.localeCompare(a.id))
+        .map((p) => ({
+          path: p.id, name: '', folder: '', address: p.address, client: p.client, number: p.number, version: p.version,
+          circuits: p.circuits, errors: p.errors, pinned: p.pinned, modified: p.modified, exists: true, thumbnail: p.thumbnail,
+          downloaded: p.downloaded,
+        }));
+    },
+    openRecent: async (id) => {
+      await drainDocument();
+      if (id === current && !demo) return { reply: call({ op: 'get' }), name: null };
+      const text = await textOf(id);
+      const loaded = text === null ? null : await resume(text);
+      if (!loaded) throw new FileError(text === null ? 'file_read_failed' : 'file_damaged');
+      demo = false;
+      current = id;
+      setLast(id);
+      return { reply: loaded, name: null };
+    },
+    pinRecent: async (id, pinned) => {
+      await drainDocument();
+      const s = await summaryOf(id);
+      if (s) await storeProjectSummary({ ...s, pinned });
+    },
+    duplicateRecent: async (id, mode, date) => {
+      const file = await fileOf(id);
+      if (file === undefined) throw new FileError('file_read_failed');
+      return { reply: await send({ op: 'duplicate', file, mode, date }), name: null };
+    },
+    downloadRecent: async (id, stem) => {
+      await drainDocument();
+      const file = await fileOf(id);
+      if (file === undefined) throw new FileError('file_write_failed');
+      download(file, stem + '.unifil', 'application/octet-stream');
+      if (id === current && !demo) call({ op: 'saved' });
+      await markDownloaded(id);
+    },
+    trashRecent: async (id) => {
+      await drainDocument();
       // Le fichier complet, tel qu'un téléchargement : le cœur le relira pour le restaurer.
-      const file = call({ op: 'save' }).file;
+      const file = await fileOf(id);
       if (file === undefined) throw new FileError('trash_failed');
-      const current = call({ op: 'get' });
+      const s = await summaryOf(id);
       const kept = await trashed();
       let n = Date.now();
       while (kept.some((x) => x.id === String(n).padStart(16, '0'))) n++;
       const entry: WebTrashed = {
-        id: String(n).padStart(16, '0'), name: '', folder: '', address: current.view?.address ?? '', client: current.view?.document.meta.client ?? '',
-        deleted: Math.floor(Date.now() / 1000), thumbnail: call({ op: 'thumbnail' }).file ?? null, file,
+        id: String(n).padStart(16, '0'), name: '', folder: '', address: s?.address ?? '', client: s?.client ?? '',
+        deleted: Math.floor(Date.now() / 1000), thumbnail: s?.thumbnail ?? null, file,
       };
       try {
-        await store(TRASH_STORE, 'readwrite', (s) => s.put(entry, entry.id));
+        await store(TRASH_STORE, 'readwrite', (st) => st.put(entry, entry.id));
       } catch {
         throw new FileError('trash_failed'); // rien n'est effacé tant que la corbeille ne l'a pas
       }
-      // Le navigateur ne garde plus rien : au prochain démarrage, il repart de l'écran de bienvenue. Les images du
-      // projet sont dans son fichier, à la corbeille ; celles qui restent à côté partent au prochain démarrage.
-      waiting = null; // une écriture en attente ne remet pas le projet supprimé
-      await writer;
-      await store(DOCUMENT_STORE, 'readwrite', (s) => s.delete(DOCUMENT_KEY)).catch(() => undefined);
-      removeLocal();
-      return { id: entry.id, project: { reply: call({ op: 'new', date, profile: getProfile() }), name: null } };
+      try {
+        await deleteProject(id);
+      } catch {
+        // Le projet reste dans la liste : il ne doit pas être aussi dans la corbeille.
+        await store(TRASH_STORE, 'readwrite', (st) => st.delete(entry.id)).catch(() => undefined);
+        throw new FileError('trash_failed');
+      }
+      if (readLocal()?.id === id) removeLocal();
+      if (getLast() === id) clearLast();
+      // Le moteur ne garde pas le projet supprimé : un projet neuf, qui n'est écrit qu'à sa première modification.
+      // Ses images sont dans son fichier, à la corbeille ; celles qui restent à côté partent au prochain démarrage.
+      if (id === current && !demo) {
+        current = newProjectId();
+        call({ op: 'new', date: today(), profile: getProfile() });
+      }
+      return entry.id;
     },
     trash: async () => (await trashed()).map(({ file: _file, ...shown }) => shown),
     restoreTrash: async (id) => {
       const entry = (await trashed()).find((x) => x.id === id);
       if (!entry) throw new FileError('trash_failed');
-      // Relu par le cœur comme tout fichier ; il ne quitte la corbeille qu'une fois accepté.
-      const reply = await send({ op: 'import', file: entry.file });
-      if (reply.ok) await store(TRASH_STORE, 'readwrite', (s) => s.delete(id));
-      return { reply, name: null };
+      // Relu par le cœur comme tout fichier, dans un second moteur : il devient un nouveau projet de la liste, sans
+      // toucher au projet ouvert. Il ne quitte la corbeille qu'une fois gardé.
+      const read = aside((d) => {
+        const opened = d({ op: 'open', file: entry.file });
+        if (!opened.ok || !opened.view) return null;
+        const found = shownPictures(opened.view.document).map((key) => [key, d({ op: 'picture', key }).file] as const);
+        return { view: opened.view, found, thumbnail: d({ op: 'thumbnail' }).file ?? null };
+      });
+      if (!read) throw new FileError('file_damaged');
+      try {
+        for (const [key, url] of read.found) {
+          if (url) await pictures('readwrite', (s) => s.put(url.slice(url.indexOf(',') + 1), key));
+        }
+        await writeProject(JSON.stringify(read.view.document), summarize(newProjectId(), read.view, null, read.thumbnail, false));
+      } catch {
+        throw new FileError('trash_failed');
+      }
+      await store(TRASH_STORE, 'readwrite', (s) => s.delete(id));
+      return null;
     },
     purgeTrash: async (id) => {
       await store(TRASH_STORE, 'readwrite', (s) => (id === null ? s.clear() : s.delete(id)));
@@ -518,7 +797,7 @@ async function web(): Promise<CoreBridge> {
       return reply;
     },
     deleteTemplate: async (id) => storeTemplates(storedTemplates().filter((x) => x.id !== id)),
-    // Un nouveau projet remplace celui du navigateur : l'écran d'accueil ne le propose que s'il est dans un fichier ou vide.
+    // Un nouveau projet s'ajoute à la liste ; celui qui était ouvert est déjà gardé.
     newProject: async (date, _stem, template = null, personal = null) => {
       const file = personal === null ? null : storedTemplates().find((x) => x.id === personal)?.file;
       if (file === undefined) throw new FileError('template_read_failed');
@@ -540,7 +819,9 @@ async function web(): Promise<CoreBridge> {
       const text = call({ op: 'save' }).file;
       if (text === undefined) throw new FileError('file_write_failed');
       download(text, stem + '.unifil', 'application/octet-stream');
-      return { reply: await send({ op: 'saved' }), name: null };
+      const reply = await send({ op: 'saved' });
+      if (!demo) await markDownloaded(current).catch(() => undefined);
+      return { reply, name: null };
     },
     exportPdf: async (stem) => {
       const pdf = call({ op: 'pdf' }).file;
@@ -554,7 +835,7 @@ async function web(): Promise<CoreBridge> {
       download(reply.file, stem + '.trik', 'application/octet-stream');
       return { name: null, report: reply.report ?? [] };
     },
-    thumbnail: async () => call({ op: 'thumbnail' }).file ?? '',
+    preview: async () => call({ op: 'preview' }).preview ?? null,
     // Le zoom CSS agrandit toute la page ; les navigateurs actuels le reportent sur les coordonnées des clics.
     // Le zoom CSS agrandit aussi `100vh` : `--text-zoom` permet à la fenêtre de l'application de garder la hauteur de
     // l'écran (`#app`, App.svelte). Sinon, à 150 %, le bas de l'écran (barre d'état, pied de la fiche) sortait de la fenêtre.
@@ -581,46 +862,78 @@ async function trashed(): Promise<WebTrashed[]> {
   return keep.sort((a, b) => b.deleted - a.deleted || b.id.localeCompare(a.id));
 }
 
-function readLocal(): string | null {
+/** Le repli `localStorage` : le texte, l'identifiant (`null` pour l'ancien projet unique) et le résumé du projet. */
+function readLocal(): { text: string; id: string | null; summary: WebProject | null } | null {
   try {
-    return localStorage.getItem(WEB_STORE);
+    const text = localStorage.getItem(WEB_STORE);
+    if (text === null) return null;
+    let summary: WebProject | null = null;
+    try {
+      const s: unknown = JSON.parse(localStorage.getItem(WEB_STORE_SUMMARY) ?? 'null');
+      if (isWebProject(s)) summary = s;
+    } catch {
+      /* résumé illisible : refait à la reprise */
+    }
+    const id = localStorage.getItem(WEB_STORE_ID);
+    return { text, id, summary: summary && summary.id === id ? summary : null };
   } catch {
     return null;
+  }
+}
+
+function writeLocal(text: string, p: WebProject): boolean {
+  try {
+    // Une seule place : un autre projet déjà là, plus récent que dans IndexedDB, ne doit pas être écrasé.
+    const id = localStorage.getItem(WEB_STORE_ID);
+    if (localStorage.getItem(WEB_STORE) !== null && id !== p.id) return false;
+    localStorage.setItem(WEB_STORE, text);
+    localStorage.setItem(WEB_STORE_ID, p.id);
+    localStorage.setItem(WEB_STORE_SUMMARY, JSON.stringify(p));
+    return true;
+  } catch {
+    return false;
   }
 }
 
 function removeLocal() {
   try {
     localStorage.removeItem(WEB_STORE);
+    localStorage.removeItem(WEB_STORE_ID);
+    localStorage.removeItem(WEB_STORE_SUMMARY);
   } catch {
     /* stockage indisponible : le document y reste, il sera repris au prochain démarrage */
   }
 }
 
-/** Écrit le document dans IndexedDB et le relit : vrai s'il y est à l'identique. */
-async function moveToIndexedDb(text: string): Promise<boolean> {
+function getLast(): string | null {
   try {
-    await writeDocument(text);
-    return (await readDocument()) === text;
+    return localStorage.getItem(WEB_LAST);
   } catch {
-    return false;
+    return null;
+  }
+}
+function setLast(id: string) {
+  try {
+    localStorage.setItem(WEB_LAST, id);
+  } catch {
+    /* sans stockage, le démarrage ouvre un projet neuf */
+  }
+}
+function clearLast() {
+  try {
+    localStorage.removeItem(WEB_LAST);
+  } catch {
+    /* rien à faire */
   }
 }
 
-/** Garde le document : dans IndexedDB, sinon dans `localStorage`. Faux si aucun des deux n'en veut. */
-async function storeDocument(text: string): Promise<boolean> {
+/** Écrit un projet dans IndexedDB et relit son document : vrai s'il y est à l'identique. */
+async function moveToIndexedDb(text: string, p: WebProject): Promise<boolean> {
   try {
-    await writeDocument(text);
-    // Une copie de `localStorage` serait plus ancienne, et reprise à sa place au prochain démarrage.
-    removeLocal();
-    return true;
+    await writeProject(text, p);
+    return (await readDocument(p.id)) === text;
   } catch {
-    try {
-      localStorage.setItem(WEB_STORE, text);
-      return true;
-    } catch {
-      return false;
-    }
+    return false;
   }
 }
 

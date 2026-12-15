@@ -91,7 +91,7 @@ Base commune : un **petit cercle** d'où part un **trait oblique** ; les variant
 | E18 | Télérupteur | Rectangle allongé contenant deux petites équerres | ● | ● | ● |
 | E19 | Thermostat | Rectangle allongé contenant un cercle barré d'un trait horizontal ⚠ | ● | ● | ● |
 | E20 | Contrôleur de ronde, verrouillage par serrure | Carré contenant un trou de serrure plein | ● | ● | |
-| E21 | Détecteur de mouvement | Rectangle vertical en deux cases : arcs « )) » en haut, technologie (IR, radar…) en bas | ● | ● | ● |
+| E21 | Détecteur de mouvement | Rectangle vertical en deux cases : arcs « )) » en haut, technologie (IR, radar…) en bas. Hors tableau (légende, 3.1.2.1 a, format 27) : deux variantes en forme de cône orientable (`control_detector_wide` à faisceau divergent, `control_detector_narrow` à faisceau concentré) | ● | ● | ● |
 | E22 | Interrupteur installé dans un tableau | E1 dans un carré à double trait en bas | ● | | ● |
 
 ## F. Socles de prise de courant — [p. 53](reference/rgie-livre1-v07/p53-symboles-E-F.png), [p. 54](reference/rgie-livre1-v07/p54-symboles-F-G.png)

@@ -1,0 +1,1094 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Unifil — maquettes : le volet de détail et le copier-coller (15 décembre 2026)</title>
+<!--
+  PROPOSITION, pas une décision. Maquettes autonomes, sans réseau, sans lien avec le code de ui/.
+  Demande de l'utilisateur du 15 décembre 2026 : le détail d'un circuit ou d'un point est trop verbeux et ne se
+  lit pas d'un coup d'œil ; « Monter », « Descendre » et « Dupliquer » ne servent à rien puisque le glisser-déposer
+  existe ; pouvoir copier (Ctrl + C) et coller (Ctrl + V) un élément ou un circuit à un autre endroit.
+  Le volet actuel est celui de ui/src/App.svelte (aside.panel, 336 px de large), libellés de ui/src/lib/i18n.ts.
+-->
+<style>
+  :root {
+    --font: "Inter Variable", "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --paper: #f8f8f6; --panel: #fff; --hover: #f0f0ed; --line: #e6e6e2; --line-strong: #cdcdc8;
+    --text: #0c0d10; --text-2: #3b3f48; --muted: #646973; --volt: #4c9dff; --accent-bg: #e3efff; --warn: #b4540a; --warn-bg: #fff3e6; --ok: #1f7a46;
+    --radius: 10px; --radius-lg: 14px;
+    --glass-shadow: inset 0 0 0 1px rgba(255,255,255,.9), inset 0 1px 0 #fff, 0 0 0 1px rgba(12,13,16,.09), 0 12px 32px -16px rgba(20,22,40,.26);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #ecece8; color: var(--text); font: 14px/1.5 var(--font); }
+  main { max-width: 1240px; margin: 0 auto; padding: 40px 24px 96px; }
+  h1 { font-size: 26px; letter-spacing: -.02em; margin: 0 0 6px; }
+  .lede { color: var(--text-2); max-width: 820px; margin: 0 0 8px; }
+  .meta { color: var(--muted); font-size: 13px; margin: 0 0 32px; }
+  code, kbd { font-size: 12.5px; background: #e2e2dd; padding: 1px 5px; border-radius: 4px; font-family: ui-monospace, Menlo, monospace; }
+  kbd { background: #fff; box-shadow: 0 0 0 1px var(--line-strong), 0 1px 0 var(--line-strong); }
+  section.option { margin: 0 0 64px; }
+  .option > h2 { font-size: 19px; margin: 0 0 4px; letter-spacing: -.01em; }
+  .option > p, .option > ul { color: var(--text-2); max-width: 840px; }
+  .option ul { padding-left: 20px; }
+  .tag { display: inline-block; font-size: 11.5px; font-weight: 600; padding: 1px 8px; border-radius: 99px; background: var(--accent-bg); color: #1c5fb8; vertical-align: 3px; margin-left: 6px; }
+  .tag.grey { background: #e2e2dd; color: var(--text-2); }
+
+  .row { display: flex; gap: 28px; flex-wrap: wrap; align-items: flex-start; margin-top: 18px; }
+  .col { display: flex; flex-direction: column; gap: 8px; }
+  .cap { font-size: 12.5px; color: var(--muted); max-width: 336px; }
+  .cap b { color: var(--text-2); }
+
+  /* Le volet, à sa vraie largeur. */
+  .panel { width: 336px; background: rgba(255,255,255,.92); box-shadow: var(--glass-shadow); border-radius: var(--radius-lg); padding: 16px 18px 18px; font-size: 13.5px; position: relative; }
+  .panel.tall { max-height: none; }
+  .panel h2 { font-size: 17px; margin: 0; letter-spacing: -.01em; }
+  .panel h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 18px 0 6px; font-weight: 600; }
+  .panel .muted { color: var(--muted); font-size: 12.5px; margin: 4px 0; }
+  .x { position: absolute; top: 10px; right: 10px; width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; color: var(--muted); }
+  .x::before { content: "✕"; font-size: 13px; }
+  .f { display: flex; flex-direction: column; gap: 3px; margin: 8px 0; font-size: 13px; color: var(--text-2); }
+  .sel, .inp { height: 34px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--line-strong); background: #fff; display: flex; align-items: center; padding: 0 10px; color: var(--text); font-size: 13.5px; justify-content: space-between; }
+  .sel::after { content: "▾"; color: var(--muted); font-size: 11px; }
+  .inp.ph { color: var(--muted); }
+  .chk { display: flex; gap: 8px; align-items: flex-start; margin: 8px 0; font-size: 13px; }
+  .chk i { flex: none; width: 16px; height: 16px; border-radius: 4px; box-shadow: inset 0 0 0 1.5px var(--line-strong); margin-top: 1px; background: #fff; }
+  .chk i.on { background: var(--text); box-shadow: none; position: relative; }
+  .chk i.on::after { content: "✓"; color: #fff; font-size: 11px; position: absolute; inset: 0; display: grid; place-items: center; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .btn { display: inline-flex; align-items: center; height: 32px; padding: 0 12px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--line-strong); background: #fff; font-size: 13px; }
+  .acts { display: flex; gap: 6px; margin: 10px 0 4px; flex-wrap: wrap; }
+  .strike { position: relative; }
+  .strike::after { content: ""; position: absolute; left: -4px; right: -4px; top: 50%; border-top: 2px solid #d6452f; transform: rotate(-4deg); }
+
+  /* En-tête de fiche : ce qu'on lit sur le schéma, en une ligne. */
+  .head { display: flex; gap: 12px; align-items: center; padding-right: 30px; }
+  .badge { flex: none; width: 40px; height: 40px; border-radius: 10px; background: var(--text); color: #fff; display: grid; place-items: center; font-weight: 700; font-size: 18px; }
+  .head .t { min-width: 0; }
+  .head .t b { display: block; font-size: 16px; letter-spacing: -.01em; }
+  .head .t span { font-size: 12.5px; color: var(--muted); }
+  .crumbs { font-size: 12.5px; color: var(--muted); margin: 0 0 8px; }
+  .crumbs a { color: var(--text-2); text-decoration: none; box-shadow: 0 1px 0 var(--line-strong); }
+  .notation { margin: 12px 0 2px; padding: 10px 12px; border-radius: var(--radius); background: var(--paper); box-shadow: inset 0 0 0 1px var(--line); display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; font-variant-numeric: tabular-nums; }
+  .notation .n { font: 600 15px/1.2 ui-monospace, Menlo, monospace; }
+  .notation .n small { font-weight: 400; color: var(--muted); font-size: 11.5px; display: block; font-family: var(--font); }
+  .ok-line { display: flex; gap: 6px; align-items: center; font-size: 12.5px; color: var(--ok); margin: 8px 0 0; }
+  .ok-line::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+  .warn-line { display: flex; gap: 8px; font-size: 12.5px; color: var(--warn); background: var(--warn-bg); border-radius: 8px; padding: 7px 10px; margin: 8px 0 0; }
+
+  /* Variante A : sections repliées, une ligne de résumé chacune. */
+  details.sec { border-top: 1px solid var(--line); }
+  details.sec:last-of-type { border-bottom: 1px solid var(--line); }
+  details.sec > summary { list-style: none; cursor: pointer; display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; padding: 10px 2px; }
+  details.sec > summary::-webkit-details-marker { display: none; }
+  details.sec > summary b { font-size: 13.5px; }
+  details.sec > summary span { grid-column: 1; font-size: 12.5px; color: var(--muted); }
+  details.sec > summary::after { content: "›"; grid-row: 1 / span 2; grid-column: 2; align-self: center; color: var(--muted); font-size: 18px; transition: transform .15s; }
+  details.sec[open] > summary::after { transform: rotate(90deg); }
+  details.sec > div { padding: 0 2px 12px; }
+
+  /* Variante B : fiche, libellé à gauche, valeur à droite. */
+  .sheet { display: grid; grid-template-columns: 112px 1fr; margin: 0; }
+  .sheet dt, .sheet dd { margin: 0; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+  .sheet dt { color: var(--muted); }
+  .sheet dd { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+  .sheet dd .v { padding: 2px 6px; margin: -2px -6px; border-radius: 6px; }
+  .sheet dd .v:hover, .sheet dd .v.edit { background: var(--hover); }
+  .sheet dd .v.edit { box-shadow: inset 0 0 0 1.5px var(--volt); background: #fff; }
+  .sheet dd .d { color: var(--muted); font-size: 12px; }
+  .more { margin-top: 12px; font-size: 13px; color: var(--text-2); display: flex; justify-content: space-between; padding: 8px 2px; border-top: 1px solid var(--line); }
+  .more span { color: var(--muted); font-size: 12.5px; }
+
+  /* Variante C : boutons à choix, valeurs visibles d'emblée. */
+  .lbl { font-size: 12.5px; color: var(--text-2); margin: 10px 0 4px; display: flex; justify-content: space-between; }
+  .lbl em { font-style: normal; color: var(--muted); }
+  .seg { display: flex; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--line-strong); background: #fff; padding: 2px; gap: 2px; }
+  .seg span { flex: 1; text-align: center; padding: 5px 0; border-radius: 6px; font-size: 13px; font-variant-numeric: tabular-nums; color: var(--text-2); }
+  .seg span.on { background: var(--text); color: #fff; font-weight: 600; }
+  .seg span.more { flex: .8; color: var(--muted); padding: 5px 0; border: 0; margin: 0; display: block; }
+  .seg span.dis { color: #b9bbc0; }
+
+  /* Copier-coller : le schéma en miniature. */
+  .story { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin-top: 18px; }
+  .frame { background: var(--paper); border-radius: var(--radius-lg); box-shadow: 0 0 0 1px rgba(12,13,16,.08); padding: 14px; position: relative; min-height: 290px; padding-bottom: 64px; }
+  .frame .step { font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 10px; }
+  .frame .step kbd { margin-left: 4px; }
+  .sch { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; }
+  .diff { font-weight: 600; color: var(--text-2); font-size: 12px; margin-top: 2px; }
+  .cir { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px; background: #fff; box-shadow: inset 0 0 0 1px var(--line); margin-left: 12px; }
+  .cir .l { width: 22px; height: 22px; border-radius: 6px; background: #e8e8e4; display: grid; place-items: center; font-weight: 700; font-size: 12px; }
+  .cir .pts { display: flex; gap: 4px; margin-left: auto; }
+  .cir .pts i { font-style: normal; font-size: 11px; padding: 1px 5px; border-radius: 4px; background: #f0f0ed; color: var(--text-2); }
+  .cir.sel { box-shadow: inset 0 0 0 2px var(--volt); }
+  .cir.new { box-shadow: inset 0 0 0 2px var(--volt); background: #f3f8ff; animation: pop .6s ease-out; }
+  .cir.ghost { box-shadow: inset 0 0 0 1.5px dashed; border: 1.5px dashed var(--volt); background: rgba(76,157,255,.06); box-shadow: none; color: #1c5fb8; }
+  .drop { margin-left: 12px; height: 26px; border-radius: 8px; border: 1.5px dashed var(--volt); color: #1c5fb8; font-size: 11.5px; display: grid; place-items: center; background: rgba(76,157,255,.06); }
+  @keyframes pop { from { background: #d7e8ff; } }
+  .toast { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); background: var(--text); color: #fff; font-size: 12.5px; padding: 7px 12px; border-radius: 10px; width: calc(100% - 24px); text-align: center; }
+  .toast u { text-decoration: none; color: #9cc6ff; }
+
+  table.keys { border-collapse: collapse; margin-top: 14px; font-size: 13.5px; background: #fff; border-radius: var(--radius-lg); overflow: hidden; box-shadow: 0 0 0 1px rgba(12,13,16,.08); }
+  table.keys th, table.keys td { text-align: left; padding: 9px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  table.keys th { font-size: 12px; color: var(--muted); font-weight: 600; background: var(--paper); }
+  table.keys tr:last-child td { border-bottom: 0; }
+
+  .menu { width: 250px; background: rgba(255,255,255,.95); box-shadow: var(--glass-shadow); border-radius: 12px; padding: 6px; font-size: 13.5px; }
+  .menu div { display: flex; justify-content: space-between; padding: 6px 10px; border-radius: 7px; }
+  .menu div:hover, .menu div.h { background: var(--hover); }
+  .menu div span { color: var(--muted); font-size: 12px; }
+  .menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 6px; }
+  .menu .dis { color: #b9bbc0; }
+
+  .qs { counter-reset: q; padding: 0; list-style: none; max-width: 860px; }
+  .qs li { counter-increment: q; background: #fff; border-radius: var(--radius); box-shadow: 0 0 0 1px rgba(12,13,16,.08); padding: 12px 16px 12px 48px; margin: 0 0 10px; position: relative; color: var(--text-2); }
+  .qs li::before { content: counter(q); position: absolute; left: 14px; top: 12px; width: 22px; height: 22px; border-radius: 50%; background: var(--text); color: #fff; font-size: 12px; font-weight: 700; display: grid; place-items: center; }
+  .qs li b { color: var(--text); }
+  .qs li em { display: block; font-style: normal; color: var(--muted); font-size: 13px; margin-top: 4px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Le volet de détail : se lire d'un coup d'œil</h1>
+  <p class="lede">Aujourd'hui, la fiche d'un circuit aligne 17 réglages de même poids, de haut en bas, et commence par trois boutons qui doublent le glisser-déposer. On ne voit pas, sans tout lire, <b>ce que vaut ce circuit</b>. Trois pistes ci-dessous, puis le copier-coller, puis la fiche d'un point.</p>
+  <p class="meta">Proposition du 15 décembre 2026, rien n'est décidé. Exemple : le circuit M du projet de démonstration (prises de la cuisine). Les libellés sont ceux de <code>i18n.ts</code> ; les nouveaux sont marqués <span class="tag">nouveau</span>.</p>
+
+  <!-- ─────────────────────────────── Ce qui change partout ─────────────────────────────── -->
+  <section class="option">
+    <h2>Ce qui change dans les trois pistes</h2>
+    <ul>
+      <li><b>Plus de « Dupliquer », « ↑ Monter », « ↓ Descendre »</b> dans le volet. Déplacer : glisser-déposer, ou <kbd>Alt</kbd> + <kbd>↑</kbd> / <kbd>↓</kbd> (déjà là), ou « Protégé par ». Dupliquer : <kbd>Ctrl</kbd> + <kbd>D</kbd> (déjà là), <kbd>Ctrl</kbd> + <kbd>C</kbd> / <kbd>V</kbd>, ou le menu du clic droit.</li>
+      <li><b>Un en-tête qui dit l'essentiel</b> : la lettre, le nom, puis la notation telle qu'elle s'imprime sur le schéma (« C 20 A · XVB 3G2,5 »). C'est ce qu'un électricien lit en premier sur un unifilaire.</li>
+      <li><b>L'état de la vérification du circuit</b> juste sous l'en-tête : vert « Rien à signaler », ou la remarque elle-même. Aujourd'hui il faut aller la chercher dans la barre d'état.</li>
+      <li><b>Les réglages rares rangés à part</b> : « Partie ancienne », classe de réaction au feu, matériau du tube, longueur, pouvoir de coupure (presque toujours 3 kA ou 6 kA). Ils restent à un clic, leur valeur est rappelée.</li>
+      <li><b>Plus de phrases d'aide permanentes</b> (« Facultative : elle servira… », « B · éclairage, longues lignes ») : elles passent dans le choix lui-même ou dans une bulle <b>ⓘ</b>.</li>
+    </ul>
+  </section>
+
+  <!-- ─────────────────────────────── Avant ─────────────────────────────── -->
+  <section class="option">
+    <h2>Aujourd'hui <span class="tag grey">pour comparer</span></h2>
+    <div class="row">
+      <div class="col">
+        <div class="panel">
+          <span class="x"></span>
+          <h2>Circuit M</h2>
+          <div class="acts"><span class="btn strike">Dupliquer</span><span class="btn strike">↑ Monter</span><span class="btn strike">↓ Descendre</span></div>
+          <label class="f">Nom du circuit<span class="inp">Prises cuisine</span></label>
+          <div class="chk"><i></i>Partie ancienne (avant 1/10/1981)</div>
+          <h3>Protection</h3>
+          <label class="f">Protégé par<span class="sel">Différentiel 2 — 30 mA, 40 A</span></label>
+          <div class="pair"><label class="f">Courbe<span class="sel">C</span></label><label class="f">Disjoncteur<span class="sel">20 A</span></label></div>
+          <p class="muted">C · usage courant</p>
+          <label class="f">Pouvoir de coupure<span class="sel">3 kA</span></label>
+          <div class="chk"><i></i>Circuit triphasé</div>
+          <div class="chk"><i></i>Disjoncteur différentiel (avec fonction différentielle)</div>
+          <h3>Câble</h3>
+          <label class="f">Type de câble<span class="sel">XVB</span></label>
+          <div class="pair"><label class="f">Conducteurs<span class="sel">3 · réseau</span></label><label class="f">Section<span class="sel">2,5 mm²</span></label></div>
+          <label class="f">Pose du câble<span class="sel">Encastré</span></label>
+          <div class="chk"><i class="on"></i>Dans un tube</div>
+          <label class="f">Matériau du tube<span class="sel">ICTA (tube annelé souple)</span></label>
+          <div class="chk"><i class="on"></i>Conducteur de protection (vert-jaune)</div>
+          <label class="f">Classe de réaction au feu<span class="sel">Non précisée</span></label>
+          <label class="f">Longueur (m)<span class="inp ph"> </span></label>
+          <p class="muted">Facultative : elle servira à la liste des matériaux et ne s'imprime pas sur le schéma.</p>
+        </div>
+      </div>
+      <div class="col cap" style="max-width:420px">
+        <p><b>Ce qui pèse :</b></p>
+        <ul style="padding-left:18px;margin:0">
+          <li>17 contrôles de même poids, environ 1 000 px de haut : il faut faire défiler pour voir le câble.</li>
+          <li>Les trois boutons du haut prennent la meilleure place pour des gestes rares.</li>
+          <li>« Partie ancienne » vient en deuxième, alors qu'il concerne peu de circuits.</li>
+          <li>Le résultat (« C20, 3G2,5 ») n'est écrit nulle part en clair : il faut le reconstituer.</li>
+          <li>Trois phrases d'aide toujours affichées.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- ─────────────────────────────── A ─────────────────────────────── -->
+  <section class="option">
+    <h2>A · Le résumé, puis des sections repliées <span class="tag">recommandée</span></h2>
+    <p>La fiche tient sans défiler. Chaque section montre sa valeur sur une ligne ; on l'ouvre pour la changer. Les maquettes ci-dessous s'ouvrent vraiment (cliquez sur une ligne).</p>
+    <div class="row">
+      <div class="col">
+        <div class="panel">
+          <span class="x"></span>
+          <div class="head"><span class="badge">M</span><div class="t"><b>Prises cuisine</b><span>Circuit M · sous le différentiel 2 (30 mA)</span></div></div>
+          <div class="notation">
+            <span class="n">C 20 A<small>disjoncteur</small></span>
+            <span class="n">XVB 3G2,5<small>câble</small></span>
+            <span class="n">ICTA<small>tube</small></span>
+            <span class="n">4<small>prises</small></span>
+          </div>
+          <p class="ok-line">Rien à signaler sur ce circuit</p>
+          <div style="height:10px"></div>
+          <details class="sec"><summary><b>Nom</b><span>Prises cuisine</span></summary>
+            <div><span class="inp">Prises cuisine</span></div>
+          </details>
+          <details class="sec" open><summary><b>Protection</b><span>C 20 A · 3 kA · sous le différentiel 2</span></summary>
+            <div>
+              <label class="f">Protégé par<span class="sel">Différentiel 2 — 30 mA, 40 A</span></label>
+              <div class="pair"><label class="f">Courbe<span class="sel">C · usage courant</span></label><label class="f">Disjoncteur<span class="sel">20 A</span></label></div>
+              <div class="chk"><i></i>Avec fonction différentielle</div>
+            </div>
+          </details>
+          <details class="sec"><summary><b>Câble</b><span>XVB 3G2,5 · encastré dans un tube ICTA</span></summary>
+            <div>
+              <label class="f">Type de câble<span class="sel">XVB</span></label>
+              <div class="pair"><label class="f">Conducteurs<span class="sel">3 · réseau</span></label><label class="f">Section<span class="sel">2,5 mm²</span></label></div>
+              <label class="f">Pose du câble<span class="sel">Encastré</span></label>
+              <div class="chk"><i class="on"></i>Dans un tube</div>
+              <div class="chk"><i class="on"></i>Conducteur de protection (vert-jaune)</div>
+            </div>
+          </details>
+          <details class="sec"><summary><b>Plus de détails</b><span>3 kA · feu non précisé · longueur —</span></summary>
+            <div>
+              <label class="f">Pouvoir de coupure<span class="sel">3 kA</span></label>
+              <label class="f">Matériau du tube<span class="sel">ICTA (tube annelé souple)</span></label>
+              <label class="f">Classe de réaction au feu<span class="sel">Non précisée</span></label>
+              <label class="f">Longueur (m) <span class="muted" style="margin:0">ⓘ pour la liste des matériaux</span><span class="inp ph">—</span></label>
+              <div class="chk"><i></i>Partie ancienne (avant 1/10/1981)</div>
+            </div>
+          </details>
+        </div>
+        <p class="cap"><b>Fermé, sauf « Protection » ici.</b> Le volet retient la dernière section ouverte d'un circuit à l'autre : on règle dix circuits de suite sans rouvrir.</p>
+      </div>
+      <div class="col">
+        <div class="panel">
+          <span class="x"></span>
+          <div class="head"><span class="badge" style="background:var(--warn)">M</span><div class="t"><b>Prises cuisine</b><span>Circuit M · sous le différentiel 2 (30 mA)</span></div></div>
+          <div class="notation">
+            <span class="n">C 25 A<small>disjoncteur</small></span>
+            <span class="n" style="color:var(--warn)">XVB 3G1,5<small>câble</small></span>
+            <span class="n">4<small>prises</small></span>
+          </div>
+          <p class="warn-line"><b>!</b><span>Un disjoncteur de 25 A demande au moins 2,5 mm² pour des prises. <u>Passer à 2,5 mm²</u></span></p>
+          <div style="height:10px"></div>
+          <details class="sec"><summary><b>Nom</b><span>Prises cuisine</span></summary><div><span class="inp">Prises cuisine</span></div></details>
+          <details class="sec"><summary><b>Protection</b><span>C 25 A · 3 kA · sous le différentiel 2</span></summary><div></div></details>
+          <details class="sec"><summary><b>Câble</b><span style="color:var(--warn)">XVB 3G1,5 · encastré</span></summary><div></div></details>
+          <details class="sec"><summary><b>Plus de détails</b><span>3 kA · feu non précisé · longueur —</span></summary><div></div></details>
+        </div>
+        <p class="cap"><b>Avec une remarque.</b> La remarque de la vérification vient en tête, la valeur en cause est colorée, et la correction proposée est un lien quand elle est sûre (<span class="tag">nouveau</span> : un bouton de correction n'existe pas encore).</p>
+      </div>
+    </div>
+    <ul>
+      <li><b>Pour :</b> le plus court ; le résumé en tête sert aussi quand on ne change rien ; même forme pour le différentiel, le circuit, la dérivation et l'élément.</li>
+      <li><b>Contre :</b> un clic de plus pour changer une valeur ; il faut bien écrire les lignes de résumé (FR, NL, DE).</li>
+    </ul>
+  </section>
+
+  <!-- ─────────────────────────────── B ─────────────────────────────── -->
+  <style>
+    .fx .r { display: grid; grid-template-columns: 100px 1fr; align-items: center; min-height: 38px; padding: 0 8px; margin: 0 -8px; border-radius: 8px; cursor: pointer; position: relative; outline: none; }
+    .fx .r::before { content: ""; position: absolute; left: 8px; right: 8px; bottom: 0; border-bottom: 1px solid var(--line); }
+    .fx .r .k { font-size: 12.5px; color: var(--muted); }
+    .fx .r .v { display: flex; align-items: center; gap: 8px; min-height: 28px; padding: 3px 8px; border-radius: 6px; font-size: 13.5px; font-variant-numeric: tabular-nums; transition: background .12s, box-shadow .12s; }
+    .fx .r .v b { font-weight: 600; }
+    .fx .r .v .d { color: var(--muted); font-size: 12px; margin-left: auto; }
+    .fx .r .v .ic { flex: none; width: 14px; text-align: center; color: #b9bbc0; font-size: 11px; transition: color .12s; margin-left: auto; }
+    .fx .r .v .d + .ic { margin-left: 0; }
+    /* Survol : la ligne s'éclaire, la valeur prend l'allure d'un champ, la flèche se fonce. */
+    .fx .r:hover, .fx .r.h { background: var(--hover); }
+    .fx .r:hover .v, .fx .r.h .v { background: #fff; box-shadow: inset 0 0 0 1px var(--line-strong); }
+    .fx .r:hover .ic, .fx .r.h .ic { color: var(--text-2); }
+    .fx .r:focus-visible, .fx .r.kb { box-shadow: 0 0 0 2px var(--volt); }
+    .fx .r.open { background: var(--hover); z-index: 6; }
+    .fx .r.open .v { background: #fff; box-shadow: inset 0 0 0 1.5px var(--volt); }
+    .fx .r.open .ic { color: var(--volt); }
+    .fx .r.ro { cursor: default; }
+    .fx .r.ro:hover { background: none; }
+    .fx .r.ro:hover .v { background: none; box-shadow: none; }
+    .fx .r.empty .v .val { color: var(--muted); }
+    .fx .r.bad .v .val { color: var(--warn); font-weight: 600; }
+    .fx .r.bad .v .val::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--warn); margin-right: 6px; vertical-align: 1px; }
+    .fx .r.flash .v { animation: flash 1.1s ease-out; }
+    @keyframes flash { 0% { background: #cfe3ff; } 100% { background: transparent; } }
+    .fx .r .v [contenteditable="true"] { outline: none; flex: 1; }
+    /* Interrupteur oui / non : se bascule d'un clic, sans liste. */
+    .sw { flex: none; width: 30px; height: 18px; border-radius: 99px; background: #d4d5d0; position: relative; transition: background .15s; margin-left: auto; }
+    .sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.25); transition: transform .15s; }
+    .sw.on { background: var(--text); }
+    .sw.on::after { transform: translateX(12px); }
+    .fx .r.tog:hover .v, .fx .r.tog.h .v { box-shadow: none; background: none; }
+    /* La bulle de choix, sous la ligne (ou au-dessus si elle dépasse le bas du volet ou de l'écran). */
+    .pop { display: none; position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 6; background: #fff; border-radius: 12px; padding: 10px 12px 12px; cursor: default; box-shadow: 0 0 0 1px rgba(12,13,16,.1), 0 16px 36px -12px rgba(20,22,40,.35); }
+    .r.open .pop { display: block; }
+    .r.up .pop { top: auto; bottom: calc(100% + 4px); box-shadow: 0 0 0 1px rgba(12,13,16,.1), 0 -16px 36px -12px rgba(20,22,40,.32); }
+    .pop .lbl:first-child { margin-top: 0; }
+    .pop .seg span { cursor: pointer; }
+    .pop .seg span:not(.on):hover { background: var(--hover); }
+    .pop .seg.five { display: grid; grid-template-columns: repeat(5, 1fr); }
+    .pop .list div { padding: 7px 10px; border-radius: 7px; font-size: 13px; cursor: pointer; display: flex; justify-content: space-between; gap: 8px; }
+    .pop .list div:hover { background: var(--hover); }
+    .pop .list div.on { background: var(--accent-bg); color: #1c5fb8; font-weight: 600; }
+    .pop .list div.on::after { content: "✓"; }
+    .pop .hint { font-size: 12px; color: var(--muted); margin: 8px 0 0; }
+    .pop .sub { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); }
+    .pop .sub[hidden], .fx .r[hidden], .fx .subgrp[hidden] { display: none; }
+    .fx .r.nav .v .ic { font-size: 14px; }
+    .fx .plan-link { display: inline-flex; align-items: center; gap: 4px; color: var(--text-2); text-decoration: none; font-size: 12.5px; cursor: pointer; border-radius: 5px; padding: 1px 4px; margin: 0 -4px; }
+    .fx .plan-link:hover { background: var(--hover); color: var(--text); }
+    .fx .plan-link.warn { color: var(--warn); font-weight: 500; }
+    .fx .plan-link.warn::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--warn); }
+    .fx .items-list { list-style: none; padding: 0; margin: 4px 0 6px; }
+    .fx .items-list li { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 8px; margin: 0 -8px; border-radius: 8px; cursor: pointer; font-size: 13px; position: relative; }
+    .fx .items-list li::before { content: ""; position: absolute; left: 8px; right: 8px; bottom: 0; border-bottom: 1px solid var(--line); }
+    .fx .items-list li:hover { background: var(--hover); }
+    .fx .items-list .ref { font-weight: 700; font-size: 12px; padding: 2px 6px; border-radius: 6px; background: var(--paper); box-shadow: inset 0 0 0 1px var(--line); font-variant-numeric: tabular-nums; }
+    .fx .items-list .where { margin-left: auto; font-size: 12px; color: var(--muted); }
+    .fx .items-list .where.warn { color: var(--warn); }
+    .fx .items-list .go { color: #b9bbc0; font-size: 14px; }
+    .fx .items-list li:hover .go { color: var(--text-2); }
+    .fx .presets { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 6px; }
+    .fx .presets button, .fx .act-btn { font: 500 12.5px/1 var(--font); height: 32px; padding: 0 10px; border-radius: 8px; border: 0; box-shadow: inset 0 0 0 1px var(--line-strong); background: #fff; color: var(--text); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
+    .fx .presets button:hover, .fx .act-btn:hover { background: var(--hover); }
+    .fx .pfoot { margin: 14px -18px -18px; padding: 10px 18px; border-top: 1px solid var(--line); display: flex; justify-content: flex-end; }
+    .fx .pfoot .danger { font: 500 13px/1 var(--font); height: 30px; padding: 0 10px; border-radius: 7px; border: 0; background: transparent; color: #c23b26; cursor: pointer; }
+    .fx .pfoot .danger:hover { background: #fdecea; }
+    .fx .note-msg { font-size: 12px; color: var(--muted); margin: 6px 0 0; min-height: 16px; }
+    .fx .r.indent .k { padding-left: 10px; }
+    .fx .r.indent::after { content: ""; position: absolute; left: 8px; top: 8px; bottom: 8px; width: 2px; border-radius: 2px; background: var(--line-strong); }
+    /* Type d'objet dans l'en-tête + sur-titre de colonne : on sait toujours sur quoi on agit. */
+    .col-lbl { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 2px; }
+    .head .kind { display: block; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); line-height: 1.1; margin-bottom: 1px; }
+    /* Réglages rares repliés dans « Plus de détails », pour ne pas submerger. */
+    .fx details.more-sec { margin-top: 12px; border-top: 1px solid var(--line); }
+    .fx details.more-sec > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 8px; padding: 10px 8px; margin: 0 -8px; border-radius: 8px; font-size: 13px; font-weight: 500; color: var(--text-2); user-select: none; }
+    .fx details.more-sec > summary::-webkit-details-marker { display: none; }
+    .fx details.more-sec > summary:hover { background: var(--hover); color: var(--text); }
+    .fx details.more-sec > summary .msum { margin-left: auto; font-size: 12px; font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
+    .fx details.more-sec > summary .msum.bad { color: var(--warn); font-weight: 600; }
+    .fx details.more-sec > summary::after { content: "›"; color: #b9bbc0; font-size: 15px; line-height: 1; transition: transform .15s, color .12s; }
+    .fx details.more-sec > summary:hover::after { color: var(--text-2); }
+    .fx details.more-sec[open] > summary::after { transform: rotate(90deg); }
+    .fx details.more-sec[open] > summary .msum { visibility: hidden; }
+    .fx details.more-sec .more-body { padding-top: 2px; }
+    /* Retour visuel quand un lien informatif (›) ouvre une autre fiche. */
+    @keyframes panelPulse { 0% { box-shadow: 0 0 0 3px var(--volt), 0 12px 32px -16px rgba(20,22,40,.26); } 100% { box-shadow: var(--glass-shadow); } }
+    .panel.pulse { animation: panelPulse .9s ease-out; }
+    .fx .r.nav .v .val, .fx .r.nav .v .d { white-space: nowrap; }
+    .fx .r.nav .v .d { color: var(--muted); }
+    .fx .inline-act { margin: 8px 0 4px; display: flex; align-items: center; gap: 8px; }
+    .fx .link-btn { font: 500 12.5px/1 var(--font); border: 0; background: none; color: #1c5fb8; padding: 4px 6px; margin: 0 -6px; border-radius: 6px; cursor: pointer; }
+    .fx .link-btn:hover { background: var(--accent-bg); }
+    .states { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-top: 18px; }
+    .states .s { background: rgba(255,255,255,.92); box-shadow: var(--glass-shadow); border-radius: var(--radius-lg); padding: 12px 18px 14px; }
+    .states .s > b { display: block; font-size: 12.5px; margin-bottom: 4px; }
+    .states .s > p { font-size: 12.5px; color: var(--muted); margin: 8px 0 0; }
+    .states .fx .r { cursor: default; }
+  </style>
+  <section class="option">
+    <h2>B · Une fiche technique, centrée sur l'objet cliqué <span class="tag">retenue le 15 décembre 2026</span></h2>
+    <p><b>Principe appliqué partout :</b> cliquer sur un objet ouvre <b>uniquement les réglages de cet objet</b>. On ne modifie pas le disjoncteur ni le circuit depuis une prise, ni le différentiel depuis un circuit : le contexte parent reste visible <b>à titre informatif</b> avec un lien <code>›</code> pour aller l'ouvrir. Les réglages rares sont repliés dans « Plus de détails » pour ne pas submerger.</p>
+    <p><b>Tout marche ci-dessous :</b> cliquez sur une prise à gauche, puis sur son lien <code>Circuit M ›</code> pour passer au circuit à droite. Modifiez le disjoncteur du circuit : le rappel informatif dans la prise se met à jour tout seul. Dépliez « Plus de détails » sur le circuit pour tester « Feu » (ouverture vers le haut), « Coupure » ou « Vert-jaune ».</p>
+    <div class="row">
+      <!-- ── Prise M3 ── -->
+      <div class="col">
+        <p class="col-lbl">Clic sur une prise</p>
+        <div class="panel fx live" id="panel-socket">
+          <span class="x"></span>
+          <p class="crumbs"><a href="#panel-circuit" data-jump="panel-circuit">Circuit M</a> › <a href="#panel-branch" data-jump="panel-branch">dérivation 2</a> › M3</p>
+          <div class="head"><span class="badge" style="background:#fff;color:var(--text);box-shadow:inset 0 0 0 1px var(--line-strong);font-size:12px">⊥⊥</span><div class="t"><span class="kind">Prise</span><b id="s-title">Prise double M3</b><span><a class="plan-link" href="#panel-socket">Placée : Cuisine · Voir sur le plan ↗</a></span></div></div>
+          <p class="ok-line" id="s-ok">Rien à signaler</p>
+          <h3>Cette prise</h3>
+          <div class="r" tabindex="0" data-kind="seg1" id="s-perbox"><span class="k">Sur le socle</span><span class="v"><span class="val">Double</span><span class="ic">▾</span></span>
+            <div class="pop"><div class="lbl">Prises sur le même socle</div><div class="seg"><span>Simple</span><span class="on">Double</span><span>Triple</span><span>Quadruple</span></div></div></div>
+          <div class="r tog" tabindex="0" data-kind="tog" id="s-earth"><span class="k">Terre</span><span class="v"><span class="val">Oui</span><span class="d">contact de terre</span><i class="sw on"></i></span></div>
+          <div class="r tog" tabindex="0" data-kind="tog"><span class="k">Sécurité enfant</span><span class="v"><span class="val">Oui</span><i class="sw on"></i></span></div>
+          <div class="r tog" tabindex="0" data-kind="tog"><span class="k">Étanche</span><span class="v"><span class="val">Non</span><span class="d">hermétique</span><i class="sw"></i></span></div>
+          <div class="r tog" tabindex="0" data-kind="tog"><span class="k">Interrupteur</span><span class="v"><span class="val">Non</span><span class="d">intégré</span><i class="sw"></i></span></div>
+          <h3>Liaison</h3>
+          <div class="r nav" tabindex="0" data-kind="nav" data-target="panel-branch" id="s-branch"><span class="k">Dérivation</span><span class="v"><span class="val">Avec M4</span><span class="d">dérivation 2</span><span class="ic">›</span></span></div>
+          <div class="inline-act" id="s-detach-wrap"><button class="act-btn" type="button" id="s-detach">Mettre sur sa propre dérivation</button></div>
+          <div class="r nav" tabindex="0" data-kind="nav" data-target="panel-circuit" id="s-cir-info"><span class="k">Circuit</span><span class="v"><span class="val">Circuit M</span><span class="d" data-sync="circuit-prot">C 20 A · 30 mA</span><span class="ic">›</span></span></div>
+          <details class="more-sec" id="s-more">
+            <summary>Plus de détails <span class="msum" id="s-msum">x1</span></summary>
+            <div class="more-body">
+              <div class="r" tabindex="0" data-kind="seg1" id="s-qty"><span class="k">Socles</span><span class="v"><span class="val">x1</span><span class="d">identiques</span><span class="ic">▾</span></span>
+                <div class="pop"><div class="lbl">Nombre de socles identiques</div><div class="seg"><span>x1</span><span>x2</span><span>x3</span><span>x4</span><span>x5</span><span>x6</span><span>x7</span><span>x8</span></div></div></div>
+              <div class="r tog indent" tabindex="0" data-kind="tog" id="s-side" hidden><span class="k">Côte à côte</span><span class="v"><span class="val">Non</span><span class="d">dessinés séparés</span><i class="sw"></i></span></div>
+              <div class="r empty" tabindex="0" data-kind="txt" id="s-note" data-placeholder="ex. lave-linge"><span class="k">Note</span><span class="v"><span class="val">Ajouter</span><span class="ic">✎</span></span></div>
+            </div>
+          </details>
+          <div class="pfoot"><button class="danger" type="button">Supprimer</button></div>
+        </div>
+        <p class="cap"><b>Prise :</b> on règle d'abord la prise elle-même (socle, terre, sécurité enfant, étanche, interrupteur) et sa liaison (avec M4 ou séparée). La protection du circuit (<code>C 20 A · 30 mA</code>) est informative : un clic sur <code>›</code> ouvre le circuit.</p>
+      </div>
+
+      <!-- ── Circuit M ── -->
+      <div class="col">
+        <p class="col-lbl">Clic sur un circuit</p>
+        <div class="panel fx live" id="panel-circuit">
+          <span class="x"></span>
+          <p class="crumbs"><a href="#panel-diff" data-jump="panel-diff">Différentiel 2</a> › Circuit M</p>
+          <div class="head"><span class="badge">M</span><div class="t"><span class="kind">Circuit</span><b>Circuit M</b><span id="b-sub">Prises cuisine · 4 prises sur 2 dérivations</span></div></div>
+          <p class="ok-line" id="b-ok">Rien à signaler sur ce circuit</p>
+          <h3>Ce circuit</h3>
+          <div class="r" tabindex="0" data-kind="brk" id="b-brk"><span class="k">Disjoncteur</span><span class="v"><span class="val"><b>C 20 A</b></span><span class="d">usage courant</span><span class="ic">▾</span></span>
+            <div class="pop">
+              <div class="lbl">Courbe</div><div class="seg" data-p="curve"><span>B</span><span class="on">C</span><span>D</span></div>
+              <div class="lbl">Calibre</div><div class="seg" data-p="amps"><span>10</span><span>16</span><span class="on">20</span><span>25</span><span>32</span><span>40</span></div>
+              <p class="hint" data-hint>C · usage courant</p>
+            </div></div>
+          <div class="r" tabindex="0" data-kind="cab" id="b-cab"><span class="k">Câble</span><span class="v"><span class="val"><b>ICTA - XVB 3G2,5</b></span><span class="ic">▾</span></span>
+            <div class="pop">
+              <div class="lbl">Type</div><div class="seg" data-p="type"><span class="on">XVB</span><span>EXVB</span><span>VOB</span><span>H07V-K</span></div>
+              <div class="lbl">Conducteurs <em>terre comprise</em></div><div class="seg" data-p="cond"><span>2</span><span class="on">3</span><span>4</span><span>5</span></div>
+              <div class="lbl">Section <em>mm²</em></div><div class="seg" data-p="sec"><span>1,5</span><span class="on">2,5</span><span>4</span><span>6</span><span>10</span></div>
+              <div class="sub" id="b-conduit-wrap">
+                <div class="lbl">Matériau du tube</div>
+                <div class="seg" data-p="conduit"><span>Non précisé</span><span class="on">ICTA</span><span>Rigide</span></div>
+                <p class="hint" data-conduit-hint>ICTA · tube annelé souple (écrit devant le câble)</p>
+              </div>
+            </div></div>
+          <div class="r" tabindex="0" data-kind="list" id="b-pose"><span class="k">Pose</span><span class="v"><span class="val">Encastré, dans un tube</span><span class="ic">▾</span></span>
+            <div class="pop"><div class="list"><div>Encastré</div><div class="on">Encastré, dans un tube</div><div>Apparent</div><div>Apparent, dans un tube</div><div>Enterré</div><div>Enterré, dans un tube</div><div>Aérien</div></div></div></div>
+          <div class="r" tabindex="0" data-kind="txt" id="b-name"><span class="k">Nom</span><span class="v"><span class="val">Prises cuisine</span><span class="ic">✎</span></span></div>
+          <h3>Contexte</h3>
+          <div class="r nav" tabindex="0" data-kind="nav" data-target="panel-diff" id="b-diff-info"><span class="k">Protégé par</span><span class="v"><span class="val">Différentiel 2</span><span class="d" data-sync="diff-sens">30 mA</span><span class="ic">›</span></span></div>
+          <div class="r ro"><span class="k">Éléments</span><span class="v"><span class="val">M1 à M4</span><span class="d">calculé</span></span></div>
+          <details class="more-sec" id="b-more">
+            <summary>Plus de détails <span class="msum" id="b-msum">3 kA · vert-jaune</span></summary>
+            <div class="more-body">
+              <div class="r" tabindex="0" data-kind="seg1" id="b-cut"><span class="k">Coupure</span><span class="v"><span class="val">3 kA</span><span class="ic">▾</span></span>
+                <div class="pop"><div class="lbl">Pouvoir de coupure</div><div class="seg"><span class="on">3 kA</span><span>4,5 kA</span><span>6 kA</span><span>10 kA</span></div></div></div>
+              <div class="r tog" tabindex="0" data-kind="tog" id="b-rcbo-tog"><span class="k">Différentiel</span><span class="v"><span class="val">Non</span><span class="d">sur le disjoncteur</span><i class="sw"></i></span></div>
+              <div class="r indent" tabindex="0" data-kind="rcbo" id="b-rcbo" hidden><span class="k">Sensibilité</span><span class="v"><span class="val"><b>30 mA · Type A</b></span><span class="ic">▾</span></span>
+                <div class="pop">
+                  <div class="lbl">Sensibilité</div><div class="seg" data-p="sens"><span>10 mA</span><span class="on">30 mA</span><span>100 mA</span><span>300 mA</span></div>
+                  <div class="lbl">Type</div><div class="seg" data-p="type"><span class="on">A</span><span>B</span><span>F</span></div>
+                </div></div>
+              <div class="r tog" tabindex="0" data-kind="tog" id="b-pe"><span class="k">Vert-jaune</span><span class="v"><span class="val">Oui</span><i class="sw on"></i></span></div>
+              <div class="r empty" tabindex="0" data-kind="txt" id="b-len" data-unit=" m"><span class="k">Longueur</span><span class="v"><span class="val">Ajouter</span><span class="ic">✎</span></span></div>
+              <div class="r empty" tabindex="0" data-kind="list" id="b-fire"><span class="k">Feu</span><span class="v"><span class="val">Non précisée</span><span class="ic">▾</span></span>
+                <div class="pop"><div class="list"><div class="on">Non précisée</div><div>Aca</div><div>B1ca</div><div>B2ca</div><div>Cca</div><div>Dca</div><div>Eca</div><div>Fca</div></div></div></div>
+              <div class="r tog" tabindex="0" data-kind="tog" id="b-old"><span class="k">Partie ancienne</span><span class="v"><span class="val">Non</span><span class="d">avant 1/10/1981</span><i class="sw"></i></span></div>
+            </div>
+          </details>
+          <div class="pfoot"><button class="danger" type="button">Supprimer</button></div>
+        </div>
+        <p class="cap"><b>Circuit :</b> seulement les 4 réglages quotidiens en façade (disjoncteur, câble, pose, nom). Le différentiel parent est informatif (<code>›</code>) : pour changer un circuit de différentiel, on le glisse ou on le coupe-colle. Les réglages rares sont dans « Plus de détails ».</p>
+      </div>
+
+      <div class="col cap" style="max-width:440px">
+        <p><b>Les règles de la fiche</b></p>
+        <ul style="padding-left:18px;margin:0 0 10px">
+          <li><b>Un objet cliqué = ses réglages, pas ceux d'un autre niveau</b> : on ne touche ni au disjoncteur ni au circuit depuis une prise. Le parent apparaît à titre informatif avec <code>›</code> pour y aller d'un clic.</li>
+          <li><b>L'essentiel en façade, le rare replié</b> : les réglages courants tiennent sans faire défiler ; « Plus de détails » reste fermé avec un résumé discret des valeurs actives.</li>
+          <li><b>Toujours visible, pas seulement au survol</b> : <code>▾</code> pour choisir, <code>✎</code> pour écrire, interrupteur pour oui / non, <code>›</code> pour ouvrir la fiche liée. Sans signe : lecture seule.</li>
+          <li><b>Au survol et au clavier</b> : toute la ligne réagit, la valeur prend l'allure d'un champ ; <kbd>Tab</kbd>, <kbd>Entrée</kbd>, <kbd>Échap</kbd> et <kbd>↑</kbd> / <kbd>↓</kbd> sur le calibre.</li>
+          <li><b>Bulles intelligentes</b> : les choix s'ouvrent dans une bulle sous la ligne — ou <b>au-dessus</b> en bas de fiche (dépliez « Plus de détails » puis cliquez « Feu »). Le matériau du tube apparaît dans « Câble » dès que la pose est « dans un tube ».</li>
+          <li><b>Application immédiate</b> : chaque choix s'applique tout de suite (annulable par <kbd>Ctrl</kbd> + <kbd>Z</kbd>) avec un bref éclair bleu.</li>
+          <li><b>Défaut visible en tête</b> : essayez « Section 1,5 » avec 20 A sur le circuit, ou coupez « Terre » sur la prise.</li>
+        </ul>
+      </div>
+    </div>
+
+    <p style="margin-top:26px"><b>Les états d'une ligne, côte à côte</b></p>
+    <div class="states">
+      <div class="s fx"><b>Au repos</b>
+        <div class="r"><span class="k">Disjoncteur</span><span class="v"><span class="val"><b>C 20 A</b></span><span class="d">usage courant</span><span class="ic">▾</span></span></div>
+        <div class="r"><span class="k">Nom</span><span class="v"><span class="val">Prises cuisine</span><span class="ic">✎</span></span></div>
+        <div class="r tog"><span class="k">Vert-jaune</span><span class="v"><span class="val">Oui</span><i class="sw on"></i></span></div>
+        <p>Flèche, crayon, interrupteur : le signe dit déjà comment on modifie.</p></div>
+      <div class="s fx"><b>Au survol</b>
+        <div class="r h"><span class="k">Disjoncteur</span><span class="v"><span class="val"><b>C 20 A</b></span><span class="d">usage courant</span><span class="ic">▾</span></span></div>
+        <div class="r"><span class="k">Nom</span><span class="v"><span class="val">Prises cuisine</span><span class="ic">✎</span></span></div>
+        <div class="r"><span class="k">Section</span><span class="v"><span class="val">2,5 mm²</span><span class="ic">▾</span></span></div>
+        <p>Fond de ligne, bord de champ, flèche foncée, pointeur main.</p></div>
+      <div class="s fx"><b>Au clavier</b>
+        <div class="r kb"><span class="k">Disjoncteur</span><span class="v"><span class="val"><b>C 20 A</b></span><span class="d">usage courant</span><span class="ic">▾</span></span></div>
+        <div class="r"><span class="k">Nom</span><span class="v"><span class="val">Prises cuisine</span><span class="ic">✎</span></span></div>
+        <div class="r"><span class="k">Section</span><span class="v"><span class="val">2,5 mm²</span><span class="ic">▾</span></span></div>
+        <p>Anneau bleu ; <kbd>Entrée</kbd> ouvre, <kbd>↑</kbd> <kbd>↓</kbd> changent la valeur.</p></div>
+      <div class="s fx"><b>Vide, en défaut, lu seulement</b>
+        <div class="r empty"><span class="k">Longueur</span><span class="v"><span class="val">Ajouter</span><span class="ic">✎</span></span></div>
+        <div class="r bad"><span class="k">Câble</span><span class="v"><span class="val">XVB 3G1,5</span><span class="ic">▾</span></span></div>
+        <div class="r ro"><span class="k">Éléments</span><span class="v"><span class="val">M1 à M4</span><span class="d">calculé</span></span></div>
+        <p>Gris pour un vide, orange pour un défaut, aucun signe pour ce qui se calcule.</p></div>
+    </div>
+    <ul>
+      <li><b>Même discipline sur les autres objets ci-dessous :</b> différentiel, dérivation et commande (interrupteur) suivent exactement la même séparation entre réglages propres, contexte informatif <code>›</code> et détails repliés.</li>
+    </ul>
+  </section>
+  <!-- Le script commun à toutes les fiches B interactives est en bas de page. -->
+
+  <!-- ─────────────────────────────── C ─────────────────────────────── -->
+  <section class="option">
+    <h2>C · Les valeurs courantes en boutons</h2>
+    <p>Au lieu d'une liste déroulante qui cache ses choix, les valeurs courantes sont des boutons : on voit d'un coup d'œil laquelle est choisie, on change en un clic. « … » ouvre les valeurs rares.</p>
+    <div class="row">
+      <div class="col">
+        <div class="panel">
+          <span class="x"></span>
+          <div class="head"><span class="badge">M</span><div class="t"><b>Prises cuisine</b><span>Circuit M · sous le différentiel 2 (30 mA)</span></div></div>
+          <p class="ok-line">Rien à signaler sur ce circuit</p>
+          <h3>Disjoncteur</h3>
+          <div class="lbl">Courbe <em>C · usage courant</em></div>
+          <div class="seg"><span>B</span><span class="on">C</span><span>D</span></div>
+          <div class="lbl">Calibre</div>
+          <div class="seg"><span>10</span><span>16</span><span class="on">20</span><span>25</span><span>32</span><span class="more">…</span></div>
+          <h3>Câble</h3>
+          <div class="lbl">Section <em>mm²</em></div>
+          <div class="seg"><span>1,5</span><span class="on">2,5</span><span>4</span><span>6</span><span>10</span><span class="more">…</span></div>
+          <div class="lbl">Pose</div>
+          <div class="seg"><span class="on">Encastré</span><span>Apparent</span><span>Enterré</span><span class="more">…</span></div>
+          <div class="chk"><i class="on"></i>Dans un tube</div>
+          <div class="more"><b>Plus de détails</b><span>XVB · 3 cond. · 3 kA ›</span></div>
+        </div>
+        <p class="cap"><b>Les calibres trop forts pour la section</b> pourraient être grisés ou marqués d'un point orange, pour guider sans interdire.</p>
+      </div>
+    </div>
+    <ul>
+      <li><b>Pour :</b> le plus rapide à régler et à lire, et le plus simple pour un public peu à l'aise : aucun choix caché.</li>
+      <li><b>Contre :</b> il faut décider quelles valeurs sont « courantes » (5 calibres, 5 sections) ; prend un peu plus de hauteur que A fermé.</li>
+    </ul>
+  </section>
+
+  <section class="option">
+    <h2>Choix du 15 décembre 2026 : B, avec les boutons de C dans ses bulles</h2>
+    <p>L'utilisateur retient la fiche technique (B). Sa faiblesse, une valeur qui ne ressemble pas à un champ, est traitée par les signes toujours visibles (▾, ✎, interrupteur) et le survol. Les boutons de C servent à l'intérieur des bulles de choix. A et C restent ici pour mémoire.</p>
+  </section>
+
+  <!-- ─────────────────────────────── Copier-coller ─────────────────────────────── -->
+  <section class="option">
+    <h2>Copier, coller : <kbd>Ctrl</kbd> + <kbd>C</kbd> / <kbd>V</kbd> <span class="tag">nouveau</span></h2>
+    <p><b>Principe : on colle là où on a cliqué.</b> Comme dans un traitement de texte, la copie se pose juste après ce qui est choisi. Si ce qui est choisi ne peut pas la recevoir, le schéma montre les endroits possibles (les mêmes zones que le glisser-déposer) et on clique sur l'un d'eux.</p>
+
+    <div class="story">
+      <div class="frame">
+        <div class="step">1 · Choisir le circuit M, puis <kbd>Ctrl</kbd><kbd>C</kbd></div>
+        <div class="sch">
+          <div class="diff">Différentiel 2 · 30 mA</div>
+          <div class="cir sel"><span class="l">M</span>Prises cuisine<span class="pts"><i>M1</i><i>M2</i><i>M3</i><i>M4</i></span></div>
+          <div class="cir"><span class="l">N</span>Four<span class="pts"><i>N1</i></span></div>
+          <div class="diff">Différentiel 3 · 30 mA</div>
+          <div class="cir"><span class="l">P</span>Prises salon<span class="pts"><i>P1</i><i>P2</i></span></div>
+        </div>
+        <div class="toast">Circuit M copié</div>
+      </div>
+      <div class="frame">
+        <div class="step">2 · Choisir le circuit P, puis <kbd>Ctrl</kbd><kbd>V</kbd></div>
+        <div class="sch">
+          <div class="diff">Différentiel 2 · 30 mA</div>
+          <div class="cir"><span class="l">M</span>Prises cuisine<span class="pts"><i>M1</i><i>M2</i><i>M3</i><i>M4</i></span></div>
+          <div class="cir"><span class="l">N</span>Four<span class="pts"><i>N1</i></span></div>
+          <div class="diff">Différentiel 3 · 30 mA</div>
+          <div class="cir"><span class="l">P</span>Prises salon<span class="pts"><i>P1</i><i>P2</i></span></div>
+          <div class="cir new"><span class="l">Q</span>Prises cuisine (copie)<span class="pts"><i>Q1</i><i>Q2</i><i>Q3</i><i>Q4</i></span></div>
+        </div>
+        <div class="toast">Circuit collé après P · 4 éléments à placer sur le plan <u>Annuler</u></div>
+      </div>
+      <div class="frame">
+        <div class="step">Rien de choisi qui convienne ? <kbd>Ctrl</kbd><kbd>V</kbd></div>
+        <div class="sch">
+          <div class="diff">Différentiel 2 · 30 mA</div>
+          <div class="cir"><span class="l">M</span>Prises cuisine<span class="pts"><i>M1</i><i>M2</i></span></div>
+          <div class="drop">Coller ici</div>
+          <div class="cir"><span class="l">N</span>Four<span class="pts"><i>N1</i></span></div>
+          <div class="drop">Coller ici</div>
+          <div class="diff">Différentiel 3 · 30 mA</div>
+          <div class="cir"><span class="l">P</span>Prises salon<span class="pts"><i>P1</i><i>P2</i></span></div>
+          <div class="drop">Coller ici</div>
+        </div>
+        <div class="toast">Cliquez où coller le circuit M · <u>Échap</u> pour renoncer</div>
+      </div>
+    </div>
+
+    <table class="keys">
+      <tr><th>Copié</th><th>Choisi au moment de coller</th><th>Où va la copie</th></tr>
+      <tr><td rowspan="3"><b>Un circuit</b><br><span class="muted">avec ses dérivations et ses réglages</span></td><td>Un circuit</td><td>Juste après lui, sous le même différentiel</td></tr>
+      <tr><td>Un différentiel ou un tableau</td><td>À la fin de ses circuits</td></tr>
+      <tr><td>Un élément ou une dérivation</td><td>Après le circuit qui les porte</td></tr>
+      <tr><td rowspan="3"><b>Un élément</b><br><span class="muted">prise, lampe, appareil…</span></td><td>Un élément</td><td>Juste après lui, sur sa dérivation</td></tr>
+      <tr><td>Une dérivation</td><td>À la fin de cette dérivation</td></tr>
+      <tr><td>Un circuit</td><td>Sur une nouvelle dérivation, à la fin du circuit</td></tr>
+      <tr><td><b>Une dérivation</b><br><span class="muted">« interrupteur ─ lampe »</span></td><td>Un circuit, une dérivation ou un élément</td><td>Une nouvelle dérivation, après celle choisie (ou à la fin du circuit)</td></tr>
+      <tr><td><b>Un différentiel</b></td><td>—</td><td>Pas de collage au début : un différentiel copié avec ses circuits change toutes les lettres. À rediscuter.</td></tr>
+    </table>
+
+    <div class="row">
+      <div class="col" style="max-width:560px">
+        <p style="margin:0 0 6px"><b>Les petits détails qui rendent ça agréable</b></p>
+        <ul style="margin:0;padding-left:20px;color:var(--text-2)">
+          <li><b>La copie devient la sélection.</b> <kbd>Ctrl</kbd><kbd>V</kbd> trois fois de suite = trois copies à la file. Idéal pour quatre prises identiques.</li>
+          <li><b><kbd>Alt</kbd> + glisser</b> : glisser une copie au lieu de déplacer l'original (le pointeur montre un « + »). C'est le copier-coller à la souris.</li>
+          <li><b><kbd>Ctrl</kbd><kbd>X</kbd></b> puis <kbd>Ctrl</kbd><kbd>V</kbd> : déplacer sans glisser, utile sur un long schéma.</li>
+          <li><b>Le plan de position.</b> La copie n'y est pas encore placée : la barre l'annonce (« 4 éléments à placer ») comme pour un élément ajouté. Sur le plan lui-même, <kbd>Ctrl</kbd><kbd>V</kbd> poserait la copie sous le pointeur, sur la même dérivation que l'original.</li>
+          <li><b>Un seul geste d'annulation</b> : un collage s'annule d'un <kbd>Ctrl</kbd><kbd>Z</kbd>, quelle que soit sa taille.</li>
+          <li><b><kbd>Ctrl</kbd><kbd>D</kbd> reste</b> : « copier et coller juste après » en un geste.</li>
+        </ul>
+      </div>
+      <div class="col">
+        <p class="cap" style="margin:0"><b>Le clic droit</b> remplace les boutons retirés du volet :</p>
+        <div class="menu">
+          <div class="h">Copier <span>Ctrl C</span></div>
+          <div>Couper <span>Ctrl X</span></div>
+          <div>Coller après <span>Ctrl V</span></div>
+          <div>Dupliquer <span>Ctrl D</span></div>
+          <hr>
+          <div>Monter <span>Alt ↑</span></div>
+          <div>Descendre <span>Alt ↓</span></div>
+          <hr>
+          <div style="color:#c23b26">Supprimer <span>Suppr</span></div>
+        </div>
+        <p class="cap">Monter et descendre y restent pour qui ne glisse pas (pavé tactile difficile, clavier seul) : c'est aussi ce qui garde ces gestes accessibles.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ─────────────────────────────── Autres fiches en piste B ─────────────────────────────── -->
+  <section class="option">
+    <h2>Les autres fiches en piste B : différentiel, dérivation, commande <span class="tag">interactif</span></h2>
+    <p>Même règle partout : on ne règle que l'objet sélectionné, on ne crée pas d'autres objets dans son volet (l'ajout passe par les boutons <code>+</code> du schéma), et le contexte parent reste purement informatif avec un lien <code>›</code> pour y accéder. Déplacer un objet ailleurs se fait par glisser-déposer ou couper-coller.</p>
+
+    <div class="row">
+      <!-- ── Différentiel ── -->
+      <div class="col">
+        <p class="col-lbl">Clic sur un différentiel</p>
+        <div class="panel fx live" id="panel-diff">
+          <span class="x"></span>
+          <p class="crumbs">Différentiel 1 › Différentiel 2</p>
+          <div class="head"><span class="badge">Δ</span><div class="t"><span class="kind">Différentiel</span><b>Différentiel 2</b><span id="d-sub">Pièces d'eau · 6 circuits</span></div></div>
+          <p class="ok-line" id="d-ok">Rien à signaler sur ce différentiel</p>
+          <h3>Ce différentiel</h3>
+          <div class="r" tabindex="0" data-kind="diff-spec" id="d-spec"><span class="k">Calibre</span><span class="v"><span class="val"><b>40 A · 30 mA · Type A</b></span><span class="ic">▾</span></span>
+            <div class="pop">
+              <div class="lbl">Sensibilité</div><div class="seg" data-p="sens"><span>10 mA</span><span class="on">30 mA</span><span>100 mA</span><span>300 mA</span></div>
+              <div class="lbl">Intensité</div><div class="seg" data-p="amps"><span>16 A</span><span>25 A</span><span class="on">40 A</span><span>63 A</span></div>
+              <div class="lbl">Type</div><div class="seg" data-p="type"><span class="on">Type A</span><span>Type B</span></div>
+              <p class="hint" data-diff-hint>Type A · usage domestique courant</p>
+            </div></div>
+          <div class="r" tabindex="0" data-kind="txt" id="d-name"><span class="k">Nom</span><span class="v"><span class="val">Pièces d'eau</span><span class="ic">✎</span></span></div>
+          <h3>Contexte</h3>
+          <div class="r nav" tabindex="0" data-kind="nav" data-target="panel-diff"><span class="k">Placé sous</span><span class="v"><span class="val">Différentiel 1</span><span class="d">300 mA</span><span class="ic">›</span></span></div>
+          <div class="r ro"><span class="k">Circuits</span><span class="v"><span class="val">H à M (6)</span><span class="d">calculé</span></span></div>
+          <div class="pfoot"><button class="danger" type="button">Supprimer</button></div>
+        </div>
+        <p class="cap"><b>Différentiel :</b> deux réglages directs (calibre groupé et nom), plus le contexte informatif. Pas de grille de boutons « ajouter un circuit » ici : on ajoute un circuit sur le schéma, à l'endroit voulu.</p>
+      </div>
+
+      <!-- ── Dérivation ── -->
+      <div class="col">
+        <p class="col-lbl">Clic sur une dérivation</p>
+        <div class="panel fx live" id="panel-branch">
+          <span class="x"></span>
+          <p class="crumbs"><a href="#panel-circuit" data-jump="panel-circuit">Circuit M</a> › dérivation 2</p>
+          <div class="head"><span class="badge" style="background:#fff;color:var(--text);box-shadow:inset 0 0 0 1px var(--line-strong);font-size:13px">─</span><div class="t"><span class="kind">Dérivation</span><b>Dérivation 2</b><span>M3, M4 · 2 éléments</span></div></div>
+          <p class="ok-line">Rien à signaler</p>
+          <h3>Ses éléments, dans l'ordre</h3>
+          <ul class="items-list">
+            <li data-goto="panel-socket"><span class="ref">M3</span><span>Prise double</span><span class="where">Cuisine</span><span class="go">›</span></li>
+            <li data-goto="panel-socket"><span class="ref">M4</span><span>Prise simple</span><span class="where warn">À placer</span><span class="go">›</span></li>
+          </ul>
+          <h3>Cette dérivation</h3>
+          <div class="r tog" tabindex="0" data-kind="tog" id="br-seg-tog"><span class="k">Câble propre</span><span class="v"><span class="val">Non</span><span class="d">celui du circuit</span><i class="sw"></i></span></div>
+          <div class="subgrp" id="br-seg-grp" hidden>
+            <div class="r indent" tabindex="0" data-kind="seg-cab" id="br-seg-cab"><span class="k">Câble</span><span class="v"><span class="val"><b>XVB 2,5 mm²</b></span><span class="ic">▾</span></span>
+              <div class="pop">
+                <div class="lbl">Type</div><div class="seg" data-p="type"><span class="on">XVB</span><span>EXVB</span><span>VOB</span><span>H07V-K</span></div>
+                <div class="lbl">Section <em>mm²</em></div><div class="seg" data-p="sec"><span>1,5</span><span class="on">2,5</span><span>4</span><span>6</span><span>10</span></div>
+              </div></div>
+            <div class="r indent" tabindex="0" data-kind="list" id="br-seg-pose"><span class="k">Pose</span><span class="v"><span class="val">Encastré, dans un tube</span><span class="ic">▾</span></span>
+              <div class="pop"><div class="list"><div>Encastré</div><div class="on">Encastré, dans un tube</div><div>Apparent</div><div>Apparent, dans un tube</div><div>Enterré</div><div>Enterré, dans un tube</div><div>Aérien</div></div></div></div>
+            <div class="r indent empty" tabindex="0" data-kind="txt" data-unit=" m"><span class="k">Longueur</span><span class="v"><span class="val">Ajouter</span><span class="ic">✎</span></span></div>
+          </div>
+          <div class="r empty" tabindex="0" data-kind="list" id="br-dev"><span class="k">Appareil</span><span class="v"><span class="val">Aucun</span><span class="d">du tableau</span><span class="ic">▾</span></span>
+            <div class="pop"><div class="list"><div class="on">Aucun</div><div>Télérupteur</div><div>Minuterie</div><div>Contacteur (jour/nuit)</div><div>Interrupteur horaire</div><div>Relais</div><div>Interrupteur crépusculaire</div><div>Délesteur</div></div></div></div>
+          <div class="r indent" tabindex="0" data-kind="seg1" id="br-btns" hidden><span class="k">Boutons</span><span class="v"><span class="val">2</span><span class="d">poussoirs</span><span class="ic">▾</span></span>
+            <div class="pop">
+              <div class="lbl">Boutons-poussoirs <em>sur le plan</em></div>
+              <div class="seg five" id="br-btns-seg"><span>1</span><span class="on">2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span><span>9</span><span>10</span></div>
+            </div></div>
+          <h3>Contexte</h3>
+          <div class="r nav" tabindex="0" data-kind="nav" data-target="panel-circuit"><span class="k">Circuit</span><span class="v"><span class="val">Circuit M</span><span class="d" data-sync="circuit-brief">C 20 A · 3G2,5</span><span class="ic">›</span></span></div>
+          <div class="pfoot"><button class="danger" type="button">Supprimer</button></div>
+        </div>
+        <p class="cap"><b>Dérivation :</b> ses éléments cliquables, son câble propre (uniquement si on l'active) et son appareil de tableau (télérupteur, minuterie…). Le circuit reste informatif (<code>›</code>) et ne se modifie pas depuis la dérivation.</p>
+      </div>
+
+      <!-- ── Élément : Commande (interrupteur) ── -->
+      <div class="col">
+        <p class="col-lbl">Clic sur une commande</p>
+        <div class="panel fx live" id="panel-switch">
+          <span class="x"></span>
+          <p class="crumbs"><a href="#panel-circuit" data-jump="panel-circuit">Circuit A</a> › <a href="#panel-branch" data-jump="panel-branch">dérivation 1</a> › A1</p>
+          <div class="head"><span class="badge" style="background:#fff;color:var(--text);box-shadow:inset 0 0 0 1px var(--line-strong);font-size:14px">⟋</span><div class="t"><span class="kind">Commande</span><b id="sw-title">Va-et-vient A1</b><span><a class="plan-link warn" href="#panel-switch">Non placé · Placer sur le plan</a></span></div></div>
+          <p class="ok-line">Rien à signaler</p>
+          <h3>Cette commande</h3>
+          <div class="r" tabindex="0" data-kind="list" id="sw-kind"><span class="k">Genre</span><span class="v"><span class="val">Va-et-vient</span><span class="ic">▾</span></span>
+            <div class="pop"><div class="list"><div>Interrupteur</div><div class="on">Va-et-vient</div><div>Double allumage</div><div>Variateur</div><div>Variateur bipolaire</div><div>Bouton-poussoir</div><div>Détecteur de mouvement</div><div>Interrupteur bipolaire</div><div>Interrupteur à tirette</div></div></div></div>
+          <div class="r indent" tabindex="0" data-kind="seg1" id="sw-inter"><span class="k">Intermédiaires</span><span class="v"><span class="val">1</span><span class="d">3 interrupteurs</span><span class="ic">▾</span></span>
+            <div class="pop"><div class="lbl">Interrupteurs intermédiaires</div><div class="seg"><span>0</span><span class="on">1</span><span>2</span><span>3</span><span>4</span></div><p class="hint" data-sw-hint>Soit 3 interrupteurs, à placer chacun sur le plan.</p></div></div>
+          <h3>Liaison</h3>
+          <div class="r ro"><span class="k">Commande</span><span class="v"><span class="val">A1 · Point lumineux</span><span class="d">calculé</span></span></div>
+          <div class="r nav" tabindex="0" data-kind="nav" data-target="panel-branch"><span class="k">Dérivation</span><span class="v"><span class="val">Interrupteur ─ A1</span><span class="ic">›</span></span></div>
+          <div class="r nav" tabindex="0" data-kind="nav" data-target="panel-circuit"><span class="k">Circuit</span><span class="v"><span class="val">Circuit A</span><span class="d">C 16 A · 300 mA</span><span class="ic">›</span></span></div>
+          <details class="more-sec" id="sw-more">
+            <summary>Plus de détails <span class="msum" id="sw-msum">Couloir</span></summary>
+            <div class="more-body">
+              <div class="r" tabindex="0" data-kind="txt" id="sw-note"><span class="k">Note</span><span class="v"><span class="val">Couloir</span><span class="ic">✎</span></span></div>
+            </div>
+          </details>
+          <div class="pfoot"><button class="danger" type="button">Supprimer</button></div>
+        </div>
+        <p class="cap"><b>Commande :</b> le genre et les intermédiaires (uniquement pour un va-et-vient), puis ce qu'elle commande et ses liens informatifs vers la dérivation et le circuit. La note reste repliée dans « Plus de détails ».</p>
+      </div>
+    </div>
+  </section>
+
+  <script>
+  (() => {
+    const AMP_MIN = { '1,5': 16, '2,5': 20, '4': 25, '6': 32, '10': 40 }; // exemple de la maquette, pas une règle vérifiée
+    const CURVE_HINT = { B: 'B · éclairage, longues lignes', C: 'C · usage courant', D: 'D · moteurs, forts appels de courant' };
+    const CONDUIT_HINT = {
+      'Non précisé': 'Aucun matériau indiqué devant le câble',
+      'ICTA': 'ICTA · tube annelé souple (écrit devant le câble)',
+      'Rigide': 'RIG · tube rigide (expliqué en légende)',
+    };
+    const DIFF_HINT = {
+      'Type A': 'Type A · usage domestique courant',
+      'Type B': 'Type B · borne de recharge, onduleur, courant continu lisse',
+    };
+    const pick = (row, p) => row.querySelector(`.seg[data-p="${p}"] .on`).textContent;
+    const setBoldVal = (row, text) => {
+      const val = row.querySelector('.val');
+      val.textContent = '';
+      const b = document.createElement('b');
+      b.textContent = text;
+      val.appendChild(b);
+    };
+    const flash = (row) => { row.classList.remove('flash'); void row.offsetWidth; row.classList.add('flash'); };
+    const jumpTo = (id) => {
+      const target = document.getElementById(id);
+      if (!target) return;
+      target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      target.classList.remove('pulse'); void target.offsetWidth; target.classList.add('pulse');
+    };
+    const closeAll = (except) => {
+      document.querySelectorAll('.fx.live .r.open').forEach((r) => {
+        if (r !== except) { r.classList.remove('open', 'up'); }
+      });
+    };
+    function openPop(row) {
+      closeAll(row);
+      if (row.classList.contains('open')) { row.classList.remove('open', 'up'); return; }
+      row.classList.remove('up');
+      row.classList.add('open');
+      const pop = row.querySelector('.pop');
+      if (!pop) return;
+      const panel = row.closest('.panel');
+      const rRect = row.getBoundingClientRect();
+      const pRect = panel.getBoundingClientRect();
+      const popH = pop.offsetHeight;
+      const spaceBelow = Math.min(window.innerHeight - rRect.bottom, pRect.bottom - rRect.bottom);
+      const spaceAbove = Math.min(rRect.top, rRect.top - pRect.top);
+      if (popH + 8 > spaceBelow && spaceAbove > spaceBelow) row.classList.add('up');
+    }
+
+    // ── Synchronisation informative entre fiches (lecture seule côté enfants) ──
+    const pCircuit = document.querySelector('#panel-circuit');
+    const pDiff = document.querySelector('#panel-diff');
+    function syncInformativeLinks() {
+      const brk = pCircuit.querySelector('#b-brk');
+      const cab = pCircuit.querySelector('#b-cab');
+      const diffSens = pick(pDiff.querySelector('#d-spec'), 'sens');
+      const brkStr = `${pick(brk, 'curve')} ${pick(brk, 'amps')} A`;
+      const pe = pCircuit.querySelector('#b-pe .sw').classList.contains('on');
+      const cabShort = `${pick(cab, 'cond')}${pe ? 'G' : '×'}${pick(cab, 'sec')}`;
+      document.querySelectorAll('[data-sync="diff-sens"]').forEach((el) => { el.textContent = diffSens; });
+      document.querySelectorAll('[data-sync="circuit-prot"]').forEach((el) => { el.textContent = `${brkStr} · ${diffSens}`; });
+      document.querySelectorAll('[data-sync="circuit-brief"]').forEach((el) => { el.textContent = `${brkStr} · ${cabShort}`; });
+    }
+
+    // ── Résumés des blocs « Plus de détails » ──
+    function updateCircuitMoreSummary() {
+      const parts = [pCircuit.querySelector('#b-cut .val').textContent];
+      if (pCircuit.querySelector('#b-rcbo-tog .sw').classList.contains('on')) {
+        parts.push('diff. ' + pick(pCircuit.querySelector('#b-rcbo'), 'sens'));
+      }
+      const pe = pCircuit.querySelector('#b-pe .sw').classList.contains('on');
+      parts.push(pe ? 'vert-jaune' : 'sans terre');
+      const lenRow = pCircuit.querySelector('#b-len');
+      if (!lenRow.classList.contains('empty')) parts.push(lenRow.querySelector('.val').textContent);
+      const fireRow = pCircuit.querySelector('#b-fire');
+      if (!fireRow.classList.contains('empty')) parts.push(fireRow.querySelector('.val').textContent);
+      if (pCircuit.querySelector('#b-old .sw').classList.contains('on')) parts.push('ancienne');
+      const msum = document.querySelector('#b-msum');
+      msum.textContent = parts.join(' · ');
+      msum.classList.toggle('bad', !pe);
+    }
+    function updateSocketMoreSummary() {
+      const qty = document.querySelector('#s-qty .val').textContent;
+      const noteRow = document.querySelector('#s-note');
+      const parts = [qty];
+      if (!noteRow.classList.contains('empty')) parts.push(noteRow.querySelector('.val').textContent);
+      document.querySelector('#s-msum').textContent = parts.join(' · ');
+    }
+    function updateSwitchMoreSummary() {
+      const noteRow = document.querySelector('#sw-note');
+      document.querySelector('#sw-msum').textContent = noteRow.classList.contains('empty')
+        ? 'aucune note'
+        : noteRow.querySelector('.val').textContent;
+    }
+
+    // ── Logique spécifique : Circuit ──
+    function circuitInConduit() {
+      return pCircuit.querySelector('#b-pose .val').textContent.includes('dans un tube');
+    }
+    function refreshCircuitCable() {
+      const cab = pCircuit.querySelector('#b-cab');
+      const inTube = circuitInConduit();
+      pCircuit.querySelector('#b-conduit-wrap').hidden = !inTube;
+      const cond = pick(cab, 'conduit');
+      const prefix = inTube && cond !== 'Non précisé' ? (cond === 'Rigide' ? 'RIG - ' : 'ICTA - ') : '';
+      const pe = pCircuit.querySelector('#b-pe .sw').classList.contains('on');
+      const sep = pe ? 'G' : '×';
+      setBoldVal(cab, `${prefix}${pick(cab, 'type')} ${pick(cab, 'cond')}${sep}${pick(cab, 'sec')}`);
+      cab.querySelector('[data-conduit-hint]').textContent = CONDUIT_HINT[cond] || '';
+      syncInformativeLinks();
+    }
+    function checkCircuit() {
+      const brk = pCircuit.querySelector('#b-brk'), cab = pCircuit.querySelector('#b-cab'), peRow = pCircuit.querySelector('#b-pe');
+      const amps = +pick(brk, 'amps'), sec = pick(cab, 'sec');
+      const badSec = amps > AMP_MIN[sec];
+      const badPe = !peRow.querySelector('.sw').classList.contains('on');
+      cab.classList.toggle('bad', badSec);
+      peRow.classList.toggle('bad', badPe);
+      const ok = pCircuit.querySelector('#b-ok');
+      ok.textContent = '';
+      if (badSec || badPe) {
+        ok.className = 'warn-line';
+        const b = document.createElement('b'); b.textContent = '!';
+        const s = document.createElement('span');
+        s.textContent = badSec
+          ? `Un disjoncteur de ${amps} A demande une section plus forte que ${sec} mm².`
+          : 'Dans un logement, chaque câble comporte un conducteur de protection (vert-jaune).';
+        ok.append(b, s);
+      } else {
+        ok.className = 'ok-line';
+        ok.textContent = 'Rien à signaler sur ce circuit';
+      }
+      updateCircuitMoreSummary();
+    }
+    function refreshRow(row) {
+      if (row.id === 'b-brk') {
+        const c = pick(row, 'curve');
+        setBoldVal(row, `${c} ${pick(row, 'amps')} A`);
+        row.querySelector('.d').textContent = CURVE_HINT[c].split(' · ')[1].split(',')[0];
+        row.querySelector('[data-hint]').textContent = CURVE_HINT[c];
+        flash(row); checkCircuit(); syncInformativeLinks();
+      } else if (row.id === 'b-rcbo') {
+        setBoldVal(row, `${pick(row, 'sens')} · Type ${pick(row, 'type')}`);
+        flash(row); updateCircuitMoreSummary();
+      } else if (row.id === 'b-cab') {
+        refreshCircuitCable();
+        flash(row); checkCircuit();
+      } else if (row.id === 'd-spec') {
+        const tp = pick(row, 'type');
+        setBoldVal(row, `${pick(row, 'amps')} · ${pick(row, 'sens')} · ${tp}`);
+        row.querySelector('[data-diff-hint]').textContent = DIFF_HINT[tp] || '';
+        flash(row); syncInformativeLinks();
+      } else if (row.id === 'br-seg-cab') {
+        setBoldVal(row, `${pick(row, 'type')} ${pick(row, 'sec')} mm²`);
+        flash(row);
+      }
+    }
+
+    // ── Moteur commun à toutes les fiches B (.fx.live) ──
+    document.querySelectorAll('.fx.live .r:not(.ro)').forEach((row) => {
+      const kind = row.dataset.kind;
+      row.addEventListener('click', (e) => {
+        if (e.target.closest('.pop')) return;
+        if (kind === 'nav') {
+          jumpTo(row.dataset.target);
+          flash(row);
+          return;
+        }
+        if (kind === 'tog') {
+          const sw = row.querySelector('.sw'); sw.classList.toggle('on');
+          const on = sw.classList.contains('on');
+          row.querySelector('.val').textContent = on ? 'Oui' : 'Non';
+          flash(row);
+          if (row.id === 'b-rcbo-tog') { pCircuit.querySelector('#b-rcbo').hidden = !on; updateCircuitMoreSummary(); }
+          if (row.id === 'b-pe') { refreshCircuitCable(); checkCircuit(); }
+          if (row.id === 'b-old') updateCircuitMoreSummary();
+          if (row.id === 'br-seg-tog') {
+            document.querySelector('#br-seg-grp').hidden = !on;
+            row.querySelector('.d').textContent = on ? 'remplace le circuit' : 'celui du circuit';
+          }
+          if (row.id === 's-earth') {
+            row.classList.toggle('bad', !on);
+            const ok = document.querySelector('#s-ok');
+            ok.textContent = '';
+            if (!on) {
+              ok.className = 'warn-line';
+              const b = document.createElement('b'); b.textContent = '!';
+              const s = document.createElement('span'); s.textContent = 'Une prise de courant doit comporter un contact de terre.';
+              ok.append(b, s);
+            } else {
+              ok.className = 'ok-line'; ok.textContent = 'Rien à signaler';
+            }
+          }
+          return;
+        }
+        if (kind === 'txt') {
+          const val = row.querySelector('.val');
+          if (row.classList.contains('empty')) val.textContent = '';
+          else if (row.dataset.unit) val.textContent = val.textContent.replace(new RegExp(row.dataset.unit + '$'), '');
+          closeAll(row);
+          row.classList.add('open'); row.classList.remove('empty');
+          val.contentEditable = 'true'; val.focus();
+          const end = () => {
+            val.contentEditable = 'false'; row.classList.remove('open');
+            const s = val.textContent.trim();
+            if (!s) {
+              val.textContent = 'Ajouter'; row.classList.add('empty');
+              if (row.id === 'b-name') document.querySelector('#b-sub').textContent = '4 prises sur 2 dérivations';
+              if (row.id === 'd-name') document.querySelector('#d-sub').textContent = '6 circuits';
+            } else {
+              val.textContent = s + (row.dataset.unit || '');
+              if (row.id === 'b-name') document.querySelector('#b-sub').textContent = `${s} · 4 prises sur 2 dérivations`;
+              if (row.id === 'd-name') document.querySelector('#d-sub').textContent = `${s} · 6 circuits`;
+              flash(row);
+            }
+            if (row.id === 'b-len') updateCircuitMoreSummary();
+            if (row.id === 's-note') updateSocketMoreSummary();
+            if (row.id === 'sw-note') updateSwitchMoreSummary();
+          };
+          val.addEventListener('blur', end, { once: true });
+          val.onkeydown = (k) => { if (k.key === 'Enter' || k.key === 'Escape') { k.preventDefault(); val.blur(); } };
+          return;
+        }
+        openPop(row);
+      });
+
+      row.addEventListener('keydown', (e) => {
+        if (e.target !== row) return;
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); row.click(); }
+        if (e.key === 'Escape') row.classList.remove('open', 'up');
+        if (row.id === 'b-brk' && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+          e.preventDefault();
+          const opts = [...row.querySelectorAll('.seg[data-p="amps"] span')];
+          const i = opts.findIndex((s) => s.classList.contains('on'));
+          const j = Math.max(0, Math.min(opts.length - 1, i + (e.key === 'ArrowUp' ? 1 : -1)));
+          opts[i].classList.remove('on'); opts[j].classList.add('on'); refreshRow(row);
+        }
+      });
+
+      row.querySelectorAll('.pop .seg span').forEach((s) => s.addEventListener('click', () => {
+        s.parentElement.querySelectorAll('span').forEach((x) => x.classList.remove('on')); s.classList.add('on');
+        if (kind === 'seg1') {
+          row.querySelector('.val').textContent = s.textContent;
+          row.classList.remove('open', 'up'); flash(row);
+          if (row.id === 'b-cut') updateCircuitMoreSummary();
+          if (row.id === 's-perbox') {
+            document.querySelector('#s-title').textContent = `Prise ${s.textContent.toLowerCase()} M3`;
+          }
+          if (row.id === 's-qty') {
+            document.querySelector('#s-side').hidden = s.textContent === 'x1';
+            updateSocketMoreSummary();
+          }
+          if (row.id === 'sw-inter') {
+            const total = (+s.textContent) + 2;
+            row.querySelector('.d').textContent = `${total} interrupteurs`;
+            row.querySelector('[data-sw-hint]').textContent = `Soit ${total} interrupteurs, à placer chacun sur le plan.`;
+          }
+        } else {
+          refreshRow(row);
+        }
+      }));
+
+      row.querySelectorAll('.pop .list div').forEach((d) => d.addEventListener('click', () => {
+        d.parentElement.querySelectorAll('div').forEach((x) => x.classList.remove('on')); d.classList.add('on');
+        const [name, rest] = d.textContent.split(' — ');
+        row.querySelector('.val').textContent = name;
+        const dd = row.querySelector('.d');
+        if (dd) {
+          if (rest) dd.textContent = rest.split(',')[0];
+          else if (row.id === 'br-dev') dd.textContent = name === 'Aucun' ? 'du tableau' : '';
+        }
+        row.classList.toggle('empty', name === 'Non précisée' || name === 'Aucun');
+        row.classList.remove('open', 'up'); flash(row); row.focus();
+        if (row.id === 'b-pose') refreshCircuitCable();
+        if (row.id === 'b-fire') updateCircuitMoreSummary();
+        if (row.id === 'br-dev') {
+          const isT = name === 'Télérupteur', isM = name === 'Minuterie';
+          const btnsRow = document.querySelector('#br-btns');
+          btnsRow.hidden = !(isT || isM);
+          if (isT || isM) {
+            const seg = document.querySelector('#br-btns-seg');
+            const hasZero = seg.firstElementChild.textContent === '0';
+            if (isM && !hasZero) {
+              const z = document.createElement('span'); z.textContent = '0';
+              z.addEventListener('click', () => {
+                seg.querySelectorAll('span').forEach((x) => x.classList.remove('on')); z.classList.add('on');
+                btnsRow.querySelector('.val').textContent = '0'; btnsRow.classList.remove('open', 'up'); flash(btnsRow);
+              });
+              seg.prepend(z);
+            } else if (isT && hasZero) {
+              if (seg.firstElementChild.classList.contains('on')) {
+                seg.children[1].classList.add('on'); btnsRow.querySelector('.val').textContent = '1';
+              }
+              seg.firstElementChild.remove();
+            }
+          }
+        }
+        if (row.id === 'sw-kind') {
+          document.querySelector('#sw-title').textContent = `${name} A1`;
+          document.querySelector('#sw-inter').hidden = name !== 'Va-et-vient';
+        }
+      }));
+    });
+
+    // Détacher / rattacher la prise M3 (pour tester la liaison en maquette)
+    let socketDetached = false;
+    const detachBtn = document.querySelector('#s-detach');
+    if (detachBtn) {
+      detachBtn.addEventListener('click', () => {
+        socketDetached = !socketDetached;
+        const brRow = document.querySelector('#s-branch');
+        brRow.querySelector('.val').textContent = socketDetached ? 'Seule sur sa dérivation' : 'Avec M4';
+        brRow.querySelector('.d').textContent = socketDetached ? 'dérivation 3' : 'dérivation 2';
+        detachBtn.textContent = socketDetached ? 'Revenir avec M4 (démo)' : 'Mettre sur sa propre dérivation';
+        flash(brRow);
+      });
+    }
+
+    // Navigation depuis les fils d'Ariane et la liste des éléments d'une dérivation
+    document.querySelectorAll('.fx.live .crumbs a[data-jump]').forEach((a) => {
+      a.addEventListener('click', (e) => { e.preventDefault(); jumpTo(a.dataset.jump); });
+    });
+    document.querySelectorAll('#panel-branch .items-list li[data-goto]').forEach((li) => {
+      li.addEventListener('click', () => jumpTo(li.dataset.goto));
+    });
+
+    // Sélection initiale du « x1 » dans Socles + synchronisation initiale
+    const sQty = document.querySelector('#s-qty .seg span');
+    if (sQty) sQty.classList.add('on');
+    syncInformativeLinks();
+
+    document.addEventListener('click', (e) => { if (!e.target.closest('.fx.live .r')) closeAll(); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeAll(); });
+  })();
+  </script>
+
+  <!-- ─────────────────────────────── Questions ─────────────────────────────── -->
+  <section class="option">
+    <h2>Questions avant de développer</h2>
+    <ol class="qs">
+      <li><b>Quelle piste ?</b> <em>Réglé le 15 décembre 2026 : B, fiche technique, avec les signes d'édition ci-dessus.</em></li>
+      <li><b>Un changement dans une bulle s'applique tout de suite</b>, ou attend un bouton « OK » ? <em>Proposé : tout de suite, chaque changement s'annule par Ctrl + Z.</em></li>
+      <li><b>Le volet n'a plus aucun bouton de déplacement : ça vous va ?</b> Il reste <kbd>Alt</kbd> + flèches et le clic droit. <em>Proposé : oui, et Monter / Descendre restent dans le clic droit pour l'accessibilité.</em></li>
+      <li><b>Coller sans cible valable :</b> montrer les zones « Coller ici » (voir le troisième cadre), ou coller à la fin du schéma ? <em>Proposé : les zones, comme le glisser-déposer.</em></li>
+      <li><b>Coller d'un projet à un autre</b> (copier le circuit « cuisine » d'un ancien chantier) ? <em>Proposé : oui, dans la même fenêtre ; pas encore via le presse-papiers du système.</em></li>
+      <li><b>Quelles valeurs sont « courantes »</b> pour les boutons ? <em>Proposé : calibres 10 · 16 · 20 · 25 · 32 A ; sections 1,5 · 2,5 · 4 · 6 · 10 mm² ; le reste derrière « … ».</em></li>
+    </ol>
+    <p class="meta">Côté code, à confirmer : le collage serait une commande du cœur (règle 2 : annulable, testée), qui recopie le circuit, la dérivation ou l'élément avec de nouveaux identifiants, sans position sur le plan — comme le fait déjà la duplication.</p>
+  </section>
+</main>
+</body>
+</html>

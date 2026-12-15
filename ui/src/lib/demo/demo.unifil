@@ -1,9 +1,9 @@
 {
   "app": "unifil",
-  "format": 21,
+  "format": 29,
   "document": {
-    "format": 21,
-    "next_id": 582,
+    "format": 29,
+    "next_id": 625,
     "meta": {
       "street": "Rue de la Démo",
       "house": "2",
@@ -231,6 +231,19 @@
             "id": 16,
             "items": [
               {
+                "id": 585,
+                "kind": "junction_box",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
+              {
                 "id": 17,
                 "kind": "boiler",
                 "quantity": 1,
@@ -271,6 +284,19 @@
             "id": 20,
             "items": [
               {
+                "id": 586,
+                "kind": "junction_box",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
+              {
                 "id": 21,
                 "kind": "heater",
                 "quantity": 1,
@@ -292,6 +318,19 @@
           {
             "id": 558,
             "items": [
+              {
+                "id": 587,
+                "kind": "junction_box",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
               {
                 "id": 23,
                 "kind": "heater",
@@ -334,6 +373,19 @@
             "id": 26,
             "items": [
               {
+                "id": 588,
+                "kind": "junction_box",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
+              {
                 "id": 27,
                 "kind": "heater",
                 "quantity": 1,
@@ -355,6 +407,19 @@
           {
             "id": 559,
             "items": [
+              {
+                "id": 589,
+                "kind": "junction_box",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
               {
                 "id": 29,
                 "kind": "heater",
@@ -398,6 +463,19 @@
             "id": 32,
             "items": [
               {
+                "id": 590,
+                "kind": "junction_box",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
+              {
                 "id": 33,
                 "kind": "heater",
                 "quantity": 1,
@@ -419,6 +497,19 @@
           {
             "id": 560,
             "items": [
+              {
+                "id": 591,
+                "kind": "junction_box",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
               {
                 "id": 35,
                 "kind": "heater",
@@ -461,6 +552,19 @@
             "id": 38,
             "items": [
               {
+                "id": 592,
+                "kind": "junction_box",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
+              {
                 "id": 39,
                 "kind": "heater",
                 "quantity": 1,
@@ -482,6 +586,19 @@
           {
             "id": 561,
             "items": [
+              {
+                "id": 593,
+                "kind": "junction_box",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
               {
                 "id": 41,
                 "kind": "heater",
@@ -524,6 +641,19 @@
             "id": 48,
             "items": [
               {
+                "id": 594,
+                "kind": "junction_box",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
+              {
                 "id": 49,
                 "kind": "heater",
                 "quantity": 1,
@@ -545,6 +675,19 @@
           {
             "id": 562,
             "items": [
+              {
+                "id": 595,
+                "kind": "junction_box",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
               {
                 "id": 51,
                 "kind": "heater",
@@ -587,6 +730,19 @@
             "id": 54,
             "items": [
               {
+                "id": 596,
+                "kind": "junction_box",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
+              {
                 "id": 55,
                 "kind": "heater",
                 "quantity": 1,
@@ -608,6 +764,19 @@
           {
             "id": 563,
             "items": [
+              {
+                "id": 597,
+                "kind": "junction_box",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
               {
                 "id": 57,
                 "kind": "heater",
@@ -650,6 +819,19 @@
             "id": 60,
             "items": [
               {
+                "id": 598,
+                "kind": "junction_box",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
+              {
                 "id": 61,
                 "kind": "heater",
                 "quantity": 1,
@@ -671,6 +853,19 @@
           {
             "id": 564,
             "items": [
+              {
+                "id": 599,
+                "kind": "junction_box",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
               {
                 "id": 63,
                 "kind": "heater",
@@ -713,6 +908,19 @@
             "id": 66,
             "items": [
               {
+                "id": 600,
+                "kind": "junction_box",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
+              {
                 "id": 67,
                 "kind": "heater",
                 "quantity": 1,
@@ -734,6 +942,19 @@
           {
             "id": 565,
             "items": [
+              {
+                "id": 601,
+                "kind": "junction_box",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
               {
                 "id": 69,
                 "kind": "heater",
@@ -776,6 +997,19 @@
             "id": 72,
             "items": [
               {
+                "id": 602,
+                "kind": "junction_box",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
+              {
                 "id": 73,
                 "kind": "heater",
                 "quantity": 1,
@@ -797,6 +1031,19 @@
           {
             "id": 566,
             "items": [
+              {
+                "id": 603,
+                "kind": "junction_box",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
               {
                 "id": 75,
                 "kind": "heater",
@@ -984,7 +1231,7 @@
         "id": 89,
         "name": "Mixte RDC 1",
         "differential": 76,
-        "breaker_a": 20,
+        "breaker_a": 16,
         "section_x10": 25,
         "three_phase": false,
         "cable": "VOB",
@@ -1205,7 +1452,7 @@
         "id": 107,
         "name": "Mixte RDC 2",
         "differential": 76,
-        "breaker_a": 20,
+        "breaker_a": 16,
         "section_x10": 25,
         "three_phase": false,
         "cable": "VOB",
@@ -1432,7 +1679,7 @@
         "id": 125,
         "name": "Prises RDC",
         "differential": 76,
-        "breaker_a": 20,
+        "breaker_a": 16,
         "section_x10": 25,
         "three_phase": false,
         "cable": "VOB",
@@ -1645,13 +1892,34 @@
                 "child_safe": true,
                 "waterproof": false,
                 "switched": false,
-                "note": "Frigo"
+                "note": "Frigo américain, raccord d'eau"
               }
             ],
             "segment": null,
             "device": null,
             "buttons": 0
-          },
+          }
+        ]
+      },
+      {
+        "id": 582,
+        "name": "Congélateur",
+        "differential": 76,
+        "breaker_a": 16,
+        "section_x10": 25,
+        "three_phase": false,
+        "cable": "VOB",
+        "laying": "embedded",
+        "in_conduit": true,
+        "curve": "C",
+        "breaking_ka_x10": 30,
+        "rcd": null,
+        "conductors": null,
+        "protective": true,
+        "fire_class": "Cca",
+        "conduit": "icta",
+        "length_m": null,
+        "branches": [
           {
             "id": 571,
             "items": [
@@ -1693,7 +1961,7 @@
         "id": 143,
         "name": "Couloir",
         "differential": 142,
-        "breaker_a": 20,
+        "breaker_a": 16,
         "section_x10": 25,
         "three_phase": false,
         "cable": "VOB",
@@ -1780,7 +2048,7 @@
         "id": 149,
         "name": "Chambre 1 (évolutive)",
         "differential": 142,
-        "breaker_a": 20,
+        "breaker_a": 16,
         "section_x10": 25,
         "three_phase": false,
         "cable": "VOB",
@@ -1971,7 +2239,7 @@
         "id": 164,
         "name": "Chambre 2 (évolutive)",
         "differential": 142,
-        "breaker_a": 20,
+        "breaker_a": 16,
         "section_x10": 25,
         "three_phase": false,
         "cable": "VOB",
@@ -2162,7 +2430,7 @@
         "id": 179,
         "name": "Chambre 3 (évolutive)",
         "differential": 142,
-        "breaker_a": 20,
+        "breaker_a": 16,
         "section_x10": 25,
         "three_phase": false,
         "cable": "VOB",
@@ -2317,7 +2585,7 @@
         "id": 191,
         "name": "Dressing et bureau",
         "differential": 142,
-        "breaker_a": 20,
+        "breaker_a": 16,
         "section_x10": 25,
         "three_phase": false,
         "cable": "VOB",
@@ -2502,7 +2770,7 @@
         "id": 205,
         "name": "Salle de jeux",
         "differential": 142,
-        "breaker_a": 20,
+        "breaker_a": 16,
         "section_x10": 25,
         "three_phase": false,
         "cable": "VOB",
@@ -2696,7 +2964,7 @@
         "id": 219,
         "name": "Salle de bain",
         "differential": 218,
-        "breaker_a": 20,
+        "breaker_a": 16,
         "section_x10": 25,
         "three_phase": false,
         "cable": "VOB",
@@ -2907,6 +3175,19 @@
             "id": 44,
             "items": [
               {
+                "id": 604,
+                "kind": "junction_box",
+                "quantity": 1,
+                "side_by_side": false,
+                "per_box": 1,
+                "intermediates": 0,
+                "split": 1,
+                "earth": true,
+                "child_safe": true,
+                "waterproof": false,
+                "switched": false
+              },
+              {
                 "id": 45,
                 "kind": "heater",
                 "quantity": 1,
@@ -2931,7 +3212,7 @@
         "id": 235,
         "name": "Mixte Garage",
         "differential": 234,
-        "breaker_a": 20,
+        "breaker_a": 16,
         "section_x10": 25,
         "three_phase": false,
         "cable": "XVB",
@@ -3066,7 +3347,7 @@
         "id": 245,
         "name": "Éclairage et prises extérieurs",
         "differential": 234,
-        "breaker_a": 20,
+        "breaker_a": 16,
         "section_x10": 25,
         "three_phase": false,
         "cable": "VOB",
@@ -3468,14 +3749,14 @@
           {
             "id": 304,
             "name": "Salle à manger 2",
-            "x": 873,
-            "y": 152
+            "x": 860,
+            "y": 195
           },
           {
             "id": 305,
             "name": "Cuisine",
-            "x": 609,
-            "y": 221
+            "x": 605,
+            "y": 235
           }
         ],
         "placements": [
@@ -3507,7 +3788,7 @@
             },
             "x": 678,
             "y": 309,
-            "angle": 359
+            "angle": 90
           },
           {
             "id": 310,
@@ -3525,9 +3806,13 @@
               "t": "point",
               "point": 84
             },
-            "x": 349,
-            "y": 371,
-            "angle": 0
+            "x": 350,
+            "y": 375,
+            "angle": 0,
+            "label": [
+              -1,
+              20
+            ]
           },
           {
             "id": 312,
@@ -3535,9 +3820,13 @@
               "t": "point",
               "point": 86
             },
-            "x": 380,
-            "y": 336,
-            "angle": 90
+            "x": 379,
+            "y": 338,
+            "angle": 0,
+            "label": [
+              1,
+              13
+            ]
           },
           {
             "id": 313,
@@ -3545,9 +3834,13 @@
               "t": "point",
               "point": 88
             },
-            "x": 383,
-            "y": 361,
-            "angle": 0
+            "x": 380,
+            "y": 375,
+            "angle": 0,
+            "label": [
+              -1,
+              19
+            ]
           },
           {
             "id": 314,
@@ -3555,9 +3848,13 @@
               "t": "point",
               "point": 82
             },
-            "x": 345,
-            "y": 337,
-            "angle": 90
+            "x": 349,
+            "y": 338,
+            "angle": 0,
+            "label": [
+              -1,
+              13
+            ]
           },
           {
             "id": 315,
@@ -3595,9 +3892,9 @@
               "t": "point",
               "point": 239
             },
-            "x": 487,
+            "x": 501,
             "y": 710,
-            "angle": 180
+            "angle": 90
           },
           {
             "id": 319,
@@ -3605,9 +3902,9 @@
               "t": "point",
               "point": 241
             },
-            "x": 431,
-            "y": 494,
-            "angle": 90
+            "x": 429,
+            "y": 481,
+            "angle": 0
           },
           {
             "id": 320,
@@ -3615,9 +3912,9 @@
               "t": "point",
               "point": 241
             },
-            "x": 320,
-            "y": 650,
-            "angle": 0
+            "x": 321,
+            "y": 658,
+            "angle": 270
           },
           {
             "id": 321,
@@ -3635,9 +3932,13 @@
               "t": "point",
               "point": 244
             },
-            "x": 269,
-            "y": 720,
-            "angle": 180
+            "x": 257,
+            "y": 728,
+            "angle": 90,
+            "label": [
+              -21,
+              10
+            ]
           },
           {
             "id": 323,
@@ -3647,7 +3948,7 @@
             },
             "x": 678,
             "y": 353,
-            "angle": 0
+            "angle": 90
           },
           {
             "id": 324,
@@ -3665,9 +3966,13 @@
               "t": "point",
               "point": 90
             },
-            "x": 609,
-            "y": 580,
-            "angle": 0
+            "x": 624,
+            "y": 574,
+            "angle": 270,
+            "label": [
+              -4,
+              -15
+            ]
           },
           {
             "id": 326,
@@ -3675,9 +3980,13 @@
               "t": "point",
               "point": 92
             },
-            "x": 650,
-            "y": 634,
-            "angle": 270
+            "x": 655,
+            "y": 619,
+            "angle": 0,
+            "label": [
+              5,
+              16
+            ]
           },
           {
             "id": 327,
@@ -3685,9 +3994,9 @@
               "t": "point",
               "point": 92
             },
-            "x": 660,
-            "y": 445,
-            "angle": 180
+            "x": 651,
+            "y": 444,
+            "angle": 270
           },
           {
             "id": 328,
@@ -3697,7 +4006,11 @@
             },
             "x": 547,
             "y": 448,
-            "angle": 0
+            "angle": 0,
+            "label": [
+              0,
+              17
+            ]
           },
           {
             "id": 329,
@@ -3707,7 +4020,11 @@
             },
             "x": 574,
             "y": 440,
-            "angle": 0
+            "angle": 0,
+            "label": [
+              0,
+              6
+            ]
           },
           {
             "id": 330,
@@ -3715,9 +4032,13 @@
               "t": "point",
               "point": 95
             },
-            "x": 609,
-            "y": 596,
-            "angle": 0
+            "x": 624,
+            "y": 594,
+            "angle": 270,
+            "label": [
+              -14,
+              17
+            ]
           },
           {
             "id": 331,
@@ -3725,9 +4046,9 @@
               "t": "point",
               "point": 97
             },
-            "x": 539,
-            "y": 622,
-            "angle": 0
+            "x": 547,
+            "y": 625,
+            "angle": 180
           },
           {
             "id": 332,
@@ -3735,9 +4056,9 @@
               "t": "point",
               "point": 97
             },
-            "x": 543,
-            "y": 588,
-            "angle": 0
+            "x": 547,
+            "y": 590,
+            "angle": 180
           },
           {
             "id": 333,
@@ -3745,9 +4066,9 @@
               "t": "point",
               "point": 97
             },
-            "x": 543,
-            "y": 554,
-            "angle": 0
+            "x": 547,
+            "y": 555,
+            "angle": 180
           },
           {
             "id": 334,
@@ -3755,9 +4076,13 @@
               "t": "point",
               "point": 97
             },
-            "x": 565,
-            "y": 640,
-            "angle": 0
+            "x": 571,
+            "y": 620,
+            "angle": 90,
+            "label": [
+              20,
+              11
+            ]
           },
           {
             "id": 335,
@@ -3767,7 +4092,11 @@
             },
             "x": 570,
             "y": 578,
-            "angle": 270
+            "angle": 270,
+            "label": [
+              0,
+              22
+            ]
           },
           {
             "id": 336,
@@ -3775,9 +4104,13 @@
               "t": "point",
               "point": 98
             },
-            "x": 559,
-            "y": 541,
-            "angle": 90
+            "x": 571,
+            "y": 560,
+            "angle": 0,
+            "label": [
+              -20,
+              -21
+            ]
           },
           {
             "id": 337,
@@ -3785,9 +4118,13 @@
               "t": "point",
               "point": 102
             },
-            "x": 435,
-            "y": 335,
-            "angle": 0
+            "x": 434,
+            "y": 352,
+            "angle": 0,
+            "label": [
+              14,
+              -5
+            ]
           },
           {
             "id": 338,
@@ -3797,7 +4134,11 @@
             },
             "x": 320,
             "y": 395,
-            "angle": 0
+            "angle": 0,
+            "label": [
+              0,
+              17
+            ]
           },
           {
             "id": 339,
@@ -3807,7 +4148,11 @@
             },
             "x": 433,
             "y": 395,
-            "angle": 0
+            "angle": 0,
+            "label": [
+              18,
+              1
+            ]
           },
           {
             "id": 340,
@@ -3815,9 +4160,9 @@
               "t": "point",
               "point": 105
             },
-            "x": 312,
-            "y": 342,
-            "angle": 90
+            "x": 319,
+            "y": 338,
+            "angle": 0
           },
           {
             "id": 341,
@@ -3825,9 +4170,9 @@
               "t": "point",
               "point": 110
             },
-            "x": 696,
-            "y": 527,
-            "angle": 0
+            "x": 715,
+            "y": 544,
+            "angle": 270
           },
           {
             "id": 342,
@@ -3835,9 +4180,13 @@
               "t": "point",
               "point": 112
             },
-            "x": 834,
-            "y": 492,
-            "angle": 0
+            "x": 835,
+            "y": 480,
+            "angle": 0,
+            "label": [
+              0,
+              19
+            ]
           },
           {
             "id": 343,
@@ -3845,8 +4194,8 @@
               "t": "point",
               "point": 113
             },
-            "x": 739,
-            "y": 170,
+            "x": 741,
+            "y": 194,
             "angle": 0
           },
           {
@@ -3855,8 +4204,8 @@
               "t": "point",
               "point": 115
             },
-            "x": 973,
-            "y": 156,
+            "x": 940,
+            "y": 160,
             "angle": 0
           },
           {
@@ -3865,8 +4214,8 @@
               "t": "point",
               "point": 115
             },
-            "x": 973,
-            "y": 227,
+            "x": 940,
+            "y": 225,
             "angle": 0
           },
           {
@@ -3875,8 +4224,8 @@
               "t": "point",
               "point": 116
             },
-            "x": 722,
-            "y": 170,
+            "x": 701,
+            "y": 194,
             "angle": 0
           },
           {
@@ -3885,9 +4234,13 @@
               "t": "point",
               "point": 118
             },
-            "x": 869,
-            "y": 196,
-            "angle": 0
+            "x": 870,
+            "y": 145,
+            "angle": 0,
+            "label": [
+              1,
+              16
+            ]
           },
           {
             "id": 348,
@@ -3895,8 +4248,8 @@
               "t": "point",
               "point": 119
             },
-            "x": 548,
-            "y": 170,
+            "x": 541,
+            "y": 194,
             "angle": 0
           },
           {
@@ -3907,7 +4260,11 @@
             },
             "x": 399,
             "y": 153,
-            "angle": 0
+            "angle": 0,
+            "label": [
+              0,
+              20
+            ]
           },
           {
             "id": 350,
@@ -3917,7 +4274,11 @@
             },
             "x": 599,
             "y": 264,
-            "angle": 0
+            "angle": 0,
+            "label": [
+              0,
+              16
+            ]
           },
           {
             "id": 351,
@@ -3925,8 +4286,8 @@
               "t": "point",
               "point": 126
             },
-            "x": 574,
-            "y": 170,
+            "x": 571,
+            "y": 194,
             "angle": 0
           },
           {
@@ -3947,7 +4308,11 @@
             },
             "x": 557,
             "y": 283,
-            "angle": 0
+            "angle": 0,
+            "label": [
+              0,
+              18
+            ]
           },
           {
             "id": 354,
@@ -3957,7 +4322,7 @@
             },
             "x": 542,
             "y": 368,
-            "angle": 0
+            "angle": 270
           },
           {
             "id": 355,
@@ -3967,7 +4332,11 @@
             },
             "x": 566,
             "y": 344,
-            "angle": 0
+            "angle": 0,
+            "label": [
+              -1,
+              20
+            ]
           },
           {
             "id": 356,
@@ -3977,7 +4346,11 @@
             },
             "x": 653,
             "y": 274,
-            "angle": 0
+            "angle": 0,
+            "label": [
+              -1,
+              -19
+            ]
           },
           {
             "id": 357,
@@ -3987,7 +4360,7 @@
             },
             "x": 678,
             "y": 274,
-            "angle": 0
+            "angle": 90
           },
           {
             "id": 358,
@@ -3995,9 +4368,9 @@
               "t": "point",
               "point": 108
             },
-            "x": 708,
-            "y": 596,
-            "angle": 0
+            "x": 701,
+            "y": 619,
+            "angle": 270
           },
           {
             "id": 359,
@@ -4005,9 +4378,9 @@
               "t": "point",
               "point": 122
             },
-            "x": 782,
-            "y": 111,
-            "angle": 0
+            "x": 788,
+            "y": 113,
+            "angle": 270
           },
           {
             "id": 360,
@@ -4015,9 +4388,9 @@
               "t": "point",
               "point": 124
             },
-            "x": 510,
-            "y": 108,
-            "angle": 180
+            "x": 504,
+            "y": 110,
+            "angle": 90
           },
           {
             "id": 361,
@@ -4025,9 +4398,13 @@
               "t": "point",
               "point": 131
             },
-            "x": 559,
-            "y": 405,
-            "angle": 0
+            "x": 541,
+            "y": 398,
+            "angle": 180,
+            "label": [
+              19,
+              5
+            ]
           },
           {
             "id": 362,
@@ -4037,7 +4414,7 @@
             },
             "x": 664,
             "y": 395,
-            "angle": 270
+            "angle": 90
           },
           {
             "id": 363,
@@ -4045,9 +4422,13 @@
               "t": "point",
               "point": 140
             },
-            "x": 404,
-            "y": 439,
-            "angle": 270
+            "x": 389,
+            "y": 437,
+            "angle": 180,
+            "label": [
+              0,
+              -14
+            ]
           },
           {
             "id": 364,
@@ -4055,8 +4436,8 @@
               "t": "point",
               "point": 141
             },
-            "x": 428,
-            "y": 436,
+            "x": 425,
+            "y": 440,
             "angle": 0
           },
           {
@@ -4065,9 +4446,13 @@
               "t": "point",
               "point": 246
             },
-            "x": 308,
-            "y": 786,
-            "angle": 90
+            "x": 321,
+            "y": 804,
+            "angle": 0,
+            "label": [
+              1,
+              11
+            ]
           },
           {
             "id": 366,
@@ -4075,9 +4460,13 @@
               "t": "point",
               "point": 248
             },
-            "x": 288,
-            "y": 776,
-            "angle": 90
+            "x": 285,
+            "y": 785,
+            "angle": 0,
+            "label": [
+              1,
+              17
+            ]
           },
           {
             "id": 367,
@@ -4085,9 +4474,9 @@
               "t": "point",
               "point": 248
             },
-            "x": 528,
-            "y": 776,
-            "angle": 90
+            "x": 525,
+            "y": 785,
+            "angle": 0
           },
           {
             "id": 368,
@@ -4095,9 +4484,9 @@
               "t": "point",
               "point": 249
             },
-            "x": 708,
-            "y": 676,
-            "angle": 120
+            "x": 715,
+            "y": 700,
+            "angle": 0
           },
           {
             "id": 369,
@@ -4105,9 +4494,13 @@
               "t": "point",
               "point": 251
             },
-            "x": 578,
-            "y": 676,
-            "angle": 90
+            "x": 555,
+            "y": 690,
+            "angle": 0,
+            "label": [
+              1,
+              17
+            ]
           },
           {
             "id": 370,
@@ -4115,9 +4508,13 @@
               "t": "point",
               "point": 251
             },
-            "x": 668,
-            "y": 676,
-            "angle": 90
+            "x": 680,
+            "y": 685,
+            "angle": 0,
+            "label": [
+              -1,
+              18
+            ]
           },
           {
             "id": 371,
@@ -4125,9 +4522,9 @@
               "t": "point",
               "point": 252
             },
-            "x": 270,
-            "y": 400,
-            "angle": 180
+            "x": 243,
+            "y": 393,
+            "angle": 90
           },
           {
             "id": 372,
@@ -4135,9 +4532,9 @@
               "t": "point",
               "point": 255
             },
-            "x": 530,
-            "y": 50,
-            "angle": 270
+            "x": 444,
+            "y": 24,
+            "angle": 180
           },
           {
             "id": 373,
@@ -4145,9 +4542,13 @@
               "t": "point",
               "point": 254
             },
-            "x": 270,
+            "x": 260,
             "y": 510,
-            "angle": 180
+            "angle": 0,
+            "label": [
+              -1,
+              17
+            ]
           },
           {
             "id": 374,
@@ -4155,9 +4556,13 @@
               "t": "point",
               "point": 254
             },
-            "x": 270,
-            "y": 680,
-            "angle": 180
+            "x": 265,
+            "y": 675,
+            "angle": 0,
+            "label": [
+              -2,
+              17
+            ]
           },
           {
             "id": 375,
@@ -4165,9 +4570,13 @@
               "t": "point",
               "point": 254
             },
-            "x": 270,
-            "y": 290,
-            "angle": 180
+            "x": 250,
+            "y": 260,
+            "angle": 0,
+            "label": [
+              0,
+              17
+            ]
           },
           {
             "id": 376,
@@ -4175,9 +4584,13 @@
               "t": "point",
               "point": 254
             },
-            "x": 270,
+            "x": 255,
             "y": 120,
-            "angle": 180
+            "angle": 0,
+            "label": [
+              0,
+              17
+            ]
           },
           {
             "id": 377,
@@ -4186,8 +4599,12 @@
               "point": 257
             },
             "x": 310,
-            "y": 50,
-            "angle": 270
+            "y": 45,
+            "angle": 0,
+            "label": [
+              -4,
+              -18
+            ]
           },
           {
             "id": 378,
@@ -4195,9 +4612,13 @@
               "t": "point",
               "point": 257
             },
-            "x": 510,
-            "y": 50,
-            "angle": 270
+            "x": 530,
+            "y": 35,
+            "angle": 0,
+            "label": [
+              -5,
+              -18
+            ]
           },
           {
             "id": 379,
@@ -4225,9 +4646,13 @@
               "t": "point",
               "point": 258
             },
-            "x": 230,
+            "x": 225,
             "y": 700,
-            "angle": 0
+            "angle": 0,
+            "label": [
+              0,
+              17
+            ]
           },
           {
             "id": 382,
@@ -4236,8 +4661,12 @@
               "point": 258
             },
             "x": 230,
-            "y": 570,
-            "angle": 0
+            "y": 555,
+            "angle": 0,
+            "label": [
+              2,
+              19
+            ]
           },
           {
             "id": 383,
@@ -4267,7 +4696,11 @@
             },
             "x": 230,
             "y": 170,
-            "angle": 0
+            "angle": 0,
+            "label": [
+              -1,
+              24
+            ]
           },
           {
             "id": 386,
@@ -4277,7 +4710,11 @@
             },
             "x": 230,
             "y": 20,
-            "angle": 0
+            "angle": 0,
+            "label": [
+              0,
+              18
+            ]
           },
           {
             "id": 387,
@@ -4285,9 +4722,13 @@
               "t": "point",
               "point": 258
             },
-            "x": 390,
-            "y": 20,
-            "angle": 0
+            "x": 385,
+            "y": 10,
+            "angle": 0,
+            "label": [
+              -1,
+              16
+            ]
           },
           {
             "id": 388,
@@ -4295,9 +4736,13 @@
               "t": "point",
               "point": 258
             },
-            "x": 560,
-            "y": 20,
-            "angle": 0
+            "x": 570,
+            "y": 10,
+            "angle": 0,
+            "label": [
+              -1,
+              13
+            ]
           },
           {
             "id": 389,
@@ -4305,9 +4750,9 @@
               "t": "point",
               "point": 260
             },
-            "x": 572,
-            "y": 89,
-            "angle": 0
+            "x": 571,
+            "y": 116,
+            "angle": 180
           },
           {
             "id": 391,
@@ -4317,7 +4762,11 @@
             },
             "x": 350,
             "y": 440,
-            "angle": 0
+            "angle": 0,
+            "label": [
+              0,
+              -22
+            ]
           },
           {
             "id": 393,
@@ -4325,8 +4774,8 @@
               "t": "point",
               "point": 21
             },
-            "x": 950,
-            "y": 420,
+            "x": 955,
+            "y": 430,
             "angle": 0
           },
           {
@@ -4335,8 +4784,8 @@
               "t": "point",
               "point": 23
             },
-            "x": 950,
-            "y": 580,
+            "x": 955,
+            "y": 610,
             "angle": 0
           },
           {
@@ -4345,9 +4794,13 @@
               "t": "point",
               "point": 27
             },
-            "x": 430,
-            "y": 280,
-            "angle": 90
+            "x": 415,
+            "y": 290,
+            "angle": 90,
+            "label": [
+              0,
+              -19
+            ]
           },
           {
             "id": 398,
@@ -4355,9 +4808,13 @@
               "t": "point",
               "point": 29
             },
-            "x": 330,
-            "y": 100,
-            "angle": 0
+            "x": 325,
+            "y": 110,
+            "angle": 0,
+            "label": [
+              0,
+              23
+            ]
           },
           {
             "id": 401,
@@ -4365,8 +4822,8 @@
               "t": "point",
               "point": 33
             },
-            "x": 940,
-            "y": 100,
+            "x": 960,
+            "y": 110,
             "angle": 0
           },
           {
@@ -4375,8 +4832,8 @@
               "t": "point",
               "point": 35
             },
-            "x": 950,
-            "y": 300,
+            "x": 955,
+            "y": 285,
             "angle": 0
           },
           {
@@ -4385,8 +4842,8 @@
               "t": "point",
               "point": 39
             },
-            "x": 620,
-            "y": 470,
+            "x": 615,
+            "y": 440,
             "angle": 0
           },
           {
@@ -4395,9 +4852,13 @@
               "t": "point",
               "point": 41
             },
-            "x": 650,
-            "y": 570,
-            "angle": 90
+            "x": 660,
+            "y": 575,
+            "angle": 90,
+            "label": [
+              -2,
+              -21
+            ]
           },
           {
             "id": 544,
@@ -4407,7 +4868,11 @@
             },
             "x": 592,
             "y": 344,
-            "angle": 0
+            "angle": 0,
+            "label": [
+              0,
+              20
+            ]
           },
           {
             "id": 545,
@@ -4415,19 +4880,103 @@
               "t": "point",
               "point": 543
             },
-            "x": 300,
-            "y": 740,
+            "x": 243,
+            "y": 603,
+            "angle": 90,
+            "label": [
+              9,
+              17
+            ]
+          },
+          {
+            "id": 605,
+            "what": {
+              "t": "point",
+              "point": 585
+            },
+            "x": 305,
+            "y": 440,
             "angle": 0
           },
           {
-            "id": 546,
+            "id": 606,
             "what": {
               "t": "point",
-              "point": 100
+              "point": 586
             },
-            "x": 590,
-            "y": 590,
+            "x": 955,
+            "y": 500,
             "angle": 0
+          },
+          {
+            "id": 607,
+            "what": {
+              "t": "point",
+              "point": 587
+            },
+            "x": 955,
+            "y": 560,
+            "angle": 0
+          },
+          {
+            "id": 608,
+            "what": {
+              "t": "point",
+              "point": 588
+            },
+            "x": 365,
+            "y": 290,
+            "angle": 90
+          },
+          {
+            "id": 609,
+            "what": {
+              "t": "point",
+              "point": 589
+            },
+            "x": 325,
+            "y": 180,
+            "angle": 0
+          },
+          {
+            "id": 610,
+            "what": {
+              "t": "point",
+              "point": 590
+            },
+            "x": 960,
+            "y": 180,
+            "angle": 0
+          },
+          {
+            "id": 611,
+            "what": {
+              "t": "point",
+              "point": 591
+            },
+            "x": 955,
+            "y": 240,
+            "angle": 0
+          },
+          {
+            "id": 612,
+            "what": {
+              "t": "point",
+              "point": 592
+            },
+            "x": 665,
+            "y": 440,
+            "angle": 0
+          },
+          {
+            "id": 613,
+            "what": {
+              "t": "point",
+              "point": 593
+            },
+            "x": 660,
+            "y": 635,
+            "angle": 90
           }
         ],
         "openings": [
@@ -4530,26 +5079,15 @@
         ],
         "stairs": [
           {
-            "id": 288,
-            "x": 554,
-            "y": 575,
-            "width_cm": 50,
-            "length_cm": 77,
-            "angle": 359,
-            "shape": "straight",
-            "length2_cm": 0,
-            "mirror": false
-          },
-          {
-            "id": 289,
-            "x": 565,
-            "y": 621,
-            "width_cm": 50,
-            "length_cm": 50,
-            "angle": 103,
-            "shape": "straight",
-            "length2_cm": 0,
-            "mirror": false
+            "id": 583,
+            "x": 616,
+            "y": 532,
+            "width_cm": 40,
+            "length_cm": 75,
+            "angle": 90,
+            "shape": "winder",
+            "length2_cm": 174,
+            "mirror": true
           }
         ],
         "furniture": [
@@ -4748,8 +5286,8 @@
           {
             "id": 457,
             "name": "Chambre 1",
-            "x": 1050,
-            "y": 230
+            "x": 1035,
+            "y": 220
           },
           {
             "id": 458,
@@ -4766,13 +5304,13 @@
           {
             "id": 460,
             "name": "Chambre 3",
-            "x": 480,
-            "y": 290
+            "x": 500,
+            "y": 280
           },
           {
             "id": 461,
             "name": "Salle de jeu",
-            "x": 700,
+            "x": 725,
             "y": 130
           },
           {
@@ -4789,9 +5327,9 @@
               "t": "point",
               "point": 95
             },
-            "x": 640,
+            "x": 656,
             "y": 420,
-            "angle": 0
+            "angle": 270
           },
           {
             "id": 463,
@@ -4799,9 +5337,13 @@
               "t": "button",
               "branch": 145
             },
-            "x": 610,
-            "y": 390,
-            "angle": 0
+            "x": 615,
+            "y": 374,
+            "angle": 180,
+            "label": [
+              22,
+              15
+            ]
           },
           {
             "id": 464,
@@ -4810,8 +5352,12 @@
               "branch": 145
             },
             "x": 890,
-            "y": 390,
-            "angle": 0
+            "y": 374,
+            "angle": 180,
+            "label": [
+              24,
+              13
+            ]
           },
           {
             "id": 465,
@@ -4821,7 +5367,11 @@
             },
             "x": 720,
             "y": 350,
-            "angle": 0
+            "angle": 0,
+            "label": [
+              1,
+              10
+            ]
           },
           {
             "id": 466,
@@ -4831,7 +5381,11 @@
             },
             "x": 580,
             "y": 370,
-            "angle": 0
+            "angle": 0,
+            "label": [
+              1,
+              19
+            ]
           },
           {
             "id": 467,
@@ -4841,7 +5395,11 @@
             },
             "x": 680,
             "y": 370,
-            "angle": 0
+            "angle": 0,
+            "label": [
+              2,
+              18
+            ]
           },
           {
             "id": 468,
@@ -4851,7 +5409,11 @@
             },
             "x": 760,
             "y": 370,
-            "angle": 0
+            "angle": 0,
+            "label": [
+              1,
+              19
+            ]
           },
           {
             "id": 469,
@@ -4861,7 +5423,11 @@
             },
             "x": 860,
             "y": 370,
-            "angle": 0
+            "angle": 0,
+            "label": [
+              -1,
+              19
+            ]
           },
           {
             "id": 470,
@@ -4869,9 +5435,9 @@
               "t": "point",
               "point": 146
             },
-            "x": 819,
-            "y": 356,
-            "angle": 90
+            "x": 820,
+            "y": 352,
+            "angle": 0
           },
           {
             "id": 471,
@@ -4879,9 +5445,13 @@
               "t": "point",
               "point": 148
             },
-            "x": 624,
-            "y": 356,
-            "angle": 90
+            "x": 625,
+            "y": 352,
+            "angle": 0,
+            "label": [
+              20,
+              -1
+            ]
           },
           {
             "id": 472,
@@ -4889,9 +5459,13 @@
               "t": "point",
               "point": 150
             },
-            "x": 1094,
-            "y": 128,
-            "angle": 180
+            "x": 1088,
+            "y": 130,
+            "angle": 90,
+            "label": [
+              1,
+              15
+            ]
           },
           {
             "id": 473,
@@ -4901,7 +5475,11 @@
             },
             "x": 1094,
             "y": 310,
-            "angle": 180
+            "angle": 180,
+            "label": [
+              -20,
+              -2
+            ]
           },
           {
             "id": 474,
@@ -4909,9 +5487,9 @@
               "t": "point",
               "point": 165
             },
-            "x": 590,
+            "x": 598,
             "y": 490,
-            "angle": 180
+            "angle": 90
           },
           {
             "id": 475,
@@ -4919,9 +5497,9 @@
               "t": "point",
               "point": 167
             },
-            "x": 594,
+            "x": 588,
             "y": 725,
-            "angle": 180
+            "angle": 90
           },
           {
             "id": 476,
@@ -4929,9 +5507,13 @@
               "t": "point",
               "point": 183
             },
-            "x": 594,
-            "y": 142,
-            "angle": 180
+            "x": 598,
+            "y": 140,
+            "angle": 90,
+            "label": [
+              2,
+              17
+            ]
           },
           {
             "id": 477,
@@ -4941,7 +5523,11 @@
             },
             "x": 560,
             "y": 200,
-            "angle": 0
+            "angle": 0,
+            "label": [
+              0,
+              22
+            ]
           },
           {
             "id": 478,
@@ -4951,7 +5537,7 @@
             },
             "x": 590,
             "y": 190,
-            "angle": 270
+            "angle": 0
           },
           {
             "id": 479,
@@ -4960,7 +5546,7 @@
               "point": 168
             },
             "x": 560,
-            "y": 540,
+            "y": 555,
             "angle": 0
           },
           {
@@ -4971,7 +5557,7 @@
             },
             "x": 590,
             "y": 540,
-            "angle": 270
+            "angle": 0
           },
           {
             "id": 481,
@@ -5001,7 +5587,11 @@
             },
             "x": 1060,
             "y": 170,
-            "angle": 0
+            "angle": 0,
+            "label": [
+              -3,
+              9
+            ]
           },
           {
             "id": 484,
@@ -5011,7 +5601,11 @@
             },
             "x": 1090,
             "y": 160,
-            "angle": 270
+            "angle": 0,
+            "label": [
+              3,
+              20
+            ]
           },
           {
             "id": 485,
@@ -5019,9 +5613,13 @@
               "t": "point",
               "point": 156
             },
-            "x": 1050,
-            "y": 280,
-            "angle": 0
+            "x": 1040,
+            "y": 270,
+            "angle": 180,
+            "label": [
+              -24,
+              7
+            ]
           },
           {
             "id": 486,
@@ -5031,7 +5629,11 @@
             },
             "x": 1090,
             "y": 280,
-            "angle": 270
+            "angle": 0,
+            "label": [
+              -24,
+              2
+            ]
           },
           {
             "id": 487,
@@ -5041,7 +5643,11 @@
             },
             "x": 520,
             "y": 330,
-            "angle": 0
+            "angle": 0,
+            "label": [
+              -1,
+              9
+            ]
           },
           {
             "id": 488,
@@ -5059,8 +5665,8 @@
               "t": "point",
               "point": 185
             },
-            "x": 560,
-            "y": 140,
+            "x": 570,
+            "y": 155,
             "angle": 0
           },
           {
@@ -5099,9 +5705,9 @@
               "t": "point",
               "point": 174
             },
-            "x": 570,
-            "y": 730,
-            "angle": 0
+            "x": 545,
+            "y": 725,
+            "angle": 90
           },
           {
             "id": 494,
@@ -5111,7 +5717,11 @@
             },
             "x": 460,
             "y": 600,
-            "angle": 0
+            "angle": 0,
+            "label": [
+              -1,
+              19
+            ]
           },
           {
             "id": 495,
@@ -5120,8 +5730,8 @@
               "point": 159
             },
             "x": 920,
-            "y": 310,
-            "angle": 0
+            "y": 294,
+            "angle": 180
           },
           {
             "id": 496,
@@ -5129,9 +5739,13 @@
               "t": "intermediate",
               "point": 159
             },
-            "x": 1040,
-            "y": 310,
-            "angle": 0
+            "x": 1055,
+            "y": 294,
+            "angle": 180,
+            "label": [
+              -28,
+              17
+            ]
           },
           {
             "id": 497,
@@ -5140,7 +5754,7 @@
               "point": 159
             },
             "x": 1060,
-            "y": 130,
+            "y": 146,
             "angle": 0
           },
           {
@@ -5151,7 +5765,11 @@
             },
             "x": 940,
             "y": 220,
-            "angle": 0
+            "angle": 0,
+            "label": [
+              0,
+              19
+            ]
           },
           {
             "id": 499,
@@ -5159,9 +5777,9 @@
               "t": "point",
               "point": 162
             },
-            "x": 396,
-            "y": 191,
-            "angle": 0
+            "x": 392,
+            "y": 200,
+            "angle": 270
           },
           {
             "id": 500,
@@ -5169,9 +5787,9 @@
               "t": "point",
               "point": 177
             },
-            "x": 396,
-            "y": 729,
-            "angle": 0
+            "x": 392,
+            "y": 750,
+            "angle": 270
           },
           {
             "id": 501,
@@ -5179,9 +5797,9 @@
               "t": "point",
               "point": 188
             },
-            "x": 966,
-            "y": 126,
-            "angle": 90
+            "x": 965,
+            "y": 132,
+            "angle": 0
           },
           {
             "id": 502,
@@ -5189,9 +5807,9 @@
               "t": "point",
               "point": 190
             },
-            "x": 860,
+            "x": 852,
             "y": 220,
-            "angle": 0
+            "angle": 270
           },
           {
             "id": 503,
@@ -5199,9 +5817,9 @@
               "t": "point",
               "point": 192
             },
-            "x": 886,
-            "y": 478,
-            "angle": 0
+            "x": 882,
+            "y": 480,
+            "angle": 270
           },
           {
             "id": 504,
@@ -5219,9 +5837,9 @@
               "t": "point",
               "point": 195
             },
-            "x": 1100,
+            "x": 1074,
             "y": 420,
-            "angle": 0
+            "angle": 90
           },
           {
             "id": 506,
@@ -5229,8 +5847,8 @@
               "t": "point",
               "point": 198
             },
-            "x": 1060,
-            "y": 510,
+            "x": 1085,
+            "y": 495,
             "angle": 0
           },
           {
@@ -5239,9 +5857,13 @@
               "t": "point",
               "point": 199
             },
-            "x": 981,
-            "y": 634,
-            "angle": 270
+            "x": 970,
+            "y": 638,
+            "angle": 180,
+            "label": [
+              18,
+              6
+            ]
           },
           {
             "id": 509,
@@ -5251,7 +5873,11 @@
             },
             "x": 890,
             "y": 440,
-            "angle": 0
+            "angle": 0,
+            "label": [
+              14,
+              -2
+            ]
           },
           {
             "id": 510,
@@ -5261,7 +5887,11 @@
             },
             "x": 1000,
             "y": 460,
-            "angle": 0
+            "angle": 0,
+            "label": [
+              1,
+              16
+            ]
           },
           {
             "id": 511,
@@ -5271,7 +5901,11 @@
             },
             "x": 950,
             "y": 590,
-            "angle": 0
+            "angle": 0,
+            "label": [
+              -3,
+              19
+            ]
           },
           {
             "id": 512,
@@ -5279,9 +5913,13 @@
               "t": "point",
               "point": 209
             },
-            "x": 646,
-            "y": 282,
-            "angle": 0
+            "x": 642,
+            "y": 285,
+            "angle": 270,
+            "label": [
+              20,
+              -1
+            ]
           },
           {
             "id": 513,
@@ -5289,9 +5927,9 @@
               "t": "point",
               "point": 211
             },
-            "x": 646,
-            "y": 154,
-            "angle": 0
+            "x": 642,
+            "y": 155,
+            "angle": 270
           },
           {
             "id": 514,
@@ -5299,9 +5937,9 @@
               "t": "point",
               "point": 212
             },
-            "x": 794,
-            "y": 238,
-            "angle": 180
+            "x": 808,
+            "y": 240,
+            "angle": 90
           },
           {
             "id": 515,
@@ -5309,9 +5947,9 @@
               "t": "point",
               "point": 213
             },
-            "x": 794,
+            "x": 808,
             "y": 205,
-            "angle": 180
+            "angle": 90
           },
           {
             "id": 516,
@@ -5340,8 +5978,12 @@
               "point": 206
             },
             "x": 690,
-            "y": 300,
-            "angle": 0
+            "y": 294,
+            "angle": 180,
+            "label": [
+              10,
+              -18
+            ]
           },
           {
             "id": 519,
@@ -5351,7 +5993,11 @@
             },
             "x": 720,
             "y": 230,
-            "angle": 0
+            "angle": 0,
+            "label": [
+              -1,
+              18
+            ]
           },
           {
             "id": 521,
@@ -5359,8 +6005,8 @@
               "t": "point",
               "point": 45
             },
-            "x": 820,
-            "y": 450,
+            "x": 840,
+            "y": 465,
             "angle": 0
           },
           {
@@ -5369,9 +6015,13 @@
               "t": "point",
               "point": 51
             },
-            "x": 1000,
-            "y": 300,
-            "angle": 0
+            "x": 980,
+            "y": 305,
+            "angle": 0,
+            "label": [
+              1,
+              -21
+            ]
           },
           {
             "id": 525,
@@ -5379,7 +6029,7 @@
               "t": "point",
               "point": 49
             },
-            "x": 870,
+            "x": 850,
             "y": 140,
             "angle": 0
           },
@@ -5389,8 +6039,8 @@
               "t": "point",
               "point": 55
             },
-            "x": 500,
-            "y": 750,
+            "x": 495,
+            "y": 755,
             "angle": 90
           },
           {
@@ -5409,7 +6059,7 @@
               "t": "point",
               "point": 61
             },
-            "x": 400,
+            "x": 390,
             "y": 160,
             "angle": 0
           },
@@ -5419,7 +6069,7 @@
               "t": "point",
               "point": 63
             },
-            "x": 400,
+            "x": 390,
             "y": 270,
             "angle": 0
           },
@@ -5439,9 +6089,13 @@
               "t": "point",
               "point": 69
             },
-            "x": 1080,
+            "x": 1090,
             "y": 600,
-            "angle": 0
+            "angle": 0,
+            "label": [
+              -32,
+              6
+            ]
           },
           {
             "id": 539,
@@ -5449,7 +6103,7 @@
               "t": "point",
               "point": 73
             },
-            "x": 790,
+            "x": 805,
             "y": 270,
             "angle": 0
           },
@@ -5459,28 +6113,8 @@
               "t": "point",
               "point": 75
             },
-            "x": 790,
+            "x": 810,
             "y": 170,
-            "angle": 0
-          },
-          {
-            "id": 547,
-            "what": {
-              "t": "point",
-              "point": 197
-            },
-            "x": 1080,
-            "y": 500,
-            "angle": 0
-          },
-          {
-            "id": 548,
-            "what": {
-              "t": "point",
-              "point": 216
-            },
-            "x": 665,
-            "y": 190,
             "angle": 0
           },
           {
@@ -5491,7 +6125,11 @@
             },
             "x": 735,
             "y": 418,
-            "angle": 0
+            "angle": 0,
+            "label": [
+              3,
+              11
+            ]
           },
           {
             "id": 550,
@@ -5501,7 +6139,11 @@
             },
             "x": 775,
             "y": 480,
-            "angle": 0
+            "angle": 0,
+            "label": [
+              1,
+              20
+            ]
           },
           {
             "id": 551,
@@ -5509,9 +6151,13 @@
               "t": "point",
               "point": 222
             },
-            "x": 775,
-            "y": 550,
-            "angle": 0
+            "x": 780,
+            "y": 555,
+            "angle": 0,
+            "label": [
+              1,
+              19
+            ]
           },
           {
             "id": 552,
@@ -5521,17 +6167,11 @@
             },
             "x": 815,
             "y": 418,
-            "angle": 0
-          },
-          {
-            "id": 553,
-            "what": {
-              "t": "point",
-              "point": 225
-            },
-            "x": 775,
-            "y": 414,
-            "angle": 0
+            "angle": 0,
+            "label": [
+              0,
+              9
+            ]
           },
           {
             "id": 554,
@@ -5541,7 +6181,11 @@
             },
             "x": 705,
             "y": 485,
-            "angle": 0
+            "angle": 0,
+            "label": [
+              34,
+              0
+            ]
           },
           {
             "id": 555,
@@ -5549,9 +6193,13 @@
               "t": "point",
               "point": 227
             },
-            "x": 710,
-            "y": 428,
-            "angle": 0
+            "x": 712,
+            "y": 440,
+            "angle": 270,
+            "label": [
+              -4,
+              17
+            ]
           },
           {
             "id": 556,
@@ -5559,9 +6207,13 @@
               "t": "point",
               "point": 229
             },
-            "x": 846,
-            "y": 525,
-            "angle": 0
+            "x": 712,
+            "y": 520,
+            "angle": 270,
+            "label": [
+              4,
+              -16
+            ]
           },
           {
             "id": 557,
@@ -5571,6 +6223,120 @@
             },
             "x": 775,
             "y": 624,
+            "angle": 0,
+            "label": [
+              0,
+              20
+            ]
+          },
+          {
+            "id": 614,
+            "what": {
+              "t": "point",
+              "point": 594
+            },
+            "x": 850,
+            "y": 185,
+            "angle": 0
+          },
+          {
+            "id": 615,
+            "what": {
+              "t": "point",
+              "point": 595
+            },
+            "x": 1025,
+            "y": 305,
+            "angle": 0
+          },
+          {
+            "id": 616,
+            "what": {
+              "t": "point",
+              "point": 596
+            },
+            "x": 540,
+            "y": 755,
+            "angle": 90
+          },
+          {
+            "id": 617,
+            "what": {
+              "t": "point",
+              "point": 597
+            },
+            "x": 390,
+            "y": 500,
+            "angle": 90
+          },
+          {
+            "id": 618,
+            "what": {
+              "t": "point",
+              "point": 598
+            },
+            "x": 390,
+            "y": 230,
+            "angle": 0
+          },
+          {
+            "id": 619,
+            "what": {
+              "t": "point",
+              "point": 599
+            },
+            "x": 390,
+            "y": 315,
+            "angle": 0
+          },
+          {
+            "id": 620,
+            "what": {
+              "t": "point",
+              "point": 600
+            },
+            "x": 945,
+            "y": 630,
+            "angle": 0
+          },
+          {
+            "id": 621,
+            "what": {
+              "t": "point",
+              "point": 601
+            },
+            "x": 1090,
+            "y": 550,
+            "angle": 0
+          },
+          {
+            "id": 622,
+            "what": {
+              "t": "point",
+              "point": 602
+            },
+            "x": 805,
+            "y": 315,
+            "angle": 0
+          },
+          {
+            "id": 623,
+            "what": {
+              "t": "point",
+              "point": 603
+            },
+            "x": 810,
+            "y": 110,
+            "angle": 0
+          },
+          {
+            "id": 624,
+            "what": {
+              "t": "point",
+              "point": 604
+            },
+            "x": 840,
+            "y": 535,
             "angle": 0
           }
         ],
@@ -5706,23 +6472,12 @@
         ],
         "stairs": [
           {
-            "id": 440,
-            "x": 660,
+            "id": 584,
+            "x": 655,
             "y": 535,
             "width_cm": 60,
-            "length_cm": 250,
+            "length_cm": 240,
             "angle": 0,
-            "shape": "straight",
-            "length2_cm": 0,
-            "mirror": false
-          },
-          {
-            "id": 450,
-            "x": 680,
-            "y": 645,
-            "width_cm": 60,
-            "length_cm": 50,
-            "angle": 256,
             "shape": "straight",
             "length2_cm": 0,
             "mirror": false

@@ -2,11 +2,11 @@
   // Étape « Dossier » : l'aperçu des feuilles composées par le cœur (cadre, titre, légende, liste, cartouche).
   // Le PDF est produit par le cœur à partir des mêmes feuilles : ce qu'on voit ici est ce qui sera imprimé.
   import { t } from './i18n';
-  import { symbolSvg } from './symbols.svelte';
+  import { symbolMarkup, symbolName } from './symbols.svelte';
   import Unifilaire from './Unifilaire.svelte';
   import type { TrikkerNote, View } from './types';
 
-  let { view, busy, notice, message, onpaper, onunit, onboards, onlabels, onsplit, picture, onfix, onpdf, ontrikker, report, onclosereport }: {
+  let { view, busy, notice, message, onpaper, onunit, onboards, onlabels, onsplit, picture, onfix, onpdf, ontrikker, report, onclosereport, scrollY = 0, onscroll }: {
     view: View;
     /** Le PDF est en préparation. */
     busy: boolean;
@@ -28,9 +28,33 @@
     /** Ce que le dernier fichier Trikker dit autrement que le projet ; `null` : rien à montrer. */
     report: TrikkerNote[] | null;
     onclosereport: () => void;
+    scrollY?: number;
+    onscroll?: (y: number) => void;
   } = $props();
+  function rememberScroll(node: HTMLElement) {
+    if (scrollY > 0) requestAnimationFrame(() => { node.scrollTop = scrollY; });
+    const save = () => onscroll?.(node.scrollTop);
+    node.addEventListener('scroll', save, { passive: true });
+    return { destroy: () => { save(); node.removeEventListener('scroll', save); } };
+  }
 
   const errors = $derived(view.findings.filter((f) => f.severity === 'error').length);
+  // Mutualise les dessins uniques de chaque feuille dans `<defs>` pour limiter le DOM SVG de l'aperçu dossier.
+  const sheetSymbolDefs = $derived.by(() =>
+    view.sheets.map((sheet, si) => {
+      const index = new Map<string, string>();
+      const list: { id: string; svg: string }[] = [];
+      for (const item of sheet.items) {
+        if (item.t !== 'symbol') continue;
+        const name = symbolName(item.key);
+        if (index.has(name)) continue;
+        const id = `ds${si}-${list.length}`;
+        index.set(name, `#${id}`);
+        list.push({ id, svg: symbolMarkup(name) });
+      }
+      return { list, index };
+    }),
+  );
   let picUrls = $state<Record<string, string>>({});
   $effect(() => {
     const keys = new Set<string>();
@@ -90,9 +114,15 @@
     </section>
   {/if}
 
-  <div class="pages">
+  <div class="pages" use:rememberScroll>
     {#each view.sheets as sheet, i (i)}
+      {@const defs = sheetSymbolDefs[i]}
       <svg viewBox="0 0 {sheet.width} {sheet.height}" class="page" role="img" aria-label={t('block.page', { n: i + 1, total: view.sheets.length })}>
+        {#if defs?.list.length}
+          <defs>
+            {#each defs.list as d (d.id)}<g id={d.id} class="sy-def">{@html d.svg}</g>{/each}
+          </defs>
+        {/if}
         {#if sheet.diagram && view.pages[sheet.diagram.page]}
           <Unifilaire scene={view.pages[sheet.diagram.page]} interactive={false} box={sheet.diagram} />
         {/if}
@@ -106,9 +136,9 @@
               transform={item.rotate ? `rotate(${item.rotate} ${item.x} ${item.y})` : undefined}>{item.text}</text>
           {:else if item.t === 'strokes'}
             <path d={item.lines.map((l) => 'M' + l.map((p) => p.join(' ')).join('L')).join('')} fill="none" stroke={item.color} stroke-width={item.width}
-              stroke-linecap="round" stroke-linejoin="round" />
+              stroke-dasharray={item.dashed ? '3 2.5' : undefined} stroke-linecap="round" stroke-linejoin="round" />
           {:else if item.t === 'symbol'}
-            <g class="sy" transform="translate({item.x} {item.y}) scale({item.scale}){item.rotate ? ` rotate(${item.rotate} 20 20)` : ''}">{@html symbolSvg(item.key)}</g>
+            <g class="sy" transform="translate({item.x} {item.y}) scale({item.scale}){item.rotate ? ` rotate(${item.rotate} 20 20)` : ''}"><use href={defs?.index.get(symbolName(item.key))} /></g>
           {:else if item.t === 'image' && picUrls[item.picture]}
             <g transform="translate({item.x} {item.y}){item.rotate ? ` rotate(${item.rotate})` : ''}{item.mirror ? ' scale(-1 1)' : ''}">
               <image href={picUrls[item.picture]} x={-item.w / 2} y={-item.h / 2} width={item.w} height={item.h} preserveAspectRatio="none" />
@@ -140,10 +170,10 @@
   .link { min-height: 0; padding: 0; border: 0; background: transparent; color: var(--accent); font-size: 13px; font-weight: 600; }
   .link:hover { background: transparent; text-decoration: underline; }
   .pages { flex: 1; min-height: 0; overflow: auto; padding: 24px; }
-  .page { display: block; margin: 0 auto 20px; width: min(1000px, 100%); height: auto; aspect-ratio: 1123 / 794; background: #fff; border: 1px solid var(--line-strong); box-shadow: 0 1px 3px rgba(17, 24, 39, .06); }
+  .page { display: block; margin: 0 auto 20px; width: min(1000px, 100%); height: auto; aspect-ratio: 1123 / 794; background: #fff; border: 1px solid var(--line-strong); box-shadow: 0 1px 3px rgba(17, 24, 39, .06); content-visibility: auto; contain-intrinsic-size: auto 700px; }
   /* Même police que le PDF (Helvetica, ou ses équivalents métriques), pour que l'aperçu ne mente pas. */
   .page :global(svg text), .page text { font-family: Helvetica, Arial, "Liberation Sans", sans-serif; }
   .sy { fill: none; stroke: #1b2330; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
-  .sy :global(.fill) { fill: #1b2330; }
-  .sy :global(text) { fill: #1b2330; stroke: none; }
+  .sy-def :global(.fill) { fill: #1b2330; }
+  .sy-def :global(text) { fill: #1b2330; stroke: none; }
 </style>

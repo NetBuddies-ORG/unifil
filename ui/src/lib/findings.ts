@@ -25,6 +25,14 @@ export function articleOf(finding: Finding, ref: Reference): ArticleLink | null 
   };
 }
 
+/** Constats qui sont un conseil de prudence d'Unifil, sans article du RGIE (le cœur les rend sans référence). */
+const ADVICE = new Set(['mixed_breaker_advice', 'pv_reinjection_rating']);
+
+/** Mention affichée sous un constat sans article : conseil d'Unifil ou cohérence du schéma. */
+export function noArticleKey(finding: Finding): string {
+  return ADVICE.has(finding.code) ? 'findings.advice' : 'findings.consistency';
+}
+
 /** Clé i18n du conseil expliquant comment résoudre le constat. */
 export function solutionKey(finding: Finding): string {
   if (finding.code === 'missing_vat') return 'finding.missing_vat.fix';
@@ -40,6 +48,7 @@ export function quickFix(finding: Finding, doc: Document): QuickFix | null {
   switch (finding.code) {
     case 'breaker_too_high':
     case 'breaker_above_feed':
+    case 'mixed_breaker_advice':
       if (!circuit || finding.limit <= 0) return null;
       return {
         labelKey: 'fix.setBreaker',

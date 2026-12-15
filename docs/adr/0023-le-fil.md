@@ -25,7 +25,7 @@ L'utilisateur a demandé, le 13 novembre 2026, une refonte complète de l'appare
 - Les panneaux sont détachés du bord et les uns des autres de 8 px (`--gap`), arrondis à 14 px (`--radius-lg`) ; les commandes à 10 px (`--radius`).
 - Le **verre** (`.glass`) pour ce qui flotte : barres, bibliothèque, fiche. Son fond reste presque opaque, pour rester lisible sans flou.
 - Une ombre douce sous le verre est permise ; pas d'ombre ailleurs.
-- **Des listes, jamais des grilles**, pour toute collection (projets ; modèles à suivre).
+- **Des listes, jamais des grilles**, pour toute collection (projets ; modèles à suivre). Exception depuis le 15 décembre 2026, à la demande de l'utilisateur : la section Projets, en cartes par défaut ou en liste au choix ([ADR 0046](0046-plusieurs-projets-sur-le-web.md)).
 - Le logo est l'interrupteur de l'icône de l'application, à l'encre, son contact en volt.
 
 **Mouvement.** Il explique : la pastille glisse d'une étape à l'autre, la fiche arrive depuis le bord, un bouton s'enfonce. Rien de tout cela si le système demande de limiter les animations.

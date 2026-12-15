@@ -9,7 +9,7 @@
   import type { PersonalTemplate, Reply, TemplateInfo } from '../types';
   import type { HomeActions } from '../Home.svelte';
 
-  let { bridge, canNew, message, actions }: { bridge: CoreBridge; canNew: boolean; message: string; actions: HomeActions } = $props();
+  let { bridge, message, actions }: { bridge: CoreBridge; message: string; actions: HomeActions } = $props();
 
   let templates = $state<TemplateInfo[]>([]);
   let local = $state('');
@@ -35,11 +35,14 @@
   const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   const q = $derived(norm(query.trim()));
   const has = (...texts: string[]) => !q || texts.some((x) => norm(x).includes(q));
-  const allBuiltin = $derived(templates.filter((x) => !x.personal));
+  // L'exemple (la démonstration, docs/adr/0036-projet-de-demonstration.md) a sa propre carte, en tête.
+  const allBuiltin = $derived(templates.filter((x) => !x.personal && x.key !== 'example'));
   const allMine = $derived(templates.filter((x) => x.personal));
   const builtin = $derived(allBuiltin.filter((x) => has(t('template.' + x.key), t('template.' + x.key + '.desc'))));
   const mine = $derived(allMine.filter((x) => has(x.personal!.name)));
-  const exampleOf = $derived(allBuiltin.find((x) => x.key === 'house'));
+  const exampleOf = $derived(templates.find((x) => !x.personal && x.key === 'example'));
+  /** La démonstration sur le web (jamais gardée), un nouveau projet tiré d'elle sur desktop. */
+  const openExample = () => (bridge.target === 'web' ? actions.openDemo() : actions.create('example'));
   const house = $derived(exampleOf && has(t('templates.example'), t('templates.exampleDesc')) ? exampleOf : undefined);
   const nothing = $derived(!!q && !mine.length && !builtin.length && !house);
 
@@ -90,7 +93,7 @@
         {#each mine as tp (tp.key)}
           {@const p = tp.personal!}
           <li class="mine">
-            <button class="card" disabled={!canNew || !!p.error} onclick={() => actions.createPersonal(tp.key, p.name)}>
+            <button class="card" disabled={!!p.error} onclick={() => actions.createPersonal(tp.key, p.name)}>
               <span class="big">{#if tp.thumbnail}<img src={picture(tp.thumbnail)} alt="" />{/if}</span>
               {#if p.error}
                 <span class="desc">{t('templates.damaged')}</span>
@@ -127,7 +130,6 @@
 {/snippet}
 
 <div class="page">
-  {#if !canNew}<p class="note">{t('home.webNewHint')}</p>{/if}
   {#if message}<p class="msg" role="alert">{message}</p>{/if}
   {#if local}<p class="msg" role="alert">{local}</p>{/if}
 
@@ -147,7 +149,7 @@
     <ul class="grid">
       {#if house}
         <li>
-          <button class="card" disabled={!canNew} onclick={() => actions.create('example')}>
+          <button class="card" onclick={openExample}>
             <span class="big"><img src={picture(house.thumbnail)} alt="" /><span class="badge">{t('templates.example')}</span></span>
             <span class="name">{t('templates.example')}</span>
             <span class="desc">{t('templates.exampleDesc')}</span>
@@ -156,7 +158,7 @@
       {/if}
       {#each builtin as tp (tp.key)}
         <li>
-          <button class="card" disabled={!canNew} onclick={() => actions.create(tp.key)}>
+          <button class="card" onclick={() => actions.create(tp.key)}>
             <span class="big"><img src={picture(tp.thumbnail)} alt="" /></span>
             <span class="name">{t('template.' + tp.key)}</span>
             <span class="desc">{t('template.' + tp.key + '.desc')}</span>
@@ -184,13 +186,12 @@
   section + section { margin-top: 28px; }
   h2 { display: flex; align-items: baseline; gap: 12px; margin: 0 0 4px; font-size: 13px; font-weight: 600; color: var(--text-2); }
   .sub { color: var(--muted); max-width: 720px; margin: 0; }
-  .note { color: var(--muted); margin: 0 0 16px; }
   .msg { margin: 0 0 16px; background: var(--err-bg); color: var(--err); border-radius: var(--radius); padding: 10px 12px; }
   /* Une liste, jamais une grille (demande de l'utilisateur, 13 novembre 2026) : une ligne par modèle, comme les projets. */
   .grid { list-style: none; margin: 12px 0 0; padding: 0; border-radius: var(--radius-lg); background: var(--panel); box-shadow: 0 0 0 1px var(--line); overflow: hidden; }
   .grid > li { position: relative; }
   .grid > li + li { border-top: 1px solid var(--line); }
-  .card { display: grid; grid-template-columns: 72px minmax(0, 1fr) auto; column-gap: 16px; row-gap: 2px; align-items: center; width: 100%; min-height: 0; padding: 10px 16px; border: 0; border-radius: 0; background: transparent; font-weight: 400; text-align: left; }
+  .card { display: grid; grid-template-columns: 72px minmax(0, 1fr) auto; column-gap: 16px; row-gap: 2px; align-items: center; width: 100%; min-height: 0; padding: 10px 16px; border: 0; border-radius: 0; background: transparent; font-weight: 400; text-align: left; transition: background-color .12s var(--ease); }
   .card:hover:not(:disabled) { background: rgba(12, 13, 16, .035); }
   .big { grid-column: 1; grid-row: 1 / span 3; position: relative; display: grid; place-items: center; width: 72px; height: 48px; border: 1px solid var(--line); border-radius: 6px; background: #fff; overflow: hidden; }
   .big img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; padding: 4px; }

@@ -102,15 +102,18 @@ pub const REFERENCE: Reference = Reference {
         Rule { code: "needs_30ma", reference: "4.2.4.3 b", verified: true, since: "2026-12-13", page: 101 },
         Rule { code: "too_many_circuits", reference: "4.2.4.3 b", verified: true, since: "2026-11-11", page: 101 },
         Rule { code: "too_many_circuits_downstream", reference: "4.2.4.3 b", verified: false, since: "2026-11-11", page: 101 },
+        Rule { code: "earth_above_100_ohm", reference: "4.2.3.2", verified: true, since: "2026-12-15", page: 84 },
         Rule { code: "earth_above_30_ohm", reference: "4.2.4.3 b", verified: true, since: "2026-12-13", page: 101 },
-        Rule { code: "earth_above_100_ohm", reference: "4.2.4.3 b", verified: false, since: "2026-12-13", page: 101 },
+        Rule { code: "earth_needs_two_30ma", reference: "4.2.4.3 b", verified: true, since: "2026-12-15", page: 101 },
+        Rule { code: "earth_too_many_sockets", reference: "4.2.4.3 b", verified: true, since: "2026-12-15", page: 101 },
+        Rule { code: "earth_needs_100ma", reference: "4.2.4.3 b", verified: true, since: "2026-12-15", page: 101 },
         Rule { code: "breaker_too_high", reference: "4.4.1.4, tableau 4.11", verified: true, since: "2026-11-11", page: 117 },
-        Rule { code: "pv_reinjection_rating", reference: "4.4.1.4", verified: false, since: "2026-12-13", page: 117 },
         Rule { code: "socket_section_too_small", reference: "5.2.1.2", verified: true, since: "2026-11-11", page: 129 },
         Rule { code: "dedicated_not_alone", reference: "5.2.1.2", verified: true, since: "2026-11-11", page: 129 },
         Rule { code: "heating_not_dedicated", reference: "5.2.1.2", verified: true, since: "2026-11-11", page: 129 },
         Rule { code: "may_need_dedicated", reference: "5.2.1.2", verified: true, since: "2026-11-11", page: 129 },
         Rule { code: "fire_class_fca", reference: "5.2.7.2", verified: true, since: "2026-11-11", page: 141 },
+        Rule { code: "supply_fire_class_fca", reference: "5.2.7.2", verified: true, since: "2026-12-15", page: 141 },
         Rule { code: "too_many_sockets", reference: "5.3.5.2 b", verified: true, since: "2026-11-11", page: 167 },
         // Counting a light point as a socket in a mixed circuit is a reading of the text, not confirmed (docs/01 §7).
         Rule { code: "mixed_too_many_points", reference: "5.3.5.2 b", verified: false, since: "2026-11-11", page: 167 },
@@ -118,6 +121,15 @@ pub const REFERENCE: Reference = Reference {
         Rule { code: "socket_without_earth", reference: "5.3.5.2 b", verified: true, since: "2026-11-11", page: 167 },
         Rule { code: "head_rating_too_low", reference: "5.3.5.3 a", verified: true, since: "2026-11-10", page: 168 },
         Rule { code: "missing_protective_conductor", reference: "5.4.3.6", verified: true, since: "2026-11-11", page: 181 },
+        Rule { code: "common_earth_switch_missing", reference: "5.4.2.1 c", verified: true, since: "2026-12-15", page: 177 },
+        Rule { code: "common_earth_above_30_ohm", reference: "5.4.2.1 c", verified: true, since: "2026-12-15", page: 177 },
+        Rule { code: "bathroom_needs_30ma", reference: "7.1.4.3", verified: true, since: "2026-12-15", page: 232 },
+        Rule { code: "bathroom_differential_inside", reference: "7.1.4.3", verified: true, since: "2026-12-15", page: 232 },
+        Rule { code: "bathroom_board_in_volume", reference: "7.1.5.2 a", verified: true, since: "2026-12-15", page: 233 },
+        Rule { code: "bathroom_box_volume0", reference: "7.1.5.2 a", verified: true, since: "2026-12-15", page: 233 },
+        Rule { code: "bathroom_socket_volume", reference: "7.1.5.2 c", verified: true, since: "2026-12-15", page: 234 },
+        Rule { code: "bathroom_control_volume", reference: "7.1.5.2 c", verified: true, since: "2026-12-15", page: 234 },
+        Rule { code: "bathroom_socket_10ma", reference: "7.1.5.2 d", verified: true, since: "2026-12-15", page: 234 },
         Rule { code: "charger_own_differential", reference: "7.22.4.1 b", verified: true, since: "2026-11-11", page: 250 },
         Rule { code: "charger_differential_type", reference: "7.22.4.1 b", verified: true, since: "2026-12-13", page: 250 },
     ],
@@ -129,7 +141,12 @@ pub const REFERENCE: Reference = Reference {
 /// An entry that was not read in the official text stays `verified: false` and says so on screen; the summaries
 /// (`change.*` texts) only say what was read.
 pub const CHANGES: &[Change] = &[
-    Change { key: "unifil_pro_rgie", kind: "unifil", date: "2026-12-13", in_force: None, reference: "3.1.2.1 a, 4.2.4.3 b, 4.4.1.4, 7.22.4.1 b", source: "Unifil", url: "", verified: true, rule: Some("charger_differential_type") },
+    // Not an RGIE rule: no reference, and the summary says so.
+    Change { key: "unifil_common_earth", kind: "unifil", date: "2026-12-15", in_force: None, reference: "5.4.2.1 c", source: "Unifil", url: "", verified: true, rule: Some("common_earth_switch_missing") },
+    Change { key: "unifil_bathroom", kind: "unifil", date: "2026-12-15", in_force: None, reference: "4.2.4.3 b, 7.1.4.3, 7.1.5.2", source: "Unifil", url: "", verified: true, rule: Some("bathroom_needs_30ma") },
+    Change { key: "unifil_earth_above_30", kind: "unifil", date: "2026-12-15", in_force: None, reference: "4.2.4.3 b", source: "Unifil", url: "", verified: true, rule: Some("earth_too_many_sockets") },
+    Change { key: "unifil_mixed_16a", kind: "unifil", date: "2026-12-15", in_force: None, reference: "", source: "Unifil", url: "", verified: false, rule: None },
+    Change { key: "unifil_pro_rgie", kind: "unifil", date: "2026-12-13", in_force: None, reference: "3.1.2.1 a, 4.2.3.2, 4.2.4.3 b, 7.22.4.1 b", source: "Unifil", url: "", verified: true, rule: Some("charger_differential_type") },
     Change { key: "unifil_appliance_socket", kind: "unifil", date: "2026-12-13", in_force: None, reference: "4.2.4.3 b", source: "Unifil", url: "", verified: true, rule: Some("needs_30ma") },
     Change { key: "unifil_timer_controlled_socket", kind: "unifil", date: "2026-11-30", in_force: None, reference: "3.1.2.1 a, 3.1.2.2 a, 4.2.4.3 b, 5.2.1.2, tableau 2.23 E et G", source: "Unifil", url: "", verified: true, rule: None },
     Change { key: "unifil_transformer_note", kind: "unifil", date: "2026-11-22", in_force: None, reference: "3.1.2.1 a, 3.1.2.2 a, tableau 2.23 H", source: "Unifil", url: "", verified: true, rule: None },
@@ -187,6 +204,10 @@ pub const CHANGES: &[Change] = &[
         verified: true, rule: None,
     },
 ];
+
+/// Breaker Unifil advises at most on a circuit with sockets and lights: a margin of its own, not an RGIE limit
+/// (`docs/01-domaine-rgie.md` §7, « Conseil Unifil : circuit mixte à 16 A »).
+pub const MIXED_ADVICE_A: u32 = 16;
 
 /// Table 4.11 (4.4.1.4): highest breaker rating for a conductor cross-section.
 pub fn max_breaker_a(section_x10: u32) -> Option<u32> {
@@ -287,8 +308,25 @@ fn loads(c: &Circuit) -> impl Iterator<Item = (&Point, &'static Kind)> + '_ {
         .filter(|(_, k)| !k.passive)
 }
 
+/// Sockets of the circuit, a fixed appliance counting as one socket (4.2.4.3 b, earth above 30 Ω). One point is one
+/// appliance, so counting points never reports too much; lights are not counted (whether a luminaire is a fixed
+/// appliance here is not settled, see `mixed_too_many_points`).
+fn sockets_and_fixed(c: &Circuit) -> u32 {
+    loads(c)
+        .map(|(p, k)| {
+            if k.socket {
+                p.quantity
+            } else {
+                u32::from(k.fixed)
+            }
+        })
+        .sum()
+}
+
 pub fn check(doc: &Document) -> Vec<Finding> {
     let mut out = Vec::new();
+    // 4.2.4.3 b: an earth electrode resistance above 30 ohms asks for more protections (R5, docs/01 §7).
+    let earth_above_30 = doc.supply.earth_ohm_x10.is_some_and(|r| r > 300);
     // Warnings found while `on_circuit` holds `out`; appended after the circuits.
     let mut warnings = Vec::new();
     let mut on_circuit =
@@ -355,9 +393,22 @@ pub fn check(doc: &Document) -> Vec<Finding> {
         // board upstream (a sub-board needs no differential of its own). A socket kept for a fixed appliance is
         // not one of those sockets (`has_free_socket`).
         let needs_30ma = has_free_socket(c) || kinds(c).any(|k| k.light || k.water);
-        if needs_30ma && near.is_none() && !c.own_30ma() {
+        let lacks_30ma = needs_30ma && near.is_none() && !c.own_30ma();
+        if lacks_30ma {
             let nearest = doc.upstream(c).first().map_or(0, |d| d.sensitivity_ma);
             on_circuit("needs_30ma", "4.2.4.3 b", c, nearest, 30);
+        }
+        // 4.2.4.3 b, earth above 30 ohms: the circuits left behind the head differential alone get a differential
+        // of 100 mA at most, per circuit or group. Its own combined breaker counts. Not repeated when the circuit
+        // already lacks its 30 mA.
+        if earth_above_30
+            && terminal(doc, c)
+            && !lacks_30ma
+            && !c.rcd.is_some_and(|r| r.sensitivity_ma <= 100)
+            && !doc.upstream(c).iter().any(|d| d.sensitivity_ma <= 100)
+        {
+            let nearest = doc.upstream(c).first().map_or(0, |d| d.sensitivity_ma);
+            on_circuit("earth_needs_100ma", "4.2.4.3 b", c, nearest, 100);
         }
         // 5.2.1.2: dedicated circuits. A machine named in the text (and a charging point, 7.22) is alone on its
         // circuit; a junction box on the way is allowed (the cooker of figure 3.1 goes through one).
@@ -469,20 +520,33 @@ pub fn check(doc: &Document) -> Vec<Finding> {
                 }
             }
         }
+        // 4.2.4.3 b, earth above 30 ohms: each high-sensitivity differential takes 16 sockets at most, a fixed
+        // appliance counting as one socket. Counted like R3: the final circuits for which it is the nearest one.
+        if earth_above_30 && d.sensitivity_ma <= 30 {
+            let n: u32 = doc
+                .circuits
+                .iter()
+                .filter(|c| behind(doc, c, d.id))
+                .map(sockets_and_fixed)
+                .sum();
+            if n > 16 {
+                on_diff("earth_too_many_sockets", "4.2.4.3 b", n, 16);
+            }
+        }
         // 5.3.5.3 a: the head differential carries at least 40 A. Only the one with nothing of the installation
         // upstream: the head of the main board, not that of a sub-board.
         if d.parent.is_none() && d.board == main && d.rating_a < 40 {
             on_diff("head_rating_too_low", "5.3.5.3 a", d.rating_a, 40);
         }
     }
-    // 4.2.4.3 b: earth electrode resistance thresholds (30 Ω verified; 100 Ω commonly applied, not read in Livre 1).
+    // Earth electrode resistance: below 100 Ω in a dwelling (4.2.3.2, p. 84); above 30 Ω, 4.2.4.3 b asks more.
     if let Some(r) = doc.supply.earth_ohm_x10 {
-        if r > 1000 {
+        if r >= 1000 {
             out.push(Finding {
                 severity: Severity::Error,
                 code: "earth_above_100_ohm",
-                reference: "4.2.4.3 b",
-                verified: false,
+                reference: "4.2.3.2",
+                verified: true,
                 circuit: None,
                 differential: None,
                 value: r,
@@ -501,8 +565,45 @@ pub fn check(doc: &Document) -> Vec<Finding> {
             });
         }
     }
-    // 4.4.1.4: when an energy source (PV inverter / battery) feeds into the board alongside the grid supply,
-    // downstream differentials may carry I_meter + I_source unless a reinjection breaker limits the current.
+    // 5.2.7.2 for the cable from the meter to the main board (5.2.7 applies to it, docs/01 §7): Fca only where
+    // 5.2.7.1 exempts it. Same reading as `fire_class_fca` for a circuit.
+    if doc.supply.fire_class.as_deref() == Some("Fca")
+        && !matches!(doc.supply.laying.as_str(), "buried" | "overhead")
+    {
+        warnings.push(Finding {
+            severity: Severity::Warning,
+            code: "supply_fire_class_fca",
+            reference: "5.2.7.2",
+            verified: true,
+            circuit: None,
+            differential: None,
+            value: 0,
+            limit: 0,
+        });
+    }
+    // 4.2.4.3 b, earth above 30 ohms: at least two high-sensitivity differentials. A combined breaker of 30 mA or
+    // less on a circuit is one.
+    let high = doc
+        .differentials
+        .iter()
+        .filter(|d| d.sensitivity_ma <= 30)
+        .count()
+        + doc.circuits.iter().filter(|c| c.own_30ma()).count();
+    if earth_above_30 && !doc.circuits.is_empty() && high < 2 {
+        out.push(Finding {
+            severity: Severity::Error,
+            code: "earth_needs_two_30ma",
+            reference: "4.2.4.3 b",
+            verified: true,
+            circuit: None,
+            differential: None,
+            value: high as u32,
+            limit: 2,
+        });
+    }
+    // Unifil's advice, not an RGIE rule: when an energy source (PV inverter / battery) feeds into the board
+    // alongside the grid supply, downstream differentials may carry I_meter + I_source unless a reinjection
+    // breaker limits the current. 4.4.1.4, cited until 15 December 2026, only gives table 4.11 (expert-rgie).
     let source_a: u32 = doc
         .circuits
         .iter()
@@ -517,7 +618,7 @@ pub fn check(doc: &Document) -> Vec<Finding> {
                     warnings.push(Finding {
                         severity: Severity::Warning,
                         code: "pv_reinjection_rating",
-                        reference: "4.4.1.4",
+                        reference: "",
                         verified: false,
                         circuit: None,
                         differential: Some(d.id),
@@ -580,6 +681,27 @@ pub fn check(doc: &Document) -> Vec<Finding> {
                 value: 0,
                 limit: 0,
             });
+        }
+    }
+    bathroom(doc, &mut out, &mut warnings);
+    // 5.4.2.1 c: an earth electrode shared by several dwellings has a common disconnector whose place is written
+    // on the diagrams and plans (c.2 7°), and its resistance stays at 30 ohms at most (c.2 1°).
+    if doc.supply.common_earth {
+        let common = |code: &'static str, value: u32, limit: u32| Finding {
+            severity: Severity::Error,
+            code,
+            reference: "5.4.2.1 c",
+            verified: true,
+            circuit: None,
+            differential: None,
+            value,
+            limit,
+        };
+        if doc.supply.common_earth_switch.is_empty() {
+            out.push(common("common_earth_switch_missing", 0, 0));
+        }
+        if let Some(r) = doc.supply.earth_ohm_x10.filter(|r| *r > 300) {
+            out.push(common("common_earth_above_30_ohm", r, 300));
         }
     }
     out.append(&mut warnings);
@@ -683,6 +805,22 @@ pub fn check(doc: &Document) -> Vec<Finding> {
                 ..warn("breaker_above_feed")
             });
         }
+        // Unifil's advice, not an RGIE rule (demande de l'utilisateur du 15 décembre 2026): a circuit with sockets
+        // and lights on a breaker of 16 A at most. 5.3.5.2 b applies the socket rules to a mixed circuit and table
+        // 4.11 allows 20 A on 2.5 mm²; no article read sets 16 A. Not repeated when the breaker is already too
+        // strong for the section (`breaker_too_high` gives the limit).
+        let within_table = max_breaker_a(c.smallest_section()).is_none_or(|max| c.breaker_a <= max);
+        if c.breaker_a > MIXED_ADVICE_A
+            && within_table
+            && loads(c).any(|(_, k)| k.socket)
+            && loads(c).any(|(_, k)| k.light)
+        {
+            out.push(Finding {
+                value: c.breaker_a,
+                limit: MIXED_ADVICE_A,
+                ..warn("mixed_breaker_advice")
+            });
+        }
     }
     // 3.1.2.1 a: what every sheet must state. The VAT number only applies to those who have one: a warning.
     // The address of the installation needs its street, its postcode and its locality; a plot may have no number,
@@ -759,6 +897,167 @@ pub fn check(doc: &Document) -> Vec<Finding> {
         });
     }
     out
+}
+
+/// What one symbol of the plan stands for, for the bathroom rules: its circuit, its kind, and whether it is after a
+/// transformer on its branch (read as SELV, 🟡: the model does not say the transformer is a safety one).
+struct Symbol<'a> {
+    circuit: &'a Circuit,
+    kind: Option<&'static Kind>,
+    after_transformer: bool,
+}
+
+fn symbol<'a>(doc: &'a Document, what: Placed) -> Option<Symbol<'a>> {
+    let (point, control) = match what {
+        Placed::Point { point } => (point, false),
+        Placed::Intermediate { point } => (point, true),
+        Placed::Button { branch } => {
+            let c = doc.circuit_of_branch(branch)?;
+            return Some(Symbol {
+                circuit: c,
+                kind: catalog::kind("control_switch"),
+                after_transformer: false,
+            });
+        }
+        Placed::Board { .. } => return None,
+    };
+    let c = doc
+        .circuits
+        .iter()
+        .find(|c| c.items().any(|p| p.id == point))?;
+    let b = c.branch_of(point)?;
+    let i = b.items.iter().position(|p| p.id == point)?;
+    let kind = if control {
+        catalog::kind("control_switch")
+    } else {
+        catalog::kind(&b.items[i].kind)
+    };
+    Some(Symbol {
+        circuit: c,
+        kind,
+        after_transformer: b.items[..i].iter().any(|p| p.is_transformer()),
+    })
+}
+
+/// 7.1 (and 4.2.4.3 b, point 3): the location with a bath or a shower, worked out from the plan
+/// (`docs/adr/0044-salle-de-bain-deduite-du-plan.md`). Volumes are seen from above, without the height: those rules
+/// are warnings. One finding per circuit and code, its value the number of symbols concerned.
+fn bathroom(doc: &Document, out: &mut Vec<Finding>, warnings: &mut Vec<Finding>) {
+    use crate::bathroom::{self as wet, Zone};
+    let mut wet_circuits: Vec<Id> = Vec::new();
+    let mut counts: Vec<(&'static str, Id, u32)> = Vec::new();
+    let mut count = |code: &'static str, c: Id| match counts
+        .iter_mut()
+        .find(|(k, id, _)| *k == code && *id == c)
+    {
+        Some(e) => e.2 += 1,
+        None => counts.push((code, c, 1)),
+    };
+    let mut boards_in_volume = 0;
+    let mut boards_in_location: Vec<Id> = Vec::new();
+    for floor in doc.floors.iter().filter(|f| wet::has_fixture(f)) {
+        for pl in &floor.placements {
+            let Some(zone) = wet::zone(floor, pl.x, pl.y) else {
+                continue;
+            };
+            if let Placed::Board { board } = pl.what {
+                if zone == Zone::Location {
+                    boards_in_location.push(board);
+                } else {
+                    boards_in_volume += 1;
+                }
+                continue;
+            }
+            let Some(s) = symbol(doc, pl.what) else {
+                continue;
+            };
+            let id = s.circuit.id;
+            if !wet_circuits.contains(&id) {
+                wet_circuits.push(id);
+            }
+            let Some(k) = s.kind else { continue };
+            let ten = s.circuit.rcd.is_some_and(|r| r.sensitivity_ma <= 10)
+                || doc
+                    .upstream(s.circuit)
+                    .iter()
+                    .any(|d| d.sensitivity_ma <= 10);
+            match zone {
+                Zone::Volume01 if k.socket && !s.after_transformer => {
+                    count("bathroom_socket_volume", id)
+                }
+                Zone::Volume01 if k.switch && !s.after_transformer => {
+                    count("bathroom_control_volume", id)
+                }
+                Zone::Volume01 if k.key == "junction_box" => count("bathroom_box_volume0", id),
+                Zone::Volume2 if k.socket && !s.after_transformer && !ten => {
+                    count("bathroom_socket_10ma", id)
+                }
+                _ => {}
+            }
+        }
+    }
+    if boards_in_volume > 0 {
+        out.push(Finding {
+            severity: Severity::Error,
+            code: "bathroom_board_in_volume",
+            reference: "7.1.5.2 a",
+            verified: true,
+            circuit: None,
+            differential: None,
+            value: boards_in_volume,
+            limit: 0,
+        });
+    }
+    for c in doc.circuits.iter().filter(|c| wet_circuits.contains(&c.id)) {
+        // 7.1.4.3: 30 mA at most for the circuits of the location. Not repeated where `needs_30ma` already speaks.
+        let needs_30ma = has_free_socket(c) || kinds(c).any(|k| k.light || k.water);
+        if !c.own_30ma() && nearest_30ma(doc, c).is_none() && !needs_30ma {
+            let nearest = doc.upstream(c).first().map_or(0, |d| d.sensitivity_ma);
+            out.push(Finding {
+                severity: Severity::Error,
+                code: "bathroom_needs_30ma",
+                reference: "7.1.4.3",
+                verified: true,
+                circuit: Some(c.id),
+                differential: None,
+                value: nearest,
+                limit: 30,
+            });
+        }
+        // 7.1.4.3: those differentials are outside the location: the board that holds this circuit's protection.
+        if doc
+            .board_of(c)
+            .is_some_and(|b| boards_in_location.contains(&b))
+        {
+            warnings.push(Finding {
+                severity: Severity::Warning,
+                code: "bathroom_differential_inside",
+                reference: "7.1.4.3",
+                verified: true,
+                circuit: Some(c.id),
+                differential: None,
+                value: 0,
+                limit: 0,
+            });
+        }
+    }
+    for (code, c, n) in counts {
+        let reference = match code {
+            "bathroom_socket_10ma" => "7.1.5.2 d",
+            "bathroom_box_volume0" => "7.1.5.2 a",
+            _ => "7.1.5.2 c",
+        };
+        warnings.push(Finding {
+            severity: Severity::Warning,
+            code,
+            reference,
+            verified: true,
+            circuit: Some(c),
+            differential: None,
+            value: n,
+            limit: 0,
+        });
+    }
 }
 
 #[cfg(test)]
@@ -919,6 +1218,37 @@ mod tests {
             found(&doc(&[&[("fridge", 1); 9]]), "too_many_sockets"),
             None
         );
+    }
+
+    /// Unifil's advice of 16 A on sockets + lights (15 décembre 2026): a warning with no article, never an error.
+    #[test]
+    fn sockets_and_lights_above_16_a_get_unifil_advice() {
+        let advice = |points: &[(&str, u32)], amps: u32, section_x10: u32| {
+            let mut d = doc(&[points]);
+            d.circuits[0].breaker_a = amps;
+            d.circuits[0].section_x10 = section_x10;
+            check(&d)
+                .into_iter()
+                .find(|f| f.code == "mixed_breaker_advice")
+        };
+        let mixed: &[(&str, u32)] = &[("socket", 2), ("light", 1)];
+        let f = advice(mixed, 20, 25).expect("20 A on sockets + light");
+        assert_eq!(
+            (f.severity, f.reference, f.verified, f.value, f.limit),
+            (Severity::Warning, "", false, 20, 16)
+        );
+        assert_eq!(advice(mixed, 16, 25), None);
+        assert_eq!(advice(&[("socket", 4)], 20, 25), None);
+        assert_eq!(advice(&[("light", 4)], 20, 25), None);
+        // A fridge plugged into a socket is not a light: no advice.
+        assert_eq!(advice(&[("socket", 3), ("fridge", 1)], 20, 25), None);
+        // Too strong for 1.5 mm²: only the error of table 4.11 speaks.
+        let mut d = doc(&[mixed]);
+        d.circuits[0].breaker_a = 20;
+        d.circuits[0].section_x10 = 15;
+        let codes: Vec<&str> = check(&d).iter().map(|f| f.code).collect();
+        assert!(codes.contains(&"breaker_too_high"));
+        assert!(!codes.contains(&"mixed_breaker_advice"));
     }
 
     #[test]
@@ -1214,12 +1544,270 @@ mod tests {
             Some((Severity::Warning, 305))
         );
         assert_eq!(found(&d, "earth_above_100_ohm"), None);
+        // 4.2.3.2: "inférieure à 100 Ω", so exactly 100 Ω is too much.
+        d.supply.earth_ohm_x10 = Some(999);
+        assert_eq!(found(&d, "earth_above_100_ohm"), None);
+        d.supply.earth_ohm_x10 = Some(1000);
+        assert_eq!(
+            found(&d, "earth_above_100_ohm"),
+            Some((Severity::Error, 1000))
+        );
         d.supply.earth_ohm_x10 = Some(1005);
         assert_eq!(found(&d, "earth_above_30_ohm"), None);
         assert_eq!(
             found(&d, "earth_above_100_ohm"),
             Some((Severity::Error, 1005))
         );
+    }
+
+    #[test]
+    fn supply_cable_of_class_fca_is_a_warning_unless_buried() {
+        let mut d = Document::new();
+        d.supply.fire_class = Some("Fca".into());
+        d.supply.laying = "surface".into();
+        assert_eq!(
+            found(&d, "supply_fire_class_fca"),
+            Some((Severity::Warning, 0))
+        );
+        d.supply.laying = "buried".into();
+        assert_eq!(found(&d, "supply_fire_class_fca"), None);
+        d.supply.laying = "surface".into();
+        d.supply.fire_class = Some("Cca".into());
+        assert_eq!(found(&d, "supply_fire_class_fca"), None);
+    }
+
+    /// A shower at (0, 0) on the first level, and the point `id` placed at (`x`, `y`).
+    fn wet(d: &mut Document, id: Id, x: i32, y: i32) {
+        let f = &mut d.floors[0];
+        if f.furniture.is_empty() {
+            f.furniture.push(Furniture {
+                id: 9_000,
+                kind: "shower".into(),
+                x: 0,
+                y: 0,
+                width_cm: 90,
+                depth_cm: 90,
+                angle: 0,
+            });
+        }
+        let pid = 9_001 + f.placements.len() as Id;
+        f.placements.push(Placement {
+            id: pid,
+            what: Placed::Point { point: id },
+            x,
+            y,
+            angle: 0,
+            label: None,
+        });
+    }
+
+    /// 7.1 from the plan (ADR 0044): 30 mA for the circuits of the location, sockets and controls by volume.
+    #[test]
+    fn the_plan_tells_which_circuits_are_in_the_bathroom() {
+        // A water heater under the 300 mA head, 2 m from the shower: an error.
+        let mut d = doc(&[&[("boiler", 1)]]);
+        let head = d.differentials[0].id;
+        d.circuits[0].differential = head;
+        let boiler = d.circuits[0].items().next().unwrap().id;
+        assert_eq!(found(&d, "bathroom_needs_30ma"), None);
+        wet(&mut d, boiler, 200, 0);
+        assert_eq!(
+            found(&d, "bathroom_needs_30ma"),
+            Some((Severity::Error, 300))
+        );
+        // A wall between them: outside the location.
+        d.floors[0].walls.push(Wall {
+            id: 9_100,
+            x1: 100,
+            y1: -300,
+            x2: 100,
+            y2: 300,
+            kind: WallKind::default(),
+        });
+        assert_eq!(found(&d, "bathroom_needs_30ma"), None);
+
+        // Behind the 30 mA: a socket 1 m from the shower is in volume 1, a switch too; at 2 m, nothing.
+        let mut d = doc(&[&[
+            ("socket", 1),
+            ("control_switch", 1),
+            ("light", 1),
+            ("junction_box", 1),
+        ]]);
+        let ids: Vec<Id> = d.circuits[0].items().map(|p| p.id).collect();
+        wet(&mut d, ids[0], 100, 0);
+        wet(&mut d, ids[1], 0, 100);
+        wet(&mut d, ids[3], 20, 20);
+        assert_eq!(
+            found(&d, "bathroom_socket_volume"),
+            Some((Severity::Warning, 1))
+        );
+        assert_eq!(
+            found(&d, "bathroom_control_volume"),
+            Some((Severity::Warning, 1))
+        );
+        assert_eq!(
+            found(&d, "bathroom_box_volume0"),
+            Some((Severity::Warning, 1))
+        );
+        assert_eq!(found(&d, "bathroom_needs_30ma"), None);
+        d.floors[0].placements[0].x = 200;
+        assert_eq!(found(&d, "bathroom_socket_volume"), None);
+    }
+
+    #[test]
+    fn a_socket_in_volume_2_of_a_bath_needs_10_ma() {
+        let mut d = doc(&[&[("socket", 1)]]);
+        let id = d.circuits[0].items().next().unwrap().id;
+        d.floors[0].furniture.push(Furniture {
+            id: 9_000,
+            kind: "bathtub".into(),
+            x: 0,
+            y: 0,
+            width_cm: 170,
+            depth_cm: 75,
+            angle: 0,
+        });
+        d.floors[0].placements.push(Placement {
+            id: 9_001,
+            what: Placed::Point { point: id },
+            x: 0,
+            y: 70,
+            angle: 0,
+            label: None,
+        });
+        assert_eq!(
+            found(&d, "bathroom_socket_10ma"),
+            Some((Severity::Warning, 1))
+        );
+        d.circuits[0].rcd = Some(Rcd {
+            sensitivity_ma: 10,
+            kind: DifferentialType::A,
+        });
+        assert_eq!(found(&d, "bathroom_socket_10ma"), None);
+        // A board placed inside the band: an error.
+        let main = d.main_board();
+        d.floors[0].placements.push(Placement {
+            id: 9_002,
+            what: Placed::Board { board: main },
+            x: 0,
+            y: -70,
+            angle: 0,
+            label: None,
+        });
+        assert_eq!(
+            found(&d, "bathroom_board_in_volume"),
+            Some((Severity::Error, 1))
+        );
+        // Further, in the location only: the differential of the socket's circuit is inside, a warning.
+        d.floors[0].placements[1].y = -250;
+        assert_eq!(found(&d, "bathroom_board_in_volume"), None);
+        assert_eq!(
+            found(&d, "bathroom_differential_inside"),
+            Some((Severity::Warning, 0))
+        );
+    }
+
+    /// 5.4.2.1 c: a shared earth names where its common disconnector stands and stays at 30 ohms at most.
+    #[test]
+    fn a_common_earth_needs_its_disconnector_and_30_ohms() {
+        use crate::command::{apply, Command};
+        let mut d = doc(&[&[("socket", 1)]]);
+        d.supply.earth_ohm_x10 = Some(250);
+        let mut supply = d.supply.clone();
+        supply.common_earth = true;
+        apply(
+            &mut d,
+            &Command::SetSupply {
+                supply: supply.clone(),
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            found(&d, "common_earth_switch_missing"),
+            Some((Severity::Error, 0))
+        );
+        assert_eq!(found(&d, "common_earth_above_30_ohm"), None);
+        supply.common_earth_switch = "Cave, local compteurs".into();
+        supply.earth_ohm_x10 = Some(301);
+        apply(
+            &mut d,
+            &Command::SetSupply {
+                supply: supply.clone(),
+            },
+        )
+        .unwrap();
+        assert_eq!(found(&d, "common_earth_switch_missing"), None);
+        assert_eq!(
+            found(&d, "common_earth_above_30_ohm"),
+            Some((Severity::Error, 301))
+        );
+        // A place without a shared earth, a line break or a text too long: refused.
+        for bad in [
+            Supply {
+                common_earth: false,
+                ..supply.clone()
+            },
+            Supply {
+                common_earth_switch: "Cave\nlocal".into(),
+                ..supply.clone()
+            },
+            Supply {
+                common_earth_switch: " Cave".into(),
+                ..supply.clone()
+            },
+            Supply {
+                common_earth_switch: "x".repeat(41),
+                ..supply.clone()
+            },
+        ] {
+            assert!(apply(&mut d, &Command::SetSupply { supply: bad }).is_err());
+        }
+    }
+
+    /// 4.2.4.3 b, earth above 30 Ω (R5): two 30 mA at least, 16 sockets each, 100 mA for what stays under the head.
+    #[test]
+    fn earth_above_30_ohm_asks_two_30ma_sixteen_sockets_and_100ma() {
+        // Three circuits of 6 sockets + one fixed appliance behind the single 30 mA: 21 > 16, and only one 30 mA.
+        let mut d = doc(&[
+            &[("socket", 6), ("hood", 1)],
+            &[("socket", 6), ("hood", 1)],
+            &[("socket", 6), ("hood", 1)],
+        ]);
+        assert_eq!(found(&d, "earth_too_many_sockets"), None);
+        assert_eq!(found(&d, "earth_needs_two_30ma"), None);
+        d.supply.earth_ohm_x10 = Some(305);
+        assert_eq!(
+            found(&d, "earth_too_many_sockets"),
+            Some((Severity::Error, 21))
+        );
+        assert_eq!(
+            found(&d, "earth_needs_two_30ma"),
+            Some((Severity::Error, 1))
+        );
+        // A second 30 mA taking the third circuit: 14 and 7 sockets, two 30 mA.
+        let head = d.differentials[0].id;
+        let second = d.fresh_id();
+        let mut extra = d.differentials[1].clone();
+        extra.id = second;
+        extra.parent = Some(head);
+        d.differentials.push(extra);
+        d.circuits[2].differential = second;
+        assert_eq!(found(&d, "earth_too_many_sockets"), None);
+        assert_eq!(found(&d, "earth_needs_two_30ma"), None);
+        // A cooker left under the 300 mA head needs 100 mA at most; its own 100 mA combined breaker is enough.
+        let id = d.fresh_id();
+        let mut cooker = Circuit::new(id, head);
+        cooker.push_alone(Point::new(d.fresh_id(), "cooker"));
+        d.circuits.push(cooker);
+        assert_eq!(found(&d, "earth_needs_100ma"), Some((Severity::Error, 300)));
+        d.circuits[3].rcd = Some(Rcd {
+            sensitivity_ma: 100,
+            kind: DifferentialType::A,
+        });
+        assert_eq!(found(&d, "earth_needs_100ma"), None);
+        d.supply.earth_ohm_x10 = Some(300);
+        d.circuits[3].rcd = None;
+        assert_eq!(found(&d, "earth_needs_100ma"), None);
     }
 
     #[test]

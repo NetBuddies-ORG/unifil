@@ -150,28 +150,51 @@ pub fn zone_views(floor: &Floor) -> Vec<ZoneView> {
 /// Depth of a step as drawn; the real one is not asked.
 const STEP_CM: f32 = 25.0;
 
-/// Width of a new opening: a usual inside door, a usual window, a garage door for one car.
+/// Opening angle of a hinged door on the position plan (30°): keeps the leaf readable while leaving room
+/// around the doorway for electrical symbols and labels.
+const DOOR_ANGLE: f32 = std::f32::consts::FRAC_PI_6;
+
+/// Width of a new opening, in centimetres.
 pub fn default_width(kind: OpeningKind) -> i32 {
     match kind {
         OpeningKind::Door => 80,
+        OpeningKind::DoubleDoor => 140,
+        OpeningKind::SlidingDoor => 80,
         OpeningKind::Window => 120,
+        OpeningKind::BayWindow => 240,
         OpeningKind::Garage => 240,
     }
 }
 
-/// The sizes a staircase of this shape accepts: a flight 50 cm to 3 m wide and 50 cm to 10 m long; a spiral
-/// staircase 1 to 3 m across. A shape without a second flight has none.
+/// Whether `flip` only carries bits meaningful for `kind`: bit 0 ("inverser") for door, sliding door and bay
+/// window; bit 1 ("retourner") for door, double door and garage door.
+pub fn opening_flip_ok(kind: OpeningKind, flip: u8) -> bool {
+    let allowed = match kind {
+        OpeningKind::Door => 3,
+        OpeningKind::DoubleDoor | OpeningKind::Garage => 2,
+        OpeningKind::SlidingDoor | OpeningKind::BayWindow => 1,
+        OpeningKind::Window => 0,
+    };
+    flip & !allowed == 0
+}
+
+/// Narrowest flight, and shortest one: a staircase follows the drawing, even one no builder would make.
+pub const STAIR_MIN_CM: (i32, i32) = (20, 10);
+/// Smallest spiral staircase, across.
+pub const SPIRAL_MIN_CM: i32 = 50;
+
+/// The sizes a staircase of this shape accepts: a flight 20 cm to 3 m wide and 10 cm to 10 m long; a spiral
+/// staircase 50 cm to 3 m across. A shape without a second flight has none.
 pub fn stair_ok(shape: StairShape, width_cm: i32, length_cm: i32, length2_cm: i32) -> bool {
-    let flight = |l: i32| (50..=1_000).contains(&l);
+    let flight = |l: i32| (STAIR_MIN_CM.1..=1_000).contains(&l);
+    let width = (STAIR_MIN_CM.0..=300).contains(&width_cm);
     match shape {
-        StairShape::Straight => {
-            (50..=300).contains(&width_cm) && flight(length_cm) && length2_cm == 0
-        }
-        StairShape::Quarter => {
-            (50..=300).contains(&width_cm) && flight(length_cm) && flight(length2_cm)
+        StairShape::Straight => width && flight(length_cm) && length2_cm == 0,
+        StairShape::Quarter | StairShape::Winder => {
+            width && flight(length_cm) && flight(length2_cm)
         }
         StairShape::Spiral => {
-            (100..=300).contains(&width_cm) && flight(length_cm) && length2_cm == 0
+            (SPIRAL_MIN_CM..=300).contains(&width_cm) && flight(length_cm) && length2_cm == 0
         }
     }
 }
@@ -344,6 +367,8 @@ pub fn kind_mount(kind: &str) -> Option<Mount> {
         "socket" => (0, 17),
         "data_socket" => (90, 21),
         "wall_light" => (270, 19),
+        // Cone motion detectors: apex at (20, 32), opening upwards; turn 180° sets the apex on the wall, facing into the room.
+        "control_detector_wide" | "control_detector_narrow" => (180, 18),
         // Away from the wall by its own size: a switch is read next to the door, not on the wall line.
         k if catalog::kind(k).is_some_and(|k| k.switch) => (0, 31),
         _ => return None,
@@ -495,11 +520,7 @@ pub fn valid(doc: &Document) -> bool {
                     && z.angle < 360
                     && zone_color(&z.color).is_some()
             })
-            && f.openings.iter().all(|o| match o.kind {
-                OpeningKind::Door => true,
-                OpeningKind::Garage => o.flip & 1 == 0,
-                OpeningKind::Window => o.flip == 0,
-            })
+            && f.openings.iter().all(|o| opening_flip_ok(o.kind, o.flip))
     });
     // Never more symbols on the plan than the installation has.
     let mut counts: HashMap<Placed, u32> = HashMap::new();
@@ -800,8 +821,9 @@ fn arrange_labels(floor: &Floor, items: &mut [ItemView], sizes: &PlanSizes) {
 /// A line of the drawing, point by point, in centimetres.
 pub type Stroke = Vec<[f32; 2]>;
 
-/// A door, a window or a garage door, ready to draw: the wall is erased from (`x1`, `y1`) to (`x2`, `y2`), then
-/// `lines` are drawn with a thin pen. The screen and the printed sheet draw the same lines.
+/// An opening along a wall, ready to draw: the wall is erased from (`x1`, `y1`) to (`x2`, `y2`), then `lines`
+/// are drawn solid and `dashed` are drawn light and dashed (door swing arcs, lifted garage door, sliding rail).
+/// The screen and the printed sheet draw the same strokes.
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct OpeningView {
@@ -817,6 +839,7 @@ pub struct OpeningView {
     /// Thickness of its wall: the screen and the sheet erase the wall that wide.
     pub wall_cm: i32,
     pub lines: Vec<Stroke>,
+    pub dashed: Vec<Stroke>,
 }
 
 /// A staircase, ready to draw: `outline` is the floor it covers (the place to click), `lines` its edge, its
@@ -861,22 +884,6 @@ pub struct FurnitureChoice {
     pub width_cm: i32,
     pub depth_cm: i32,
     pub icon: Vec<Stroke>,
-}
-
-/// Short dashes from `a` to `b`, for what is drawn but not built (a garage door lifted under the ceiling).
-fn dashed(a: [f32; 2], b: [f32; 2], out: &mut Vec<Stroke>) {
-    let len = (b[0] - a[0]).hypot(b[1] - a[1]);
-    let at = |t: f32| {
-        [
-            a[0] + (b[0] - a[0]) * t / len.max(0.001),
-            a[1] + (b[1] - a[1]) * t / len.max(0.001),
-        ]
-    };
-    let mut t = 0.0;
-    while t < len {
-        out.push(vec![at(t), at((t + 15.0).min(len))]);
-        t += 25.0;
-    }
 }
 
 fn closed(points: Vec<[f32; 2]>) -> Stroke {
@@ -1099,15 +1106,70 @@ fn opening_view(w: &Wall, o: &Opening) -> OpeningView {
     );
     let pt =
         |along: f32, across: f32| [ax + ux * along + nx * across, ay + uy * along + ny * across];
+    let rect_at = |a0: f32, a1: f32, c0: f32, c1: f32| {
+        vec![pt(a0, c0), pt(a1, c0), pt(a1, c1), pt(a0, c1), pt(a0, c0)]
+    };
     // The two jambs close the wall on each side of the opening.
     let mut lines = vec![
         vec![pt(at, -half), pt(at, half)],
         vec![pt(at + width, -half), pt(at + width, half)],
     ];
+    let mut dashed = Vec::new();
+    let add_leaf = |hinge: f32,
+                    dir: f32,
+                    side: f32,
+                    leaf: f32,
+                    lines: &mut Vec<Stroke>,
+                    dashed: &mut Vec<Stroke>| {
+        let thick = (leaf * 0.06).clamp(3.0, 5.0);
+        let (sin, cos) = DOOR_ANGLE.sin_cos();
+        let (ta, tc) = (-dir * thick * sin, side * thick * cos);
+        let p0 = pt(hinge, side * half);
+        let p1 = pt(hinge + dir * leaf * cos, side * (half + leaf * sin));
+        let p2 = pt(
+            hinge + dir * leaf * cos + ta,
+            side * (half + leaf * sin) + tc,
+        );
+        let p3 = pt(hinge + ta, side * half + tc);
+        lines.push(vec![p0, p1, p2, p3, p0]);
+        dashed.push(
+            (0..=10)
+                .map(|i| {
+                    let a = i as f32 / 10.0 * DOOR_ANGLE;
+                    pt(hinge + dir * leaf * a.cos(), side * (half + leaf * a.sin()))
+                })
+                .collect(),
+        );
+    };
     match o.kind {
-        // The two faces of the wall and the glass between them.
+        // Wall faces, two frame jambs and double glazing lines between them.
         OpeningKind::Window => {
-            lines.extend([-half, 0.0, half].map(|a| vec![pt(at, a), pt(at + width, a)]))
+            lines.push(vec![pt(at, -half), pt(at + width, -half)]);
+            lines.push(vec![pt(at, half), pt(at + width, half)]);
+            let frame = (width * 0.05).clamp(3.0, 5.0).min(width * 0.25);
+            let fh = (half * 0.45).clamp(2.2, 4.5);
+            let gg = (fh * 0.38).clamp(1.0, 2.0);
+            lines.push(rect_at(at, at + frame, -fh, fh));
+            lines.push(rect_at(at + width - frame, at + width, -fh, fh));
+            lines.push(vec![pt(at + frame, -gg), pt(at + width - frame, -gg)]);
+            lines.push(vec![pt(at + frame, gg), pt(at + width - frame, gg)]);
+        }
+        // Two sliding glass sashes offset on parallel tracks, overlapping at the centre.
+        OpeningKind::BayWindow => {
+            lines.push(vec![pt(at, -half), pt(at + width, -half)]);
+            lines.push(vec![pt(at, half), pt(at + width, half)]);
+            let frame = (width * 0.03).clamp(3.0, 5.0).min(width * 0.2);
+            let ro = (half * 0.55).clamp(3.0, 6.0);
+            let gap = (ro * 0.12).clamp(0.4, 0.8);
+            let inner0 = at + frame;
+            let inner1 = at + width - frame;
+            let mid = (inner0 + inner1) / 2.0;
+            let ov = ((inner1 - inner0) * 0.03).clamp(2.0, 5.0);
+            let s = if o.flip & 1 == 0 { 1.0 } else { -1.0 };
+            lines.push(rect_at(at, inner0, -ro, ro));
+            lines.push(rect_at(inner1, at + width, -ro, ro));
+            lines.push(rect_at(inner0, mid + ov, -s * ro, -s * gap));
+            lines.push(rect_at(mid - ov, inner1, s * gap, s * ro));
         }
         // The closed door in the wall, and, dashed on the garage side, the door lifted under the ceiling: it
         // takes no room on the floor, but the space under it is not a place for a socket.
@@ -1116,27 +1178,83 @@ fn opening_view(w: &Wall, o: &Opening) -> OpeningView {
             let depth = (width * 0.8).clamp(60.0, 220.0);
             lines.push(vec![pt(at, 0.0), pt(at + width, 0.0)]);
             let (a, b) = (side * half, side * (half + depth));
-            dashed(pt(at, a), pt(at, b), &mut lines);
-            dashed(pt(at, b), pt(at + width, b), &mut lines);
-            dashed(pt(at + width, b), pt(at + width, a), &mut lines);
+            dashed.push(vec![
+                pt(at, a),
+                pt(at, b),
+                pt(at + width, b),
+                pt(at + width, a),
+            ]);
         }
-        // The leaf, open at a right angle, and the quarter circle it sweeps.
+        // Frame jambs, rectangular leaf open at 30° and dashed swing arc.
         OpeningKind::Door => {
-            let (hinge, dir) = if o.flip & 1 == 0 {
-                (at, 1.0)
-            } else {
-                (at + width, -1.0)
-            };
             let side = if o.flip & 2 == 0 { 1.0 } else { -1.0 };
-            lines.push(vec![pt(hinge, 0.0), pt(hinge, side * width)]);
-            lines.push(
-                (0..=12)
-                    .map(|i| {
-                        let a = i as f32 / 12.0 * std::f32::consts::FRAC_PI_2;
-                        pt(hinge + dir * width * a.sin(), side * width * a.cos())
-                    })
-                    .collect(),
+            let frame = (width * 0.05).clamp(2.5, 4.5).min(width * 0.2);
+            let jamb_h = (half * 2.0).min(12.0);
+            let (ja, jb) = (side * (half - jamb_h), side * half);
+            lines.push(rect_at(at, at + frame, ja, jb));
+            lines.push(rect_at(at + width - frame, at + width, ja, jb));
+            let leaf = (width - 2.0 * frame).max(width * 0.5);
+            let (hinge, dir) = if o.flip & 1 == 0 {
+                (at + frame, 1.0)
+            } else {
+                (at + width - frame, -1.0)
+            };
+            add_leaf(hinge, dir, side, leaf, &mut lines, &mut dashed);
+        }
+        // Two symmetrical leaves open at 30° with dashed arcs meeting at the centre.
+        OpeningKind::DoubleDoor => {
+            let side = if o.flip & 2 == 0 { 1.0 } else { -1.0 };
+            let frame = (width * 0.05).clamp(2.5, 4.5).min(width * 0.2);
+            let jamb_h = (half * 2.0).min(12.0);
+            let (ja, jb) = (side * (half - jamb_h), side * half);
+            lines.push(rect_at(at, at + frame, ja, jb));
+            lines.push(rect_at(at + width - frame, at + width, ja, jb));
+            let leaf = ((width - 2.0 * frame) / 2.0).max(width * 0.25);
+            add_leaf(at + frame, 1.0, side, leaf, &mut lines, &mut dashed);
+            add_leaf(
+                at + width - frame,
+                -1.0,
+                side,
+                leaf,
+                &mut lines,
+                &mut dashed,
             );
+        }
+        // Pocket / sliding interior door: thin leaf partway open in the wall, dashed track and direction chevron.
+        OpeningKind::SlidingDoor => {
+            let frame = (width * 0.05).clamp(2.5, 4.5).min(width * 0.2);
+            let jh = half.min(5.0);
+            let inner0 = at + frame;
+            let inner1 = at + width - frame;
+            let inner = (inner1 - inner0).max(1.0);
+            let leaf = inner * 0.62;
+            let lh = 2.0_f32.min(half * 0.45);
+            lines.push(rect_at(at, inner0, -jh, jh));
+            lines.push(rect_at(inner1, at + width, -jh, jh));
+            let open_len = inner - leaf;
+            let arrow = (open_len * 0.35).clamp(2.5, 5.0);
+            let ah = (arrow * 0.7).min(half * 0.7);
+            if o.flip & 1 == 0 {
+                let end = inner0 + leaf;
+                lines.push(rect_at(inner0, end, -lh, lh));
+                dashed.push(vec![pt(end, 0.0), pt(inner1, 0.0)]);
+                let tip = end + open_len * 0.28;
+                lines.push(vec![
+                    pt(tip + arrow, -ah),
+                    pt(tip, 0.0),
+                    pt(tip + arrow, ah),
+                ]);
+            } else {
+                let start = inner1 - leaf;
+                lines.push(rect_at(start, inner1, -lh, lh));
+                dashed.push(vec![pt(inner0, 0.0), pt(start, 0.0)]);
+                let tip = start - open_len * 0.28;
+                lines.push(vec![
+                    pt(tip - arrow, -ah),
+                    pt(tip, 0.0),
+                    pt(tip - arrow, ah),
+                ]);
+            }
         }
     }
     let ([x1, y1], [x2, y2]) = (pt(at, 0.0), pt(at + width, 0.0));
@@ -1152,6 +1270,7 @@ fn opening_view(w: &Wall, o: &Opening) -> OpeningView {
         y2,
         wall_cm: w.kind.thickness_cm(),
         lines,
+        dashed,
     }
 }
 
@@ -1159,11 +1278,12 @@ fn stair_view(s: &Stair) -> StairView {
     let at = placed_at(s.x, s.y, s.angle);
     let (outline, lines) = match s.shape {
         StairShape::Straight => straight_stair(s.width_cm as f32, s.length_cm as f32),
-        StairShape::Quarter => quarter_stair(
+        StairShape::Quarter | StairShape::Winder => quarter_stair(
             s.width_cm as f32,
             s.length_cm as f32,
             s.length2_cm as f32,
             s.mirror,
+            s.shape == StairShape::Winder,
         ),
         StairShape::Spiral => spiral_stair(s.width_cm as f32, s.mirror),
     };
@@ -1206,21 +1326,23 @@ fn straight_stair(w: f32, l: f32) -> (Stroke, Vec<Stroke>) {
     let (hw, hl) = (w / 2.0, l / 2.0);
     let outline = vec![[-hw, -hl], [hw, -hl], [hw, hl], [-hw, hl]];
     let mut lines = vec![closed(outline.clone())];
-    let steps = (l / STEP_CM).round().max(2.0);
+    let steps = (l / STEP_CM).round().max(1.0);
     let step = l / steps;
     lines.extend(
         (1..steps as i32).map(|i| vec![[-hw, -hl + step * i as f32], [hw, -hl + step * i as f32]]),
     );
-    // The arrow goes up the stairs, from the middle of the first step to the middle of the last one.
-    let top = -hl + step / 2.0;
-    lines.push(vec![[0.0, hl - step / 2.0], [0.0, top]]);
+    // The arrow goes up the stairs, from the middle of the first step to the middle of the last one; across
+    // the whole flight when it is one step.
+    let inset = if steps > 1.0 { step / 2.0 } else { 0.0 };
+    let top = -hl + inset;
+    lines.push(vec![[0.0, hl - inset], [0.0, top]]);
     lines.push(head([0.0, top], 0.0, -1.0, (hw / 2.0).min(15.0)));
     (outline, lines)
 }
 
-/// Two flights at a right angle: up `l1` towards the top, a square landing, then `l2` to the right (to the left
-/// when `mirror`). Centred on what they cover.
-fn quarter_stair(w: f32, l1: f32, l2: f32, mirror: bool) -> (Stroke, Vec<Stroke>) {
+/// Two flights at a right angle: up `l1` towards the top, a square landing (three winders when `winders`), then
+/// `l2` to the right (to the left when `mirror`). Centred on what they cover.
+fn quarter_stair(w: f32, l1: f32, l2: f32, mirror: bool, winders: bool) -> (Stroke, Vec<Stroke>) {
     let (cw, ch) = (w + l2, l1 + w);
     let sx = if mirror { -1.0 } else { 1.0 };
     // Built with the landing at the top left, then centred and mirrored.
@@ -1234,16 +1356,22 @@ fn quarter_stair(w: f32, l1: f32, l2: f32, mirror: bool) -> (Stroke, Vec<Stroke>
         p(0.0, ch),
     ];
     let mut lines = vec![closed(outline.clone())];
-    let steps1 = (l1 / STEP_CM).round().max(2.0);
+    let steps1 = (l1 / STEP_CM).round().max(1.0);
     let step1 = l1 / steps1;
     lines.extend(
         (0..steps1 as i32).map(|i| vec![p(0.0, w + step1 * i as f32), p(w, w + step1 * i as f32)]),
     );
-    let steps2 = (l2 / STEP_CM).round().max(2.0);
+    let steps2 = (l2 / STEP_CM).round().max(1.0);
     let step2 = l2 / steps2;
     lines.extend(
         (0..steps2 as i32).map(|i| vec![p(w + step2 * i as f32, 0.0), p(w + step2 * i as f32, w)]),
     );
+    if winders {
+        // Three winders fanning from the inner corner, 30 degrees each, instead of the landing.
+        let cut = w * (1.0 - (30f32).to_radians().tan());
+        lines.push(vec![p(w, w), p(0.0, cut)]);
+        lines.push(vec![p(w, w), p(cut, 0.0)]);
+    }
     // Up the first flight, across the landing, along the second one.
     let end = p(cw - step2 / 2.0, w / 2.0);
     lines.push(vec![p(w / 2.0, ch - step1 / 2.0), p(w / 2.0, w / 2.0), end]);
@@ -1344,6 +1472,9 @@ pub struct PlanScene {
     pub stairs: Vec<StairView>,
     /// Furniture of this level, drawn thin under the symbols (format 12).
     pub furniture: Vec<FurnitureView>,
+    /// Volumes of the baths and showers of this level (7.1.3.2), seen from above: on the screen only, never printed
+    /// (`docs/adr/0044-salle-de-bain-deduite-du-plan.md`).
+    pub volumes: Vec<crate::bathroom::VolumeView>,
     /// What the list offers to put down (the same for every level).
     pub furniture_choices: Vec<FurnitureChoice>,
     /// The picture under the level, without its content: the interface asks for it once (`Request::Picture`).
@@ -1489,7 +1620,7 @@ pub fn bounds_with(floor: &Floor, margin: i32, symbol_cm: i32) -> Bounds {
     let (images, zones) = (image_views(floor), zone_views(floor));
     let lines = openings
         .iter()
-        .flat_map(|o| o.lines.iter())
+        .flat_map(|o| o.lines.iter().chain(o.dashed.iter()))
         .chain(stairs.iter().flat_map(|s| s.lines.iter()))
         .chain(furniture.iter().flat_map(|m| m.lines.iter()))
         .chain(images.iter().map(|i| &i.corners))
@@ -1725,6 +1856,7 @@ pub fn scene(
         openings: opening_views(floor),
         stairs: stair_views(floor),
         furniture: furniture_views(floor),
+        volumes: crate::bathroom::volume_views(floor),
         furniture_choices: furniture_choices(),
         background: floor.background.clone(),
         images: image_views(floor),
@@ -2361,6 +2493,7 @@ mod tests {
                 wall,
                 kind: OpeningKind::Door,
                 at: 390,
+                flip: 0,
             },
         )
         .unwrap();
@@ -2370,6 +2503,7 @@ mod tests {
                 wall,
                 kind: OpeningKind::Window,
                 at: 50,
+                flip: 0,
             },
         )
         .unwrap();
@@ -2496,7 +2630,8 @@ mod tests {
                 &Command::AddOpening {
                     wall: 9999,
                     kind: OpeningKind::Garage,
-                    at: 0
+                    at: 0,
+                    flip: 0,
                 }
             )
             .unwrap_err(),
@@ -2526,11 +2661,12 @@ mod tests {
                 wall,
                 kind: OpeningKind::Door,
                 at: 100,
+                flip: 0,
             },
         )
         .unwrap();
-        let round = |v: &OpeningView| {
-            v.lines
+        let round_strokes = |strokes: &[Stroke]| {
+            strokes
                 .iter()
                 .map(|l| {
                     l.iter()
@@ -2544,30 +2680,39 @@ mod tests {
             (view.x1, view.y1, view.x2, view.y2),
             (1100.0, 1000.0, 1180.0, 1000.0)
         );
-        let lines = round(view);
-        // Two jambs across the wall, the leaf at a right angle from the hinge, the arc back to the other edge.
-        // A partition is 10 cm thick: the jambs cross it from 5 cm on one side to 5 cm on the other.
+        let lines = round_strokes(&view.lines);
+        let dashed = round_strokes(&view.dashed);
+        // Two jambs across the 10 cm wall, two frame boxes (4 cm wide) and the rectangular leaf open at 30°.
         assert_eq!(
-            lines[..3],
+            lines[..2],
             [
                 vec![[1100, 995], [1100, 1005]],
                 vec![[1180, 995], [1180, 1005]],
-                vec![[1100, 1000], [1100, 1080]]
             ]
         );
-        assert_eq!((lines[3][0], lines[3][12]), ([1100, 1080], [1180, 1000]));
-        // The door swing counts in what the drawing occupies: from the far face of the wall to the tip of the leaf.
-        assert_eq!(bounds(&doc.floors[0]).h, 5 + 80 + 200);
+        assert_eq!(lines.len(), 5);
+        // Leaf starts at the inner hinge corner (1104, 1005) and opens at 30° (72 * sin(30°) = 36 cm into the room).
+        let leaf = &lines[4];
+        assert_eq!(leaf.len(), 5);
+        assert_eq!(leaf[0], [1104, 1005]);
+        assert_eq!(leaf[1], [1166, 1041]);
+        // Dashed swing arc from the closed edge (1176, 1005) to the tip of the leaf (1166, 1041).
+        assert_eq!(dashed.len(), 1);
+        assert_eq!((dashed[0][0], dashed[0][10]), ([1176, 1005], [1166, 1041]));
+        // Far less room taken than 90°: 36 cm + leaf thickness (~4 cm) beyond the wall face instead of 80 cm.
+        let b = bounds(&doc.floors[0]);
+        assert!(b.h < 5 + 50 + 200, "30° door stays compact: h={}", b.h);
         // Hinged at the other edge, opening on the other side.
         let opening = doc.floors[0].openings[0].id;
         for side in [false, true] {
             apply(&mut doc, &Command::FlipOpening { opening, side }).unwrap();
         }
-        let lines = round(&opening_views(&doc.floors[0])[0]);
-        assert_eq!(
-            (lines[2].clone(), lines[3][12]),
-            (vec![[1180, 1000], [1180, 920]], [1100, 1000])
-        );
+        let view = &opening_views(&doc.floors[0])[0];
+        let lines = round_strokes(&view.lines);
+        let dashed = round_strokes(&view.dashed);
+        assert_eq!(lines[4][0], [1176, 995]);
+        assert_eq!(lines[4][1], [1114, 959]);
+        assert_eq!((dashed[0][0], dashed[0][10]), ([1104, 995], [1114, 959]));
         let labels = crate::labels::compute(&doc);
         assert_eq!(
             scene(&doc, &labels, &doc.floors[0], &Default::default())
@@ -2575,6 +2720,204 @@ mod tests {
                 .len(),
             1
         );
+    }
+
+    #[test]
+    fn double_door_sliding_door_window_and_bay_window_draw_and_flip() {
+        let (mut doc, _, floor) = doc_with_light();
+        apply(
+            &mut doc,
+            &Command::AddWall {
+                floor,
+                x1: 1000,
+                y1: 1000,
+                x2: 2000,
+                y2: 1000,
+                kind: WallKind::Exterior,
+            },
+        )
+        .unwrap();
+        let wall = doc.floors[0].walls[0].id;
+        // Initial flip on AddOpening works for allowed bits and is refused for invalid ones.
+        assert_eq!(
+            apply(
+                &mut doc.clone(),
+                &Command::AddOpening {
+                    wall,
+                    kind: OpeningKind::Window,
+                    at: 0,
+                    flip: 1,
+                }
+            )
+            .unwrap_err(),
+            CoreError::InvalidValue
+        );
+        assert_eq!(
+            apply(
+                &mut doc.clone(),
+                &Command::AddOpening {
+                    wall,
+                    kind: OpeningKind::DoubleDoor,
+                    at: 0,
+                    flip: 1,
+                }
+            )
+            .unwrap_err(),
+            CoreError::InvalidValue
+        );
+        assert_eq!(
+            apply(
+                &mut doc.clone(),
+                &Command::AddOpening {
+                    wall,
+                    kind: OpeningKind::BayWindow,
+                    at: 0,
+                    flip: 2,
+                }
+            )
+            .unwrap_err(),
+            CoreError::InvalidValue
+        );
+
+        // Double door: 140 cm default, two symmetrical leaves and two dashed arcs meeting at the centre.
+        apply(
+            &mut doc,
+            &Command::AddOpening {
+                wall,
+                kind: OpeningKind::DoubleDoor,
+                at: 50,
+                flip: 2,
+            },
+        )
+        .unwrap();
+        // Sliding door: 80 cm default, stays entirely inside the wall thickness.
+        apply(
+            &mut doc,
+            &Command::AddOpening {
+                wall,
+                kind: OpeningKind::SlidingDoor,
+                at: 250,
+                flip: 1,
+            },
+        )
+        .unwrap();
+        // Bay window: 240 cm default, two offset overlapping sashes.
+        apply(
+            &mut doc,
+            &Command::AddOpening {
+                wall,
+                kind: OpeningKind::BayWindow,
+                at: 400,
+                flip: 0,
+            },
+        )
+        .unwrap();
+        // Window: 120 cm default, frame jambs + double glazing.
+        apply(
+            &mut doc,
+            &Command::AddOpening {
+                wall,
+                kind: OpeningKind::Window,
+                at: 700,
+                flip: 0,
+            },
+        )
+        .unwrap();
+
+        let views = opening_views(&doc.floors[0]);
+        assert_eq!(views[0].width_cm, 140);
+        assert_eq!(views[0].dashed.len(), 2);
+        // Both dashed arcs start at the same centre point on the opening face (y = 1000 - 15 = 985 because flip = 2).
+        assert_eq!(views[0].dashed[0][0].map(|v| v.round() as i32), [1120, 985]);
+        assert_eq!(views[0].dashed[1][0].map(|v| v.round() as i32), [1120, 985]);
+
+        // Sliding door stays within wall thickness (985..=1015) and has a dashed track.
+        assert_eq!(views[1].width_cm, 80);
+        assert_eq!(views[1].dashed.len(), 1);
+        for p in views[1].lines.iter().chain(&views[1].dashed).flatten() {
+            assert!(
+                (985.0..=1015.0).contains(&p[1]),
+                "sliding door out of wall: {p:?}"
+            );
+        }
+
+        // Bay window: 240 cm, two sashes overlapping around x = 1520, no dashed strokes.
+        assert_eq!(views[2].width_cm, 240);
+        assert!(views[2].dashed.is_empty());
+        assert_eq!(views[2].lines.len(), 8); // 2 wall jambs + 2 wall faces + 2 frame boxes + 2 sashes
+        let left_sash = &views[2].lines[6];
+        let right_sash = &views[2].lines[7];
+        let left_max_x = left_sash.iter().map(|p| p[0]).fold(f32::MIN, f32::max);
+        let right_min_x = right_sash.iter().map(|p| p[0]).fold(f32::MAX, f32::min);
+        assert!(
+            left_max_x > right_min_x,
+            "sashes must overlap at the centre"
+        );
+
+        // Window: 2 wall jambs + 2 wall faces + 2 frame boxes + 2 glazing lines.
+        assert_eq!(views[3].lines.len(), 8);
+        assert!(views[3].dashed.is_empty());
+
+        // Flip rules: DoubleDoor flips side only, SlidingDoor and BayWindow flip hinge/sash only.
+        let (dbl, sld, bay) = (views[0].id, views[1].id, views[2].id);
+        apply(
+            &mut doc,
+            &Command::FlipOpening {
+                opening: dbl,
+                side: true,
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            apply(
+                &mut doc.clone(),
+                &Command::FlipOpening {
+                    opening: dbl,
+                    side: false
+                }
+            )
+            .unwrap_err(),
+            CoreError::InvalidValue
+        );
+        apply(
+            &mut doc,
+            &Command::FlipOpening {
+                opening: sld,
+                side: false,
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            apply(
+                &mut doc.clone(),
+                &Command::FlipOpening {
+                    opening: sld,
+                    side: true
+                }
+            )
+            .unwrap_err(),
+            CoreError::InvalidValue
+        );
+        apply(
+            &mut doc,
+            &Command::FlipOpening {
+                opening: bay,
+                side: false,
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            apply(
+                &mut doc.clone(),
+                &Command::FlipOpening {
+                    opening: bay,
+                    side: true
+                }
+            )
+            .unwrap_err(),
+            CoreError::InvalidValue
+        );
+        assert!(valid(&doc));
     }
 
     #[test]
@@ -2679,14 +3022,17 @@ mod tests {
                 wall,
                 kind: OpeningKind::Garage,
                 at: 50,
+                flip: 0,
             },
         )
         .unwrap();
         let opening = doc.floors[0].openings[0].id;
         let reach = |d: &Document| {
-            let ys = opening_views(&d.floors[0])[0]
+            let v = &opening_views(&d.floors[0])[0];
+            let ys = v
                 .lines
                 .iter()
+                .chain(&v.dashed)
                 .flatten()
                 .map(|p| p[1].round() as i32)
                 .collect::<Vec<_>>();
@@ -2821,7 +3167,7 @@ mod tests {
         assert_eq!(view.lines.len(), 2 + 13 + 2);
         let too_small = Command::SetStair {
             stair,
-            width_cm: 80,
+            width_cm: 40,
             length_cm: 300,
             angle: 0,
             length2_cm: 0,
@@ -2849,6 +3195,132 @@ mod tests {
         let mut broken = doc.clone();
         broken.floors[0].stairs[0].length2_cm = 120;
         assert!(!valid(&broken), "a straight flight has no second flight");
+    }
+
+    #[test]
+    fn a_staircase_turns_on_winders_and_takes_any_size_the_drawing_needs() {
+        let (mut doc, _, floor) = doc_with_light();
+        apply(
+            &mut doc,
+            &Command::AddStair {
+                floor,
+                x: 2000,
+                y: 2000,
+            },
+        )
+        .unwrap();
+        let stair = doc.floors[0].stairs[0].id;
+        apply(
+            &mut doc,
+            &Command::SetStairShape {
+                stair,
+                shape: StairShape::Quarter,
+            },
+        )
+        .unwrap();
+        let landing = stair_views(&doc.floors[0])[0].clone();
+        apply(
+            &mut doc,
+            &Command::SetStairShape {
+                stair,
+                shape: StairShape::Winder,
+            },
+        )
+        .unwrap();
+        let s = &doc.floors[0].stairs[0];
+        // Nothing of the sizes is lost between a landing and winders.
+        assert_eq!(
+            (s.shape, s.width_cm, s.length_cm, s.length2_cm),
+            (StairShape::Winder, 90, 300, 150)
+        );
+        let winders = &stair_views(&doc.floors[0])[0];
+        assert_eq!(winders.outline, landing.outline, "the same floor covered");
+        // Two lines more: the corner cut into three winders from its inner corner.
+        assert_eq!(winders.lines.len(), landing.lines.len() + 2);
+        let inner = [1970.0, 1895.0];
+        let fan: Vec<_> = winders
+            .lines
+            .iter()
+            .filter(|l| {
+                l.len() == 2 && (l[0][0] - inner[0]).abs() < 0.5 && (l[0][1] - inner[1]).abs() < 0.5
+            })
+            .collect();
+        assert_eq!(fan.len(), 2, "{fan:?}");
+        assert!(valid(&doc));
+        // A first flight of 10 cm, 20 cm wide: one step, drawn as asked.
+        apply(
+            &mut doc,
+            &Command::SetStair {
+                stair,
+                width_cm: 20,
+                length_cm: 10,
+                angle: 0,
+                length2_cm: 170,
+                mirror: false,
+            },
+        )
+        .unwrap();
+        assert!(valid(&doc));
+        for (w, l1, l2) in [(19, 10, 170), (20, 9, 170), (20, 10, 9)] {
+            let bad = Command::SetStair {
+                stair,
+                width_cm: w,
+                length_cm: l1,
+                angle: 0,
+                length2_cm: l2,
+                mirror: false,
+            };
+            assert_eq!(
+                apply(&mut doc.clone(), &bad).unwrap_err(),
+                CoreError::InvalidValue,
+                "{w} {l1} {l2}"
+            );
+        }
+        // A straight flight of one step: no step line, an arrow across it.
+        apply(
+            &mut doc,
+            &Command::SetStairShape {
+                stair,
+                shape: StairShape::Straight,
+            },
+        )
+        .unwrap();
+        apply(
+            &mut doc,
+            &Command::SetStair {
+                stair,
+                width_cm: 20,
+                length_cm: 10,
+                angle: 0,
+                length2_cm: 0,
+                mirror: false,
+            },
+        )
+        .unwrap();
+        let view = &stair_views(&doc.floors[0])[0];
+        // The edge, the arrow and its head.
+        assert_eq!(view.lines.len(), 3);
+        assert_eq!(view.lines[1], vec![[2000.0, 2005.0], [2000.0, 1995.0]]);
+        // A spiral staircase from 50 cm across.
+        apply(
+            &mut doc,
+            &Command::SetStairShape {
+                stair,
+                shape: StairShape::Spiral,
+            },
+        )
+        .unwrap();
+        for (d, ok) in [(50, true), (49, false)] {
+            let set = Command::SetStair {
+                stair,
+                width_cm: d,
+                length_cm: 10,
+                angle: 0,
+                length2_cm: 0,
+                mirror: false,
+            };
+            assert_eq!(apply(&mut doc.clone(), &set).is_ok(), ok, "{d}");
+        }
     }
 
     #[test]
@@ -3017,6 +3489,7 @@ mod tests {
                 wall: outside,
                 kind: OpeningKind::Door,
                 at: 100,
+                flip: 0,
             },
         )
         .unwrap();
@@ -3301,6 +3774,62 @@ mod tests {
         arrange_labels(&floor, &mut ring, &sizes);
         assert!(ring[0].label_crowded);
         assert_eq!(ring[0].label_at, item(1, 0, 0).label_at);
+    }
+
+    /// The demonstration house has one staircase a level, inside its walls: on the ground floor a short flight,
+    /// three winders and a long flight; upstairs one flight along the corridor.
+    #[test]
+    fn the_demonstration_stairs_stay_inside_their_walls() {
+        let doc = crate::file::read(include_str!("../../../ui/src/lib/demo/demo.unifil")).unwrap();
+        let shapes: Vec<Vec<StairShape>> = doc
+            .floors
+            .iter()
+            .map(|f| f.stairs.iter().map(|s| s.shape).collect())
+            .collect();
+        assert_eq!(
+            shapes,
+            vec![vec![StairShape::Winder], vec![StairShape::Straight]]
+        );
+        let s = &doc.floors[0].stairs[0];
+        assert!(
+            s.length_cm < s.length2_cm,
+            "the first flight is the short one"
+        );
+        let inside = |poly: &[[f32; 2]], p: [f32; 2]| {
+            let mut i = false;
+            for k in 0..poly.len() {
+                let (a, b) = (poly[k], poly[(k + 1) % poly.len()]);
+                if (a[1] > p[1]) != (b[1] > p[1])
+                    && p[0] < a[0] + (p[1] - a[1]) * (b[0] - a[0]) / (b[1] - a[1])
+                {
+                    i = !i;
+                }
+            }
+            i
+        };
+        for f in &doc.floors {
+            for v in stair_views(f) {
+                for w in &f.walls {
+                    // Points of the wall, half a centimetre inside its faces: none may stand on the stairs.
+                    let (dx, dy) = ((w.x2 - w.x1) as f32, (w.y2 - w.y1) as f32);
+                    let len = dx.hypot(dy);
+                    let (nx, ny) = (-dy / len, dx / len);
+                    let half = w.kind.thickness_cm() as f32 / 2.0 - 0.5;
+                    for i in 0..=len as i32 {
+                        let t = i as f32 / len;
+                        for o in [-half, 0.0, half] {
+                            let p = [w.x1 as f32 + dx * t + nx * o, w.y1 as f32 + dy * t + ny * o];
+                            assert!(
+                                !inside(&v.outline, p),
+                                "stair {} on wall {} at {p:?}",
+                                v.id,
+                                w.id
+                            );
+                        }
+                    }
+                }
+            }
+        }
     }
 
     /// On the demonstration project, no two labels touch any more, and few are left without a free place; moving one

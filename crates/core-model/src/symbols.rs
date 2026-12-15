@@ -273,6 +273,11 @@ fn fixed(key: &str) -> Option<String> {
         "control_dimmer_bipolar" => r#"<circle cx="14" cy="28" r="4"/><path d="M17 25 L26 12 M26 12 L35 7 V16 Z M23.2 16 L28.2 19 M21.2 19 L26.2 22"/>"#.into(),
         "control_pushbutton" => r#"<circle cx="20" cy="20" r="12"/><circle cx="20" cy="20" r="4"/>"#.into(),
         "control_detector" => format!(r#"<rect x="10" y="4" width="20" height="32"/><path d="M10 26 H30 M16 10 A6 6 0 0 1 16 20 M21 8 A8.5 8.5 0 0 1 21 22"/>{}"#, txt("IR", 20.0, 34.0, 7.0)),
+        // Motion detectors in the shape of a cone, apex at (20, 32) opening upwards, with two wave arcs echoing E21:
+        // wide beam (~96°) and narrow/concentrated beam (~36°). Drawn upwards so the plan's rotate handle sits ahead
+        // of the beam and wall-mounting (`turn = 180`) points into the room; not in table 2.23 (legend, format 27).
+        "control_detector_wide" => format!(r#"<path d="M20 32 L2.2 15.9 A24 24 0 0 1 37.8 15.9 Z M8.1 21.3 A16 16 0 0 1 31.9 21.3 M13.3 26 A9 9 0 0 1 26.7 26"/>{}"#, dot(20.0, 32.0, 2.6)),
+        "control_detector_narrow" => format!(r#"<path d="M20 32 L12 7.3 A26 26 0 0 1 28 7.3 Z M14.8 15.8 A17.1 17.1 0 0 1 25.2 15.8 M16.9 22.5 A10 10 0 0 1 23.1 22.5"/>{}"#, dot(20.0, 32.0, 2.6)),
         "device_teleswitch" => format!(r#"{LONG}<path d="M9 23 H14 V18 M26 18 V23 H31"/>"#),
         "device_timer" => format!("{LONG}{}", txt("t", 20.0, 24.0, 11.0)),
         "device_time_switch" => format!(r#"{LONG}<circle cx="11" cy="20" r="4.5"/><path d="M11 17 V20 H13.5 M18 21 H23 L29 17.5 M30 21 H34"/>"#),
@@ -596,6 +601,9 @@ mod tests {
             "valve",
             "battery",
             "transformer",
+            "control_detector",
+            "control_detector_wide",
+            "control_detector_narrow",
         ];
         let drawings: Vec<String> = keys.iter().map(|k| upright(k, 1)).collect();
         for (i, a) in drawings.iter().enumerate() {

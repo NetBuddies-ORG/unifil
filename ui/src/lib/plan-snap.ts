@@ -7,15 +7,17 @@ import type { OpeningKind, PlanScene, StairShape, Stroke } from './types';
 export const PLAN_MAX = 10_000;
 export const PLAN_MIN_WALL = 10;
 export const PLAN_GRID = 10;
+/** Demi-pas de la grille (5 cm) pour déplacer et poser les éléments avec un demi-point de précision supplémentaire. */
+export const PLAN_MOVE_GRID = 5;
 export const DRAG_THRESHOLD_PX = 6;
 /** Bornes en centimètres identiques à `crates/core-model/src/plan.rs`. */
 export const FURNITURE_CM: readonly [number, number] = [20, 1_000];
 export const ZONE_CM: readonly [number, number] = [20, 3_000];
 export const IMAGE_CM: readonly [number, number] = [20, 3_000];
 export const OPENING_CM: readonly [number, number] = [30, 600];
-export const STAIR_WIDTH_CM: readonly [number, number] = [50, 300];
-export const STAIR_SPIRAL_CM: readonly [number, number] = [100, 300];
-export const STAIR_FLIGHT_CM: readonly [number, number] = [50, 1_000];
+export const STAIR_WIDTH_CM: readonly [number, number] = [20, 300];
+export const STAIR_SPIRAL_CM: readonly [number, number] = [50, 300];
+export const STAIR_FLIGHT_CM: readonly [number, number] = [10, 1_000];
 /** Largeur et longueur d'un nouvel escalier droit (`plan::STAIR_CM` dans le cœur). */
 export const DEFAULT_STAIR_CM: readonly [number, number] = [90, 300];
 export const DEFAULT_ZONE_CM: readonly [number, number] = [200, 150];
@@ -53,10 +55,26 @@ export type OpeningSlot = {
   y1: number;
   x2: number;
   y2: number;
+  /** Côté du mur où se trouve le pointeur (`1` à droite du tracé, `-1` à gauche) : oriente la pose d'une porte. */
+  side?: 1 | -1;
+  /** Longueur totale du mur porteur (cm), pour afficher les cotes jusqu'aux deux extrémités. */
+  wallLen?: number;
 };
 
 export const clampPlan = (v: number) => Math.max(0, Math.min(PLAN_MAX, v));
 export const gridPlan = (v: number) => clampPlan(Math.round(v / PLAN_GRID) * PLAN_GRID);
+/** Aimante le déplacement d'un élément sur la demi-grille (5 cm), ou au centimètre en mode libre (Maj). */
+export const movePlan = (v: number, free = false) =>
+  clampPlan(free ? Math.round(v) : Math.round(v / PLAN_MOVE_GRID) * PLAN_MOVE_GRID);
+
+/** Curseur CSS de redimensionnement orienté selon une direction en degrés horaires (0° = horizontal, 90° = vertical). */
+export function resizeCursor(angleDeg: number): 'ew-resize' | 'nwse-resize' | 'ns-resize' | 'nesw-resize' {
+  const a = ((angleDeg % 180) + 180) % 180;
+  if (a < 22.5 || a >= 157.5) return 'ew-resize';
+  if (a < 67.5) return 'nwse-resize';
+  if (a < 112.5) return 'ns-resize';
+  return 'nesw-resize';
+}
 
 /** Le mur le plus proche de `p` : projection (`along`, depuis le départ), distance et côté. */
 export function nearestWall(p: Point2D, walls: readonly WallSegment[], skipCorner?: Point2D) {
@@ -333,37 +351,104 @@ function annotate(
   return s;
 }
 
+const DOOR_ANGLE = Math.PI / 6;
+
 /** Traits d'aperçu d'une ouverture sur son emplacement (mêmes proportions que `plan::opening_view` du cœur). */
 export function openingPreviewLines(slot: OpeningSlot, kind: OpeningKind, flip = 0): { solid: Stroke[]; dashed: Stroke[] } {
   const { ux, uy, width, thick } = slot;
-  const side = (flip & 2) !== 0 ? -1 : 1;
-  const far = (flip & 1) !== 0;
-  const nx = -uy * side, ny = ux * side, half = thick / 2;
+  const nx = -uy, ny = ux, half = thick / 2;
+  const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
   const pt = (along: number, across: number): [number, number] => [
     slot.x1 + ux * along + nx * across,
     slot.y1 + uy * along + ny * across,
+  ];
+  const rectAt = (a0: number, a1: number, c0: number, c1: number): Stroke => [
+    pt(a0, c0), pt(a1, c0), pt(a1, c1), pt(a0, c1), pt(a0, c0),
   ];
   const solid: Stroke[] = [
     [pt(0, -half), pt(0, half)],
     [pt(width, -half), pt(width, half)],
   ];
   const dashed: Stroke[] = [];
-  if (kind === 'window') {
-    for (const a of [-half, 0, half]) solid.push([pt(0, a), pt(width, a)]);
-  } else if (kind === 'garage') {
-    const depth = Math.max(60, Math.min(220, width * 0.8));
-    solid.push([pt(0, 0), pt(width, 0)]);
-    dashed.push([pt(0, half), pt(0, half + depth), pt(width, half + depth), pt(width, half)]);
-  } else {
-    const hinge = far ? width : 0;
-    const dir = far ? -1 : 1;
-    solid.push([pt(hinge, 0), pt(hinge, width)]);
+  const addLeaf = (hinge: number, dir: number, side: number, leaf: number) => {
+    const lt = clamp(leaf * 0.06, 3, 5);
+    const sin = Math.sin(DOOR_ANGLE), cos = Math.cos(DOOR_ANGLE);
+    const ta = -dir * lt * sin, tc = side * lt * cos;
+    const p0 = pt(hinge, side * half);
+    const p1 = pt(hinge + dir * leaf * cos, side * (half + leaf * sin));
+    const p2 = pt(hinge + dir * leaf * cos + ta, side * (half + leaf * sin) + tc);
+    const p3 = pt(hinge + ta, side * half + tc);
+    solid.push([p0, p1, p2, p3, p0]);
     const arc: Stroke = [];
-    for (let i = 0; i <= 12; i++) {
-      const a = (i / 12) * (Math.PI / 2);
-      arc.push(pt(hinge + dir * width * Math.sin(a), width * Math.cos(a)));
+    for (let i = 0; i <= 10; i++) {
+      const a = (i / 10) * DOOR_ANGLE;
+      arc.push(pt(hinge + dir * leaf * Math.cos(a), side * (half + leaf * Math.sin(a))));
     }
-    solid.push(arc);
+    dashed.push(arc);
+  };
+  if (kind === 'window') {
+    solid.push([pt(0, -half), pt(width, -half)], [pt(0, half), pt(width, half)]);
+    const frame = Math.min(clamp(width * 0.05, 3, 5), width * 0.25);
+    const fh = clamp(half * 0.45, 2.2, 4.5);
+    const gg = clamp(fh * 0.38, 1, 2);
+    solid.push(rectAt(0, frame, -fh, fh), rectAt(width - frame, width, -fh, fh));
+    solid.push([pt(frame, -gg), pt(width - frame, -gg)], [pt(frame, gg), pt(width - frame, gg)]);
+  } else if (kind === 'bay_window') {
+    solid.push([pt(0, -half), pt(width, -half)], [pt(0, half), pt(width, half)]);
+    const frame = Math.min(clamp(width * 0.03, 3, 5), width * 0.2);
+    const ro = clamp(half * 0.55, 3, 6);
+    const gap = clamp(ro * 0.12, 0.4, 0.8);
+    const inner0 = frame, inner1 = width - frame, mid = (inner0 + inner1) / 2;
+    const ov = clamp((inner1 - inner0) * 0.03, 2, 5);
+    const s = (flip & 1) === 0 ? 1 : -1;
+    solid.push(rectAt(0, inner0, -ro, ro), rectAt(inner1, width, -ro, ro));
+    solid.push(rectAt(inner0, mid + ov, -s * ro, -s * gap), rectAt(mid - ov, inner1, s * gap, s * ro));
+  } else if (kind === 'garage') {
+    const side = (flip & 2) === 0 ? 1 : -1;
+    const depth = clamp(width * 0.8, 60, 220);
+    solid.push([pt(0, 0), pt(width, 0)]);
+    const a = side * half, b = side * (half + depth);
+    dashed.push([pt(0, a), pt(0, b), pt(width, b), pt(width, a)]);
+  } else if (kind === 'double_door') {
+    const side = (flip & 2) === 0 ? 1 : -1;
+    const frame = Math.min(clamp(width * 0.05, 2.5, 4.5), width * 0.2);
+    const jambH = Math.min(half * 2, 12);
+    const ja = side * (half - jambH), jb = side * half;
+    solid.push(rectAt(0, frame, ja, jb), rectAt(width - frame, width, ja, jb));
+    const leaf = Math.max((width - 2 * frame) / 2, width * 0.25);
+    addLeaf(frame, 1, side, leaf);
+    addLeaf(width - frame, -1, side, leaf);
+  } else if (kind === 'sliding_door') {
+    const frame = Math.min(clamp(width * 0.05, 2.5, 4.5), width * 0.2);
+    const jh = Math.min(half, 5);
+    const inner0 = frame, inner1 = width - frame, inner = Math.max(inner1 - inner0, 1);
+    const leaf = inner * 0.62, lh = Math.min(2, half * 0.45);
+    solid.push(rectAt(0, inner0, -jh, jh), rectAt(inner1, width, -jh, jh));
+    const openLen = inner - leaf;
+    const arrow = clamp(openLen * 0.35, 2.5, 5);
+    const ah = Math.min(arrow * 0.7, half * 0.7);
+    if ((flip & 1) === 0) {
+      const end = inner0 + leaf;
+      solid.push(rectAt(inner0, end, -lh, lh));
+      dashed.push([pt(end, 0), pt(inner1, 0)]);
+      const tip = end + openLen * 0.28;
+      solid.push([pt(tip + arrow, -ah), pt(tip, 0), pt(tip + arrow, ah)]);
+    } else {
+      const start = inner1 - leaf;
+      solid.push(rectAt(start, inner1, -lh, lh));
+      dashed.push([pt(inner0, 0), pt(start, 0)]);
+      const tip = start - openLen * 0.28;
+      solid.push([pt(tip - arrow, -ah), pt(tip, 0), pt(tip - arrow, ah)]);
+    }
+  } else {
+    const side = (flip & 2) === 0 ? 1 : -1;
+    const frame = Math.min(clamp(width * 0.05, 2.5, 4.5), width * 0.2);
+    const jambH = Math.min(half * 2, 12);
+    const ja = side * (half - jambH), jb = side * half;
+    solid.push(rectAt(0, frame, ja, jb), rectAt(width - frame, width, ja, jb));
+    const leaf = Math.max(width - 2 * frame, width * 0.5);
+    const far = (flip & 1) !== 0;
+    addLeaf(far ? width - frame : frame, far ? -1 : 1, side, leaf);
   }
   return { solid, dashed };
 }
@@ -478,6 +563,7 @@ export function resizeOpeningEnd(
     y1: wall.y1 + uy * at,
     x2: wall.x1 + ux * (at + width),
     y2: wall.y1 + uy * (at + width),
+    wallLen,
   };
 }
 
@@ -486,7 +572,7 @@ export function straightStairPreview(x: number, y: number, w = DEFAULT_STAIR_CM[
   return stairPreview({ x, y, width_cm: w, length_cm: l, length2_cm: 0, angle: 0, shape: 'straight', mirror: false });
 }
 
-/** Traits d'aperçu d'un escalier (droit, en angle ou colimaçon), identiques à `plan::stair_view`. */
+/** Traits d'aperçu d'un escalier (droit, en angle, à marches tournantes ou colimaçon), identiques à `plan::stair_view`. */
 export function stairPreview(s: {
   x: number;
   y: number;
@@ -508,17 +594,22 @@ export function stairPreview(s: {
   };
   let localOutline: Stroke;
   let localLines: Stroke[];
-  if (s.shape === 'quarter') {
+  if (s.shape === 'quarter' || s.shape === 'winder') {
     const w = s.width_cm, l1 = s.length_cm, l2 = s.length2_cm;
     const cw = w + l2, ch = l1 + w;
     const sx = s.mirror ? -1 : 1;
     const pt = (x: number, y: number): [number, number] => [sx * (x - cw / 2), y - ch / 2];
     localOutline = [pt(0, 0), pt(cw, 0), pt(cw, w), pt(w, w), pt(w, ch), pt(0, ch)];
     localLines = [[...localOutline, localOutline[0]]];
-    const steps1 = Math.max(2, Math.round(l1 / STEP_CM)), step1 = l1 / steps1;
+    const steps1 = Math.max(1, Math.round(l1 / STEP_CM)), step1 = l1 / steps1;
     for (let i = 0; i < steps1; i++) localLines.push([pt(0, w + step1 * i), pt(w, w + step1 * i)]);
-    const steps2 = Math.max(2, Math.round(l2 / STEP_CM)), step2 = l2 / steps2;
+    const steps2 = Math.max(1, Math.round(l2 / STEP_CM)), step2 = l2 / steps2;
     for (let i = 0; i < steps2; i++) localLines.push([pt(w + step2 * i, 0), pt(w + step2 * i, w)]);
+    if (s.shape === 'winder') {
+      // Trois marches tournantes en éventail depuis le coin intérieur, 30° chacune (`plan::quarter_stair`).
+      const cut = w * (1 - Math.tan(Math.PI / 6));
+      localLines.push([pt(w, w), pt(0, cut)], [pt(w, w), pt(cut, 0)]);
+    }
     const endPt = pt(cw - step2 / 2, w / 2);
     localLines.push([pt(w / 2, ch - step1 / 2), pt(w / 2, w / 2), endPt]);
     localLines.push(head(endPt, sx, 0, Math.min(w / 4, 15)));
@@ -540,13 +631,15 @@ export function stairPreview(s: {
     const hw = s.width_cm / 2, hl = s.length_cm / 2;
     localOutline = [[-hw, -hl], [hw, -hl], [hw, hl], [-hw, hl]];
     localLines = [[...localOutline, localOutline[0]]];
-    const steps = Math.max(2, Math.round(s.length_cm / STEP_CM)), step = s.length_cm / steps;
+    const steps = Math.max(1, Math.round(s.length_cm / STEP_CM)), step = s.length_cm / steps;
     for (let i = 1; i < steps; i++) {
       const sy = -hl + step * i;
       localLines.push([[-hw, sy], [hw, sy]]);
     }
-    const top = -hl + step / 2;
-    localLines.push([[0, hl - step / 2], [0, top]]);
+    // D'une seule marche, la flèche traverse toute la volée (`plan::straight_stair`).
+    const inset = steps > 1 ? step / 2 : 0;
+    const top = -hl + inset;
+    localLines.push([[0, hl - inset], [0, top]]);
     localLines.push(head([0, top], 0, -1, Math.min(hw / 2, 15)));
   }
   return {
@@ -555,31 +648,47 @@ export function stairPreview(s: {
   };
 }
 
-/** Positions des poignées d'un escalier en angle (bout de la 1re volée et bout de la 2e volée). */
+export type QuarterStairHandle = 'flight1' | 'flight2' | 'inner' | 'outer';
+
+/** Positions des poignées d'un escalier en angle (bouts des 2 volées, coin intérieur de largeur et coin extérieur du palier). */
 export function quarterStairHandles(s: {
   x: number; y: number; width_cm: number; length_cm: number; length2_cm: number; angle: number; mirror: boolean;
-}): { flight1: Point2D; flight2: Point2D } {
+}): { flight1: Point2D; flight2: Point2D; inner: Point2D; outer: Point2D } {
   const cw = s.width_cm + s.length2_cm, ch = s.length_cm + s.width_cm;
   const sx = s.mirror ? -1 : 1;
   const f1 = localToWorld(s.x, s.y, s.angle, sx * (s.width_cm / 2 - cw / 2), ch / 2);
   const f2 = localToWorld(s.x, s.y, s.angle, sx * (cw / 2), s.width_cm / 2 - ch / 2);
-  return { flight1: { x: f1[0], y: f1[1] }, flight2: { x: f2[0], y: f2[1] } };
+  const inn = localToWorld(s.x, s.y, s.angle, sx * (s.width_cm - cw / 2), s.width_cm - ch / 2);
+  const out = localToWorld(s.x, s.y, s.angle, sx * (-cw / 2), -ch / 2);
+  return {
+    flight1: { x: f1[0], y: f1[1] },
+    flight2: { x: f2[0], y: f2[1] },
+    inner: { x: inn[0], y: inn[1] },
+    outer: { x: out[0], y: out[1] },
+  };
 }
 
-/** Redimensionne la 1re ou la 2e volée d'un escalier en angle en gardant le palier fixe. */
+/**
+ * Redimensionne un escalier en angle droit (palier ou marches tournantes) :
+ * - `flight1` / `flight2` : allonge la 1re ou la 2e volée en gardant le palier fixe ;
+ * - `inner` (coin rentrant) : ajuste la largeur des volées et du palier en gardant le coin extérieur fixe et
+ *   l'enveloppe extérieure intacte tant que les deux volées restent >= 10 cm ;
+ * - `outer` (coin extérieur du palier) : étire les deux volées depuis le palier en gardant leurs extrémités fixes.
+ */
 export function resizeQuarterStair(
   orig: { x: number; y: number; width_cm: number; length_cm: number; length2_cm: number; angle: number; mirror: boolean },
-  handle: 'flight1' | 'flight2',
+  handle: QuarterStairHandle,
   pointer: Point2D,
   free: boolean,
-): { x: number; y: number; length_cm: number; length2_cm: number } {
+): { x: number; y: number; width_cm: number; length_cm: number; length2_cm: number } {
   const cw = orig.width_cm + orig.length2_cm, ch = orig.length_cm + orig.width_cm;
   const sx = orig.mirror ? -1 : 1;
   const rad = (orig.angle * Math.PI) / 180;
   const ux = Math.cos(rad), uy = Math.sin(rad);
   const vx = -uy, vy = ux;
   const step = free ? 1 : 5;
-  const clampFlight = (v: number) => Math.max(STAIR_FLIGHT_CM[0], Math.min(STAIR_FLIGHT_CM[1], Math.round(v / step) * step));
+  const snapRange = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, Math.round(v / step) * step));
+  const clampFlight = (v: number) => snapRange(v, STAIR_FLIGHT_CM[0], STAIR_FLIGHT_CM[1]);
   if (handle === 'flight1') {
     const [topX, topY] = localToWorld(orig.x, orig.y, orig.angle, 0, -ch / 2);
     const totalY = (pointer.x - topX) * vx + (pointer.y - topY) * vy;
@@ -588,25 +697,59 @@ export function resizeQuarterStair(
     return {
       x: clampPlan(Math.round(orig.x + delta * vx)),
       y: clampPlan(Math.round(orig.y + delta * vy)),
+      width_cm: orig.width_cm,
       length_cm,
       length2_cm: orig.length2_cm,
     };
   }
-  const [backX, backY] = localToWorld(orig.x, orig.y, orig.angle, -sx * cw / 2, 0);
-  const totalX = ((pointer.x - backX) * ux + (pointer.y - backY) * uy) * sx;
+  if (handle === 'flight2') {
+    const [backX, backY] = localToWorld(orig.x, orig.y, orig.angle, -sx * cw / 2, 0);
+    const totalX = ((pointer.x - backX) * ux + (pointer.y - backY) * uy) * sx;
+    const length2_cm = clampFlight(totalX - orig.width_cm);
+    const delta = (sx * (length2_cm - orig.length2_cm)) / 2;
+    return {
+      x: clampPlan(Math.round(orig.x + delta * ux)),
+      y: clampPlan(Math.round(orig.y + delta * uy)),
+      width_cm: orig.width_cm,
+      length_cm: orig.length_cm,
+      length2_cm,
+    };
+  }
+  if (handle === 'inner') {
+    const [ox, oy] = localToWorld(orig.x, orig.y, orig.angle, -sx * cw / 2, -ch / 2);
+    const rx = ((pointer.x - ox) * ux + (pointer.y - oy) * uy) * sx;
+    const ry = (pointer.x - ox) * vx + (pointer.y - oy) * vy;
+    const width_cm = snapRange((rx + ry) / 2, STAIR_WIDTH_CM[0], STAIR_WIDTH_CM[1]);
+    const length_cm = Math.max(STAIR_FLIGHT_CM[0], Math.min(STAIR_FLIGHT_CM[1], ch - width_cm));
+    const length2_cm = Math.max(STAIR_FLIGHT_CM[0], Math.min(STAIR_FLIGHT_CM[1], cw - width_cm));
+    const ncw = width_cm + length2_cm, nch = width_cm + length_cm;
+    return {
+      x: clampPlan(Math.round(ox + (sx * ncw / 2) * ux + (nch / 2) * vx)),
+      y: clampPlan(Math.round(oy + (sx * ncw / 2) * uy + (nch / 2) * vy)),
+      width_cm,
+      length_cm,
+      length2_cm,
+    };
+  }
+  // `outer` : garde les deux extrémités des volées (x = cw et y = ch) fixes pendant qu'on tire le coin du palier.
+  const [fx, fy] = localToWorld(orig.x, orig.y, orig.angle, sx * cw / 2, ch / 2);
+  const totalX = ((fx - pointer.x) * ux + (fy - pointer.y) * uy) * sx;
+  const totalY = (fx - pointer.x) * vx + (fy - pointer.y) * vy;
   const length2_cm = clampFlight(totalX - orig.width_cm);
-  const delta = (sx * (length2_cm - orig.length2_cm)) / 2;
+  const length_cm = clampFlight(totalY - orig.width_cm);
+  const ncw = orig.width_cm + length2_cm, nch = orig.width_cm + length_cm;
   return {
-    x: clampPlan(Math.round(orig.x + delta * ux)),
-    y: clampPlan(Math.round(orig.y + delta * uy)),
-    length_cm: orig.length_cm,
+    x: clampPlan(Math.round(fx - (sx * ncw / 2) * ux - (nch / 2) * vx)),
+    y: clampPlan(Math.round(fy - (sx * ncw / 2) * uy - (nch / 2) * vy)),
+    width_cm: orig.width_cm,
+    length_cm,
     length2_cm,
   };
 }
 
 /** Redimensionne le diamètre d'un escalier en colimaçon depuis son bord. */
 export function resizeSpiralStair(orig: { x: number; y: number }, pointer: Point2D, free: boolean): number {
-  const step = free ? 2 : 10;
+  const step = free ? 1 : 5;
   const d = Math.hypot(pointer.x - orig.x, pointer.y - orig.y) * 2;
   return Math.max(STAIR_SPIRAL_CM[0], Math.min(STAIR_SPIRAL_CM[1], Math.round(d / step) * step));
 }

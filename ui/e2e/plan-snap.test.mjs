@@ -14,10 +14,14 @@ const {
   clampPlanCamera,
   controlArcPath,
   estimatePrintScale,
+  movePlan,
   openingPreviewLines,
+  PLAN_GRID,
+  PLAN_MOVE_GRID,
   planMinZoom,
   quarterStairHandles,
   rectCorners,
+  resizeCursor,
   resizeOpeningEnd,
   resizeQuarterStair,
   resizeRectCorner,
@@ -88,21 +92,33 @@ test('snapWall ignores walls attached to the skipped corner when dragging a corn
   assert.equal(s.onWall, false);
 });
 
-test('openingPreviewLines draws door leaf + arc, window triple line and garage dashed ceiling area', () => {
+test('openingPreviewLines draws refined doors, sliding doors, windows, bay windows and garage doors', () => {
   const slot = { wall: 1, at: 100, width: 80, thick: 30, ux: 1, uy: 0, x1: 100, y1: 100, x2: 180, y2: 100 };
   const door = openingPreviewLines(slot, 'door');
-  assert.equal(door.solid.length, 4); // 2 jambs + leaf + 13-point quarter-circle arc
-  assert.equal(door.solid[3].length, 13);
-  assert.equal(door.dashed.length, 0);
+  assert.equal(door.solid.length, 5); // 2 jambs + 2 frame boxes + rectangular leaf at 30°
+  assert.equal(door.solid[4].length, 5); // closed leaf rectangle
+  assert.equal(door.dashed.length, 1); // 11-point 30° dashed swing arc
+  assert.equal(door.dashed[0].length, 11);
+
+  const dbl = openingPreviewLines({ ...slot, width: 140, x2: 240 }, 'double_door');
+  assert.equal(dbl.solid.length, 6); // 2 jambs + 2 frame boxes + 2 leaves
+  assert.equal(dbl.dashed.length, 2); // 2 symmetrical dashed arcs
+
+  const sld = openingPreviewLines(slot, 'sliding_door');
+  assert.equal(sld.solid.length, 6); // 2 jambs + 2 frame boxes + leaf + chevron
+  assert.equal(sld.dashed.length, 1); // dashed track
 
   const win = openingPreviewLines(slot, 'window');
-  assert.equal(win.solid.length, 5); // 2 jambs + 3 parallel lines
+  assert.equal(win.solid.length, 8); // 2 jambs + 2 wall faces + 2 frame boxes + 2 glazing lines
   assert.equal(win.dashed.length, 0);
+
+  const bay = openingPreviewLines({ ...slot, width: 240, x2: 340 }, 'bay_window');
+  assert.equal(bay.solid.length, 8); // 2 jambs + 2 wall faces + 2 frame boxes + 2 offset sashes
+  assert.equal(bay.dashed.length, 0);
 
   const garage = openingPreviewLines({ ...slot, width: 240, x2: 340 }, 'garage');
   assert.equal(garage.solid.length, 3); // 2 jambs + closed door line
   assert.equal(garage.dashed.length, 1);
-  assert.equal(garage.dashed[0].length, 4);
 });
 
 test('straightStairPreview creates default 90x300 flight with steps and up arrow', () => {
@@ -173,17 +189,91 @@ test('stairPreview, quarterStairHandles, resizeQuarterStair and resizeSpiralStai
   const qv = stairPreview(q);
   assert.equal(qv.outline.length, 6);
   const hs = quarterStairHandles(q);
+  assert.deepEqual([hs.outer.x, hs.outer.y], qv.outline[0]);
+  assert.deepEqual([hs.inner.x, hs.inner.y], qv.outline[3]);
+
   const rq1 = resizeQuarterStair(q, 'flight1', { x: hs.flight1.x, y: hs.flight1.y + 40 }, false);
+  assert.equal(rq1.width_cm, 90);
   assert.equal(rq1.length_cm, 240);
   assert.equal(rq1.y, 520);
   const rq2 = resizeQuarterStair(q, 'flight2', { x: hs.flight2.x + 50, y: hs.flight2.y }, false);
+  assert.equal(rq2.width_cm, 90);
   assert.equal(rq2.length2_cm, 200);
   assert.equal(rq2.x, 525);
+
+  // Inner handle adjusts width while keeping outer corner and footprint fixed.
+  const rqIn = resizeQuarterStair(q, 'inner', { x: hs.inner.x + 30, y: hs.inner.y + 30 }, false);
+  assert.deepEqual(rqIn, { x: 500, y: 500, width_cm: 120, length_cm: 170, length2_cm: 120 });
+  const afterIn = stairPreview({ ...q, ...rqIn });
+  assert.deepEqual(afterIn.outline[0], qv.outline[0]);
+
+  // Pushing inner far keeps the outer corner fixed; a flight may get as short as 10 cm.
+  const rqWide = resizeQuarterStair(q, 'inner', { x: hs.inner.x + 130, y: hs.inner.y + 130 }, false);
+  assert.equal(rqWide.width_cm, 220);
+  assert.equal(rqWide.length_cm, 70);
+  assert.equal(rqWide.length2_cm, 20);
+  const rqWidest = resizeQuarterStair(q, 'inner', { x: hs.inner.x + 200, y: hs.inner.y + 140 }, false);
+  assert.equal(rqWidest.length2_cm, 10);
+  const afterWide = stairPreview({ ...q, ...rqWide });
+  assert.deepEqual(afterWide.outline[0], qv.outline[0]);
+
+  // Outer handle stretches both flights from the landing while keeping both flight ends fixed.
+  const rqOut = resizeQuarterStair(q, 'outer', { x: hs.outer.x - 40, y: hs.outer.y - 30 }, false);
+  assert.deepEqual(rqOut, { x: 480, y: 485, width_cm: 90, length_cm: 230, length2_cm: 190 });
+  const afterOut = stairPreview({ ...q, ...rqOut });
+  assert.equal(afterOut.outline[1][0], qv.outline[1][0]); // flight2 end x stays fixed
+  assert.equal(afterOut.outline[4][1], qv.outline[4][1]); // flight1 end y stays fixed
+
+  // Rotated 90° and mirrored: inner keeps outer corner fixed, outer keeps flight ends fixed.
+  const qRot = { x: 500, y: 500, width_cm: 90, length_cm: 200, length2_cm: 150, angle: 90, shape: 'quarter', mirror: true };
+  const qRotView = stairPreview(qRot);
+  const hsRot = quarterStairHandles(qRot);
+  assert.ok(Math.abs(hsRot.outer.x - qRotView.outline[0][0]) < 1e-4);
+  assert.ok(Math.abs(hsRot.outer.y - qRotView.outline[0][1]) < 1e-4);
+  const rqRotIn = resizeQuarterStair(qRot, 'inner', { x: hsRot.inner.x - 20, y: hsRot.inner.y - 20 }, false);
+  assert.equal(rqRotIn.width_cm, 110);
+  assert.equal(rqRotIn.length_cm, 180);
+  assert.equal(rqRotIn.length2_cm, 130);
+  const afterRotIn = stairPreview({ ...qRot, ...rqRotIn });
+  assert.ok(Math.abs(afterRotIn.outline[0][0] - qRotView.outline[0][0]) <= 1);
+  assert.ok(Math.abs(afterRotIn.outline[0][1] - qRotView.outline[0][1]) <= 1);
 
   const sp = stairPreview({ x: 500, y: 500, width_cm: 140, length_cm: 300, length2_cm: 0, angle: 0, shape: 'spiral', mirror: false });
   assert.equal(sp.outline.length, 32);
   assert.equal(resizeSpiralStair({ x: 500, y: 500 }, { x: 600, y: 500 }, false), 200);
-  assert.equal(resizeSpiralStair({ x: 500, y: 500 }, { x: 510, y: 500 }, false), 100);
+  assert.equal(resizeSpiralStair({ x: 500, y: 500 }, { x: 572, y: 500 }, false), 145);
+  assert.equal(resizeSpiralStair({ x: 500, y: 500 }, { x: 572, y: 500 }, true), 144);
+  assert.equal(resizeSpiralStair({ x: 500, y: 500 }, { x: 510, y: 500 }, false), 50);
+
+  // Winders: the same floor and handles as a landing, the corner cut in three from its inner corner.
+  const wv = stairPreview({ ...q, shape: 'winder' });
+  assert.deepEqual(wv.outline, qv.outline);
+  assert.equal(wv.lines.length, qv.lines.length + 2);
+  // A one-step flight of 10 cm: no step line, the arrow across it.
+  const one = stairPreview({ x: 500, y: 500, width_cm: 20, length_cm: 10, length2_cm: 0, angle: 0, shape: 'straight', mirror: false });
+  assert.equal(one.lines.length, 3);
+  assert.deepEqual(one.lines[1], [[500, 505], [500, 495]]);
+});
+
+test('movePlan snaps to half-grid (5 cm) by default and 1 cm in free mode', () => {
+  assert.equal(PLAN_MOVE_GRID, PLAN_GRID / 2);
+  assert.equal(movePlan(102), 100);
+  assert.equal(movePlan(103), 105);
+  assert.equal(movePlan(107), 105);
+  assert.equal(movePlan(108), 110);
+  assert.equal(movePlan(103, true), 103);
+  assert.equal(movePlan(-10), 0);
+  assert.equal(movePlan(10_050), 10_000);
+});
+
+test('resizeCursor matches handle orientation across angles', () => {
+  assert.equal(resizeCursor(0), 'ew-resize');
+  assert.equal(resizeCursor(45), 'nwse-resize');
+  assert.equal(resizeCursor(90), 'ns-resize');
+  assert.equal(resizeCursor(135), 'nesw-resize');
+  assert.equal(resizeCursor(180), 'ew-resize');
+  assert.equal(resizeCursor(270), 'ns-resize');
+  assert.equal(resizeCursor(-45), 'nesw-resize');
 });
 
 test('rotateHandlePos places handle above top edge and rotates clockwise', () => {

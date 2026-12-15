@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Unifil — maquettes : l'accueil, mélange de A et B (15 décembre 2026)</title>
+<!--
+  PROPOSITION, pas une décision. Maquettes autonomes, sans réseau, sans lien avec le code de ui/.
+  Suite de docs/propositions/2026-12-15-accueil.html. Demande de l'utilisateur du 15 décembre 2026 : un mélange
+  de A (la liste des façons de commencer) et de B (l'exemple en vedette, avec son image) ; le projet de
+  démonstration et la visite guidée viennent juste après « Nouveau projet ». La colonne de gauche ne change pas.
+-->
+<style>
+  :root {
+    --font: "Inter Variable", "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --paper: #f8f8f6; --panel: #fff; --hover: #f0f0ed; --line: #e6e6e2; --line-strong: #cdcdc8;
+    --text: #0c0d10; --text-2: #3b3f48; --muted: #646973; --accent: #0c0d10; --volt: #4c9dff;
+    --radius: 10px; --radius-lg: 14px; --gap: 8px;
+    --glass-shadow: inset 0 0 0 1px rgba(255,255,255,.9), inset 0 1px 0 #fff, 0 0 0 1px rgba(12,13,16,.09), 0 12px 32px -16px rgba(20,22,40,.26);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #ecece8; color: var(--text); font: 14px/1.5 var(--font); }
+  main { max-width: 1200px; margin: 0 auto; padding: 40px 24px 96px; }
+  h1 { font-size: 26px; letter-spacing: -.02em; margin: 0 0 6px; }
+  .lede { color: var(--text-2); max-width: 780px; margin: 0 0 8px; }
+  .meta { color: var(--muted); font-size: 13px; margin: 0 0 32px; }
+  code { font-size: 12.5px; background: #e2e2dd; padding: 1px 5px; border-radius: 4px; }
+  section.option { margin: 0 0 56px; }
+  .option > h2 { font-size: 18px; margin: 0 0 4px; letter-spacing: -.01em; }
+  .option > p { color: var(--text-2); max-width: 820px; margin: 0 0 6px; }
+  .option ul.why { color: var(--text-2); margin: 4px 0 14px; padding-left: 20px; max-width: 820px; }
+
+  .app { width: 1120px; height: 660px; background: var(--paper); border-radius: 16px; box-shadow: 0 0 0 1px rgba(12,13,16,.08), 0 24px 60px -30px rgba(20,22,40,.35); display: flex; gap: var(--gap); padding: var(--gap); overflow: hidden; }
+  .glass { background: rgba(255,255,255,.78); box-shadow: var(--glass-shadow); border-radius: var(--radius-lg); }
+  nav.side { width: 210px; flex: none; display: flex; flex-direction: column; padding: 12px 8px; }
+  .logo { display: flex; align-items: center; gap: 8px; font-weight: 650; padding: 2px 8px 14px; }
+  .logo i { width: 22px; height: 22px; border-radius: 6px; background: var(--accent); display: grid; place-items: center; }
+  .logo i::after { content: ""; width: 8px; height: 10px; border-left: 2px solid #fff; border-bottom: 2px solid #fff; transform: skewX(-12deg); }
+  .nav { display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-radius: 8px; color: var(--text-2); }
+  .nav.on { background: var(--hover); color: var(--text); font-weight: 600; }
+  .nav svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; }
+  .nav .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--volt); margin-left: -4px; }
+  .sep { height: 12px; } .grow { flex: 1; }
+  .ver { font-size: 11.5px; color: var(--muted); padding: 6px 8px 0; line-height: 1.4; }
+
+  .page { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 14px 28px; overflow: hidden; }
+  .topbar { display: flex; align-items: center; gap: 6px; min-height: 40px; }
+  .topbar h3 { margin: 0 auto 0 0; font-size: 22px; letter-spacing: -.02em; }
+  .btn { font: inherit; font-size: 13px; font-weight: 500; border: 0; background: transparent; color: var(--muted); padding: 7px 12px; border-radius: var(--radius); white-space: nowrap; display: inline-flex; align-items: center; gap: 8px; }
+  .btn.line { box-shadow: 0 0 0 1px var(--line-strong); background: #fff; color: var(--text); }
+  .btn.primary { background: var(--accent); color: #fff; font-weight: 600; }
+  .btn.big { font-size: 14.5px; padding: 11px 18px; }
+  .btn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .link { color: var(--accent); font-weight: 500; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--line-strong); }
+  .muted { color: var(--muted); }
+  .eyebrow { font-size: 11.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 0 0 8px; }
+  .hello { margin: 16px 0 20px; }
+  .hello h4 { margin: 0 0 4px; font-size: 26px; letter-spacing: -.025em; }
+  .hello p { margin: 0; color: var(--muted); max-width: 560px; }
+  .ttl { font-weight: 600; } .sub { font-size: 12.5px; color: var(--muted); }
+
+  .panel { background: var(--panel); border-radius: var(--radius-lg); box-shadow: 0 0 0 1px var(--line); }
+  .act { display: flex; align-items: center; gap: 14px; padding: 14px 16px; border-bottom: 1px solid var(--line); }
+  .act:last-child { border-bottom: 0; }
+  .ic { width: 36px; height: 36px; border-radius: 9px; display: grid; place-items: center; background: var(--hover); flex: none; }
+  .ic svg { width: 18px; height: 18px; fill: none; stroke: var(--text); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+  .ic.dark { background: var(--accent); } .ic.dark svg { stroke: #fff; }
+  .act .txt { flex: 1; }
+  .chev { color: var(--line-strong); font-size: 18px; }
+  .thumb { background: #fbfbf9; border-radius: 10px; box-shadow: 0 0 0 1px var(--line); overflow: hidden; }
+  .thumb svg { width: 100%; height: 100%; display: block; }
+  .thumb .w { fill: none; stroke: #2b2f36; stroke-width: 1.3; stroke-linecap: round; }
+  .thumb .v { stroke: var(--volt); }
+  .thumb text { font: 600 6px var(--font); fill: var(--muted); }
+  .others { display: flex; align-items: center; gap: 4px; margin-top: 14px; color: var(--muted); font-size: 13px; }
+  .others .btn { color: var(--text); }
+  .others .btn svg { stroke: var(--text-2); }
+
+  /* 1 — La liste, l'exemple dedans */
+  .act.demo { align-items: center; padding: 14px 16px; gap: 16px; background: linear-gradient(#fff, #fcfcfa); }
+  .act.demo .thumb { width: 168px; height: 92px; flex: none; }
+  .act.demo .txt .sub { margin-bottom: 10px; }
+  .narrow { max-width: 620px; }
+
+  /* 2 — Bandeau d'exemple, trois actions */
+  .hero { display: grid; grid-template-columns: 1fr 250px; gap: 24px; align-items: center; padding: 24px; }
+  .hero h4 { margin: 0 0 6px; font-size: 24px; letter-spacing: -.025em; }
+  .hero p { margin: 0 0 18px; color: var(--text-2); max-width: 440px; }
+  .hero .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .hero .thumb { height: 170px; }
+  .hero .row .btn.big { padding: 11px 14px; }
+  .hero .cap { font-size: 12px; color: var(--muted); margin-top: 8px; text-align: center; }
+  .steps { display: flex; gap: 18px; margin: 0 0 16px; padding: 0; list-style: none; color: var(--text-2); font-size: 13px; }
+  .steps b { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--hover); font-size: 11px; margin-right: 6px; color: var(--text); }
+
+  /* 3 — Deux colonnes : commencer / découvrir */
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: stretch; }
+  .col { padding: 16px; display: flex; flex-direction: column; }
+  .col .big-act { display: flex; align-items: center; gap: 14px; padding: 4px 0 16px; }
+  .col .mini { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }
+  .col .mini .txt { flex: 1; }
+  .col .thumb { height: 150px; margin: 0 0 14px; }
+  .col .pair { display: flex; gap: 8px; margin-top: auto; }
+
+  .pros { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 24px; max-width: 820px; margin: 6px 0 14px; color: var(--text-2); }
+  .pros b { color: var(--text); }
+  footer { color: var(--muted); font-size: 13px; border-top: 1px solid var(--line-strong); padding-top: 16px; }
+  footer strong { color: var(--text); }
+</style>
+</head>
+<body>
+<main>
+  <h1>L'accueil, mélange de A et B</h1>
+  <p class="lede">Trois propositions pour le premier lancement. Toutes gardent l'ordre demandé : <strong>Nouveau projet</strong>, puis <strong>l'exemple</strong> et <strong>la visite guidée</strong> ; les modèles et l'import viennent après, en plus discret. De A, elles gardent la liste et une seule action en noir ; de B, l'image du schéma qui montre ce que fait Unifil.</p>
+  <p class="meta">Proposition du 15 décembre 2026, suite de <code>2026-12-15-accueil.html</code>. Avec des projets, les trois reviennent à la liste habituelle, la démo en tête sur le web.</p>
+
+  <!-- ===================================================================== 1 -->
+  <section class="option">
+    <h2>1. Une seule liste, l'exemple en grand dedans</h2>
+    <p>La liste de A, réordonnée. La ligne de l'exemple est plus haute et porte l'image du schéma, comme la carte de B. Les modèles et l'import passent sous la liste, en boutons discrets.</p>
+    <ul class="why">
+      <li>Se lit de haut en bas, dans l'ordre voulu, sans hésiter entre deux colonnes.</li>
+      <li>L'écran est étroit et centré sur l'essentiel : peu de choix à la fois.</li>
+    </ul>
+    <div class="app">
+      <nav class="side glass" data-side></nav>
+      <div class="page">
+        <div class="topbar"><h3>Projets</h3><span class="btn">Ouvrir…</span><span class="btn">Importer…</span></div>
+        <div class="narrow">
+          <div class="hello"><h4>Bonjour, que voulez-vous faire&nbsp;?</h4><p>Unifil dessine le schéma unifilaire et le plan de position d'une installation, et prépare le dossier pour le contrôle.</p></div>
+          <div class="panel">
+            <div class="act"><span class="ic dark"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span><span class="txt"><div class="ttl">Nouveau projet</div><div class="sub">Vous ajoutez vous-même les circuits.</div></span><span class="chev">›</span></div>
+            <div class="act demo"><span class="thumb" data-thumb></span><span class="txt"><div class="ttl">Essayer avec l'exemple</div><div class="sub">Une maison sur deux niveaux, déjà dessinée : schéma, plan et dossier.</div><span class="btn line">Ouvrir l'exemple</span></span></div>
+            <div class="act"><span class="ic"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M10.5 9.2 15 12l-4.5 2.8z"/></svg></span><span class="txt"><div class="ttl">Visite guidée</div><div class="sub">Découvrir l'écran pas à pas</div></span><span class="chev">›</span></div>
+          </div>
+          <div class="others">Ou&nbsp;:
+            <span class="btn"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg>À partir d'un modèle</span>
+            <span class="btn"><svg viewBox="0 0 24 24"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19h14"/></svg>Importer d'un autre logiciel</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================================================================== 2 -->
+  <section class="option">
+    <h2>2. Le bandeau de B, avec les trois actions côte à côte</h2>
+    <p>Le grand bandeau de B, l'image à droite. Dessous la phrase, trois boutons alignés : « Nouveau projet » en noir, puis « Ouvrir l'exemple » et « Visite guidée ». Les modèles et l'import en dessous du bandeau.</p>
+    <ul class="why">
+      <li>Le plus accueillant : une image et trois étapes disent tout de suite ce que fait l'application.</li>
+      <li>Les trois actions essentielles sont au même endroit, sur une ligne.</li>
+    </ul>
+    <div class="app">
+      <nav class="side glass" data-side></nav>
+      <div class="page">
+        <div class="topbar"><h3>Projets</h3><span class="btn">Ouvrir…</span><span class="btn">Importer…</span></div>
+        <div class="panel hero" style="margin-top:16px">
+          <div>
+            <p class="eyebrow">Bienvenue dans Unifil</p>
+            <h4>Que voulez-vous faire&nbsp;?</h4>
+            <ul class="steps"><li><b>1</b>Le schéma</li><li><b>2</b>Le plan</li><li><b>3</b>Le dossier PDF</li></ul>
+            <p>Dessinez l'installation, placez les points sur le plan et imprimez le dossier pour le contrôle.</p>
+            <div class="row">
+              <span class="btn primary big"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Nouveau projet</span>
+              <span class="btn line big">Ouvrir l'exemple</span>
+              <span class="btn line big"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M10.5 9.2 15 12l-4.5 2.8z"/></svg>Visite guidée</span>
+            </div>
+          </div>
+          <div><div class="thumb" data-thumb></div><div class="cap">L'exemple : une maison sur deux niveaux</div></div>
+        </div>
+        <div class="others">Ou&nbsp;:
+          <span class="btn"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg>À partir d'un modèle</span>
+          <span class="btn"><svg viewBox="0 0 24 24"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19h14"/></svg>Importer d'un autre logiciel</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================================================================== 3 -->
+  <section class="option">
+    <h2>3. Deux colonnes : « Commencer » et « Découvrir »</h2>
+    <p>À gauche, ce qui crée un projet : « Nouveau projet » en grand, puis le modèle et l'import en lignes plus petites. À droite, ce qui fait découvrir : l'image de l'exemple, et ses deux boutons « Ouvrir l'exemple » et « Visite guidée ».</p>
+    <ul class="why">
+      <li>Range les choix par intention : celui qui sait ce qu'il veut va à gauche, celui qui découvre va à droite.</li>
+      <li>L'exemple et la visite sont ensemble, à la même hauteur que « Nouveau projet ».</li>
+    </ul>
+    <div class="app">
+      <nav class="side glass" data-side></nav>
+      <div class="page">
+        <div class="topbar"><h3>Projets</h3><span class="btn">Ouvrir…</span><span class="btn">Importer…</span></div>
+        <div class="hello"><h4>Bonjour, que voulez-vous faire&nbsp;?</h4><p>Unifil dessine le schéma unifilaire et le plan de position d'une installation, et prépare le dossier pour le contrôle.</p></div>
+        <div class="cols">
+          <div class="panel col">
+            <p class="eyebrow">Commencer</p>
+            <div class="big-act"><span class="ic dark" style="width:44px;height:44px"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span><span class="txt"><div class="ttl" style="font-size:16px">Nouveau projet</div><div class="sub">Vous ajoutez vous-même les circuits.</div></span><span class="chev">›</span></div>
+            <div class="mini"><span class="ic"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg></span><span class="txt"><div class="ttl">À partir d'un modèle</div><div class="sub">Maison, appartement, borne de recharge…</div></span><span class="chev">›</span></div>
+            <div class="mini"><span class="ic"><svg viewBox="0 0 24 24"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19h14"/></svg></span><span class="txt"><div class="ttl">Importer d'un autre logiciel</div><div class="sub">Un fichier Trikker, qui devient un projet Unifil</div></span><span class="chev">›</span></div>
+          </div>
+          <div class="panel col">
+            <p class="eyebrow">Découvrir</p>
+            <div class="thumb" data-thumb></div>
+            <div class="ttl">Projet de démonstration</div>
+            <div class="sub" style="margin-bottom:14px">Une maison sur deux niveaux, déjà dessinée</div>
+            <div class="pair"><span class="btn line">Ouvrir l'exemple</span><span class="btn line"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M10.5 9.2 15 12l-4.5 2.8z"/></svg>Visite guidée</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    <p><strong>Ma recommandation : 1.</strong> C'est la plus fidèle à l'ordre demandé (une lecture de haut en bas : nouveau, exemple, visite), elle garde l'image de B là où elle a du sens, à côté de l'exemple, et elle reste simple pour quelqu'un de peu à l'aise. La 2 est la plus chaleureuse, mais trois boutons de même taille sur une ligne se ressemblent. La 3 est claire mais met l'exemple et « Nouveau projet » au même niveau, sans ordre.</p>
+  </footer>
+</main>
+
+<script>
+  const side = `
+    <div class="logo"><i></i>Unifil</div>
+    <div class="nav on"><svg viewBox="0 0 24 24"><path d="M4 7h6l2 2h8v9H4z"/></svg>Projets</div>
+    <div class="nav"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg>Modèles</div>
+    <div class="nav"><svg viewBox="0 0 24 24"><path d="M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13"/></svg>Corbeille</div>
+    <div class="sep"></div>
+    <div class="nav"><svg viewBox="0 0 24 24"><path d="M3 9l9-4 9 4-9 4zM7 11v5c3 2 7 2 10 0v-5"/></svg>Apprendre</div>
+    <div class="nav"><svg viewBox="0 0 24 24"><path d="M6 4h12v16H6zM9 8h6M9 12h6"/></svg>RGIE <span class="dot"></span></div>
+    <div class="grow"></div>
+    <div class="nav"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/></svg>Réglages</div>
+    <div class="ver">0.1.0 Bêta · Gratuit</div>`;
+  document.querySelectorAll('[data-side]').forEach(n => n.innerHTML = side);
+
+  const thumb = `<svg viewBox="0 0 220 120" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+    <path class="w" d="M14 60h30"/><circle class="w" cx="50" cy="60" r="6"/><path class="w" d="M56 60h14"/>
+    <rect class="w v" x="70" y="50" width="16" height="20" rx="2"/><path class="w" d="M86 60h12M98 24v72"/>
+    ${[24,48,72,96].map((y,i)=>`<path class="w" d="M98 ${y}h14l9 -5M123 ${y}h22"/>
+      ${i%2? `<circle class="w" cx="152" cy="${y}" r="6"/><path class="w" d="M147.8 ${y-4.2}l8.4 8.4M156.2 ${y-4.2}l-8.4 8.4"/>` : `<path class="w" d="M146 ${y-7}a7 7 0 0 1 0 14z"/>`}
+      <path class="w" d="M158 ${y}h12"/><text x="176" y="${y+2}">C${i+1}</text>`).join('')}
+    <text x="12" y="52">Réseau</text></svg>`;
+  document.querySelectorAll('[data-thumb]').forEach(n => n.innerHTML = thumb);
+
+  const fit = () => document.querySelectorAll('.app').forEach(a => { a.style.zoom = Math.min(1, a.parentElement.clientWidth / 1120); });
+  addEventListener('resize', fit); fit();
+</script>
+</body>
+</html>

@@ -55,11 +55,15 @@ pub fn supply_ok(s: &Supply) -> bool {
             .is_none_or(|k| METER_BREAKING_KA_X10.contains(&k))
         && s.earth_ohm_x10
             .is_none_or(|r| (1..=MAX_EARTH_OHM_X10).contains(&r))
+        && (s.common_earth || s.common_earth_switch.is_empty())
+        && clean_note(&s.common_earth_switch).is_ok_and(|t| t == s.common_earth_switch)
 }
 
 pub const MAX_BOARDS: usize = 10;
 /// Boards fed one from another below the main board: three levels of sub-boards.
 pub const MAX_BOARD_DEPTH: usize = 3;
+/// Differentials one under another in a board: a head, one under it, one more under that (format 28; two before).
+pub const MAX_DIFFERENTIAL_DEPTH: usize = 3;
 /// 10 mA for a wet room device such as a whirlpool bath (format 19).
 pub const SENSITIVITIES_MA: [u32; 4] = [10, 30, 100, 300];
 /// Sensitivities of the residual current function of a combined breaker.
@@ -110,3 +114,6 @@ pub fn clean_name(text: &str, max: usize) -> Result<String, CoreError> {
 
 /// Most branches on one circuit.
 pub const MAX_BRANCHES: usize = 64;
+/// Elements chosen together on the diagram and moved or removed by one command (`MoveItems`, `DetachItems`,
+/// `RemoveItems`).
+pub const MAX_PICKED: usize = 64;

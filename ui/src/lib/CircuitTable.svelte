@@ -4,7 +4,7 @@
   // calculé ici, sauf le regroupement des lignes qui se suivent sous le même tableau et le même différentiel.
   import { tick } from 'svelte';
   import { reference, t } from './i18n';
-  import { articleOf, quickFix, solutionKey } from './findings';
+  import { articleOf, noArticleKey, quickFix, solutionKey } from './findings';
   import type { Circuit, Command, Finding, Row, Target, View } from './types';
 
   interface Props {
@@ -160,6 +160,8 @@
                 {#if art}
                   <a class="note-ref" href={art.url} target="_blank" rel="noopener noreferrer" onclick={(e) => followSource(e, art.url)}
                     aria-label={t('rgie.readArticleLabel', { ref: reference(f.reference), page: art.page })}>{t('findings.reference', { ref: reference(f.reference) })} · {t('rgie.readArticle', { page: art.page })} ↗</a>
+                {:else if noArticleKey(f) === 'findings.advice'}
+                  <small class="note-advice">{t('findings.advice')}</small>
                 {/if}
               </div>
             </td>
@@ -216,6 +218,7 @@
   .note-act:hover { background: var(--hover); }
   .note-ref { font-size: 12px; color: var(--accent); white-space: nowrap; text-decoration: none; }
   .note-ref:hover { text-decoration: underline; }
+  .note-advice { font-size: 12px; color: var(--muted); }
   .failed { margin: 8px 10px; font-size: 13px; color: var(--warn); }
   .url { user-select: all; word-break: break-all; }
 

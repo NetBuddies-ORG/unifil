@@ -35,9 +35,10 @@ Règles :
   - « Exporter vers Trikker ».
 
   La barre dit « Exemple · rien n'est gardé ». L'étape Projet l'explique. Le PDF du dossier reste possible.
-- **Accès :** la ligne « Projet de démonstration » est la première de la liste du web, même quand le navigateur n'a aucun projet (au-dessus de l'écran de bienvenue). Demande du porteur, 13 décembre 2026. Elle s'ouvre même quand le projet du navigateur n'est pas téléchargé, puisqu'il n'est pas remplacé.
-- **La retirer :** son menu « ⋯ » offre « Ouvrir » et « Retirer de la liste ». C'est une préférence de l'appareil (`demo-hidden`, `prefs.ts`), qui ne supprime rien : le fichier est livré avec l'application. Le lien « Afficher le projet de démonstration » la remet, et « Voir un exemple » aussi.
-- Le desktop ne change pas : « Voir un exemple » y crée toujours un projet depuis le modèle `example`, qui reste aussi dans la page Modèles des deux cibles.
+- **Accès :** la ligne « Projet de démonstration » est la première de la liste du web dès que le navigateur a un projet. Demande du porteur, 13 décembre 2026. Sans projet, depuis le 15 décembre 2026, ce sont la ligne « Ouvrir l'exemple » et la planche de son schéma, sur l'accueil, qui l'ouvrent ([ADR 0005](0005-accueil.md)), même si l'appareil l'a retirée de la liste. Elle s'ouvre même quand le projet du navigateur n'est pas téléchargé, puisqu'il n'est pas remplacé.
+- **La retirer :** son menu « ⋯ » offre « Ouvrir » et « Retirer de la liste ». C'est une préférence de l'appareil (`demo-hidden`, `prefs.ts`), qui ne supprime rien : le fichier est livré avec l'application. Le lien « Afficher le projet de démonstration » la remet, et « Ouvrir l'exemple » aussi.
+- **État au 15 décembre 2026, question ouverte :** dès qu'un projet existe sur le web, la section Projets ne montre plus ni la ligne « Projet de démonstration », ni « Ouvrir l'exemple ». La ligne, son menu et la préférence `demo-hidden` ont été retirés du code ce jour-là en préparant la visite de l'exemple ([ADR 0047](0047-visite-de-l-exemple.md)), puis la liste a été refaite sans elle ([ADR 0046](0046-plusieurs-projets-sur-le-web.md)). Les deux puces ci-dessus disent donc ce qui a été décidé, plus ce que le code fait. Avec un projet, la démonstration ne s'ouvre plus que par la visite guidée (section Apprendre). À décider : la remettre dans la liste à plusieurs projets, et sous quelle forme.
+- Le desktop ne change pas : « Ouvrir l'exemple » (« Voir un exemple » avant le 15 décembre 2026) y crée toujours un projet depuis le modèle `example`, qui reste aussi dans la page Modèles des deux cibles.
 
 ## Exemple sans constat (13 décembre 2026)
 
@@ -50,7 +51,9 @@ Demande du porteur : « corriger l'exemple avec les règles RGIE ». Le fichier 
 - cadre complet, arrivée 40 A / 6000 A, prise de terre de 18 Ω (valeurs fictives) ;
 - noms des circuits et des différentiels, accents, tous les symboles placés sur le plan.
 
-Le test refuse désormais tout constat. Restent non vérifiés : les volumes de la salle de bain sur le plan (le contrôle ne les connaît pas) et le choix du câble EXVB.
+Le test refuse désormais tout constat. Le 15 décembre 2026, les circuits qui mêlent prises et éclairage sont passés de 20 A à 16 A par la commande `SetBreaker`, pour suivre le conseil Unifil `mixed_breaker_advice` (`docs/01-domaine-rgie.md` §7, ce n'est pas une règle du RGIE). Le 15 décembre 2026 aussi, les deux escaliers importés en morceaux qui se chevauchaient ont été refaits par les commandes du cœur : des marches tournantes au rez, une volée droite à l'étage ([ADR 0049](0049-marches-tournantes-et-escaliers-de-toute-taille.md), testé par `the_demonstration_stairs_stay_inside_their_walls`). Restent non vérifiés : les volumes de la salle de bain sur le plan (le contrôle ne les connaît pas) et le choix du câble EXVB.
+
+Le 15 décembre 2026, à la demande du porteur (« mon projet démo […] c'est mon projet exemple »), il n'y a plus qu'un exemple : le modèle `example` du cœur (`templates::EXAMPLE`), qui construisait « Maison unifamiliale » avec un cadre fictif « Rue de l'Exemple », lit désormais ce fichier (`templates::DEMO`) et ne garde que la date du jour. La carte « Projet d'exemple » de l'accueil ouvre la démonstration sur le web, comme la planche, et en tire un nouveau projet sur desktop, comme la planche et la visite. Les textes `example.*` du cadre fictif sont retirés. Le cadre de la démonstration reste en français, quelle que soit la langue (testé par `the_example_is_the_demonstration_project_with_the_date_of_the_day`). Le même jour, chaque convecteur et le chauffe-eau ont reçu une boîte de raccordement devant eux, comme la taque, ajoutée et placée à côté de son appareil par les commandes du cœur (`InsertItem`, `Place`) ; c'est l'usage pour un appareil fixe, pas un article vérifié du RGIE.
 
 ## Alternatives écartées
 

@@ -2,6 +2,8 @@
 //! (SVG) and, later, the PDF both draw that same scene, so they cannot disagree.
 //! Geometry ported from the validated mock-up (`maquette/app.js`).
 
+use std::sync::OnceLock;
+
 use serde::Serialize;
 
 use crate::catalog;
@@ -14,6 +16,11 @@ const X0: f32 = 170.0;
 const Y_SUPPLY: f32 = 30.0;
 const Y_BUS_HEAD: f32 = 95.0;
 const Y_BUS_CHILD: f32 = 150.0;
+/// The bus of a differential on the third level, one level below `Y_BUS_CHILD` (format 28).
+const Y_BUS_GRAND: f32 = Y_BUS_CHILD + LEVEL_H;
+/// Height of one level of differentials: its contact and texts, down to its bus. A scene that shows a third level
+/// draws everything under the buses this much lower.
+const LEVEL_H: f32 = Y_BUS_CHILD - Y_BUS_HEAD;
 const Y_BREAKER: f32 = 162.0;
 /// Where the first point of a circuit is drawn. Under the breaker, room for its texts, the laying marks and the
 /// cable name written upwards along the wire, even a long one ("RIG - EXVB 5G16 B2ca").
@@ -43,11 +50,12 @@ const DEVICE_W: f32 = 28.0;
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct Target {
-    /// "meter", "earth", "board", "differential", "circuit", "branch", "point" or "surge".
+    /// "meter", "earth", "board", "differential", "circuit", "branch", "point", "surge", or "device": the board device
+    /// of the branch `id` (teleswitch, timer…) and its push-buttons, chosen apart from the branch.
     #[cfg_attr(
         test,
         ts(
-            type = "'meter' | 'earth' | 'board' | 'differential' | 'circuit' | 'branch' | 'point' | 'surge'"
+            type = "'meter' | 'earth' | 'board' | 'differential' | 'circuit' | 'branch' | 'point' | 'surge' | 'device'"
         )
     )]
     pub t: &'static str,
@@ -194,6 +202,49 @@ fn column_preview(x: f32, y: f32, r: f32, y_bottom: f32) -> Vec<Line> {
     vec![ghost(x + r, y, xn, y), ghost(xn, y, xn, y_bottom)]
 }
 
+/// Where an element added or dropped on a mark would be drawn (`ItemInsert.ghost`, `Insert.ghost`), for the screen
+/// to show it there as a ghost while it is dragged: the left end of its cell on the line of its wire, from which
+/// the symbols of its kind are drawn (`Scene.stands`). Nothing moves aside: between two elements, or between two
+/// branches, it is the place the next one leaves to it.
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Ghost {
+    pub x: f32,
+    pub y: f32,
+    /// Ghost wires that would lead to it. Not written when empty: the wire is already there.
+    #[serde(default)]
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub lines: Vec<Line>,
+}
+
+/// How a new element of a kind stands on the place a mark gives it (`Ghost`): its symbols as the diagram draws
+/// them (`item_symbols`), from the left end of its cell (x = 0) on the line of its wire (y = 0).
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Stand {
+    /// A key of `catalog::KINDS`.
+    pub kind: &'static str,
+    pub symbols: Vec<Symbol>,
+}
+
+/// The stand of every kind of the catalogue, computed once: it only depends on the catalogue.
+fn stands() -> &'static [Stand] {
+    static STANDS: OnceLock<Vec<Stand>> = OnceLock::new();
+    STANDS.get_or_init(|| {
+        catalog::KINDS
+            .iter()
+            .map(|k| {
+                let mut symbols = Vec::new();
+                item_symbols(&mut symbols, &Point::new(0, k.key), 0.0, 0.0);
+                Stand {
+                    kind: k.key,
+                    symbols,
+                }
+            })
+            .collect()
+    })
+}
+
 /// A place in a circuit where a branch can be inserted (`Command::InsertBranch`) or dropped (`Command::MoveBranch`,
 /// `Command::DetachItem`): before the first branch, between two branches, or after the last one.
 #[cfg_attr(test, derive(ts_rs::TS))]
@@ -206,6 +257,8 @@ pub struct Insert {
     pub at: u32,
     /// After the last branch, where the circuit's "+" stands: only a place to drop onto.
     pub end: bool,
+    /// Where the first element of a branch added or dropped here would be drawn.
+    pub ghost: Ghost,
 }
 
 /// A place on a branch where an element can be inserted (`Command::InsertItem`) or dropped (`Command::MoveItem`):
@@ -225,6 +278,10 @@ pub struct ItemInsert {
     #[serde(default)]
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub would_control: Vec<Id>,
+    /// Where an element added or dropped here would be drawn. After a double switch that feeds a second line, a
+    /// light added at the end goes on that second line: the mark does not know what is dropped, its ghost stays
+    /// on the first line.
+    pub ghost: Ghost,
 }
 
 /// A place on a bus where a circuit can be inserted (`Command::InsertCircuit`) or dropped (`Command::MoveCircuit`):
@@ -278,6 +335,8 @@ pub struct Scene {
     pub circuit_inserts: Vec<CircuitInsert>,
     /// Places for a differential, while editing only.
     pub differential_inserts: Vec<DifferentialInsert>,
+    /// How a new element of each kind stands on the ghost of a mark, while editing only.
+    pub stands: &'static [Stand],
     /// Symbols drawn here that are not in table 2.23: the sheet's legend must explain them (3.1.2.1 a).
     pub legend: Vec<String>,
     pub breaks: Vec<Break>,
@@ -313,6 +372,39 @@ struct Block<'a> {
     heads: Vec<Span<'a>>,
 }
 
+/// A differential's own circuits, then each differential under it with its own: columns pushed onto `cols`, one
+/// empty place when there is nothing at all. `level`: 1 for a head; bounded by `MAX_DIFFERENTIAL_DEPTH`.
+fn differential_span<'a>(
+    doc: &'a Document,
+    d: &'a Differential,
+    level: usize,
+    cols: &mut Vec<Col<'a>>,
+) -> Span<'a> {
+    let first = cols.len();
+    cols.extend(
+        doc.circuits
+            .iter()
+            .filter(|c| c.differential == d.id)
+            .map(Col::Circuit),
+    );
+    let mut children = Vec::new();
+    if level < crate::command::MAX_DIFFERENTIAL_DEPTH {
+        for child in doc.differentials.iter().filter(|x| x.parent == Some(d.id)) {
+            children.push(differential_span(doc, child, level + 1, cols));
+        }
+    }
+    if cols.len() == first {
+        cols.push(Col::Empty(d.id));
+    }
+    Span {
+        diff: Some(d),
+        holder: d.id,
+        first,
+        last: cols.len() - 1,
+        children,
+    }
+}
+
 fn columns(doc: &Document) -> (Vec<Col<'_>>, Vec<Block<'_>>) {
     let mut cols = Vec::new();
     let mut blocks = Vec::new();
@@ -342,47 +434,7 @@ fn columns(doc: &Document) -> (Vec<Col<'_>>, Vec<Block<'_>>) {
             });
         }
         for head in heads_here {
-            let first = cols.len();
-            cols.extend(
-                doc.circuits
-                    .iter()
-                    .filter(|c| c.differential == head.id)
-                    .map(Col::Circuit),
-            );
-            let mut children = Vec::new();
-            for child in doc
-                .differentials
-                .iter()
-                .filter(|d| d.parent == Some(head.id))
-            {
-                let c_first = cols.len();
-                cols.extend(
-                    doc.circuits
-                        .iter()
-                        .filter(|c| c.differential == child.id)
-                        .map(Col::Circuit),
-                );
-                if cols.len() == c_first {
-                    cols.push(Col::Empty(child.id));
-                }
-                children.push(Span {
-                    diff: Some(child),
-                    holder: child.id,
-                    first: c_first,
-                    last: cols.len() - 1,
-                    children: vec![],
-                });
-            }
-            if cols.len() == first {
-                cols.push(Col::Empty(head.id));
-            }
-            heads.push(Span {
-                diff: Some(head),
-                holder: head.id,
-                first,
-                last: cols.len() - 1,
-                children,
-            });
+            heads.push(differential_span(doc, head, 1, &mut cols));
         }
         if cols.len() == block_first {
             cols.push(Col::Empty(board.id));
@@ -446,6 +498,7 @@ fn control_cy(key: &str) -> f32 {
     match key {
         "control_switch" | "control_pull" | "control_bipolar" | "control_dimmer" => 28.0,
         "control_double" => 30.0,
+        "control_detector_wide" | "control_detector_narrow" => 32.0,
         _ => 20.0,
     }
 }
@@ -479,6 +532,18 @@ fn under_w(p: &Point) -> f32 {
         .fold(0.0, f32::max)
 }
 
+/// Extra horizontal shift before the `xN` multiplier of a waterproof light, so it stays clear of the symbol's "h"
+/// (drawn at x = 35 in the 40 box, i.e. 29.75 at `SYM_SCALE`, reaching ~32.5).
+const WATERPROOF_QTY_SHIFT: f32 = 6.0;
+
+fn waterproof_qty_shift(p: &Point) -> f32 {
+    if p.waterproof && p.is_light() && p.quantity > 1 && !p.side_by_side {
+        WATERPROOF_QTY_SHIFT
+    } else {
+        0.0
+    }
+}
+
 /// The elements of a branch one after the other. The lights on the second output of a double switch go on a second
 /// line, below the first, from right after the double switch.
 fn branch_geo(b: &Branch) -> (Vec<ItemGeo>, usize) {
@@ -490,7 +555,7 @@ fn branch_geo(b: &Branch) -> (Vec<ItemGeo>, usize) {
             control_span(control_keys(p).len())
         } else {
             let (n, adv, extra) = span_of(p);
-            (n - 1) as f32 * adv + extra + SYM_W
+            (n - 1) as f32 * adv + extra + SYM_W + waterproof_qty_shift(p)
         };
         let row = usize::from(second.contains(&p.id));
         if row == 1 && cursor[1] == 0.0 {
@@ -579,6 +644,47 @@ fn span_of(p: &Point) -> (u32, f32, f32) {
     };
     let count = if p.side_by_side { p.quantity.max(1) } else { 1 };
     (count, SYM_W + extra, extra)
+}
+
+/// The symbols of an element whose cell starts at `x`, on the line `y` of its wire: the switches of a control in
+/// series, or a load drawn as many times as it stands side by side. One rule for the diagram and for the ghost
+/// of a dragged element (`Stand`), so that they cannot disagree.
+fn item_symbols(out: &mut Vec<Symbol>, p: &Point, x: f32, y: f32) {
+    if p.is_control() {
+        for (k, key) in control_keys(p).iter().enumerate() {
+            out.push(Symbol {
+                x: x + k as f32 * (CONTROL_W + CONTROL_SPACING),
+                y: y - control_cy(key) * CONTROL_SCALE,
+                scale: CONTROL_SCALE,
+                kind: key.to_string(),
+                inline: false,
+                per_box: 1,
+                vertical: false,
+                opts: String::new(),
+            });
+        }
+        return;
+    }
+    let (count, advance, _) = span_of(p);
+    let inline = catalog::kind(&p.kind).is_some_and(|k| k.socket);
+    for r in 0..count {
+        out.push(Symbol {
+            x: x + r as f32 * advance,
+            y: y - 17.0,
+            scale: SYM_SCALE,
+            kind: p.kind.clone(),
+            inline,
+            per_box: p.per_box.clamp(1, 4),
+            vertical: false,
+            opts: if inline {
+                p.socket_flags()
+            } else if p.waterproof && p.is_light() {
+                crate::symbols::WATERPROOF.into()
+            } else {
+                String::new()
+            },
+        });
+    }
 }
 
 /// A sensitivity after the sign of the residual current function (Δ, table 2.23 D): "Δ0,3A", or "Δ300mA" when the
@@ -934,8 +1040,8 @@ const PAGE_W: f32 = 1063.0;
 const MIN_SCALE: f32 = 0.75;
 
 /// Splits the diagram into sheets. Each board starts on a sheet of its own. Within a board, a head differential
-/// stays whole if it fits, otherwise the cut falls between its child differentials, and between two circuits
-/// only as a last resort.
+/// stays whole if it fits, otherwise the cut falls between the differentials under it (level by level), and between
+/// two circuits only as a last resort.
 pub fn sheets(doc: &Document) -> Vec<Sheet> {
     let (cols, blocks) = columns(doc);
     let w: Vec<f32> = cols.iter().map(|c| col_width(doc, c)).collect();
@@ -960,18 +1066,18 @@ pub fn sheets(doc: &Document) -> Vec<Sheet> {
     let mut out: Vec<Sheet> = Vec::new();
     for block in &blocks {
         let mut units: Vec<(usize, usize)> = Vec::new();
-        for h in &block.heads {
-            if width(h.first, h.last) <= max_w {
-                units.push((h.first, h.last));
+        // A differential stays whole if it fits; otherwise its own circuits, then each differential under it, likewise.
+        let mut todo: Vec<&Span> = block.heads.iter().rev().collect();
+        while let Some(span) = todo.pop() {
+            if width(span.first, span.last) <= max_w {
+                units.push((span.first, span.last));
                 continue;
             }
-            let first_child = h.children.first().map_or(h.last + 1, |c| c.first);
-            if first_child > h.first {
-                split(&mut units, h.first, first_child - 1);
+            let first_child = span.children.first().map_or(span.last + 1, |c| c.first);
+            if first_child > span.first {
+                split(&mut units, span.first, first_child - 1);
             }
-            for c in &h.children {
-                split(&mut units, c.first, c.last);
-            }
+            todo.extend(span.children.iter().rev());
         }
         if units.is_empty() {
             units.push((block.first, block.last));
@@ -1001,6 +1107,15 @@ pub fn printed(doc: &Document, labels: &Labels) -> Vec<Scene> {
         .collect()
 }
 
+/// The bus of a differential on `level` (1 for a head).
+fn bus_y(level: usize) -> f32 {
+    match level {
+        0 | 1 => Y_BUS_HEAD,
+        2 => Y_BUS_CHILD,
+        _ => Y_BUS_GRAND,
+    }
+}
+
 /// Room between two boards while editing.
 const BOARD_GAP: f32 = 60.0;
 /// A place for a circuit sits on the bus, this far left of the wire of the circuit it comes before.
@@ -1013,7 +1128,7 @@ fn circuit_inserts(
     xs: &[f32],
     span: &Span,
     own_end: usize,
-    y_bus: f32,
+    (y_bus, y_breaker): (f32, f32),
     board: Id,
 ) {
     let n = (span.first..own_end)
@@ -1025,7 +1140,7 @@ fn circuit_inserts(
         } else if own_end <= span.last {
             (xs[own_end] - BAY_X, y_bus) // before the first child differential
         } else if n == 0 {
-            (xs[span.first], Y_BREAKER + 30.0) // the empty column, where its "+" stands
+            (xs[span.first], y_breaker + 30.0) // the empty column, where its "+" stands
         } else {
             (xs[span.last] + 24.0, y_bus) // the "+" at the end of the bus
         };
@@ -1050,6 +1165,18 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
     let index = page.map_or(0, |(i, _)| i);
     let in_range = |i: usize| i >= a && i <= b;
     let block_here = |bl: &Block| bl.last >= a && bl.first <= b;
+    // A board shown here with a third level of differentials takes everything under the buses one level lower.
+    let dy = if blocks.iter().filter(|bl| block_here(bl)).any(|bl| {
+        bl.heads
+            .iter()
+            .any(|h| h.children.iter().any(|c| !c.children.is_empty()))
+    }) {
+        LEVEL_H
+    } else {
+        0.0
+    };
+    let (y_breaker, y_points) = (Y_BREAKER + dy, Y_POINTS + dy);
+    let (y_cable, preview_bottom) = (Y_CABLE + dy, PREVIEW_BOTTOM + dy);
     let main = doc.main_board();
     let geo = supply_geo(doc);
     let inline = inline_head(doc).map(|d| d.id);
@@ -1106,9 +1233,10 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
             } else {
                 20.0
             },
-        height: Y_POINTS + rows as f32 * ROW_H + if interactive { 40.0 } else { 0.0 },
+        height: y_points + rows as f32 * ROW_H + if interactive { 40.0 } else { 0.0 },
         page: index as u32 + 1,
         pages: page.map_or(1, |(_, all)| all.len() as u32),
+        stands: if interactive { stands() } else { &[] },
         ..Scene::default()
     };
 
@@ -1293,6 +1421,30 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
                     false,
                     false,
                 );
+            }
+            if doc.supply.common_earth {
+                // 5.4.2.1 c.2 7°: the diagram mentions the shared earth and where its common disconnector stands.
+                s.texts.push(Text {
+                    x: xe - 14.0,
+                    y: earth_y + 36.0,
+                    text: String::new(),
+                    anchor: "end",
+                    vertical: false,
+                    bold: false,
+                    page_ref: None,
+                    key: Some("diagram.common_earth"),
+                });
+                if !doc.supply.common_earth_switch.is_empty() {
+                    text(
+                        &mut s,
+                        xe - 14.0,
+                        earth_y + 48.0,
+                        doc.supply.common_earth_switch.clone(),
+                        "end",
+                        false,
+                        false,
+                    );
+                }
             }
             let earth_hit_top = if inline.is_some() {
                 switch_y - 4.0
@@ -1680,62 +1832,70 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
                 y: y_bus,
                 r: 11.0,
                 target,
-                preview: column_preview(xs[span.last] + 24.0, y_bus, 11.0, PREVIEW_BOTTOM),
+                preview: column_preview(xs[span.last] + 24.0, y_bus, 11.0, preview_bottom),
             });
         }
     };
     for block in &blocks {
-        for head in &block.heads {
-            span_bus(&mut s, head, Y_SUPPLY, Y_BUS_HEAD);
-            for child in &head.children {
-                span_bus(&mut s, child, Y_BUS_HEAD, Y_BUS_CHILD);
+        // Every bus of the board, a head (level 1) before those under it.
+        let mut spans: Vec<(&Span, usize)> = Vec::new();
+        fn walk<'s, 'a>(span: &'s Span<'a>, level: usize, out: &mut Vec<(&'s Span<'a>, usize)>) {
+            out.push((span, level));
+            for c in &span.children {
+                walk(c, level + 1, out);
             }
-            if interactive {
-                // Before each differential under this head, on its bus; the last place is the bus "+".
-                if let Some(d) = head.diff {
-                    let n = head.children.len();
-                    for (k, child) in head.children.iter().enumerate() {
-                        s.differential_inserts.push(DifferentialInsert {
-                            x: xs[child.first] - BAY_X,
-                            y: Y_BUS_HEAD,
-                            board: block.board.id,
-                            parent: Some(d.id),
-                            at: k as u32,
-                            end: false,
-                        });
-                    }
+        }
+        for head in &block.heads {
+            walk(head, 1, &mut spans);
+        }
+        for &(span, level) in &spans {
+            let y_bus = bus_y(level);
+            let y_top = if level == 1 {
+                Y_SUPPLY
+            } else {
+                bus_y(level - 1)
+            };
+            span_bus(&mut s, span, y_top, y_bus);
+            if !interactive {
+                continue;
+            }
+            // Before each differential under this one, on its bus; the last place is the bus "+". None on the
+            // last level.
+            if let Some(d) = span
+                .diff
+                .filter(|_| level < crate::command::MAX_DIFFERENTIAL_DEPTH)
+            {
+                let n = span.children.len();
+                for (k, child) in span.children.iter().enumerate() {
                     s.differential_inserts.push(DifferentialInsert {
-                        x: xs[head.last] + 24.0,
-                        y: Y_BUS_HEAD,
+                        x: xs[child.first] - BAY_X,
+                        y: y_bus,
                         board: block.board.id,
                         parent: Some(d.id),
-                        at: n as u32,
-                        end: true,
+                        at: k as u32,
+                        end: false,
                     });
                 }
-                // A head's own circuits stop where its first child differential starts.
-                let own_end = head.children.first().map_or(head.last + 1, |c| c.first);
-                circuit_inserts(
-                    &mut s,
-                    &cols,
-                    &xs,
-                    head,
-                    own_end,
-                    Y_BUS_HEAD,
-                    block.board.id,
-                );
-                for child in &head.children {
-                    circuit_inserts(
-                        &mut s,
-                        &cols,
-                        &xs,
-                        child,
-                        child.last + 1,
-                        Y_BUS_CHILD,
-                        block.board.id,
-                    );
-                }
+                s.differential_inserts.push(DifferentialInsert {
+                    x: xs[span.last] + 24.0,
+                    y: y_bus,
+                    board: block.board.id,
+                    parent: Some(d.id),
+                    at: n as u32,
+                    end: true,
+                });
             }
+            // Its own circuits stop where the first differential under it starts.
+            let own_end = span.children.first().map_or(span.last + 1, |c| c.first);
+            circuit_inserts(
+                &mut s,
+                &cols,
+                &xs,
+                span,
+                own_end,
+                (y_bus, y_breaker),
+                block.board.id,
+            );
         }
     }
 
@@ -1763,7 +1923,7 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
                 });
             }
             let (x, y) = if block.heads.is_empty() {
-                (xs[block.first], Y_BREAKER + 30.0)
+                (xs[block.first], y_breaker + 30.0)
             } else {
                 (ends[block.last] - 14.0, Y_SUPPLY)
             };
@@ -1778,13 +1938,8 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
         }
     }
 
-    let y_bus_of = |holder: Id| {
-        if doc.differential(holder).is_some_and(|d| d.parent.is_some()) {
-            Y_BUS_CHILD
-        } else {
-            Y_BUS_HEAD
-        }
-    };
+    // A sub-board's feed has the bus of a head.
+    let y_bus_of = |holder: Id| bus_y(doc.differential_depth(holder).max(1));
     for (i, col) in cols.iter().enumerate() {
         if !in_range(i) {
             continue;
@@ -1810,12 +1965,12 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
                     if !is_diff {
                         wire(&mut s, x - X0 + 49.0, Y_SUPPLY, x, Y_SUPPLY, "ghost");
                     }
-                    wire(&mut s, x, y_from, x, Y_BREAKER + 16.0, "ghost");
+                    wire(&mut s, x, y_from, x, y_breaker + 16.0, "ghost");
                     // The column is already there: the wire goes on below the "+", down to where a circuit ends.
-                    let preview = vec![ghost(x, Y_BREAKER + 44.0, x, PREVIEW_BOTTOM)];
+                    let preview = vec![ghost(x, y_breaker + 44.0, x, preview_bottom)];
                     s.plus.push(Plus {
                         x,
-                        y: Y_BREAKER + 30.0,
+                        y: y_breaker + 30.0,
                         r: 14.0,
                         target,
                         preview,
@@ -1833,21 +1988,22 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
         // An empty circuit still runs past its laying marks and cable name; its "+" then sits where the first point
         // will go. A feed runs down to the board it feeds.
         // The wire ends on the line of the last branch (the first line of a branch with two).
-        let lines: Vec<usize> = branch_lines(c).into_iter().map(|(at, _)| at).collect();
+        let spans = branch_lines(c);
+        let lines: Vec<usize> = spans.iter().map(|&(at, _)| at).collect();
         let y_end = if fed.is_some() {
-            Y_POINTS - 20.0
+            y_points - 20.0
         } else {
             lines
                 .last()
-                .map_or(Y_POINTS - 34.0, |l| Y_POINTS + *l as f32 * ROW_H)
+                .map_or(y_points - 34.0, |l| y_points + *l as f32 * ROW_H)
         };
-        wire(&mut s, x, y_bus_of(c.differential), x, Y_BREAKER, "wire");
-        s.contacts.push(Contact { x, y: Y_BREAKER });
-        wire(&mut s, x, Y_BREAKER + 30.0, x, y_end, "wire");
+        wire(&mut s, x, y_bus_of(c.differential), x, y_breaker, "wire");
+        s.contacts.push(Contact { x, y: y_breaker });
+        wire(&mut s, x, y_breaker + 30.0, x, y_end, "wire");
         text(
             &mut s,
             x - 14.0,
-            Y_BREAKER + 44.0,
+            y_breaker + 44.0,
             labels.circuits.get(&c.id).cloned().unwrap_or_default(),
             "end",
             false,
@@ -1858,13 +2014,13 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
         framed(
             &mut s,
             x + 6.0 + text_w(&rating) + 6.0,
-            Y_BREAKER + 14.0,
+            y_breaker + 14.0,
             c.breaking_ka_x10,
         );
         text(
             &mut s,
             x + 6.0,
-            Y_BREAKER + 14.0,
+            y_breaker + 14.0,
             rating,
             "start",
             false,
@@ -1875,7 +2031,7 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
             text(
                 &mut s,
                 x + 6.0,
-                Y_BREAKER + 40.0,
+                y_breaker + 40.0,
                 format!(
                     "{} type {:?}",
                     sensitivity_text(doc, r.sensitivity_ma),
@@ -1889,7 +2045,7 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
         text(
             &mut s,
             x + 6.0,
-            Y_BREAKER + 26.0,
+            y_breaker + 26.0,
             format!("{}P", if c.three_phase { poles } else { 2 }),
             "start",
             false,
@@ -1899,7 +2055,7 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
             // RGIE 3.1.2.1 a (p. 62): a part started before 1/10/1981 carries the mention "partie ancienne".
             s.texts.push(Text {
                 x: x + 6.0,
-                y: Y_BREAKER + if c.rcd.is_some() { 52.0 } else { 38.0 },
+                y: y_breaker + if c.rcd.is_some() { 52.0 } else { 38.0 },
                 text: String::new(),
                 anchor: "start",
                 vertical: false,
@@ -1915,7 +2071,7 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
             // Turned along the wire, the marks span 16 units on each side of `y`.
             s.symbols.push(Symbol {
                 x,
-                y: Y_CABLE,
+                y: y_cable,
                 scale: 1.0,
                 kind: format!("laying_{marks}"),
                 inline: false,
@@ -1928,7 +2084,7 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
         text(
             &mut s,
             if below { x - 6.0 } else { x + 14.0 },
-            Y_CABLE,
+            y_cable,
             cable_text(doc, c),
             "middle",
             true,
@@ -1936,9 +2092,9 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
         );
         s.hits.push(Hit {
             x: x - 30.0,
-            y: Y_BREAKER - 6.0,
+            y: y_breaker - 6.0,
             w: cw - 8.0,
-            h: Y_POINTS - Y_BREAKER - 22.0,
+            h: y_points - y_breaker - 22.0,
             target,
         });
 
@@ -1985,7 +2141,7 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
 
         let numbers = labels::numbers(c);
         for (bi, br) in c.branches.iter().enumerate() {
-            let y = Y_POINTS + lines[bi] as f32 * ROW_H;
+            let y = y_points + lines[bi] as f32 * ROW_H;
             let (geo, _) = branch_geo(br);
             let off = device_w(br);
             let groups = br.groups();
@@ -2011,21 +2167,9 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
                 }
                 let lead = out[g.row];
                 if p.is_control() {
-                    let keys = control_keys(p);
                     // The wire runs through the contacts of the switches.
                     wire(&mut s, x + lead, yy, gxs + g.w, yy, "wire");
-                    for (k, key) in keys.iter().enumerate() {
-                        s.symbols.push(Symbol {
-                            x: gxs + k as f32 * (CONTROL_W + CONTROL_SPACING),
-                            y: yy - control_cy(key) * CONTROL_SCALE,
-                            scale: CONTROL_SCALE,
-                            kind: key.to_string(),
-                            inline: false,
-                            per_box: 1,
-                            vertical: false,
-                            opts: String::new(),
-                        });
-                    }
+                    item_symbols(&mut s.symbols, p, gxs, yy);
                     let under = gxs + g.w / 2.0;
                     let served = groups
                         .iter()
@@ -2061,28 +2205,11 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
                         into
                     };
                     wire(&mut s, x + lead, yy, gxs + feed, yy, "wire");
-                    for r in 0..count {
-                        s.symbols.push(Symbol {
-                            x: gxs + r as f32 * advance,
-                            y: yy - 17.0,
-                            scale: SYM_SCALE,
-                            kind: p.kind.clone(),
-                            inline,
-                            per_box: p.per_box.clamp(1, 4),
-                            vertical: false,
-                            opts: if inline {
-                                p.socket_flags()
-                            } else if p.waterproof && p.is_light() {
-                                crate::symbols::WATERPROOF.into()
-                            } else {
-                                String::new()
-                            },
-                        });
-                    }
+                    item_symbols(&mut s.symbols, p, gxs, yy);
                     if p.quantity > 1 && count == 1 {
                         text(
                             &mut s,
-                            gxs + 30.0 + extra,
+                            gxs + 30.0 + extra + waterproof_qty_shift(p),
                             yy - 12.0,
                             format!("x{}", p.quantity),
                             "start",
@@ -2191,7 +2318,7 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
                         w: last - bx + 2.0 * half,
                         h: 32.0 * BUTTON_SCALE - 8.0 * BUTTON_SCALE + 2.0,
                         target: Target {
-                            t: "branch",
+                            t: "device",
                             id: br.id,
                         },
                     });
@@ -2232,19 +2359,47 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
                     id: br.id,
                 },
             });
+            if br.device.as_deref().and_then(catalog::device).is_some() {
+                // Its board device, over the branch's stretch: a click on it chooses the device, not the branch
+                // (15 December 2026: removing a time switch took the whole branch with it).
+                s.hits.push(Hit {
+                    x: x + 1.0,
+                    y: y - 16.0,
+                    w: 28.0,
+                    h: 32.0,
+                    target: Target {
+                        t: "device",
+                        id: br.id,
+                    },
+                });
+            }
             if interactive {
-                // Places between its elements, on their own line; the last one where its "+" stands.
+                // Places between its elements, on their own line; the last one where its "+" stands. An element
+                // added before another takes the left end of its cell.
                 for (k, g) in geo.iter().enumerate() {
+                    let row = if g.row == 0 { y } else { y + ROW_H };
                     s.item_inserts.push(ItemInsert {
                         x: x + g.x - ITEM_GAP / 2.0,
-                        y: if g.row == 0 { y } else { y + ROW_H },
+                        y: row,
                         branch: br.id,
                         at: k as u32,
                         end: false,
                         would_control: br.would_control(k),
+                        ghost: Ghost {
+                            x: x + g.x,
+                            y: row,
+                            lines: vec![],
+                        },
                     });
                 }
                 let x_plus = x + end + 14.0 + segment_w(doc, c, br);
+                // An element added at the end starts after the last one of the first line and what is written
+                // under it; the wire goes on to it.
+                let next = geo
+                    .iter()
+                    .filter(|g| g.row == 0)
+                    .map(|g| g.x + g.reach + ITEM_GAP)
+                    .fold(BRANCH_START + off, f32::max);
                 // A switch added at the end of a branch switches nothing yet.
                 s.item_inserts.push(ItemInsert {
                     x: x_plus,
@@ -2253,6 +2408,11 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
                     at: br.items.len() as u32,
                     end: true,
                     would_control: vec![],
+                    ghost: Ghost {
+                        x: x + next,
+                        y,
+                        lines: vec![ghost(x + end, y, x + next, y)],
+                    },
                 });
                 if br.items.len() < MAX_ITEMS {
                     s.plus.push(Plus {
@@ -2272,7 +2432,7 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
             wire(&mut s, x, y_end, x, y_end + 22.0, "ghost");
             // The new branch takes the next line: the wire goes on below the "+" and turns towards its symbol.
             let total = circuit_rows(c);
-            let (y_plus, y_new) = (y_end + 34.0, Y_POINTS + total as f32 * ROW_H);
+            let (y_plus, y_new) = (y_end + 34.0, y_points + total as f32 * ROW_H);
             let mut preview = Vec::new();
             if y_new > y_plus + 12.0 {
                 preview.push(ghost(x, y_plus + 12.0, x, y_new));
@@ -2291,20 +2451,39 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
                 preview,
             });
             let n = c.branches.len();
+            // A branch added before another takes the line right under the branch above it; after the last one,
+            // the next line, where the wire goes on to it.
+            let mut free = 0;
             for (j, line) in lines.iter().map(Some).chain([None]).enumerate() {
                 // Before the first branch: on the wire just above its line, clear of the cable name written higher up.
                 let y = match line {
                     None => y_end + 34.0,
-                    Some(_) if j == 0 => Y_POINTS - 26.0,
-                    Some(l) => Y_POINTS + (*l as f32 - 0.5) * ROW_H,
+                    Some(_) if j == 0 => y_points - 26.0,
+                    Some(l) => y_points + (*l as f32 - 0.5) * ROW_H,
                 };
+                let y_ghost = y_points + free as f32 * ROW_H;
+                let mut leads = Vec::new();
+                if j == n {
+                    if y_ghost > y_end {
+                        leads.push(ghost(x, y_end, x, y_ghost));
+                    }
+                    leads.push(ghost(x, y_ghost, x + BRANCH_START, y_ghost));
+                }
                 s.inserts.push(Insert {
                     x,
                     y,
                     circuit: c.id,
                     at: j as u32,
                     end: j == n,
+                    ghost: Ghost {
+                        x: x + BRANCH_START,
+                        y: y_ghost,
+                        lines: leads,
+                    },
                 });
+                if let Some(l) = line {
+                    free = *l + spans[j].1;
+                }
             }
         }
     }
@@ -3112,6 +3291,33 @@ mod tests {
     }
 
     #[test]
+    fn a_board_device_is_chosen_apart_from_its_branch() {
+        let mut doc = Document::new();
+        let child = doc.differentials[1].id;
+        let mut c = Circuit::new(10, child);
+        let mut b = Branch::new(30, vec![Point::new(11, "light")]);
+        (b.device, b.buttons) = (Some("time_switch".into()), 0);
+        c.branches.push(b);
+        c.branches
+            .push(Branch::new(31, vec![Point::new(12, "light")]));
+        doc.circuits.push(c);
+        let scene = unifilaire(&doc, &labels::compute(&doc));
+        let at = |t: &str, id| {
+            scene
+                .hits
+                .iter()
+                .position(|h| h.target.t == t && h.target.id == id)
+        };
+        let (branch, device) = (at("branch", 30).unwrap(), at("device", 30).unwrap());
+        // Over the branch's stretch and after it: the topmost hit, so a click on the device picks the device.
+        assert!(device > branch);
+        let (d, s) = (&scene.hits[device], &scene.hits[branch]);
+        assert!(d.x >= s.x && d.x + d.w <= s.x + s.w && d.y >= s.y && d.y + d.h <= s.y + s.h);
+        // A branch without a device has none.
+        assert_eq!(at("device", 31), None);
+    }
+
+    #[test]
     fn the_push_buttons_of_a_timer_stay_clear_of_the_note_of_the_branch_above() {
         let mut doc = Document::new();
         let child = doc.differentials[1].id;
@@ -3887,5 +4093,355 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_waterproof_light_keeps_its_quantity_clear_of_the_h_and_of_the_next_symbol() {
+        let mut doc = Document::new();
+        let child = doc.differentials[1].id;
+        let mut circuit = Circuit::new(10, child);
+        circuit.branches.push(Branch::new(
+            20,
+            vec![
+                Point {
+                    quantity: 4,
+                    waterproof: true,
+                    ..Point::new(11, "spot")
+                },
+                Point::new(12, "spot"),
+            ],
+        ));
+        circuit.push_alone(Point {
+            quantity: 4,
+            ..Point::new(13, "spot")
+        });
+        circuit.push_alone(Point {
+            quantity: 4,
+            waterproof: true,
+            ..Point::new(14, "socket")
+        });
+        doc.circuits.push(circuit);
+        let scene = unifilaire(&doc, &labels::compute(&doc));
+        let spots: Vec<&Symbol> = scene.symbols.iter().filter(|s| s.kind == "spot").collect();
+        let (wet, next, dry) = (spots[0], spots[1], spots[2]);
+        let qty_at = |sym: &Symbol| {
+            scene
+                .texts
+                .iter()
+                .find(|t| t.text == "x4" && (t.y - (sym.y + 5.0)).abs() < 0.01)
+                .expect("quantity text")
+        };
+        let wet_qty = qty_at(wet);
+        let dry_qty = qty_at(dry);
+        // The "h" of a waterproof light is centred at x = 35 in its 40 box (right edge ~32.5 at SYM_SCALE).
+        let h_right = wet.x + 35.0 * SYM_SCALE + 2.7;
+        assert!(
+            wet_qty.x >= h_right + 3.0,
+            "x4 at {} is too close to h ending at {h_right}",
+            wet_qty.x
+        );
+        assert!(
+            next.x >= wet_qty.x + text_w("x4"),
+            "next symbol at {} overlaps x4 ending at {}",
+            next.x,
+            wet_qty.x + text_w("x4")
+        );
+        assert_eq!(dry_qty.x, dry.x + 30.0);
+        // A waterproof socket draws its "h" above the stem on the left, so its x4 stays at +30.
+        let sock = scene.symbols.iter().find(|s| s.kind == "socket").unwrap();
+        assert_eq!(qty_at(sock).x, sock.x + 30.0);
+    }
+
+    /// A circuit to try the ghosts on: a switch and its lights, a socket and what is plugged into it, a noted light
+    /// behind a board device, a two-way chain; then an empty circuit.
+    fn ghost_document() -> Document {
+        use crate::command::{apply, Command};
+        let mut doc = Document::new();
+        let child = doc.differentials[1].id;
+        let run = |doc: &mut Document, c: Command| apply(doc, &c).expect("command");
+        run(
+            &mut doc,
+            Command::AddCircuit {
+                differential: child,
+            },
+        );
+        let c = doc.circuits[0].id;
+        for kind in ["control_switch", "socket", "light", "control_two_way"] {
+            let kind = kind.to_string();
+            run(&mut doc, Command::AddBranch { circuit: c, kind });
+        }
+        let branches: Vec<Id> = doc.circuits[0].branches.iter().map(|b| b.id).collect();
+        for (branch, kind) in [
+            (branches[0], "light"),
+            (branches[0], "light"),
+            (branches[1], "washing_machine"),
+            (branches[2], "socket"),
+            (branches[3], "light"),
+        ] {
+            let kind = kind.to_string();
+            run(&mut doc, Command::AddItem { branch, kind });
+        }
+        // What is written under an element widens its cell; a board device moves the branch to the right.
+        let point = doc.circuits[0].branches[2].items[0].id;
+        let note = String::from("Plan de travail, sous le meuble");
+        run(&mut doc, Command::SetNote { point, note });
+        let device = Some(String::from("teleswitch"));
+        run(
+            &mut doc,
+            Command::SetDevice {
+                branch: branches[2],
+                device,
+            },
+        );
+        run(
+            &mut doc,
+            Command::AddCircuit {
+                differential: child,
+            },
+        );
+        doc
+    }
+
+    #[test]
+    fn the_ghost_of_a_mark_is_where_an_element_added_there_is_drawn() {
+        use crate::command::{apply, Command};
+        let doc = ghost_document();
+        let scene = unifilaire(&doc, &labels::compute(&doc));
+        let before: Vec<Id> = doc
+            .circuits
+            .iter()
+            .flat_map(|c| c.items())
+            .map(|p| p.id)
+            .collect();
+        // After `command`, the new element is drawn as the stand of its kind, from the ghost of the mark.
+        let check = |command: Command, ghost: &Ghost, kind: &str| {
+            let mut after = doc.clone();
+            apply(&mut after, &command).unwrap_or_else(|e| panic!("{command:?}: {e:?}"));
+            let drawn = unifilaire(&after, &labels::compute(&after));
+            let added = after
+                .circuits
+                .iter()
+                .flat_map(|c| c.items())
+                .find(|p| !before.contains(&p.id))
+                .expect("a new element")
+                .id;
+            let target = Target {
+                t: "point",
+                id: added,
+            };
+            let hit = drawn.hits.iter().find(|h| h.target == target).unwrap();
+            assert!(
+                (hit.x + 2.0 - ghost.x).abs() < 0.01,
+                "{command:?}: its cell starts at {}, the ghost at {}",
+                hit.x + 2.0,
+                ghost.x
+            );
+            let stand = scene.stands.iter().find(|s| s.kind == kind).unwrap();
+            assert!(!stand.symbols.is_empty());
+            for s in &stand.symbols {
+                let (x, y) = (ghost.x + s.x, ghost.y + s.y);
+                assert!(
+                    drawn.symbols.iter().any(|d| {
+                        (d.x - x).abs() < 0.01
+                            && (d.y - y).abs() < 0.01
+                            && Symbol {
+                                x: s.x,
+                                y: s.y,
+                                ..d.clone()
+                            } == *s
+                    }),
+                    "{command:?}: no {} drawn at ({x}, {y})",
+                    s.kind
+                );
+            }
+        };
+        let kinds = [
+            "socket",
+            "light",
+            "hood",
+            "control_switch",
+            "control_two_way",
+        ];
+        assert!(scene.item_inserts.len() > 10 && scene.inserts.len() > 5);
+        for m in &scene.item_inserts {
+            for kind in kinds {
+                let command = Command::InsertItem {
+                    branch: m.branch,
+                    kind: kind.into(),
+                    at: m.at,
+                };
+                check(command, &m.ghost, kind);
+            }
+        }
+        for m in &scene.inserts {
+            for kind in kinds {
+                let command = Command::InsertBranch {
+                    circuit: m.circuit,
+                    kind: kind.into(),
+                    at: m.at,
+                };
+                check(command, &m.ghost, kind);
+            }
+        }
+    }
+
+    #[test]
+    fn after_a_double_switch_the_ghost_of_the_end_stays_on_the_first_line() {
+        use crate::command::{apply, Command};
+        let mut doc = Document::new();
+        let child = doc.differentials[1].id;
+        let mut c = Circuit::new(10, child);
+        c.branches.push(Branch::new(
+            30,
+            vec![
+                Point::new(11, "control_double"),
+                Point::new(12, "light"),
+                Point::new(13, "light"),
+            ],
+        ));
+        doc.circuits.push(c);
+        doc.next_id = 100;
+        let scene = unifilaire(&doc, &labels::compute(&doc));
+        let marks: Vec<&ItemInsert> = scene.item_inserts.iter().collect();
+        let row = marks[0].y;
+        // Its second light is on its second line, and so is the place before it.
+        assert_eq!(
+            marks.iter().map(|m| m.ghost.y - row).collect::<Vec<_>>(),
+            [0.0, 0.0, ROW_H, 0.0]
+        );
+        // A socket added at the end is drawn on the first line, where the ghost is; a light joins the second
+        // output of the switch, one line lower: the mark cannot tell, since it does not know what is dropped.
+        let line_of = |kind: &str| {
+            let mut after = doc.clone();
+            let command = Command::AddItem {
+                branch: 30,
+                kind: kind.into(),
+            };
+            apply(&mut after, &command).unwrap();
+            let drawn = unifilaire(&after, &labels::compute(&after));
+            let target = Target {
+                t: "point",
+                id: 100,
+            };
+            let hit = drawn.hits.iter().find(|h| h.target == target).unwrap();
+            (hit.x + 2.0, hit.y + 25.0 - row)
+        };
+        assert_eq!(line_of("socket"), (marks[3].ghost.x, 0.0));
+        assert_eq!(line_of("light"), (marks[3].ghost.x, ROW_H));
+    }
+
+    #[test]
+    fn a_ghost_at_the_end_is_led_by_a_wire_and_nothing_of_it_goes_on_paper() {
+        let doc = ghost_document();
+        let labels = labels::compute(&doc);
+        let scene = unifilaire(&doc, &labels);
+        // Every kind of the catalogue has a stand; a two-way switch stands as its pair.
+        assert_eq!(scene.stands.len(), catalog::KINDS.len());
+        assert!(scene.stands.iter().all(|s| !s.symbols.is_empty()));
+        let stand = |kind: &str| scene.stands.iter().find(|s| s.kind == kind).unwrap();
+        assert_eq!(stand("control_two_way").symbols.len(), 2);
+        assert!(stand("socket").symbols[0].inline);
+        // At the end of a branch and after the last branch, a ghost wire reaches the ghost; elsewhere the wire is
+        // already there.
+        for g in scene
+            .item_inserts
+            .iter()
+            .map(|m| (m.end, &m.ghost))
+            .chain(scene.inserts.iter().map(|m| (m.end, &m.ghost)))
+        {
+            let (end, ghost) = g;
+            assert_eq!(end, !ghost.lines.is_empty());
+            assert!(ghost.lines.iter().all(|l| l.class == "ghost"));
+            if let Some(last) = ghost.lines.last() {
+                assert_eq!((last.x2, last.y2), (ghost.x, ghost.y));
+            }
+            assert!(ghost.x + SYM_W <= scene.width && ghost.y + 17.0 <= scene.height);
+        }
+        // An empty circuit: its first element goes where its "+" stands.
+        let empty = doc.circuits[1].id;
+        let first = scene.inserts.iter().find(|m| m.circuit == empty).unwrap();
+        assert_eq!((first.ghost.y, first.at, first.end), (Y_POINTS, 0, true));
+        let json = serde_json::to_string(&scene.item_inserts[0]).unwrap();
+        assert!(
+            json.contains("\"ghost\":{") && !json.contains("lines"),
+            "{json}"
+        );
+        assert!(printed(&doc, &labels).iter().all(|p| p.stands.is_empty()));
+    }
+
+    #[test]
+    fn a_third_level_hangs_on_its_own_bus_and_takes_the_circuits_one_level_lower() {
+        use crate::command::{apply, Command};
+        let mut doc = Document::new();
+        let (head, child) = (doc.differentials[0].id, doc.differentials[1].id);
+        let add_circuit = |doc: &mut Document, d: Id| {
+            apply(doc, &Command::AddCircuit { differential: d }).unwrap();
+            doc.circuits.last().unwrap().id
+        };
+        let a = add_circuit(&mut doc, head);
+        let b = add_circuit(&mut doc, child);
+        let breakers = |scene: &Scene| {
+            scene
+                .contacts
+                .iter()
+                .filter(|c| c.y >= Y_BREAKER)
+                .map(|c| c.y)
+                .collect::<Vec<_>>()
+        };
+        let two = unifilaire(&doc, &labels::compute(&doc));
+        assert_eq!(breakers(&two), [Y_BREAKER, Y_BREAKER]);
+        // A 10 mA under the 30 mA, with its circuit, then a second 30 mA under the head.
+        apply(
+            &mut doc,
+            &Command::AddDifferential {
+                parent: Some(child),
+                board: None,
+            },
+        )
+        .unwrap();
+        let third = doc.differentials.last().unwrap().id;
+        let c = add_circuit(&mut doc, third);
+        apply(
+            &mut doc,
+            &Command::AddDifferential {
+                parent: Some(head),
+                board: None,
+            },
+        )
+        .unwrap();
+        let other = doc.differentials.last().unwrap().id;
+        let d = add_circuit(&mut doc, other);
+        let labels = labels::compute(&doc);
+        assert_eq!(
+            [a, b, c, d].map(|x| labels.circuits[&x].clone()),
+            ["A", "B", "C", "D"],
+            "letters follow the drawing, depth first"
+        );
+        let scene = unifilaire(&doc, &labels);
+        // Its contact under the 30 mA's bus, its own bus one level lower, every breaker lower too.
+        assert!(scene.contacts.iter().any(|k| k.y == Y_BUS_CHILD + 8.0));
+        assert!(scene
+            .lines
+            .iter()
+            .any(|l| l.class == "bus" && l.y1 == Y_BUS_GRAND && l.y2 == Y_BUS_GRAND));
+        assert_eq!(breakers(&scene), [Y_BREAKER + LEVEL_H; 4]);
+        assert_eq!(scene.height, two.height + LEVEL_H);
+        // A differential can be put under the 30 mA (on its bus), never under the third level.
+        assert!(scene
+            .differential_inserts
+            .iter()
+            .any(|m| m.parent == Some(child) && m.y == Y_BUS_CHILD));
+        assert!(!scene
+            .differential_inserts
+            .iter()
+            .any(|m| m.parent == Some(third)));
+        assert!(scene
+            .circuit_inserts
+            .iter()
+            .any(|m| m.holder == third && m.y == Y_BUS_GRAND));
+        // On paper as on screen.
+        let sheets = printed(&doc, &labels);
+        assert_eq!(sheets.len(), 1);
+        assert_eq!(breakers(&sheets[0]), [Y_BREAKER + LEVEL_H; 4]);
     }
 }

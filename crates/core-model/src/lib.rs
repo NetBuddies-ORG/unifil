@@ -5,6 +5,7 @@
 //! the shell that embeds it provides those services. See `docs/adr/0002-cible-web.md`.
 
 pub mod ai;
+pub mod bathroom;
 pub mod board_view;
 pub mod catalog;
 pub mod command;

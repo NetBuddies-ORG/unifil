@@ -6,9 +6,11 @@
   import { symbolSvg } from './symbols.svelte';
   import type { Device, Kind } from './types';
 
-  let { catalog, devices, onpick, ondragstart, oncollapse }: {
+  let { catalog, devices, held = null, onpick, ondragstart, oncollapse }: {
     catalog: Kind[];
     devices: Device[];
+    /** Le symbole qu'on est en train de glisser : sa ligne pâlit et reste en place, on voit d'où il vient. */
+    held?: string | null;
     onpick: (key: string) => void;
     ondragstart: (key: string, event: PointerEvent) => void;
     /** Replie la bibliothèque pour laisser la place au schéma. */
@@ -34,7 +36,7 @@
 </script>
 
 {#snippet item(key: string)}
-  <button class="item" data-kind={key} onclick={() => onpick(key)} onpointerdown={(e) => { if (e.button === 0) ondragstart(key, e); }}>
+  <button class="item" class:held={held === key} data-kind={key} onclick={() => onpick(key)} onpointerdown={(e) => { if (e.button === 0) ondragstart(key, e); }}>
     <svg viewBox="0 0 40 40" aria-hidden="true"><g class="sy">{@html symbolSvg(key)}</g></svg>
     <span>{t('kind.' + key)}</span>
   </button>
@@ -74,24 +76,26 @@
   /* Le rail à gauche, la liste à droite ; la colonne garde toute la hauteur du panneau. */
   .shell { flex: 1; min-height: 0; display: grid; grid-template-columns: 52px minmax(0, 1fr); }
   .rail { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 0; border-right: 1px solid var(--line); overflow: auto; }
-  .fam { position: relative; flex: none; display: grid; place-items: center; width: 40px; height: 40px; min-height: 0; padding: 0; border: 0; border-radius: var(--radius); background: transparent; color: var(--text); }
+  .fam { position: relative; flex: none; display: grid; place-items: center; width: 40px; height: 40px; min-height: 0; padding: 0; border: 0; border-radius: var(--radius); background: transparent; color: var(--text); transition: background-color .14s var(--ease), color .14s var(--ease); }
   .fam:hover { background: rgba(12, 13, 16, .06); }
   .fam svg { width: 28px; height: 28px; }
   /* La famille choisie : à l'encre, avec un repère volt sur le bord. */
+  .fam::after { content: ""; position: absolute; left: -7px; top: 12px; width: 3px; height: 16px; border-radius: 2px; background: var(--volt); box-shadow: 0 0 0 1px var(--accent); opacity: 0; transform: scaleY(.3); transition: opacity .16s var(--ease), transform .18s var(--ease); pointer-events: none; }
   .fam.on { background: var(--accent); color: #fff; }
-  .fam.on::after { content: ""; position: absolute; left: -7px; top: 12px; width: 3px; height: 16px; border-radius: 2px; background: var(--volt); box-shadow: 0 0 0 1px var(--accent); }
+  .fam.on::after { opacity: 1; transform: scaleY(1); }
   .col { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
   .head { display: flex; align-items: center; justify-content: space-between; height: 44px; padding: 0 6px 0 14px; }
   h2 { margin: 0; font-size: 14px; font-weight: 620; letter-spacing: -0.015em; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .fold { display: grid; place-items: center; width: 32px; min-height: 32px; padding: 0; }
+  .fold { display: grid; place-items: center; width: 32px; min-height: 32px; padding: 0; transition: background-color .14s var(--ease), color .14s var(--ease); }
   .fold svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   input { flex: none; margin: 0 10px 8px; min-height: 36px; border: 0; background: rgba(12, 13, 16, .055); }
   .hint { margin: 8px 0 0; font-size: 13px; color: var(--muted); }
   .body { flex: 1; overflow: auto; padding: 0 6px 12px; }
   .body > .hint { padding: 0 8px; }
   .note { margin: 0 8px 6px; }
-  .item { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 40px; padding: 2px 8px; border-color: transparent; border-radius: var(--radius); background: transparent; font-weight: 400; text-align: left; cursor: grab; user-select: none; touch-action: none; }
+  .item { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 40px; padding: 2px 8px; border-color: transparent; border-radius: var(--radius); background: transparent; font-weight: 400; text-align: left; cursor: grab; user-select: none; touch-action: none; transition: background-color .12s var(--ease), opacity .15s var(--ease); }
   .item:hover { background: rgba(12, 13, 16, .055); border-color: transparent; }
+  .item.held { opacity: .35; }
   .item svg { width: 28px; height: 28px; flex: none; }
   /* Deux lignes au plus : les noms longs (projecteurs, chauffage à accumulation) restent distincts. */
   .item span { min-width: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; line-height: 1.25; }
