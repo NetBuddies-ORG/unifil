@@ -218,6 +218,17 @@ pub enum Request {
         file: String,
         name: String,
     },
+    /// Start trying out the installation (`docs/adr/0052-essai-de-l-installation.md`): every differential and
+    /// breaker armed, every switch open, every board device at rest. Not part of the document: no step, nothing to
+    /// save. `View.trial` then says what gets power.
+    TrialStart,
+    /// Stop trying out the installation: `View.trial` is `null` again.
+    TrialEnd,
+    /// One click of the trial (`trial::Part`). Refused when no trial is running or when the document has no such
+    /// part. Changes nothing in the document.
+    TrialFlip {
+        part: crate::trial::Part,
+    },
 }
 
 /// Everything a view needs to draw itself; derived data is computed here, never in the UI.
@@ -260,6 +271,8 @@ pub struct View {
     pub can_redo: bool,
     /// The document differs from the last file opened or saved.
     pub dirty: bool,
+    /// What gets power while the installation is tried out (`Request::TrialStart`); `null` otherwise.
+    pub trial: Option<crate::trial::Power>,
 }
 
 #[cfg_attr(test, derive(ts_rs::TS))]
@@ -339,6 +352,8 @@ pub struct Engine {
     pub(crate) ai: Option<Vec<crate::ai::Proposal>>,
     /// What the last `Preview` request drew, handed to its reply.
     preview: Option<thumbnail::Preview>,
+    /// The trial under way, beside the document: never saved, never undone (`docs/adr/0052-essai-de-l-installation.md`).
+    trial: Option<crate::trial::State>,
 }
 
 impl Default for Engine {
@@ -361,6 +376,7 @@ impl Engine {
             report: None,
             ai: None,
             preview: None,
+            trial: None,
         }
     }
 
@@ -428,6 +444,10 @@ impl Engine {
             can_undo: !self.undo.is_empty(),
             can_redo: !self.redo.is_empty(),
             dirty: self.doc != self.saved,
+            trial: self
+                .trial
+                .as_ref()
+                .map(|s| crate::trial::power(&self.doc, s)),
         }
     }
 
@@ -533,6 +553,7 @@ impl Engine {
                 self.redo.clear();
                 self.doc = document;
                 self.pictures = pictures;
+                self.trial = None;
             }
             Request::New {
                 date,
@@ -599,6 +620,13 @@ impl Engine {
                 self.pictures = pictures;
                 self.prune_pictures();
             }
+            Request::TrialStart => self.trial = Some(crate::trial::State::default()),
+            Request::TrialEnd => self.trial = None,
+            Request::TrialFlip { part } => self
+                .trial
+                .as_mut()
+                .ok_or(CoreError::InvalidValue)?
+                .flip(&self.doc, part)?,
             Request::Thumbnail => return Ok(Some(thumbnail::svg(&self.doc))),
             Request::Preview { template } => {
                 self.preview = Some(match template {
@@ -766,6 +794,8 @@ impl Engine {
 
     /// Another project: no history, nothing to save yet, no picture of the previous one.
     fn switch_to(&mut self, doc: Document) {
+        // Another project: the trial of this one ends.
+        self.trial = None;
         self.undo.clear();
         self.redo.clear();
         self.pictures.clear();
@@ -3029,5 +3059,58 @@ mod tests {
         let dos = e.view();
         assert_eq!(dos.scene.width, 0.0);
         assert!(!dos.rows.is_empty() && !dos.sheets.is_empty());
+    }
+
+    #[test]
+    fn a_trial_changes_neither_the_document_nor_the_history_and_ends_with_another_project() {
+        let mut e = Engine::new();
+        e.handle(Request::New {
+            date: String::new(),
+            template: Some(String::from("house")),
+            template_file: None,
+            profile: None,
+        })
+        .unwrap();
+        let before = e.document().clone();
+        let can_undo = e.view().can_undo;
+        let dirty = e.view().dirty;
+        assert!(e.view().trial.is_none());
+        let head = before.differentials[0].id;
+        assert_eq!(
+            e.handle(Request::TrialFlip {
+                part: crate::trial::Part::Protection { id: head }
+            }),
+            Err(CoreError::InvalidValue),
+            "no trial yet"
+        );
+        e.handle(Request::TrialStart).unwrap();
+        let fresh = e.view().trial.unwrap();
+        assert!(fresh.open.is_empty() && !fresh.circuits.is_empty());
+        e.handle(Request::TrialFlip {
+            part: crate::trial::Part::Protection { id: head },
+        })
+        .unwrap();
+        let cut = e.view().trial.unwrap();
+        assert_eq!(cut.open, vec![head]);
+        assert!(
+            cut.circuits.is_empty() && cut.on.is_empty(),
+            "the head cuts everything"
+        );
+        assert_eq!(e.document(), &before);
+        assert_eq!(e.view().can_undo, can_undo);
+        assert_eq!(e.view().dirty, dirty);
+        e.handle(Request::TrialEnd).unwrap();
+        assert!(e.view().trial.is_none());
+        e.handle(Request::TrialStart).unwrap();
+        e.handle(Request::New {
+            date: String::new(),
+            template: None,
+            template_file: None,
+            profile: None,
+        })
+        .unwrap();
+        assert!(e.view().trial.is_none(), "another project ends the trial");
+        let reply = e.dispatch(r#"{"op":"trial_start"}"#);
+        assert!(reply.contains("\"trial\":{"), "the view carries the trial");
     }
 }

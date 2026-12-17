@@ -1,0 +1,703 @@
+//! Trying out the installation (`docs/adr/0052-essai-de-l-installation.md`): arm and cut the differentials and the
+//! breakers, press a test button, flip the switches, and see what gets power. The state of a trial is not the
+//! document: it is kept beside it by the engine, never saved, never undone. What gets power is computed here, from
+//! the document as drawn: the chain of boards, differentials and breakers, the groups of controls
+//! (`Branch::groups`) and what a board device drives (`Branch::driven`). It follows the drawing, not the real
+//! wiring, and checks no rule.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use serde::{Deserialize, Serialize};
+
+use crate::command::CoreError;
+use crate::model::{Branch, Circuit, Document, Id, Point, Role};
+
+/// Where a trial stands. A new one has every differential and breaker armed, every switch open and every board
+/// device at rest. Ids no longer in the document are ignored.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct State {
+    /// Differentials and circuits (their breaker) that are off.
+    open: BTreeSet<Id>,
+    /// Those of `open` that went off through their test button.
+    tested: BTreeSet<Id>,
+    /// Contacts of a control that were flipped, by point; a control left out has all its contacts at rest.
+    ways: BTreeMap<Id, Vec<bool>>,
+    /// Board devices moved away from their rest position, by branch.
+    devices: BTreeMap<Id, bool>,
+}
+
+/// What a click of the trial acts on.
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(tag = "t", rename_all = "snake_case")]
+pub enum Part {
+    /// Arm or cut a differential, or the breaker of a circuit (`id` is a differential or a circuit).
+    Protection { id: Id },
+    /// The test button of a differential, or of the residual current function of a circuit's breaker: it trips.
+    Test { id: Id },
+    /// Flip the contact `way` of a control (`ways`).
+    Way { point: Id, way: u8 },
+    /// Work the board device of a branch: a push-button of its teleswitch or of its timer, or the device itself.
+    Device { branch: Id },
+}
+
+/// Why an element gets no power: the first thing that cuts it, from the meter down.
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "t", rename_all = "snake_case")]
+pub enum Cause {
+    /// A differential is cut.
+    Differential { id: Id },
+    /// A differential, or the residual current function of a circuit's breaker (`id` is then the circuit), tripped
+    /// through its test button.
+    Tested { id: Id },
+    /// The breaker of a circuit is cut: the circuit itself, or the feed of the sub-board it sits in.
+    Breaker { circuit: Id },
+    /// The board device of the branch is open.
+    Device { branch: Id },
+    /// A control of its group is open.
+    Control { point: Id },
+}
+
+/// An element that gets no power, and why.
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct Off {
+    pub point: Id,
+    pub cause: Cause,
+}
+
+/// The contacts of a control: `true` when flipped away from rest (`ways`).
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Contacts {
+    pub point: Id,
+    pub flipped: Vec<bool>,
+}
+
+/// Whether the board device of a branch is closed.
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct DeviceState {
+    pub branch: Id,
+    pub on: bool,
+}
+
+/// What a trial shows (`View.trial`), every list in the order of the document.
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct Power {
+    /// Differentials and circuits (their breaker) that are off.
+    pub open: Vec<Id>,
+    /// Those of `open` that tripped through their test button.
+    pub tested: Vec<Id>,
+    /// Boards that get power.
+    pub boards: Vec<Id>,
+    /// Circuits that get power.
+    pub circuits: Vec<Id>,
+    /// Elements of the branches that get power: lights lit, sockets live, appliances running. Controls are never in
+    /// it: their state is in `controls`.
+    pub on: Vec<Id>,
+    /// Every other element, with the first thing that cuts it.
+    pub off: Vec<Off>,
+    pub controls: Vec<Contacts>,
+    pub devices: Vec<DeviceState>,
+}
+
+/// How many contacts a control has: two ends and its intermediates for a two-way switch, one per output for a
+/// double switch, one for anything else.
+pub fn ways(p: &Point) -> usize {
+    match p.kind.as_str() {
+        "control_two_way" => 2 + p.intermediates as usize,
+        "control_double" => 2,
+        _ => 1,
+    }
+}
+
+/// Where a board device stands at the start of a trial: a load shedder is closed at rest, every other one open.
+fn rest(device: &str) -> bool {
+    device == "load_shedder"
+}
+
+/// The trip-free residual current function: a differential, or a circuit whose breaker has one.
+fn testable(doc: &Document, id: Id) -> bool {
+    doc.differential(id).is_some() || doc.circuit(id).is_some_and(|c| c.rcd.is_some())
+}
+
+impl State {
+    /// Applies one click of the trial. Refuses a part the document does not have.
+    pub fn flip(&mut self, doc: &Document, part: Part) -> Result<(), CoreError> {
+        match part {
+            Part::Protection { id } => {
+                if doc.differential(id).is_none() && doc.circuit(id).is_none() {
+                    return Err(CoreError::InvalidValue);
+                }
+                if !self.open.remove(&id) {
+                    self.open.insert(id);
+                }
+                self.tested.remove(&id);
+            }
+            Part::Test { id } => {
+                if !testable(doc, id) {
+                    return Err(CoreError::InvalidValue);
+                }
+                // Pressing the test button of a device that is already off does nothing.
+                if self.open.insert(id) {
+                    self.tested.insert(id);
+                }
+            }
+            Part::Way { point, way } => {
+                let p = doc.point(point).ok_or(CoreError::UnknownPoint)?;
+                let n = ways(p);
+                if !p.is_control() || way as usize >= n {
+                    return Err(CoreError::InvalidValue);
+                }
+                let flipped = self.ways.entry(point).or_insert_with(|| vec![false; n]);
+                flipped.resize(n, false);
+                flipped[way as usize] = !flipped[way as usize];
+            }
+            Part::Device { branch } => {
+                let b = doc.branch(branch).ok_or(CoreError::UnknownBranch)?;
+                let Some(device) = b.device.as_deref() else {
+                    return Err(CoreError::InvalidValue);
+                };
+                let on = self.device_on(branch, device);
+                self.devices.insert(branch, !on);
+            }
+        }
+        Ok(())
+    }
+
+    fn device_on(&self, branch: Id, device: &str) -> bool {
+        self.devices.get(&branch).copied().unwrap_or(rest(device))
+    }
+
+    fn flipped(&self, p: &Point) -> Vec<bool> {
+        let mut out = self.ways.get(&p.id).cloned().unwrap_or_default();
+        out.resize(ways(p), false);
+        out
+    }
+
+    /// Whether the control `p` lets power through to `output` (1 or 2, the outputs of a double switch). A two-way
+    /// switch with its intermediates closes when an odd number of its contacts were flipped, as a real one does.
+    fn passes(&self, p: &Point, output: u8) -> bool {
+        let f = self.flipped(p);
+        match p.kind.as_str() {
+            "control_two_way" => f.iter().filter(|x| **x).count() % 2 == 1,
+            "control_double" => f[if output == 2 { 1 } else { 0 }],
+            _ => f[0],
+        }
+    }
+
+    /// Why a circuit gets no power, if it gets none: the feed of its board first, then its differentials from the
+    /// head down, then its own breaker. `depth` bounds the climb through the boards of a damaged document.
+    fn circuit_cause(&self, doc: &Document, c: &Circuit, depth: usize) -> Option<Cause> {
+        if depth > doc.boards.len() + 1 {
+            return None;
+        }
+        let feed = doc
+            .board_of(c)
+            .and_then(|b| doc.board(b))
+            .and_then(|b| b.feed)
+            .and_then(|f| doc.circuit(f));
+        if let Some(cause) = feed.and_then(|f| self.circuit_cause(doc, f, depth + 1)) {
+            return Some(cause);
+        }
+        let mut chain = Vec::new();
+        let mut at = doc.differential(c.differential);
+        while let Some(d) = at {
+            if chain.len() > doc.differentials.len() {
+                break;
+            }
+            chain.push(d.id);
+            at = d.parent.and_then(|p| doc.differential(p));
+        }
+        for id in chain.into_iter().rev() {
+            if self.open.contains(&id) {
+                return Some(if self.tested.contains(&id) {
+                    Cause::Tested { id }
+                } else {
+                    Cause::Differential { id }
+                });
+            }
+        }
+        self.open.contains(&c.id).then(|| {
+            if self.tested.contains(&c.id) {
+                Cause::Tested { id: c.id }
+            } else {
+                Cause::Breaker { circuit: c.id }
+            }
+        })
+    }
+
+    /// Why each element of a branch (controls left out) gets no power, in order, given that of its circuit.
+    fn branch_causes(&self, b: &Branch, circuit: Option<Cause>) -> Vec<(Id, Option<Cause>)> {
+        let roles = b.roles();
+        let groups = b.groups();
+        let driven = b.driven();
+        let device_off = b
+            .device
+            .as_deref()
+            .is_some_and(|d| !self.device_on(b.id, d));
+        let mut out: Vec<(Id, Option<Cause>)> = Vec::with_capacity(b.items.len());
+        let cause_of = |out: &[(Id, Option<Cause>)], id: Id| {
+            out.iter().find(|(p, _)| *p == id).and_then(|(_, c)| *c)
+        };
+        let mut transformer: Option<Id> = None;
+        for (p, role) in b.items.iter().zip(roles) {
+            if role == Role::Control {
+                continue;
+            }
+            let mut cause = circuit;
+            if cause.is_none() && device_off && driven.contains(&p.id) {
+                cause = Some(Cause::Device { branch: b.id });
+            }
+            if cause.is_none() {
+                cause = match role {
+                    Role::Plugged { socket } => cause_of(&out, socket),
+                    Role::Behind => transformer.and_then(|t| cause_of(&out, t)),
+                    _ => None,
+                };
+            }
+            if cause.is_none() {
+                if let Some(g) = groups.iter().find(|g| g.served().any(|x| *x == p.id)) {
+                    let output = if g.out2.contains(&p.id) { 2 } else { 1 };
+                    cause = g
+                        .controls
+                        .iter()
+                        .filter_map(|id| b.items.iter().find(|x| x.id == *id))
+                        .find(|c| !self.passes(c, output))
+                        .map(|c| Cause::Control { point: c.id });
+                }
+            }
+            out.push((p.id, cause));
+            if p.is_transformer() {
+                transformer = Some(p.id);
+            }
+        }
+        out
+    }
+}
+
+/// What gets power in the document under the trial `state`.
+pub fn power(doc: &Document, state: &State) -> Power {
+    let mut out = Power::default();
+    for d in &doc.differentials {
+        if state.open.contains(&d.id) {
+            out.open.push(d.id);
+            if state.tested.contains(&d.id) {
+                out.tested.push(d.id);
+            }
+        }
+    }
+    for c in doc.ordered_circuits() {
+        if state.open.contains(&c.id) {
+            out.open.push(c.id);
+            if state.tested.contains(&c.id) {
+                out.tested.push(c.id);
+            }
+        }
+    }
+    for b in &doc.boards {
+        let fed = match b.feed {
+            None => true,
+            Some(f) => doc
+                .circuit(f)
+                .is_some_and(|f| state.circuit_cause(doc, f, 0).is_none()),
+        };
+        if fed {
+            out.boards.push(b.id);
+        }
+    }
+    for c in doc.ordered_circuits() {
+        let cause = state.circuit_cause(doc, c, 0);
+        if cause.is_none() {
+            out.circuits.push(c.id);
+        }
+        for b in &c.branches {
+            for (point, why) in state.branch_causes(b, cause) {
+                match why {
+                    None => out.on.push(point),
+                    Some(cause) => out.off.push(Off { point, cause }),
+                }
+            }
+            for p in b.items.iter().filter(|p| p.is_control()) {
+                out.controls.push(Contacts {
+                    point: p.id,
+                    flipped: state.flipped(p),
+                });
+            }
+            if let Some(d) = b.device.as_deref() {
+                out.devices.push(DeviceState {
+                    branch: b.id,
+                    on: state.device_on(b.id, d),
+                });
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{Board, DifferentialType, Rcd};
+
+    /// A new document (a 300 mA head, a 30 mA under it) with one circuit under the 30 mA holding `items` on one
+    /// branch. Answers the document and the ids of the items, in order.
+    fn one_branch(kinds: &[&str]) -> (Document, Vec<Id>) {
+        let mut doc = Document::new();
+        let under = doc.differentials[1].id;
+        let c = doc.fresh_id();
+        let b = doc.fresh_id();
+        let mut items = Vec::new();
+        for k in kinds {
+            let id = doc.fresh_id();
+            items.push(Point::new(id, k));
+        }
+        let ids = items.iter().map(|p| p.id).collect();
+        let mut circuit = Circuit::new(c, under);
+        circuit.branches.push(Branch::new(b, items));
+        doc.circuits.push(circuit);
+        (doc, ids)
+    }
+
+    fn lit(doc: &Document, s: &State, id: Id) -> bool {
+        power(doc, s).on.contains(&id)
+    }
+
+    fn cause(doc: &Document, s: &State, id: Id) -> Option<Cause> {
+        power(doc, s)
+            .off
+            .iter()
+            .find(|o| o.point == id)
+            .map(|o| o.cause)
+    }
+
+    #[test]
+    fn a_fresh_trial_lights_nothing_but_powers_sockets_and_plain_appliances() {
+        let (doc, ids) = one_branch(&["control_switch", "light", "socket", "fridge"]);
+        let s = State::default();
+        let p = power(&doc, &s);
+        assert!(!p.on.contains(&ids[1]), "the light waits for its switch");
+        assert_eq!(
+            cause(&doc, &s, ids[1]),
+            Some(Cause::Control { point: ids[0] })
+        );
+        assert!(p.on.contains(&ids[2]), "the socket is live");
+        assert!(p.on.contains(&ids[3]), "the fridge is plugged into it");
+        assert!(p.open.is_empty() && p.tested.is_empty());
+        assert_eq!(p.circuits, vec![doc.circuits[0].id]);
+        assert_eq!(p.boards, vec![doc.main_board()]);
+        assert!(
+            !p.on.contains(&ids[0]),
+            "a control is never listed as powered"
+        );
+    }
+
+    #[test]
+    fn a_switch_lights_its_lamp_and_puts_it_out_again() {
+        let (doc, ids) = one_branch(&["control_switch", "light"]);
+        let mut s = State::default();
+        let flip = Part::Way {
+            point: ids[0],
+            way: 0,
+        };
+        s.flip(&doc, flip).unwrap();
+        assert!(lit(&doc, &s, ids[1]));
+        s.flip(&doc, flip).unwrap();
+        assert!(!lit(&doc, &s, ids[1]));
+    }
+
+    #[test]
+    fn cutting_a_differential_cuts_what_hangs_under_it_and_the_head_comes_first() {
+        let (doc, ids) = one_branch(&["socket"]);
+        let head = doc.differentials[0].id;
+        let under = doc.differentials[1].id;
+        let mut s = State::default();
+        s.flip(&doc, Part::Protection { id: under }).unwrap();
+        assert_eq!(
+            cause(&doc, &s, ids[0]),
+            Some(Cause::Differential { id: under })
+        );
+        assert!(power(&doc, &s).circuits.is_empty());
+        s.flip(&doc, Part::Protection { id: head }).unwrap();
+        assert_eq!(
+            cause(&doc, &s, ids[0]),
+            Some(Cause::Differential { id: head }),
+            "the first cut from the meter down"
+        );
+        s.flip(&doc, Part::Protection { id: head }).unwrap();
+        s.flip(&doc, Part::Protection { id: under }).unwrap();
+        assert!(lit(&doc, &s, ids[0]), "both armed again");
+    }
+
+    #[test]
+    fn a_cut_breaker_cuts_its_circuit_only() {
+        let (mut doc, ids) = one_branch(&["socket"]);
+        let other = doc.fresh_id();
+        let b = doc.fresh_id();
+        let p = doc.fresh_id();
+        let mut c = Circuit::new(other, doc.differentials[1].id);
+        c.branches
+            .push(Branch::new(b, vec![Point::new(p, "socket")]));
+        doc.circuits.push(c);
+        let mut s = State::default();
+        s.flip(
+            &doc,
+            Part::Protection {
+                id: doc.circuits[0].id,
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            cause(&doc, &s, ids[0]),
+            Some(Cause::Breaker {
+                circuit: doc.circuits[0].id
+            })
+        );
+        assert!(lit(&doc, &s, p));
+        assert_eq!(power(&doc, &s).open, vec![doc.circuits[0].id]);
+    }
+
+    #[test]
+    fn the_test_button_trips_a_differential_and_arming_it_clears_the_test() {
+        let (mut doc, ids) = one_branch(&["socket"]);
+        let under = doc.differentials[1].id;
+        let mut s = State::default();
+        s.flip(&doc, Part::Test { id: under }).unwrap();
+        assert_eq!(cause(&doc, &s, ids[0]), Some(Cause::Tested { id: under }));
+        assert_eq!(power(&doc, &s).tested, vec![under]);
+        s.flip(&doc, Part::Test { id: under }).unwrap();
+        assert_eq!(
+            power(&doc, &s).open,
+            vec![under],
+            "a tripped device stays off"
+        );
+        s.flip(&doc, Part::Protection { id: under }).unwrap();
+        assert!(lit(&doc, &s, ids[0]));
+        assert!(power(&doc, &s).tested.is_empty());
+        // A plain breaker has no test button; one with a residual current function has.
+        let c = doc.circuits[0].id;
+        assert_eq!(
+            s.flip(&doc, Part::Test { id: c }),
+            Err(CoreError::InvalidValue)
+        );
+        doc.circuits[0].rcd = Some(Rcd {
+            sensitivity_ma: 30,
+            kind: DifferentialType::A,
+        });
+        s.flip(&doc, Part::Test { id: c }).unwrap();
+        assert_eq!(cause(&doc, &s, ids[0]), Some(Cause::Tested { id: c }));
+    }
+
+    #[test]
+    fn a_sub_board_follows_its_feed() {
+        let (mut doc, ids) = one_branch(&["socket"]);
+        let feed = doc.fresh_id();
+        doc.circuits
+            .insert(0, Circuit::new(feed, doc.differentials[1].id));
+        let board = doc.fresh_id();
+        doc.boards.push(Board {
+            id: board,
+            name: String::new(),
+            feed: Some(feed),
+        });
+        // The circuit of the socket now sits right on the sub-board's feed.
+        doc.circuits[1].differential = board;
+        let mut s = State::default();
+        assert!(lit(&doc, &s, ids[0]));
+        assert!(power(&doc, &s).boards.contains(&board));
+        s.flip(&doc, Part::Protection { id: feed }).unwrap();
+        assert_eq!(
+            cause(&doc, &s, ids[0]),
+            Some(Cause::Breaker { circuit: feed })
+        );
+        assert!(!power(&doc, &s).boards.contains(&board));
+        s.flip(&doc, Part::Protection { id: feed }).unwrap();
+        s.flip(
+            &doc,
+            Part::Protection {
+                id: doc.differentials[0].id,
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            cause(&doc, &s, ids[0]),
+            Some(Cause::Differential {
+                id: doc.differentials[0].id
+            }),
+            "the differential above the feed"
+        );
+    }
+
+    #[test]
+    fn any_switch_of_a_two_way_with_intermediates_flips_the_light() {
+        for intermediates in 0..=4u8 {
+            let (mut doc, ids) = one_branch(&["control_two_way", "light"]);
+            doc.point_mut(ids[0]).unwrap().intermediates = intermediates;
+            let mut s = State::default();
+            let mut on = false;
+            for way in 0..(2 + intermediates) {
+                s.flip(&doc, Part::Way { point: ids[0], way }).unwrap();
+                on = !on;
+                assert_eq!(
+                    lit(&doc, &s, ids[1]),
+                    on,
+                    "{intermediates} intermediates, way {way}"
+                );
+            }
+            assert_eq!(
+                s.flip(
+                    &doc,
+                    Part::Way {
+                        point: ids[0],
+                        way: 2 + intermediates
+                    }
+                ),
+                Err(CoreError::InvalidValue)
+            );
+        }
+    }
+
+    #[test]
+    fn each_output_of_a_double_switch_lights_its_own_lights() {
+        let (mut doc, ids) = one_branch(&["control_double", "light", "light", "light"]);
+        doc.point_mut(ids[0]).unwrap().split = 1;
+        let mut s = State::default();
+        s.flip(
+            &doc,
+            Part::Way {
+                point: ids[0],
+                way: 0,
+            },
+        )
+        .unwrap();
+        assert!(lit(&doc, &s, ids[1]));
+        assert!(!lit(&doc, &s, ids[2]) && !lit(&doc, &s, ids[3]));
+        s.flip(
+            &doc,
+            Part::Way {
+                point: ids[0],
+                way: 1,
+            },
+        )
+        .unwrap();
+        assert!(lit(&doc, &s, ids[2]) && lit(&doc, &s, ids[3]));
+    }
+
+    #[test]
+    fn controls_in_series_must_all_be_closed() {
+        let (doc, ids) = one_branch(&["control_switch", "control_detector", "light"]);
+        let mut s = State::default();
+        s.flip(
+            &doc,
+            Part::Way {
+                point: ids[0],
+                way: 0,
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            cause(&doc, &s, ids[2]),
+            Some(Cause::Control { point: ids[1] })
+        );
+        s.flip(
+            &doc,
+            Part::Way {
+                point: ids[1],
+                way: 0,
+            },
+        )
+        .unwrap();
+        assert!(lit(&doc, &s, ids[2]));
+    }
+
+    #[test]
+    fn a_teleswitch_changes_state_at_each_press_and_a_load_shedder_starts_closed() {
+        let (mut doc, ids) = one_branch(&["light", "light"]);
+        let branch = doc.circuits[0].branches[0].id;
+        doc.branch_mut(branch).unwrap().device = Some("teleswitch".into());
+        doc.branch_mut(branch).unwrap().buttons = 2;
+        let mut s = State::default();
+        assert_eq!(cause(&doc, &s, ids[0]), Some(Cause::Device { branch }));
+        s.flip(&doc, Part::Device { branch }).unwrap();
+        assert!(lit(&doc, &s, ids[0]) && lit(&doc, &s, ids[1]));
+        assert_eq!(
+            power(&doc, &s).devices,
+            vec![DeviceState { branch, on: true }]
+        );
+        s.flip(&doc, Part::Device { branch }).unwrap();
+        assert!(!lit(&doc, &s, ids[0]));
+
+        let (mut doc, ids) = one_branch(&["boiler"]);
+        let branch = doc.circuits[0].branches[0].id;
+        doc.branch_mut(branch).unwrap().device = Some("load_shedder".into());
+        assert!(lit(&doc, &State::default(), ids[0]));
+        let (doc, _) = one_branch(&["light"]);
+        let branch = doc.circuits[0].branches[0].id;
+        assert_eq!(
+            State::default().flip(&doc, Part::Device { branch }),
+            Err(CoreError::InvalidValue),
+            "no device on that branch"
+        );
+    }
+
+    #[test]
+    fn behind_a_transformer_the_cause_is_the_transformer_s() {
+        let (doc, ids) = one_branch(&["control_switch", "transformer", "led_strip"]);
+        let mut s = State::default();
+        assert_eq!(
+            cause(&doc, &s, ids[2]),
+            Some(Cause::Control { point: ids[0] })
+        );
+        s.flip(
+            &doc,
+            Part::Way {
+                point: ids[0],
+                way: 0,
+            },
+        )
+        .unwrap();
+        assert!(lit(&doc, &s, ids[1]) && lit(&doc, &s, ids[2]));
+    }
+
+    #[test]
+    fn a_controlled_socket_follows_its_switch() {
+        let (mut doc, ids) = one_branch(&["control_bipolar", "socket"]);
+        doc.point_mut(ids[1]).unwrap().controlled = true;
+        let mut s = State::default();
+        assert!(!lit(&doc, &s, ids[1]));
+        s.flip(
+            &doc,
+            Part::Way {
+                point: ids[0],
+                way: 0,
+            },
+        )
+        .unwrap();
+        assert!(lit(&doc, &s, ids[1]));
+    }
+
+    #[test]
+    fn flipping_refuses_what_the_document_does_not_have() {
+        let (doc, ids) = one_branch(&["light"]);
+        let mut s = State::default();
+        assert_eq!(
+            s.flip(&doc, Part::Protection { id: 9999 }),
+            Err(CoreError::InvalidValue)
+        );
+        assert_eq!(
+            s.flip(
+                &doc,
+                Part::Way {
+                    point: ids[0],
+                    way: 0
+                }
+            ),
+            Err(CoreError::InvalidValue),
+            "a light is not a control"
+        );
+        assert_eq!(s, State::default());
+    }
+}

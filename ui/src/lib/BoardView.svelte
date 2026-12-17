@@ -6,15 +6,33 @@
   // phases, que le modèle ne connaît pas. Choisir un appareil choisit son circuit, comme sur le schéma.
   import { tick } from 'svelte';
   import { t } from './i18n';
-  import type { BoardFace, BoardSlot, Target, View } from './types';
+  import type { BoardFace, BoardSlot, Power, Target, View } from './types';
 
   interface Props {
     view: View;
     selected: Target | null;
     boardName: (board: number) => string;
     onselect: (target: Target | null) => void;
+    /** L'essai en cours (docs/adr/0052-essai-de-l-installation.md) : leviers en haut (I) ou en bas (0), appareils
+     * hors tension voilés, bouton « T » qui fait déclencher. */
+    trial?: Power | null;
+    ontest?: (id: number) => void;
   }
-  let { view, selected, boardName, onselect }: Props = $props();
+  let { view, selected, boardName, onselect, trial = null, ontest = () => {} }: Props = $props();
+
+  /** Le levier d'un appareil pendant l'essai : en bas quand il est coupé. Hors essai, toujours en haut. */
+  const isOpen = (s: BoardSlot) => !!trial && (s.target.t === 'differential' || s.target.t === 'circuit') && trial.open.includes(s.target.id);
+  /** Un appareil de dérivation fermé, ou rien hors essai. */
+  const deviceOn = (s: BoardSlot) => (trial && s.target.t === 'device' ? trial.devices.find((d) => d.branch === s.target.id)?.on ?? false : null);
+  /** Un disjoncteur sous tension en amont mais rien derrière lui : coupé plus haut. */
+  const isDead = (s: BoardSlot) => !!trial && s.target.t === 'circuit' && !trial.circuits.includes(s.target.id) && !trial.open.includes(s.target.id);
+  const stateText = (s: BoardSlot) => {
+    if (!trial) return '';
+    const d = deviceOn(s);
+    if (d !== null) return d ? t('trial.deviceOn') : t('trial.deviceOff');
+    if (s.target.t === 'differential' || s.target.t === 'circuit') return trial.tested.includes(s.target.id) ? t('trial.tripped') : isOpen(s) ? t('trial.open') : t('trial.armed');
+    return '';
+  };
 
   /** Un module de 17,5 mm à l'écran, les hauteurs d'une rangée (peigne, appareils, départs, étiquettes), les
    * marges du coffret (à gauche, les fils qui passent d'une rangée à l'autre) et la place du compteur. */
@@ -229,9 +247,11 @@
           {@const on = chosen(s)}
           {@const big = s.kind === 'differential'}
           <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-          <g class="slot {s.kind}" class:on data-slot data-on={on} role="button" tabindex="0" aria-pressed={on} aria-label={label(s)}
+          {@const open = isOpen(s)}
+          {@const dev = deviceOn(s)}
+          <g class="slot {s.kind}" class:on class:dead={isDead(s)} data-slot data-on={on} role="button" tabindex="0" aria-pressed={on} aria-label={trial ? `${label(s)}, ${stateText(s)}` : label(s)}
             onclick={() => onselect(s.target)} onkeydown={(e) => key(e, s)}>
-            <title>{label(s)}</title>
+            <title>{trial ? `${label(s)}, ${stateText(s)}` : label(s)}</title>
             <rect x={sx + 1} y={sy} width={w - 2} height={DEV} rx="5" class="dev" />
             <rect x={sx + 1} y={sy + 18} width={w - 2} height={DEV - 36} class="face" />
             {#each terminals(s) as tx, i (i)}
@@ -244,17 +264,27 @@
             {#if s.kind === 'device' || s.kind === 'surge'}
               <text transform="translate({cx + 4} {sy + DEV / 2}) rotate(-90)" class="mid small">{short(s)}</text>
               {#if s.letter}<text x={cx} y={sy + DEV - 22} class="mid small muted">{s.letter}</text>{/if}
+              {#if dev !== null}<text x={cx} y={sy + 30} class="mid trialmark" class:off={!dev}>{dev ? 'I' : '0'}</text>{/if}
               {#if s.kind === 'surge'}<path d="M{cx} {sy + DEV} v 10 M{cx - 8} {sy + DEV + 10} h 16 M{cx - 5} {sy + DEV + 14} h 10 M{cx - 2} {sy + DEV + 18} h 4" class="ground" />{/if}
             {:else}
               {@const lw = Math.max(16, Math.min(w - 16, big ? 44 : w - 16))}
               <text x={cx} y={sy + 30} class="mid" class:letter={!big} class:small={big}>{big ? t('boardview.differentialShort', { n: s.number }) : s.letter}</text>
               <rect x={cx - lw / 2} y={sy + 35} width={lw} height="30" rx="4" class="recess" />
-              <rect x={cx - lw / 2 + 2} y={sy + 37} width={lw - 4} height="15" rx="3" class="lever" />
-              <path d="M{cx - 4} {sy + 42} h 8 M{cx - 4} {sy + 46} h 8" class="grip" />
-              <text x={cx} y={sy + 62} class="mid small onmark">I</text>
+              {@const ly = open ? 11 : 0}
+              <rect x={cx - lw / 2 + 2} y={sy + 37 + ly} width={lw - 4} height="15" rx="3" class="lever" />
+              <path d="M{cx - 4} {sy + 42 + ly} h 8 M{cx - 4} {sy + 46 + ly} h 8" class="grip" />
+              <text x={cx} y={open ? sy + 46 : sy + 62} class="mid small onmark" class:trialmark={!!trial}>{open ? '0' : 'I'}</text>
               {#if big}
-                <circle cx={sx + w - 11} cy={sy + 46} r="6.5" class="test" />
-                <text x={sx + w - 11} y={sy + 49.5} class="mid small">T</text>
+                {#if trial}
+                  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+                  <g class="testbtn" onclick={(e) => { e.stopPropagation(); ontest(s.target.id); }}>
+                    <circle cx={sx + w - 11} cy={sy + 46} r="6.5" class="test" />
+                    <text x={sx + w - 11} y={sy + 49.5} class="mid small">T</text>
+                  </g>
+                {:else}
+                  <circle cx={sx + w - 11} cy={sy + 46} r="6.5" class="test" />
+                  <text x={sx + w - 11} y={sy + 49.5} class="mid small">T</text>
+                {/if}
                 <text x={cx} y={sy + 84} class="mid sens">{s.sensitivity_ma} mA</text>
                 <text x={cx} y={sy + 97} class="mid small muted">{s.rating_a} A · {s.lines[1]}</text>
               {:else}
@@ -336,6 +366,13 @@
   .lever { fill: #2e3138; }
   .grip { stroke: #8d909a; stroke-width: 1; }
   .test { fill: #f3d36a; stroke: #9a8224; }
+  /* L'essai : le levier dit l'état (en haut I, en bas 0) ; un disjoncteur sans tension en amont est voilé. Le bouton
+     test se clique (au clavier, le panneau d'essai offre le même bouton). */
+  .trialmark { font-weight: 700; }
+  .trialmark.off { fill: var(--text-2); }
+  .slot.dead { opacity: .45; }
+  .testbtn { cursor: pointer; }
+  .testbtn:hover .test { fill: #f7c331; }
   .slot { cursor: pointer; outline: none; }
   .slot:hover .face { fill: var(--hover, #e9edf6); }
   .slot.on .dev { stroke: var(--accent, #2b3bff); stroke-width: 2.5; }
