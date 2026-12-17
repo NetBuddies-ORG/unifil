@@ -1,0 +1,49 @@
+<!doctype html>
+<!-- Scène de composition du teaser v2 : rend une image du film pour une heure donnée (window.render(t)).
+     Charte : docs/propositions/2026-12-16-charte-video.md. Partition : stage.js. -->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<style>
+  @font-face { font-family: "Inter Variable"; font-weight: 100 900; src: url("../../ui/node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2") format("woff2-variations"); }
+  :root { --bg: #0b1220; --ink: #e8edf7; --text-2: #a3aec3; --line: #223049; --blue: #2f62e6; --blue-ink: #1f55d6; --blue-soft: #9db8ff; --grid: rgba(157, 184, 255, .07); }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { width: 1920px; height: 1080px; overflow: hidden; background: var(--bg); }
+  body { font-family: "Inter Variable", system-ui, sans-serif; color: var(--ink); -webkit-font-smoothing: antialiased; letter-spacing: -0.01em; }
+  #film { position: absolute; inset: 0; overflow: hidden; }
+  .paper { position: absolute; inset: 0; background-color: var(--bg); background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px); background-size: 48px 48px; background-position: -1px -1px; }
+  .frame { position: absolute; overflow: hidden; background: #fff; }
+  .frame.tile { border-radius: 10px; box-shadow: 0 0 0 1px var(--line), 0 24px 60px rgba(0, 0, 0, .35); }
+  .cam { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; transform-origin: 0 0; }
+  .cam img { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; display: block; }
+  .ring { position: absolute; border: 4px solid var(--blue-ink); border-radius: 10px; background: rgba(31, 85, 214, .10); box-shadow: 0 0 0 6px rgba(31, 85, 214, .18); }
+  .label { position: absolute; font: 600 22px/1 "Inter Variable"; color: var(--text-2); letter-spacing: 0; }
+  .caption { position: absolute; left: 56px; bottom: 56px; max-width: 1400px; padding: 22px 30px 24px; border-radius: 14px; background: rgba(11, 18, 32, .88); box-shadow: 0 10px 40px rgba(0, 0, 0, .25); }
+  .caption b { display: block; font: 700 34px/1.2 "Inter Variable"; color: #fff; letter-spacing: -0.02em; }
+  .caption span { display: block; margin-top: 6px; font: 500 20px/1.3 "Inter Variable"; color: #fff; opacity: .75; }
+  .title { position: absolute; left: 0; right: 0; text-align: center; font: 750 104px/1.05 "Inter Variable"; letter-spacing: -0.035em; color: var(--ink); }
+  .title.accent { color: var(--blue-soft); }
+  .sub { position: absolute; left: 0; right: 0; text-align: center; font: 500 34px/1.3 "Inter Variable"; color: var(--text-2); letter-spacing: -0.01em; }
+  .small { position: absolute; left: 0; right: 0; text-align: center; font: 500 24px/1.3 "Inter Variable"; color: var(--text-2); letter-spacing: .02em; }
+  svg.wire { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; overflow: visible; }
+  svg.wire path { fill: none; stroke: var(--blue); stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; }
+  svg.wire circle { fill: var(--blue); }
+  .sheet { position: absolute; background: #fff; border-radius: 6px; overflow: hidden; box-shadow: 0 0 0 1px var(--line), 0 16px 40px rgba(0, 0, 0, .35); }
+  .sheet img { width: 100%; height: 100%; display: block; }
+  /* Vertical 1080 × 1920 : sous-titre au-dessus de la vignette, hors des zones couvertes par les applications. */
+  html.v, html.v body { width: 1080px; height: 1920px; }
+  html.v .caption { left: 60px; right: 120px; bottom: 1510px; max-width: none; padding: 26px 32px 28px; }
+  html.v .caption b { font-size: 46px; line-height: 1.15; }
+  html.v .caption span { font-size: 28px; }
+  html.v .title { font-size: 98px; padding: 0 70px; }
+  html.v .sub { font-size: 40px; padding: 0 90px; }
+  html.v .small { font-size: 28px; }
+  html.v .label { font-size: 24px; }
+  .veil { position: absolute; inset: 0; background: var(--bg); pointer-events: none; }
+</style>
+</head>
+<body>
+<div id="film"></div>
+<script src="stage.js"></script>
+</body>
+</html>

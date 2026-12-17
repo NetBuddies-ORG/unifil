@@ -7,3 +7,4 @@ ui/.svelte-check/
 src-tauri/gen/
 *.log
 .DS_Store
+video/out/
