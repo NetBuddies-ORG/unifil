@@ -24,6 +24,7 @@ Lire [README.md](README.md), [docs/03-architecture.md](docs/03-architecture.md) 
 | Relevé des symboles et figures officiels | `docs/06-symboles-rgie.md`, images dans `docs/reference/rgie-livre1-v07/` |
 | Écarts relevés par rapport à Trikker | `docs/07-releve-trikker.md` |
 | Export vers Trikker : correspondance des éléments | `docs/08-export-trikker.md` |
+| Cadre légal : application, site vitrine, nom et marque | `docs/legals/` |
 | Décisions d'architecture | `docs/adr/` |
 
 ## Produit
