@@ -3,7 +3,7 @@
 - Date : 12 novembre 2026.
 - Statut : réalisé et vérifié en local (cœur, version web dans le navigateur sous macOS). Non vérifié : la fenêtre desktop à l'écran, le PDF ouvert dans un lecteur, Windows et Linux.
 - Remplace : rien.
-- Complète : [ADR 0009](0009-plan-de-position.md) (plan de position), [ADR 0013](0013-ouvertures-et-symboles-au-mur.md) (ouvertures et escaliers, dont il lève « escaliers tournants »), [ADR 0003](0003-fichier-unifil.md) (format 12), [ADR 0004](0004-pdf-vectoriel.md) (feuille du plan). Complété par [ADR 0044](0044-salle-de-bain-deduite-du-plan.md) : la baignoire et la douche comptent dans les règles de la salle de bain. Complété par [ADR 0049](0049-marches-tournantes-et-escaliers-de-toute-taille.md) : une forme « Marches tournantes » et des limites de taille abaissées (volée dès 0,10 m, largeur dès 0,20 m, colimaçon dès 0,50 m).
+- Complète : [ADR 0009](0009-plan-de-position.md) (plan de position), [ADR 0013](0013-ouvertures-et-symboles-au-mur.md) (ouvertures et escaliers, dont il lève « escaliers tournants »), [ADR 0003](0003-fichier-unifil.md) (format 12), [ADR 0004](0004-pdf-vectoriel.md) (feuille du plan). Complété par [ADR 0044](0044-salle-de-bain-deduite-du-plan.md) : la baignoire et la douche comptent dans les règles de la salle de bain. Complété par [ADR 0049](0049-marches-tournantes-et-escaliers-de-toute-taille.md) : une forme « Marches tournantes » et des limites de taille abaissées (volée droite dès 0,10 m, volées d'un escalier qui tourne dès 0, largeur dès 0,20 m, colimaçon dès 0,50 m).
 
 ## Contexte
 

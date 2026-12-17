@@ -18,6 +18,8 @@ export const OPENING_CM: readonly [number, number] = [30, 600];
 export const STAIR_WIDTH_CM: readonly [number, number] = [20, 300];
 export const STAIR_SPIRAL_CM: readonly [number, number] = [50, 300];
 export const STAIR_FLIGHT_CM: readonly [number, number] = [10, 1_000];
+/** Volées d'un escalier qui tourne (en angle, marches tournantes) : dès 0 cm, il commence ou finit sur son virage. */
+export const STAIR_TURN_FLIGHT_CM: readonly [number, number] = [0, 1_000];
 /** Largeur et longueur d'un nouvel escalier droit (`plan::STAIR_CM` dans le cœur). */
 export const DEFAULT_STAIR_CM: readonly [number, number] = [90, 300];
 export const DEFAULT_ZONE_CM: readonly [number, number] = [200, 150];
@@ -599,11 +601,15 @@ export function stairPreview(s: {
     const cw = w + l2, ch = l1 + w;
     const sx = s.mirror ? -1 : 1;
     const pt = (x: number, y: number): [number, number] => [sx * (x - cw / 2), y - ch / 2];
-    localOutline = [pt(0, 0), pt(cw, 0), pt(cw, w), pt(w, w), pt(w, ch), pt(0, ch)];
+    // Une volée de 0 cm n'a ni marche ni coin : seuls les vrais coins restent (`plan::quarter_stair`).
+    localOutline = l1 > 0 && l2 > 0 ? [pt(0, 0), pt(cw, 0), pt(cw, w), pt(w, w), pt(w, ch), pt(0, ch)]
+      : l1 > 0 ? [pt(0, 0), pt(w, 0), pt(w, ch), pt(0, ch)]
+      : [pt(0, 0), pt(cw, 0), pt(cw, w), pt(0, w)];
     localLines = [[...localOutline, localOutline[0]]];
-    const steps1 = Math.max(1, Math.round(l1 / STEP_CM)), step1 = l1 / steps1;
+    const stepsOf = (l: number) => (l > 0 ? Math.max(1, Math.round(l / STEP_CM)) : 0);
+    const steps1 = stepsOf(l1), step1 = steps1 ? l1 / steps1 : 0;
     for (let i = 0; i < steps1; i++) localLines.push([pt(0, w + step1 * i), pt(w, w + step1 * i)]);
-    const steps2 = Math.max(1, Math.round(l2 / STEP_CM)), step2 = l2 / steps2;
+    const steps2 = stepsOf(l2), step2 = steps2 ? l2 / steps2 : 0;
     for (let i = 0; i < steps2; i++) localLines.push([pt(w + step2 * i, 0), pt(w + step2 * i, w)]);
     if (s.shape === 'winder') {
       // Trois marches tournantes en éventail depuis le coin intérieur, 30° chacune (`plan::quarter_stair`).
@@ -672,7 +678,7 @@ export function quarterStairHandles(s: {
  * Redimensionne un escalier en angle droit (palier ou marches tournantes) :
  * - `flight1` / `flight2` : allonge la 1re ou la 2e volée en gardant le palier fixe ;
  * - `inner` (coin rentrant) : ajuste la largeur des volées et du palier en gardant le coin extérieur fixe et
- *   l'enveloppe extérieure intacte tant que les deux volées restent >= 10 cm ;
+ *   l'enveloppe extérieure intacte tant que les deux volées restent >= 0 cm ;
  * - `outer` (coin extérieur du palier) : étire les deux volées depuis le palier en gardant leurs extrémités fixes.
  */
 export function resizeQuarterStair(
@@ -688,7 +694,7 @@ export function resizeQuarterStair(
   const vx = -uy, vy = ux;
   const step = free ? 1 : 5;
   const snapRange = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, Math.round(v / step) * step));
-  const clampFlight = (v: number) => snapRange(v, STAIR_FLIGHT_CM[0], STAIR_FLIGHT_CM[1]);
+  const clampFlight = (v: number) => snapRange(v, STAIR_TURN_FLIGHT_CM[0], STAIR_TURN_FLIGHT_CM[1]);
   if (handle === 'flight1') {
     const [topX, topY] = localToWorld(orig.x, orig.y, orig.angle, 0, -ch / 2);
     const totalY = (pointer.x - topX) * vx + (pointer.y - topY) * vy;
@@ -720,8 +726,8 @@ export function resizeQuarterStair(
     const rx = ((pointer.x - ox) * ux + (pointer.y - oy) * uy) * sx;
     const ry = (pointer.x - ox) * vx + (pointer.y - oy) * vy;
     const width_cm = snapRange((rx + ry) / 2, STAIR_WIDTH_CM[0], STAIR_WIDTH_CM[1]);
-    const length_cm = Math.max(STAIR_FLIGHT_CM[0], Math.min(STAIR_FLIGHT_CM[1], ch - width_cm));
-    const length2_cm = Math.max(STAIR_FLIGHT_CM[0], Math.min(STAIR_FLIGHT_CM[1], cw - width_cm));
+    const length_cm = Math.max(STAIR_TURN_FLIGHT_CM[0], Math.min(STAIR_TURN_FLIGHT_CM[1], ch - width_cm));
+    const length2_cm = Math.max(STAIR_TURN_FLIGHT_CM[0], Math.min(STAIR_TURN_FLIGHT_CM[1], cw - width_cm));
     const ncw = width_cm + length2_cm, nch = width_cm + length_cm;
     return {
       x: clampPlan(Math.round(ox + (sx * ncw / 2) * ux + (nch / 2) * vx)),

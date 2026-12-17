@@ -1842,10 +1842,32 @@ mod tests {
                 both += usize::from(l && r);
             }
         }
-        assert!(
-            both > doc.floors.len(),
-            "a switch for a light and a socket is on both"
-        );
+        // A transformer counts for what stands behind it: those of the demo feed LED strips, so they and the
+        // switches and dimmers before them are lighting only.
+        let mut fed = 0;
+        for f in &doc.floors {
+            for p in &f.placements {
+                let (Placed::Point { point } | Placed::Intermediate { point }) = p.what else {
+                    continue;
+                };
+                let Some(b) = doc.branch_of(point) else {
+                    continue;
+                };
+                if b.items.iter().any(|q| q.is_transformer()) {
+                    fed += 1;
+                    assert_eq!(plan::on_sheets(&doc, p.what), (true, false), "{point:?}");
+                }
+            }
+        }
+        assert!(fed > 0, "the demo has transformers");
+        // No control of the demo switches a light and something else: only its boards are on both sheets.
+        let boards = doc
+            .floors
+            .iter()
+            .flat_map(|f| &f.placements)
+            .filter(|p| matches!(p.what, Placed::Board { .. }))
+            .count();
+        assert_eq!(both, boards);
         // Kept with the project; a format 23 file cannot carry it.
         let file = crate::file::write(&doc);
         assert!(crate::file::read(&file).unwrap().meta.dossier_split_lights);

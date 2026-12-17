@@ -2001,13 +2001,21 @@ pub fn apply(doc: &mut Document, cmd: &Command) -> Result<(), CoreError> {
         }
         Command::SetStairShape { stair, shape } => {
             let s = stair_mut(doc, *stair)?;
+            let turned = matches!(s.shape, StairShape::Quarter | StairShape::Winder);
+            // A turning staircase may have a flight of 0 cm; a straight or spiral one needs a length.
+            if !matches!(shape, StairShape::Quarter | StairShape::Winder)
+                && s.length_cm < plan::STAIR_MIN_CM.1
+            {
+                s.length_cm = plan::STAIR_CM.1;
+            }
             match shape {
                 StairShape::Spiral => (s.width_cm, s.length2_cm) = (plan::SPIRAL_CM, 0),
                 StairShape::Quarter | StairShape::Winder => {
                     if s.shape == StairShape::Spiral {
                         s.width_cm = plan::STAIR_CM.0;
                     }
-                    if s.length2_cm == 0 {
+                    // From a landing to winders and back, every size is kept, a flight of 0 cm too.
+                    if !turned {
                         s.length2_cm = plan::STAIR2_CM;
                     }
                 }

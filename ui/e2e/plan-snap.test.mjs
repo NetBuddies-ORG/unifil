@@ -213,7 +213,12 @@ test('stairPreview, quarterStairHandles, resizeQuarterStair and resizeSpiralStai
   assert.equal(rqWide.length_cm, 70);
   assert.equal(rqWide.length2_cm, 20);
   const rqWidest = resizeQuarterStair(q, 'inner', { x: hs.inner.x + 200, y: hs.inner.y + 140 }, false);
-  assert.equal(rqWidest.length2_cm, 10);
+  assert.equal(rqWidest.length2_cm, 0);
+  // A flight pulled back to its turn: 0 cm, no step, the L becomes a rectangle.
+  const rqNone = resizeQuarterStair(q, 'flight1', { x: hs.flight1.x, y: hs.flight1.y - 400 }, false);
+  assert.equal(rqNone.length_cm, 0);
+  const none = stairPreview({ ...q, ...rqNone, shape: 'winder' });
+  assert.equal(none.outline.length, 4);
   const afterWide = stairPreview({ ...q, ...rqWide });
   assert.deepEqual(afterWide.outline[0], qv.outline[0]);
 

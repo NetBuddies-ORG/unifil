@@ -178,20 +178,23 @@ pub fn opening_flip_ok(kind: OpeningKind, flip: u8) -> bool {
     flip & !allowed == 0
 }
 
-/// Narrowest flight, and shortest one: a staircase follows the drawing, even one no builder would make.
+/// Narrowest flight, and shortest straight one: a staircase follows the drawing, even one no builder would make.
+/// A staircase that turns may have a flight of 0 cm: it starts or ends on its turn.
 pub const STAIR_MIN_CM: (i32, i32) = (20, 10);
 /// Smallest spiral staircase, across.
 pub const SPIRAL_MIN_CM: i32 = 50;
 
-/// The sizes a staircase of this shape accepts: a flight 20 cm to 3 m wide and 10 cm to 10 m long; a spiral
-/// staircase 50 cm to 3 m across. A shape without a second flight has none.
+/// The sizes a staircase of this shape accepts: a flight 20 cm to 3 m wide and 10 cm to 10 m long, 0 to 10 m for
+/// the two flights of a staircase that turns; a spiral staircase 50 cm to 3 m across. A shape without a second
+/// flight has none.
 pub fn stair_ok(shape: StairShape, width_cm: i32, length_cm: i32, length2_cm: i32) -> bool {
     let flight = |l: i32| (STAIR_MIN_CM.1..=1_000).contains(&l);
     let width = (STAIR_MIN_CM.0..=300).contains(&width_cm);
     match shape {
         StairShape::Straight => width && flight(length_cm) && length2_cm == 0,
         StairShape::Quarter | StairShape::Winder => {
-            width && flight(length_cm) && flight(length2_cm)
+            let turn_flight = |l: i32| (0..=1_000).contains(&l);
+            width && turn_flight(length_cm) && turn_flight(length2_cm)
         }
         StairShape::Spiral => {
             (SPIRAL_MIN_CM..=300).contains(&width_cm) && flight(length_cm) && length2_cm == 0
@@ -1343,28 +1346,41 @@ fn straight_stair(w: f32, l: f32) -> (Stroke, Vec<Stroke>) {
 }
 
 /// Two flights at a right angle: up `l1` towards the top, a square landing (three winders when `winders`), then
-/// `l2` to the right (to the left when `mirror`). Centred on what they cover.
+/// `l2` to the right (to the left when `mirror`). Centred on what they cover. A flight of 0 has no step: the
+/// staircase starts or ends on its turn, its outline without a corner of nothing.
 fn quarter_stair(w: f32, l1: f32, l2: f32, mirror: bool, winders: bool) -> (Stroke, Vec<Stroke>) {
     let (cw, ch) = (w + l2, l1 + w);
     let sx = if mirror { -1.0 } else { 1.0 };
     // Built with the landing at the top left, then centred and mirrored.
     let p = |x: f32, y: f32| [sx * (x - cw / 2.0), y - ch / 2.0];
-    let outline = vec![
-        p(0.0, 0.0),
-        p(cw, 0.0),
-        p(cw, w),
-        p(w, w),
-        p(w, ch),
-        p(0.0, ch),
-    ];
+    // With a flight of 0, the corners at the end of that flight lie on a straight edge: only the real ones stay.
+    let outline = match (l1 > 0.0, l2 > 0.0) {
+        (true, true) => vec![
+            p(0.0, 0.0),
+            p(cw, 0.0),
+            p(cw, w),
+            p(w, w),
+            p(w, ch),
+            p(0.0, ch),
+        ],
+        (false, _) => vec![p(0.0, 0.0), p(cw, 0.0), p(cw, w), p(0.0, w)],
+        (true, false) => vec![p(0.0, 0.0), p(w, 0.0), p(w, ch), p(0.0, ch)],
+    };
     let mut lines = vec![closed(outline.clone())];
-    let steps1 = (l1 / STEP_CM).round().max(1.0);
-    let step1 = l1 / steps1;
+    let steps = |l: f32| {
+        if l > 0.0 {
+            (l / STEP_CM).round().max(1.0)
+        } else {
+            0.0
+        }
+    };
+    let steps1 = steps(l1);
+    let step1 = if steps1 > 0.0 { l1 / steps1 } else { 0.0 };
     lines.extend(
         (0..steps1 as i32).map(|i| vec![p(0.0, w + step1 * i as f32), p(w, w + step1 * i as f32)]),
     );
-    let steps2 = (l2 / STEP_CM).round().max(1.0);
-    let step2 = l2 / steps2;
+    let steps2 = steps(l2);
+    let step2 = if steps2 > 0.0 { l2 / steps2 } else { 0.0 };
     lines.extend(
         (0..steps2 as i32).map(|i| vec![p(w + step2 * i as f32, 0.0), p(w + step2 * i as f32, w)]),
     );
@@ -1725,10 +1741,29 @@ pub fn legend_where(doc: &Document, floor: &Floor, keep: impl Fn(Placed) -> bool
 /// two-way intermediate follows the controls of its branch; a board is on both, as a landmark (réponses de
 /// l'utilisateur du 14 décembre 2026).
 pub fn on_sheets(doc: &Document, what: Placed) -> (bool, bool) {
+    let kind_is_light = |p: &crate::model::Point| {
+        catalog::kind(&p.kind).is_some_and(|k| k.light || k.category == "lighting")
+    };
+    // A transformer counts for what stands behind it (`Role::Behind`): lighting when all it feeds on its branch is
+    // lighting, as the LED strips of the demo.
     let is_light = |id: Id| {
-        doc.point(id)
-            .and_then(|p| catalog::kind(&p.kind))
-            .is_some_and(|k| k.light || k.category == "lighting")
+        let Some(p) = doc.point(id) else {
+            return false;
+        };
+        if !p.is_transformer() {
+            return kind_is_light(p);
+        }
+        let Some(b) = doc.branch_of(id) else {
+            return false;
+        };
+        let mut fed = b
+            .items
+            .iter()
+            .skip_while(|q| q.id != id)
+            .skip(1)
+            .filter(|q| !catalog::kind(&q.kind).is_some_and(|k| k.switch))
+            .peekable();
+        fed.peek().is_some() && fed.all(kind_is_light)
     };
     // What the controls of `point` switch, on its branch; all its branch for a push-button.
     let served = |branch: &crate::model::Branch, control: Option<Id>| -> (bool, bool) {
@@ -3138,13 +3173,13 @@ mod tests {
             width_cm: 90,
             length_cm: 300,
             angle: 0,
-            length2_cm: 0,
+            length2_cm: 1_001,
             mirror: true,
         };
         assert_eq!(
             apply(&mut doc.clone(), &bad).unwrap_err(),
             CoreError::InvalidValue,
-            "a quarter turn has a second flight"
+            "a second flight of 10 m at most"
         );
         // A spiral: 1.40 m across, steps from the post to the edge, an arrow along them.
         apply(
@@ -3265,7 +3300,7 @@ mod tests {
         )
         .unwrap();
         assert!(valid(&doc));
-        for (w, l1, l2) in [(19, 10, 170), (20, 9, 170), (20, 10, 9)] {
+        for (w, l1, l2) in [(19, 10, 170), (20, -1, 170), (20, 10, 1_001)] {
             let bad = Command::SetStair {
                 stair,
                 width_cm: w,
@@ -3280,6 +3315,54 @@ mod tests {
                 "{w} {l1} {l2}"
             );
         }
+        // A first flight of 0 cm: the staircase starts on its winders, its outline an L without a corner of nothing.
+        apply(
+            &mut doc,
+            &Command::SetStair {
+                stair,
+                width_cm: 90,
+                length_cm: 0,
+                angle: 0,
+                length2_cm: 150,
+                mirror: false,
+            },
+        )
+        .unwrap();
+        let start = &stair_views(&doc.floors[0])[0];
+        assert_eq!(start.outline.len(), 4, "{:?}", start.outline);
+        // The edge, the second flight's 6 steps, the two winder lines, the arrow and its head.
+        assert_eq!(start.lines.len(), 1 + 6 + 2 + 2);
+        // Back to a landing and to winders again: the 0 cm flight stays.
+        for shape in [StairShape::Quarter, StairShape::Winder] {
+            apply(&mut doc, &Command::SetStairShape { stair, shape }).unwrap();
+            assert_eq!(doc.floors[0].stairs[0].length_cm, 0);
+        }
+        // Both flights at 0: the winders alone, a square.
+        apply(
+            &mut doc,
+            &Command::SetStair {
+                stair,
+                width_cm: 90,
+                length_cm: 0,
+                angle: 0,
+                length2_cm: 0,
+                mirror: false,
+            },
+        )
+        .unwrap();
+        assert_eq!(stair_views(&doc.floors[0])[0].outline.len(), 4);
+        assert!(valid(&doc));
+        // A straight flight needs a length: from 0 cm it takes the usual one.
+        apply(
+            &mut doc,
+            &Command::SetStairShape {
+                stair,
+                shape: StairShape::Straight,
+            },
+        )
+        .unwrap();
+        assert_eq!(doc.floors[0].stairs[0].length_cm, 300);
+        assert!(valid(&doc));
         // A straight flight of one step: no step line, an arrow across it.
         apply(
             &mut doc,

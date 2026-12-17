@@ -31,14 +31,17 @@ Les limites de l'ADR 0017 empêchaient aussi de dessiner ce que le porteur voula
 - `SetStairShape` vers `winder` agit comme vers `quarter` : une seconde volée de 1,50 m si elle n'en avait pas, et 0,90 m de largeur en quittant le colimaçon. Passer de « En angle » à « Marches tournantes » ne perd aucune mesure.
 
 **Tailles** (`plan::stair_ok`, `STAIR_MIN_CM`, `SPIRAL_MIN_CM`). L'escalier suit le dessin, même si personne ne le construirait ainsi :
-- volée : de 0,20 à 3 m de large, de 0,10 à 10 m de long ;
+- volée droite : de 0,20 à 3 m de large, de 0,10 à 10 m de long ;
+- escalier qui tourne (en angle, marches tournantes) : même largeur, et chaque volée de 0 à 10 m. Une volée de 0 cm fait commencer ou finir l'escalier sur son virage, pour une fin propre dans la continuité (demande du porteur, 15 décembre 2026). Les deux volées peuvent être à 0 : il ne reste que le virage ;
 - colimaçon : de 0,50 à 3 m de diamètre ;
 - les maximums ne changent pas ;
 - l'interface suit ces mêmes limites (`STAIR_WIDTH_CM`, `STAIR_FLIGHT_CM` et `STAIR_SPIRAL_CM` dans `ui/src/lib/plan-snap.ts`), pour les poignées comme pour la fiche.
 
-**Dessin d'une volée courte.**
+**Dessin d'une volée courte ou nulle.**
 - Une volée compte autant de marches que sa longueur divisée par 25 cm, arrondi, avec au moins une marche (deux avant cet ADR).
 - Une volée droite d'une seule marche n'a pas de trait de marche, et sa flèche la traverse d'un bord à l'autre.
+- Une volée de 0 cm n'a aucune marche. Le contour ne garde que les vrais coins : le L devient un rectangle, ou un carré si les deux volées sont à 0. La flèche part du bord du virage, ou y finit.
+- `SetStairShape` garde une volée de 0 cm entre « En angle » et « Marches tournantes ». Vers « Droit » ou « Colimaçon », une volée de moins de 0,10 m reprend la longueur habituelle de 3 m.
 - Le cœur (`plan.rs`) et l'aperçu de l'interface (`stairPreview`) dessinent pareil.
 
 **Fichier.** Format 29.
@@ -56,16 +59,18 @@ Les limites de l'ADR 0017 empêchaient aussi de dessiner ce que le porteur voula
 
 - **Une option « Virage : Palier | Marches tournantes » de l'escalier en angle** : c'était la proposition. Le porteur a préféré une forme de plus, visible dans le menu.
 - **Garder des minimums réalistes (0,50 m)** : le porteur veut que l'escalier suive son dessin, même incohérent en réel. Un escalier n'a aucun rôle réglementaire sur ce plan (ADR 0017).
-- **Retirer complètement la première volée (0 cm)** : proposé, non retenu. Le porteur a choisi un minimum de 10 cm.
+- **Un minimum de 10 cm pour les deux volées d'un escalier qui tourne** : retenu d'abord, puis abaissé à 0 le même jour, à la demande du porteur.
+- **Une volée droite de 0 cm** : un escalier droit sans longueur n'a rien à dessiner. Il garde 0,10 m au minimum.
 - **Reconnaître deux `Trap` à angle droit comme un seul escalier à l'import Trikker** : non demandé. Ce n'est pas fait, et « deux `Trap` ne redeviennent pas un quart tournant » reste vrai.
 - **Accrocher l'escalier aux murs** : non demandé. Les poignées et la fiche suffisent, maintenant que les tailles sont libres.
 
 ## Vérification
 
 Vérifié en local le 15 décembre 2026, sous macOS :
-- `cargo test -p core-model` (317 tests), dont :
+- `cargo test -p core-model` (318 tests), dont :
   - `a_staircase_turns_on_winders_and_takes_any_size_the_drawing_needs` ;
   - `format_29_winders_are_written_read_and_refused_in_older_files` ;
+  - `a_staircase_turns_a_quarter_or_winds_around_a_post` : une seconde volée de plus de 10 m est refusée ;
   - `the_demonstration_stairs_stay_inside_their_walls` : un escalier par niveau, et aucun point des murs, pris à 0,5 cm à l'intérieur de leurs faces, ne tombe dans l'emprise d'un escalier ;
   - `the_web_demonstration_project_opens_and_names_no_one` reste vert ;
 - `cargo clippy -p core-model --all-targets -- -D warnings`, `pnpm check:ui` ;
@@ -73,7 +78,7 @@ Vérifié en local le 15 décembre 2026, sous macOS :
 - à l'écran, sur `pnpm dev:web`, dans la démonstration :
   - l'escalier du rez est dessiné en marches tournantes, dans ses murs ;
   - la fiche montre les quatre formes ;
-  - une première volée de 0,10 m est acceptée ;
+  - une première volée de 0,10 m, puis de 0 m, est acceptée : à 0, l'escalier commence sur ses marches tournantes ;
   - l'étage montre une seule volée dans le couloir ;
   - la console ne montre aucune erreur.
 
