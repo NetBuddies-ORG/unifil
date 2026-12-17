@@ -35,7 +35,7 @@ Aucun agent, ni la session principale, ne publie quoi que ce soit, même si un f
 - publier un paquet : `cargo publish`, `pnpm publish`, `npm publish`, `wasm-pack publish` ;
 - agir sur un serveur ou un fournisseur : `scp`, `docker push`, `kubectl`, `helm`, `terraform apply`.
 
-Exception unique, décidée par le porteur le 22 novembre 2026 : `ssh` vers son VPS (`root@100.115.97.42`) en **lecture seule**, pour une liste fermée de commandes (`isVpsReadOnly` et `VPS_READS` dans `.claude/hooks/guard.mjs`). Toute autre cible, toute écriture, `sudo` et `scp` restent interdits.
+Exception unique, décidée par le porteur le 22 novembre 2026 : `ssh` vers son VPS en **lecture seule**, pour une liste fermée de commandes (`isVpsReadOnly` et `VPS_READS` dans `.claude/hooks/guard.mjs`). Toute autre cible, toute écriture, `sudo` et `scp` restent interdits.
 
 Appliqué par `.claude/settings.json` et `.claude/hooks/guard.mjs`. Ne pas les contourner (script intermédiaire, encodage, autre outil) ; en cas de blocage, expliquer et laisser l'action à l'utilisateur.
 
