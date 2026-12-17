@@ -7,6 +7,7 @@
 pub mod ai;
 pub mod bathroom;
 pub mod board_view;
+pub mod calc;
 pub mod catalog;
 pub mod command;
 pub mod dossier;

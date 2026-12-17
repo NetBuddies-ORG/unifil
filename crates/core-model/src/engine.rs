@@ -267,6 +267,9 @@ pub struct View {
     /// The RGIE version and the rules applied, shown on the home screen.
     pub reference: crate::rules::Reference,
     pub findings: Vec<Finding>,
+    /// Calculation aid shown in a circuit's panel, never printed: the longest cable its breaker still protects
+    /// (`calc`, `docs/adr/0051-aide-longueur-maximale-protegee.md`). Not a finding.
+    pub protected: Vec<crate::calc::ProtectedLength>,
     pub can_undo: bool,
     pub can_redo: bool,
     /// The document differs from the last file opened or saved.
@@ -441,6 +444,7 @@ impl Engine {
             reference: REFERENCE,
             labels,
             findings: rules::check(&self.doc),
+            protected: crate::calc::protected_lengths(&self.doc),
             can_undo: !self.undo.is_empty(),
             can_redo: !self.redo.is_empty(),
             dirty: self.doc != self.saved,

@@ -46,7 +46,7 @@ L'avis de l'agent `expert-rgie` du même jour figure dans `docs/01-domaine-rgie.
 - `missing_protective_conductor` : erreur, vérifiée (5.4.3.6).
 - `fire_class_fca` : avertissement, sauf pour un câble enterré ou aérien (5.2.7.2).
 - `conductors_inconsistent` : conseil de cohérence, sans article. Il signale moins de conducteurs que les conducteurs actifs du circuit, plus le conducteur de protection.
-- La chute de tension, la longueur maximale et le court-circuit minimal ne sont pas codés : le Livre 1 renvoie aux règles de l'art.
+- La chute de tension, la longueur maximale et le court-circuit minimal ne sont pas codés comme règles : le Livre 1 renvoie aux règles de l'art. Depuis le 17 décembre 2026, la longueur maximale protégée est une aide affichée dans la fiche du circuit, jamais une règle ni une impression (`docs/adr/0051-aide-longueur-maximale-protegee.md`).
 
 **Interface.** Les nouveaux réglages d'un circuit sont repliés sous « Protection et câble : plus de réglages », pour que le volet reste simple (`docs/04-ux.md`). Le câble propre à un point se règle dans le volet du point.
 

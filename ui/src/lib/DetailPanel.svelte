@@ -1326,6 +1326,17 @@
             </span>
           </div>
 
+          <!-- Aide de calcul : longueur maximale protégée (docs/adr/0051), à l'écran seulement, jamais une règle. -->
+          {#each view.protected.filter((x) => x.circuit === c.id) as pl (pl.circuit)}
+            <div class="calc" class:over={pl.over} role="note">
+              <p>{t(pl.over ? 'calc.length.over' : 'calc.length.max', { max: pl.max_m, length: c.length_m ?? 0 })}</p>
+              <details>
+                <summary>{t('calc.length.how')}</summary>
+                <p>{t('calc.length.hypotheses', { ia: pl.trip_a, curve: c.curve, rating: c.breaker_a })}</p>
+              </details>
+            </div>
+          {/each}
+
           <!-- Feu -->
           <div class="r" class:empty={!c.fire_class} class:bad={fireBad} class:open={openRow === 'c-fire'} class:up={openRow === 'c-fire' && popUp} class:flash={isFlashed('c-fire')}
             data-row="c-fire" role="button" tabindex="0"
@@ -2295,6 +2306,12 @@
     background: var(--ok);
   }
   .warn-stack { display: grid; gap: 6px; margin-top: 8px; }
+  .calc { margin: 2px 0 6px; padding: 8px 10px; border-radius: 8px; background: var(--panel, rgba(127, 127, 127, .08)); font-size: 13px; line-height: 1.4; color: var(--text-2, inherit); }
+  .calc.over { box-shadow: inset 3px 0 0 var(--warn); }
+  .calc p { margin: 0; }
+  .calc details { margin-top: 4px; }
+  .calc summary { cursor: pointer; color: var(--muted); font-size: 12.5px; }
+  .calc details p { margin-top: 4px; color: var(--muted); font-size: 12.5px; }
   .warn-line {
     display: flex;
     align-items: flex-start;

@@ -12,6 +12,7 @@ Première entrée du journal : état courant du prototype, sans tag ni publicati
 - Modèle unique pour l'unifilaire et le plan de position, commandes annulables, règles RGIE référencées et export PDF.
 - Import et export Trikker, fichiers `.unifil` versionnés, modèles de départ et projet de démonstration.
 - Génération du contrat TypeScript depuis les types Rust ; vérification Svelte/TypeScript, parcours navigateur automatisé et budgets de performance du cœur dans la CI.
+- Aide de calcul dans la fiche d'un circuit : longueur de câble que son disjoncteur protège encore (RGIE 5.3.5.5 h), estimée, hypothèses affichées, jamais imprimée (`docs/adr/0051-aide-longueur-maximale-protegee.md`).
 - Licence du code source original MIT ou Apache-2.0, avec notice OFL séparée pour la police Inter.
 
 - Essai de l'installation, facultatif (lot 1) : à l'étape Installation, « Essayer l'installation » permet d'armer et de couper les différentiels et les disjoncteurs, d'appuyer sur leur bouton test et d'actionner les interrupteurs (simples, double allumage, va-et-vient avec intermédiaires, télérupteur, minuterie), sur le schéma et la vue Tableau. Les lampes allumées et ce qui est sous tension s'affichent, et un clic sur un élément éteint dit pourquoi. Rien n'est enregistré ni annulable, et l'essai ne vérifie pas la conformité (`docs/adr/0052-essai-de-l-installation.md`).

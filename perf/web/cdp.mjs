@@ -11,9 +11,11 @@ const CANDIDATES = [
   process.env.CHROME,
   '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   '/Applications/Chromium.app/Contents/MacOS/Chromium',
+  // Google Chrome before Chromium: on Ubuntu, `/usr/bin/chromium*` can be the snap launcher, whose confinement
+  // keeps it from writing `DevToolsActivePort` in our temporary profile (GitHub runner image of 14 December 2026).
+  '/usr/bin/google-chrome',
   '/usr/bin/chromium',
   '/usr/bin/chromium-browser',
-  '/usr/bin/google-chrome',
 ].filter(Boolean);
 
 export async function launch({ width = 1280, height = 800 } = {}) {
