@@ -172,6 +172,12 @@ page: number, };
 
 
 /**
+ * Why an element gets no power: the first thing that cuts it, from the meter down.
+ */
+export type Cause = { "t": "differential", id: number, } | { "t": "tested", id: number, } | { "t": "breaker", circuit: number, } | { "t": "device", branch: number, } | { "t": "control", point: number, };
+
+
+/**
  * One entry of "Nouveautés". Title and summary are text keys (`change.<key>`, `change.<key>.text`).
  * `verified`: read in the official text; otherwise the entry says it is to be checked.
  */
@@ -322,6 +328,12 @@ export type Contact = { x: number, y: number, };
 
 
 /**
+ * The contacts of a control: `true` when flipped away from rest (`ways`).
+ */
+export type Contacts = { point: number, flipped: Array<boolean>, };
+
+
+/**
  * Errors carry a stable code; the UI turns it into a translated sentence.
  */
 export type CoreError = { "code": "unknown_differential" } | { "code": "unknown_circuit" } | { "code": "unknown_board" } | { "code": "board_in_use" } | { "code": "too_many_boards" } | { "code": "unknown_point" } | { "code": "unknown_kind" } | { "code": "differential_too_deep" } | { "code": "differential_in_use" } | { "code": "invalid_value" } | { "code": "picture_not_supported" } | { "code": "picture_too_large" } | { "code": "bad_request" } | { "code": "not_a_project" } | { "code": "file_too_new" } | { "code": "file_damaged" } | { "code": "not_a_trikker_file" } | { "code": "file_too_large" } | { "code": "empty_template" } | { "code": "template_too_large" } | { "code": "unknown_plan_item" } | { "code": "already_placed" } | { "code": "unknown_branch" } | { "code": "branch_full" } | { "code": "circuit_full" } | { "code": "plan_full" } | { "code": "too_many_floors" } | { "code": "last_floor" } | { "code": "ai_answer_unreadable" } | { "code": "ai_answer_too_new" };
@@ -342,6 +354,12 @@ export type Device = { key: string, official: string | null,
  * (`Branch::buttons`), or a timer.
  */
 light_only: boolean, };
+
+
+/**
+ * Whether the board device of a branch is closed.
+ */
+export type DeviceState = { branch: number, on: boolean, };
 
 
 /**
@@ -755,6 +773,12 @@ export type Note = { code: string, items: Array<string>, };
 
 
 /**
+ * An element that gets no power, and why.
+ */
+export type Off = { point: number, cause: Cause, };
+
+
+/**
  * An opening along a wall (door, double door, sliding door, window, bay window or garage door): a stretch of
  * its wall, so it follows the wall wherever it goes.
  */
@@ -791,6 +815,12 @@ wall_cm: number, lines: Array<Array<[number, number]>>, dashed: Array<Array<[num
  * (this board is fed by circuit `detail`, sheet n).
  */
 export type PageRef = { to: boolean, page: number, detail: string, key?: 'ref.board' | 'ref.feed', };
+
+
+/**
+ * What a click of the trial acts on.
+ */
+export type Part = { "t": "protection", id: number, } | { "t": "test", id: number, } | { "t": "way", point: number, way: number, } | { "t": "device", branch: number, };
 
 
 /**
@@ -990,6 +1020,37 @@ note?: string, };
 
 
 /**
+ * What a trial shows (`View.trial`), every list in the order of the document.
+ */
+export type Power = { 
+/**
+ * Differentials and circuits (their breaker) that are off.
+ */
+open: Array<number>, 
+/**
+ * Those of `open` that tripped through their test button.
+ */
+tested: Array<number>, 
+/**
+ * Boards that get power.
+ */
+boards: Array<number>, 
+/**
+ * Circuits that get power.
+ */
+circuits: Array<number>, 
+/**
+ * Elements of the branches that get power: lights lit, sockets live, appliances running. Controls are never in
+ * it: their state is in `controls`.
+ */
+on: Array<number>, 
+/**
+ * Every other element, with the first thing that cuts it.
+ */
+off: Array<Off>, controls: Array<Contacts>, devices: Array<DeviceState>, };
+
+
+/**
  * A shortcut of the library: a kind with some options already set ("Prise étanche" is a socket with its
  * waterproof option). Never stored: a command that adds an element of `key` adds an element of `kind` with these
  * options, in one step that one undo takes back. The key is never one of `KINDS`.
@@ -1121,7 +1182,7 @@ export type Request = { "op": "get" } | { "op": "apply", command: Command, } | {
 /**
  * Kept as written, of any readable format: brought to the current one like a file (`file::from_value`).
  */
-document: unknown, pictures: { [key in string]: string }, } | { "op": "background", floor: number, data: string, } | { "op": "image", floor: number, data: string, x: number, y: number, } | { "op": "logo", data?: string | null, } | { "op": "picture", key: string, } | { "op": "new", date: string, template?: string | null, template_file?: string | null, profile?: Profile | null, } | { "op": "duplicate", file: string, mode: 'version' | 'client', date: string, } | { "op": "thumbnail" } | { "op": "preview", template?: string | null, } | { "op": "open", file: string, } | { "op": "import", file: string, } | { "op": "open_trikker", file: string, date: string, } | { "op": "save" } | { "op": "saved" } | { "op": "texts", texts: { [key in string]: string }, } | { "op": "show", screen: Screen, floor?: number, } | { "op": "pdf" } | { "op": "for_ai", goal: string, question: string, } | { "op": "read_ai", text: string, } | { "op": "apply_ai", text: string, accepted: Array<number>, } | { "op": "trikker", date: string, lang: string, } | { "op": "templates", personal: Array<Stored>, } | { "op": "save_template", name: string, } | { "op": "rename_template", file: string, name: string, };
+document: unknown, pictures: { [key in string]: string }, } | { "op": "background", floor: number, data: string, } | { "op": "image", floor: number, data: string, x: number, y: number, } | { "op": "logo", data?: string | null, } | { "op": "picture", key: string, } | { "op": "new", date: string, template?: string | null, template_file?: string | null, profile?: Profile | null, } | { "op": "duplicate", file: string, mode: 'version' | 'client', date: string, } | { "op": "thumbnail" } | { "op": "preview", template?: string | null, } | { "op": "open", file: string, } | { "op": "import", file: string, } | { "op": "open_trikker", file: string, date: string, } | { "op": "save" } | { "op": "saved" } | { "op": "texts", texts: { [key in string]: string }, } | { "op": "show", screen: Screen, floor?: number, } | { "op": "pdf" } | { "op": "for_ai", goal: string, question: string, } | { "op": "read_ai", text: string, } | { "op": "apply_ai", text: string, accepted: Array<number>, } | { "op": "trikker", date: string, lang: string, } | { "op": "templates", personal: Array<Stored>, } | { "op": "save_template", name: string, } | { "op": "rename_template", file: string, name: string, } | { "op": "trial_start" } | { "op": "trial_end" } | { "op": "trial_flip", part: Part, };
 
 
 /**
@@ -1610,7 +1671,11 @@ reference: Reference, findings: Array<Finding>, can_undo: boolean, can_redo: boo
 /**
  * The document differs from the last file opened or saved.
  */
-dirty: boolean, };
+dirty: boolean, 
+/**
+ * What gets power while the installation is tried out (`Request::TrialStart`); `null` otherwise.
+ */
+trial: Power | null, };
 
 
 /**

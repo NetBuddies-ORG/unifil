@@ -12,7 +12,8 @@
   import { installationView, lastDownload, libraryOpen, pushRecentKind, recentKinds, setInstallationView, setLastDownload, setLibraryOpen, textSize, type InstallationView } from './lib/prefs';
   import Library from './lib/Library.svelte';
   import Project from './lib/Project.svelte';
-  import Unifilaire from './lib/Unifilaire.svelte';
+  import Unifilaire, { type TrialMarks } from './lib/Unifilaire.svelte';
+  import TrialPanel from './lib/TrialPanel.svelte';
   import AddSlots, { type Mark } from './lib/AddSlots.svelte';
   import DragCard, { type Box } from './lib/DragCard.svelte';
   import WebReminder from './lib/WebReminder.svelte';
@@ -41,7 +42,7 @@
   import { clampCamera, fitCamera, minZoom, scenePoint, zoomCameraAt, zoomSpeed, ZOOM_MAX, type Camera } from './lib/camera';
   import type { PlanCamera } from './lib/plan-snap';
   import { formatRoute, parseRoute, resolveFloor, sameRoute, type AppRoute, type HomeSection } from './lib/route';
-  import type { AiProposal, Branch, Circuit, Command, Differential, Kind, Placed, Point, Reply, Scene, Target, View, TrikkerNote } from './lib/types';
+  import type { AiProposal, Branch, Circuit, Command, Differential, Kind, Part, Placed, Point, Reply, Scene, Target, View, TrikkerNote } from './lib/types';
   import { floorsOf } from './lib/cross';
   import { articleOf, noArticleKey, quickFix, solutionKey } from './lib/findings';
 
@@ -818,7 +819,80 @@
   /** Le volet de réglages ne s'ouvre que pour un élément choisi : sinon, tout l'écran va au schéma. */
   const fiche = $derived(!!selected && (instView !== 'list' || listMore) && (selected.t === 'meter' || selected.t === 'earth' || (selected.t === 'surge' && !!doc?.surge) || !!selDiff || !!selBoard || !!selCircuit || !!selBranch || !!selDevice || !!selPoint));
   /** Le panneau de droite : l'assistant IA quand il est ouvert, sinon la fiche de l'élément choisi. */
-  const panelOpen = $derived(aiOpen || fiche);
+  // --- Essai de l'installation (docs/adr/0052-essai-de-l-installation.md). L'état vit dans le cœur, hors du document :
+  // ici, seulement les clics, le délai de la minuterie et ce qu'on empêche pendant l'essai (aucune modification).
+  const trial = $derived(view?.trial ?? null);
+  /** Secondes avant que la minuterie s'éteigne seule : le cœur n'a pas d'horloge. */
+  const TIMER_S = 5;
+  const timerOff = new Map<number, ReturnType<typeof setTimeout>>();
+  function clearTimers() { for (const h of timerOff.values()) clearTimeout(h); timerOff.clear(); }
+  async function startTrial() {
+    popover = null; drag = null; move = null; picked = []; ctx = null; pastePick = false; findingsOpen = false; helpOpen = false; aiOpen = false;
+    selected = null;
+    clearTimers();
+    await bridge?.send({ op: 'trial_start' }).then((r) => { if (r.view) view = keep(r.view); message = errorText(r); });
+  }
+  async function stopTrial() {
+    clearTimers();
+    if (!view?.trial || !bridge) return;
+    const r = await bridge.send({ op: 'trial_end' });
+    if (r.view) view = keep(r.view);
+    selected = null;
+  }
+  /** `timeout` : la minuterie qui s'éteint seule, pas un appui. */
+  async function flip(part: Part, timeout = false) {
+    if (!bridge || !view?.trial) return;
+    const r = await bridge.send({ op: 'trial_flip', part });
+    if (r.view) view = keep(r.view);
+    message = errorText(r);
+    // La minuterie s'allume à l'appui puis s'éteint seule ; un nouvel appui relance le délai.
+    if (part.t === 'device' && !timeout) {
+      const b = r.view?.document.circuits.flatMap((c) => c.branches).find((x) => x.id === part.branch);
+      const on = r.view?.trial?.devices.find((d) => d.branch === part.branch)?.on;
+      clearTimeout(timerOff.get(part.branch));
+      timerOff.delete(part.branch);
+      if (b?.device === 'timer' && on) timerOff.set(part.branch, setTimeout(() => { timerOff.delete(part.branch); if (view?.trial?.devices.find((d) => d.branch === part.branch)?.on) flip(part, true); }, TIMER_S * 1000));
+      else if (b?.device === 'timer' && !on) flip(part); // un appui sur une minuterie allumée la garde allumée
+    }
+  }
+  /** Ce qu'un clic fait pendant l'essai : il choisit toujours l'élément (le panneau le montre) et bascule tout de suite
+   * ce qui n'a qu'une manœuvre : une commande à un contact, un disjoncteur, un différentiel, un appareil de tableau. */
+  function trialClick(target: Target | null) {
+    selected = target;
+    if (!target || !doc) return;
+    if (target.t === 'circuit' || target.t === 'differential') flip({ t: 'protection', id: target.id });
+    else if (target.t === 'device') flip({ t: 'device', branch: target.id });
+    else if (target.t === 'point') {
+      const c = view?.trial?.controls.find((x) => x.point === target.id);
+      if (c && c.flipped.length === 1) flip({ t: 'way', point: target.id, way: 0 });
+    }
+  }
+  const trialDiffName = (id: number) => {
+    const d = doc?.differentials.find((x) => x.id === id);
+    return d ? t('trial.differentialName', { n: boardDiffs(d.board).findIndex((x) => x.id === d.id) + 1, ma: d.sensitivity_ma }) : '';
+  };
+  /** Ce que le schéma dessine de l'essai, en ensembles. */
+  const trialMarks = $derived.by((): TrialMarks | null => {
+    if (!trial || !view) return null;
+    const lightKinds = new Set(view.catalog.filter((k) => k.light).map((k) => k.key));
+    const kindOf = new Map<number, string>();
+    for (const c of view.document.circuits) for (const b of c.branches) for (const p of b.items) kindOf.set(p.id, p.kind);
+    const lit = new Set<number>(), live = new Set<number>();
+    for (const id of trial.on) (lightKinds.has(kindOf.get(id) ?? '') ? lit : live).add(id);
+    // Voilé : seulement ce qu'une protection coupe. Un télérupteur au repos laisse la lampe éteinte, pas hors tension.
+    const upstream = (t: string) => t === 'differential' || t === 'tested' || t === 'breaker';
+    return {
+      lit, live,
+      deadPoints: new Set(trial.off.filter((o) => upstream(o.cause.t)).map((o) => o.point)),
+      deadCircuits: new Set(view.document.circuits.filter((c) => !trial.circuits.includes(c.id)).map((c) => c.id)),
+      open: new Set(trial.open),
+      contacts: new Map(trial.controls.map((c) => [c.point, c.flipped.length === 1 ? c.flipped[0] : null])),
+    };
+  });
+  // L'essai ne vit que sur les vues Schéma et Tableau de l'étape Installation.
+  $effect(() => { if (trial && (screen !== 'project' || step !== 'installation' || instView === 'list')) untrack(() => stopTrial()); });
+
+  const panelOpen = $derived(aiOpen || fiche || !!trial);
   const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   /** Ce qui s'ajoute comme élément : les genres du catalogue et les raccourcis de prise (« Prise étanche »…). */
   const addable = $derived(view ? [...view.catalog.map((k) => k.key), ...view.presets.map((p) => p.key)] : []);
@@ -1654,7 +1728,7 @@
     // Un différentiel, un circuit, une dérivation ou un élément du schéma se déplace en le glissant ; Alt + glisser dépose une copie.
     const hit = (e.target as Element).closest('.hit') as SVGElement | null;
     const kind = hit?.dataset.t;
-    if (e.button === 0 && hit && (kind === 'circuit' || kind === 'branch' || kind === 'point' || kind === 'differential')) {
+    if (e.button === 0 && hit && !trial && (kind === 'circuit' || kind === 'branch' || kind === 'point' || kind === 'differential')) {
       const target: Target = { t: kind, id: Number(hit.dataset.id) };
       // Un des éléments choisis ensemble emmène tout le lot ; un lot ne se copie pas.
       const many = kind === 'point' && picked.length > 1 && picked.includes(target.id) ? [...picked] : null;
@@ -2353,7 +2427,14 @@
       else if (pastePick) pastePick = false;
       else if (popover || drag || move) { popover = null; drag = null; move = null; stopEdgeScroll(); }
       else if (findingsOpen || helpOpen || aiOpen) { findingsOpen = false; helpOpen = false; aiOpen = false; }
+      else if (trial && !typing(e)) { if (selected) selected = null; else stopTrial(); }
       else if (screen === 'project' && step === 'installation' && !touring && !typing(e)) { if (instView === 'list' && listMore) listMore = false; else selected = null; }
+      return;
+    }
+    // Pendant l'essai, le dessin ne change pas : ni annuler, ni supprimer, ni copier. La vue se déplace toujours.
+    if (trial && screen === 'project') {
+      if (e.code === 'Space' && !typing(e)) { spaceHeld = true; e.preventDefault(); }
+      if (e.shiftKey && e.code === 'Digit1') fit();
       return;
     }
     // Raccourcis habituels, jamais nécessaires : Ctrl/Cmd + S enregistre (télécharge sur le web), Ctrl/Cmd + O ouvre.
@@ -2526,9 +2607,11 @@
       scrollY={scrollMemory.get('dossier') ?? 0} onscroll={(y) => scrollMemory.set('dossier', y)} />
   {/if}
 {:else}
-  <main class:withlib={instView === 'schema'} bind:clientWidth={mainW}>
+  <main class:withlib={instView === 'schema' && !trial} bind:clientWidth={mainW}>
     {#if instView !== 'schema'}
       <!-- La liste et le tableau prennent toute la largeur : la bibliothèque sert au schéma. -->
+    {:else if trial}
+      <!-- Pendant l'essai, rien ne s'ajoute : la bibliothèque s'efface. -->
     {:else if libShown}
       <aside class="lib">
         <Library catalog={view.catalog} presets={view.presets} devices={view.devices} onpick={pick} oncollapse={foldLibrary}
@@ -2543,13 +2626,19 @@
       </aside>
     {/if}
 
-    <div class="work" class:wide={instView !== 'schema'}>
+    <div class="work" class:wide={instView !== 'schema' || !!trial}>
       <div class="viewbar">
         <div class="seg" role="group" aria-label={t('installation.view')} use:slidingPill>
           <button class:on={instView === 'schema'} aria-pressed={instView === 'schema'} onclick={() => showInstallation('schema')}>{t('installation.schema')}</button>
           <button class:on={instView === 'list'} aria-pressed={instView === 'list'} onclick={() => showInstallation('list')}>{t('installation.list')}</button>
           <button class:on={instView === 'board'} aria-pressed={instView === 'board'} onclick={() => showInstallation('board')}>{t('installation.board')}</button>
         </div>
+        {#if instView !== 'list' && view.document.circuits.length}
+          <button class="trialbtn" class:on={!!trial} aria-pressed={!!trial} onclick={() => (trial ? stopTrial() : startTrial())}>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.6.5 1.1 1.3 1.1 2.2h5c0-.9.5-1.7 1.1-2.2A6 6 0 0 0 12 3z" /></svg>
+            {trial ? t('trial.stop') : t('trial.start')}
+          </button>
+        {/if}
         {#if instView === 'list' && view.rows.length}
           <span class="count">{t(view.rows.length > 1 ? 'list.countN' : 'list.count', { n: view.rows.length })}</span>
           <span class="hint">{t('list.hint')}</span>
@@ -2559,7 +2648,8 @@
         {#if instView === 'board'}
           <div class="listwrap" use:keepScroll={'installation:board'} style="right: {panelOpen ? PANEL_W : 0}px">
             {#if BoardViewComp}
-              <BoardViewComp {view} {selected} {boardName} onselect={(target) => { selected = target; popover = null; findingsOpen = false; helpOpen = false; }} />
+              <BoardViewComp {view} {selected} {boardName} {trial} ontest={(id) => { selected = { t: doc?.differentials.some((d) => d.id === id) ? 'differential' : 'circuit', id }; flip({ t: 'test', id }); }}
+                onselect={(target) => { if (trial) { trialClick(target); return; } selected = target; popover = null; findingsOpen = false; helpOpen = false; }} />
             {/if}
           </div>
           {#if message}<p class="msg" role="alert">{message}</p>{/if}
@@ -2592,11 +2682,13 @@
           onclick={(e) => { ctx = null; if (swallowClick) return; findingsOpen = false; helpOpen = false; if (!(e.target as Element).closest('[data-t]')) { selected = null; popover = null; pastePick = false; } }}>
           {#if cam}
             <div class="sheet" class:gesturing={camGesturing} bind:this={sheetEl} style="transform: translate3d({cam.x}px, {cam.y}px, 0) scale({cam.k})">
-              <Unifilaire scene={view.scene} {selected} {flash} over={drag?.over ?? null} ghost={phantom} moved={movedTarget} {lit} also={pickedSet}
-                onselect={(target, add) => { if (swallowClick) return; pastePick = false; if (add && target) togglePick(target); else { picked = []; selected = target; } popover = null; findingsOpen = false; helpOpen = false; }} onhover={hoverBranch} />
+              <Unifilaire scene={view.scene} {selected} {flash} over={drag?.over ?? null} ghost={phantom} moved={movedTarget} {lit} also={pickedSet} trial={trialMarks}
+                onselect={(target, add) => { if (swallowClick) return; if (trial) { trialClick(target); return; } pastePick = false; if (add && target) togglePick(target); else { picked = []; selected = target; } popover = null; findingsOpen = false; helpOpen = false; }} onhover={hoverBranch} />
             </div>
+            {#if !trial}
             <AddSlots scene={view.scene} {cam} {pointer} gesturing={camGesturing} rail={railSlot} open={slotOpen} shown={slotShown} preview={slotPreview} label={slotLabel} short={slotShort} over={drag?.over ?? null} active={popover?.at === undefined ? popover?.target ?? null : null}
               moving={!!drag?.active || !!move?.active} ghosted={!!phantom} pasting={pastePick} hidePlus={!!move?.active || pastePick} {lineMark} {insertLabel} {itemMark} {itemInsertLabel} {circuitMark} {circuitInsertLabel} {diffMark} oninsertdiff={insertDifferential} {holderBranch} {diffBranch} onhover={hoverBranch} room={(vpRect?.width ?? 0) - (panelOpen ? PANEL_W : 0)} roomH={roomH()} onadd={openAdd} oninsertcircuit={insertCircuit} onpaste={pasteAtPick} />
+            {/if}
             {#if viewport && (view.scene.width * cam.k > roomW() + 1 || view.scene.height * cam.k > roomH() + 1)}
               <Minimap scene={view.scene} camera={miniCam ?? cam} roomWidth={roomW()} roomHeight={roomH()} label={t('minimap.label')}
                 hidden={!!drag?.active || !!move?.active}
@@ -2631,7 +2723,10 @@
         {#if AI_ENABLED && AiPanelComp}
         <AiPanelComp open={aiOpen} prepare={forAi} read={readAi} apply={applyAi} onclose={() => (aiOpen = false)} onselect={(target) => (selected = target)} />
         {/if}
-        {#if fiche && !aiOpen && selected}
+        {#if trial}
+          <TrialPanel {view} {trial} {selected} diffName={trialDiffName} timerSeconds={TIMER_S} onflip={flip} onreset={startTrial} onstop={stopTrial}
+            onselect={(target) => { selected = target; }} />
+        {:else if fiche && !aiOpen && selected}
           <DetailPanel
             {view}
             {doc}
@@ -2838,6 +2933,10 @@
   .seg button { flex: none; min-height: 30px; padding: 0 12px; white-space: nowrap; border: 0; border-radius: 8px; background: transparent; font-size: 13px; color: var(--muted); font-weight: 540; }
   .seg button:hover { background: transparent; color: var(--text); }
   .seg button.on { background: #fff; color: var(--text); font-weight: 620; box-shadow: 0 0 0 1px var(--line), 0 2px 6px -2px rgba(12, 13, 16, .25); }
+  /* L'essai de l'installation : une commande comme les autres, poussée à droite ; en cours, elle passe à l'encre. */
+  .trialbtn { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 32px; margin-left: auto; padding: 0 12px; font-size: 13px; font-weight: 560; }
+  .trialbtn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .trialbtn.on { background: var(--accent); border-color: var(--accent); color: #fff; }
   .viewbar .count { flex: none; font-size: 13px; font-weight: 600; color: var(--text-2); }
   .viewbar .hint { min-width: 0; font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .listwrap { position: absolute; top: 0; left: 0; bottom: 0; overflow: auto; background: var(--panel); }

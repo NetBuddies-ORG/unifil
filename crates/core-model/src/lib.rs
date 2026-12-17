@@ -25,6 +25,7 @@ pub mod rules;
 pub mod symbols;
 pub mod templates;
 pub mod thumbnail;
+pub mod trial;
 pub mod trikker;
 pub mod trikker_plan;
 pub mod trikker_read;

@@ -1,5 +1,20 @@
 <script lang="ts" module>
   let nextDefPrefix = 0;
+
+  /** Pendant l'essai de l'installation (docs/adr/0052-essai-de-l-installation.md) : ce que le cœur dit sous tension
+   * (`View.trial`), mis en ensembles par `App.svelte`. Ici, seulement le dessin. */
+  export interface TrialMarks {
+    /** Lampes allumées, et autres éléments alimentés. */
+    lit: Set<number>;
+    live: Set<number>;
+    /** Éléments et circuits sans tension en amont (coupés par une protection ou un appareil de tableau). */
+    deadPoints: Set<number>;
+    deadCircuits: Set<number>;
+    /** Différentiels et circuits coupés : « 0 » sur eux, « I » sinon. */
+    open: Set<number>;
+    /** Chaque commande : basculée ou non quand elle n'a qu'un contact, `null` sinon (va-et-vient, double allumage). */
+    contacts: Map<number, boolean | null>;
+  }
 </script>
 
 <script lang="ts">
@@ -9,7 +24,7 @@
   import { t } from './i18n';
   import type { Scene, Target } from './types';
 
-  let { scene, selected = null, interactive = true, box = null, over = null, ghost = null, moved = null, lit = null, also = null, flash = null, onselect = () => {}, onhover = () => {} }: {
+  let { scene, selected = null, interactive = true, box = null, over = null, ghost = null, moved = null, lit = null, also = null, flash = null, trial = null, onselect = () => {}, onhover = () => {} }: {
     scene: Scene;
     selected?: Target | null;
     /** Faux pour une feuille imprimée : ni sélection ni survol. */
@@ -32,6 +47,8 @@
     /** Élément qui vient d'être ajouté : un bref éclair montre où il est arrivé. `n` relance l'éclair. `short` : plus
      * court, quand la carte du glisser vient de le rejoindre et a déjà montré où il allait. */
     flash?: { target: Target; n: number; short?: boolean } | null;
+    /** L'essai en cours, ou rien. */
+    trial?: TrialMarks | null;
     /** `add` : Ctrl ou Cmd tenu, le clic ajoute l'élément au choix ou l'en retire. */
     onselect?: (target: Target | null, add?: boolean) => void;
     /** Branche survolée par la souris (null en la quittant). */
@@ -49,6 +66,42 @@
   const selHits = $derived(selected || moved || also ? scene.hits.filter((h) => same(selected, h.target) || same(moved, h.target) || picked(h)) : []);
   const flashHits = $derived(flash ? scene.hits.filter((h) => same(flash.target, h.target)) : []);
   const overHits = $derived(over ? scene.hits.filter((h) => same(over, h.target)) : []);
+
+  // L'essai : lampes allumées (halo et rayons), éléments alimentés (halo), ce qui est hors tension (voilé), et « I » ou
+  // « 0 » sur les protections et les interrupteurs. Un état ne repose jamais sur la seule couleur (docs/04-ux.md).
+  const trialHits = $derived.by(() => {
+    if (!trial) return null;
+    const lamps: Scene['hits'] = [], live: Scene['hits'] = [], dead: Scene['hits'] = [];
+    const marks: { h: Scene['hits'][number]; on: boolean }[] = [];
+    for (const h of scene.hits) {
+      const id = h.target.id;
+      if (h.target.t === 'point') {
+        if (trial.lit.has(id)) lamps.push(h);
+        else if (trial.live.has(id)) live.push(h);
+        else if (trial.deadPoints.has(id)) dead.push(h);
+        const c = trial.contacts.get(id);
+        if (typeof c === 'boolean') marks.push({ h, on: c });
+      } else if (h.target.t === 'circuit' || h.target.t === 'differential') {
+        if (h.target.t === 'circuit' && trial.deadCircuits.has(id) && !trial.open.has(id)) dead.push(h);
+        marks.push({ h, on: !trial.open.has(id) });
+      }
+    }
+    return { lamps, live, dead, marks };
+  });
+  function hitLabel(h: Scene['hits'][number]): string {
+    const base = t('target.' + h.target.t);
+    if (!trial) return base;
+    const id = h.target.id;
+    if (h.target.t === 'point') {
+      if (trial.lit.has(id) || trial.live.has(id)) return `${base}, ${t('trial.lit')}`;
+      const c = trial.contacts.get(id);
+      if (c === null) return base;
+      if (c !== undefined) return `${base}, ${c ? t('trial.contactOn') : t('trial.contactOff')}`;
+      return `${base}, ${t('trial.unlit')}`;
+    }
+    if (h.target.t === 'circuit' || h.target.t === 'differential') return `${base}, ${trial.open.has(id) ? t('trial.open') : t('trial.armed')}`;
+    return base;
+  }
 
   // Registre stable clé → identifiant `<defs>` : une même forme garde toujours le même `#uN-k` d'une commande à
   // l'autre, afin que `<use href=...>` reste inchangé pour les centaines de symboles non modifiés.
@@ -109,6 +162,15 @@
     </defs>
   {/if}
   {#each litHits as h}<rect class="lit" x={h.x} y={h.y} width={h.w} height={h.h} rx="6" />{/each}
+  {#if trialHits}
+    {#each trialHits.live as h}<rect class="tlive" x={h.x} y={h.y} width={h.w} height={h.h} rx="6" />{/each}
+    {#each trialHits.lamps as h}
+      <rect class="tlamp" x={h.x} y={h.y} width={h.w} height={h.h} rx="6" />
+      <g class="rays" aria-hidden="true">
+        <path d="M{h.x - 2} {h.y - 2} l -7 -7 M{h.x + h.w + 2} {h.y - 2} l 7 -7 M{h.x - 2} {h.y + h.h + 2} l -7 7 M{h.x + h.w + 2} {h.y + h.h + 2} l 7 7 M{h.x + h.w / 2} {h.y - 4} v -8 M{h.x + h.w / 2} {h.y + h.h + 4} v 8" />
+      </g>
+    {/each}
+  {/if}
   {#each selHits as h}<rect class="selbox" class:moved={same(moved, h.target)} x={h.x} y={h.y} width={h.w} height={h.h} rx="6" />{/each}
   {#if flash}
     {#each flashHits as h}{#key flash.n}<rect class="flash" class:short={flash.short} x={h.x} y={h.y} width={h.w} height={h.h} rx="6" />{/key}{/each}
@@ -129,9 +191,17 @@
     <path class="break" d="M{b.x} 4 V{scene.height - 4}" />
     <text class="breaklabel" x={b.x - 6} y="14" text-anchor="end">{t('ref.page', { page: b.page })}</text><text class="breaklabel" x={b.x + 6} y="14">{t('ref.page', { page: b.page + 1 })}</text>
   {/each}
+  {#if trialHits}
+    {#each trialHits.dead as h}<rect class="tdead" x={h.x} y={h.y} width={h.w} height={h.h} rx="6" />{/each}
+    {#each trialHits.marks as m}
+      <g class="tmark" class:open={!m.on} aria-hidden="true" transform="translate({m.h.x + m.h.w - 9} {m.h.y + 9})">
+        <rect x="-8" y="-8" width="16" height="16" rx="4" /><text y="4" text-anchor="middle">{m.on ? 'I' : '0'}</text>
+      </g>
+    {/each}
+  {/if}
   {#if interactive}
     {#each scene.hits as h}
-      <rect class="hit" data-t={h.target.t} data-id={h.target.id} x={h.x} y={h.y} width={h.w} height={h.h} rx="6" role="button" tabindex="0" aria-label={t('target.' + h.target.t)} />
+      <rect class="hit" data-t={h.target.t} data-id={h.target.id} x={h.x} y={h.y} width={h.w} height={h.h} rx="6" role="button" tabindex="0" aria-label={hitLabel(h)} />
     {/each}
     {#each overHits as h}<rect class="overbox" x={h.x} y={h.y} width={h.w} height={h.h} rx="6" />{/each}
     {#if ghost}
@@ -190,6 +260,18 @@
      Un fondu court à l'apparition (docs/04-ux.md, « Mouvement » : 150 ms au plus quand le système limite les mouvements). */
   .lit { fill: var(--accent-bg); stroke: var(--volt); stroke-width: 2.5; pointer-events: none; animation: lit-in .15s var(--ease); }
   @keyframes lit-in { from { opacity: 0; } }
+  /* L'essai : une lampe allumée reçoit un halo volt et des rayons (la forme dit l'état, pas seulement la couleur) ;
+     un élément alimenté, un trait volt en pointillé ; ce qui est hors tension est voilé de blanc. */
+  .tlamp { fill: var(--accent-bg); stroke: var(--volt); stroke-width: 2.5; pointer-events: none; animation: lit-in .15s var(--ease); }
+  .rays path { stroke: var(--volt); stroke-width: 2.5; stroke-linecap: round; fill: none; pointer-events: none; }
+  .tlive { fill: none; stroke: var(--volt); stroke-width: 1.5; stroke-dasharray: 4 3; pointer-events: none; }
+  .tdead { fill: #fff; fill-opacity: .55; pointer-events: none; }
+  .tmark { pointer-events: none; }
+  .tmark rect { fill: #1b2330; }
+  .tmark text { fill: #fff; font: 700 11px var(--mono, monospace); }
+  .tmark.open rect { fill: #fff; stroke: #1b2330; stroke-width: 1.5; }
+  .tmark.open text { fill: #1b2330; }
+  @media (prefers-reduced-motion: reduce) { .tlamp { animation: none; } }
   /* L'éclair sur l'élément ajouté est volt : à l'encre, c'était un pavé gris (13 novembre 2026). */
   .flash { fill: var(--volt); opacity: 0; animation: flash 1.1s ease-out; pointer-events: none; }
   .flash.short { animation-duration: .6s; }

@@ -14,6 +14,8 @@ Première entrée du journal : état courant du prototype, sans tag ni publicati
 - Génération du contrat TypeScript depuis les types Rust ; vérification Svelte/TypeScript, parcours navigateur automatisé et budgets de performance du cœur dans la CI.
 - Licence du code source original MIT ou Apache-2.0, avec notice OFL séparée pour la police Inter.
 
+- Essai de l'installation, facultatif (lot 1) : à l'étape Installation, « Essayer l'installation » permet d'armer et de couper les différentiels et les disjoncteurs, d'appuyer sur leur bouton test et d'actionner les interrupteurs (simples, double allumage, va-et-vient avec intermédiaires, télérupteur, minuterie), sur le schéma et la vue Tableau. Les lampes allumées et ce qui est sous tension s'affichent, et un clic sur un élément éteint dit pourquoi. Rien n'est enregistré ni annulable, et l'essai ne vérifie pas la conformité (`docs/adr/0052-essai-de-l-installation.md`).
+
 ### Modifié
 
 - Un seul projet d'exemple : « Projet d'exemple » (section Modèles, planche de l'accueil, visite sur desktop) ouvre le projet de démonstration « Rue de la Démo », au lieu d'une maison à part au cadre « Rue de l'Exemple ».
