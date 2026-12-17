@@ -116,7 +116,7 @@ function schema(alt) {
     return `#${id}`;
   };
   const body = [];
-  for (const l of s.lines) if (l.class !== 'ghost') body.push(`<line class="${among(l.class, ['wire', 'bus'])} draw" data-d="${stepOf(Math.min(n(l.x1), n(l.x2)))}" x1="${n(l.x1)}" y1="${n(l.y1)}" x2="${n(l.x2)}" y2="${n(l.y2)}" pathLength="1"/>`);
+  for (const l of s.lines) if (l.class !== 'ghost') body.push(`<line class="${among(l.class, ['wire', 'bus', 'frame'])} draw" data-d="${stepOf(Math.min(n(l.x1), n(l.x2)))}" x1="${n(l.x1)}" y1="${n(l.y1)}" x2="${n(l.x2)}" y2="${n(l.y2)}" pathLength="1"/>`);
   for (const c of s.contacts) { const d = stepOf(n(c.x) - 9); body.push(`<path class="wire draw" data-d="${d}" d="M${n(c.x)} ${n(c.y)} V${n(c.y + 6)} M${n(c.x)} ${n(c.y + 30)} L${n(c.x - 9)} ${n(c.y + 8)}" pathLength="1"/><circle class="dot pop" data-d="${d}" cx="${n(c.x - 9)}" cy="${n(c.y + 8)}" r="2.6"/>`); }
   for (const m of s.masks) body.push(`<rect class="mask" x="${n(m.x)}" y="${n(m.y)}" width="${n(m.w)}" height="${n(m.h)}"/>`);
   for (const y of s.symbols) {
@@ -140,7 +140,6 @@ const logo = icon.replace(/ width="\d+" height="\d+"/, ' class="logo" aria-hidde
 // --- Liens --------------------------------------------------------------------------------------------------------
 if (!site.appUrl) missing.add('appUrl');
 if (!site.email) missing.add('email');
-const mailto = `mailto:${encodeURIComponent(site.email).replace(/%40/g, '@')}?subject=${encodeURIComponent(typo(get('mailto.subject')).replace('{name}', site.name))}&body=${encodeURIComponent(typo(get('mailto.body')).replace('{name}', site.name))}`;
 // Avant une mise en ligne (`--strict`), le bouton « Essayer » doit mener à une adresse publique en https :
 // une adresse locale enverrait chaque visiteur sur son propre ordinateur.
 if (strict && site.appUrl) {
@@ -148,12 +147,35 @@ if (strict && site.appUrl) {
   try { url = new URL(site.appUrl); } catch { /* pas une adresse */ }
   if (!url || url.protocol !== 'https:' || ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) { console.error(`--strict : l'adresse de la version web doit être publique et en https (reçu : ${site.appUrl})`); process.exit(1); }
 }
-const links = { app: esc(site.appUrl || '#etapes'), notify: esc(mailto), appReady: !!site.appUrl };
+// « M'envoyer le lien » (téléphone) : la messagerie du visiteur s'ouvre sans destinataire, l'adresse de la version web
+// déjà écrite ; il l'envoie à lui-même. Le site ne reçoit rien.
+const fill = (text) => typo(text).replace(/\{(\w+)\}/g, (_, k) => site[k] || content.todo);
+const phone = `mailto:?subject=${encodeURIComponent(fill(get('phoneMail.subject')))}&body=${encodeURIComponent(fill(get('phoneMail.body')))}`;
+// Téléchargements : les installeurs attachés à la release `v<version>` du dépôt public, noms donnés par
+// .github/workflows/release.yml (Tauri). Changer `site.version` à chaque version publiée.
+if (!site.repo) missing.add('repo');
+if (!site.version) missing.add('version');
+const repoUrl = (site.repo || '#').replace(/\/$/, ''), v = site.version || '';
+const asset = (file) => `${repoUrl}/releases/download/v${v}/${file}`;
+const links = {
+  app: esc(site.appUrl || '#'), phone: esc(phone), repo: esc(repoUrl), issues: esc(`${repoUrl}/issues`), releases: esc(`${repoUrl}/releases`),
+  windows: esc(asset(`Unifil_${v}_x64-setup.exe`)), macos: esc(asset(`Unifil_${v}_universal.dmg`)), linux: esc(asset(`Unifil_${v}_amd64.deb`)),
+};
+if (strict && !/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/.test(repoUrl)) { console.error(`--strict : adresse du dépôt inattendue (${site.repo})`); process.exit(1); }
+
+// --- Le film (docs/adr/0050-teaser-sur-le-site.md) -----------------------------------------------------------------
+// Deux formats produits par tools/film.mjs ; `preload="none"` : rien n'est téléchargé avant que le visiteur appuie
+// sur lecture. Le format vertical sert les écrans étroits (style.css), le 16:9 les autres.
+const filmDir = join(root, 'assets', 'film');
+const film = [['h', 'teaser', 1280, 720], ['v', 'teaser-v', 720, 1280]].map(([kind, name, w, h]) => {
+  for (const ext of ['mp4', 'jpg']) if (!existsSync(join(filmDir, `${name}.${ext}`))) throw new Error(`film absent : assets/film/${name}.${ext} (node site/tools/film.mjs)`);
+  return { kind, w, h, src: `assets/film/${name}.mp4`, poster: `assets/film/${name}.jpg`, files: [`${name}.mp4`, `${name}.jpg`] };
+});
 
 // --- Écriture -----------------------------------------------------------------------------------------------------
 rmSync(dist, { recursive: true, force: true });
 mkdirSync(join(dist, 'assets', 'shots'), { recursive: true });
-const html = page({ t, x, c: content, site, img, schema, symbol, logo, links });
+const html = page({ t, x, c: content, site, img, schema, symbol, logo, links, film });
 writeFileSync(join(dist, 'index.html'), html);
 // Où entourer la même prise sur chaque dessin : mesuré à la capture (assets/marks.json), écrit en règles de style
 // parce que la politique de contenu de la page refuse les styles en ligne.
@@ -165,13 +187,46 @@ writeFileSync(join(dist, 'style.css'), readFileSync(join(root, 'src', 'style.css
 for (const f of ['site.js', 'boot.js']) copyFileSync(join(root, 'src', f), join(dist, f));
 for (const f of used) copyFileSync(join(shots, f), join(dist, 'assets', 'shots', f));
 writeFileSync(join(dist, 'assets', 'icon.svg'), icon);
+mkdirSync(join(dist, 'assets', 'film'), { recursive: true });
+for (const f of film.flatMap((v) => v.files)) copyFileSync(join(filmDir, f), join(dist, 'assets', 'film', f));
+// Licences : celle d'Unifil (MIT ou Apache-2.0, à la racine du dépôt) et celle de la police, sur une page à part.
+const interLicense = join(repo, 'ui', 'node_modules', '@fontsource-variable', 'inter', 'LICENSE');
+const licence = `<!doctype html>
+<html lang="${site.lang}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light dark">
+<title>${t('licence.title', { plain: true })}</title>
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="licence">
+<main>
+<h1>${t('licence.heading')}</h1>
+<p>${t('licence.intro')}</p>
+<h2>${t('licence.mit')}</h2>
+<pre>${esc(readFileSync(join(repo, 'LICENSE-MIT'), 'utf8'))}</pre>
+<h2>${t('licence.apache')}</h2>
+<pre>${esc(readFileSync(join(repo, 'LICENSE-APACHE'), 'utf8'))}</pre>
+<h2>${t('licence.inter')}</h2>
+<pre>${existsSync(interLicense) ? esc(readFileSync(interLicense, 'utf8')) : esc(content.todo)}</pre>
+<p><a href="./">${t('licence.back')}</a></p>
+</main>
+</body>
+</html>
+`;
+writeFileSync(join(dist, 'licence.html'), licence);
 // Inter, la police de l'application, servie par le site lui-même (aucun appel à un autre serveur).
 const font = join(repo, 'ui', 'node_modules', '@fontsource-variable', 'inter', 'files', 'inter-latin-wght-normal.woff2');
 if (existsSync(font)) copyFileSync(font, join(dist, 'assets', 'inter.woff2'));
 else console.warn('Police Inter absente (pnpm install) : la page utilisera la police du système.');
 
 const weight = (dir) => readdirSync(dir, { withFileTypes: true }).reduce((sum, e) => sum + (e.isDirectory() ? weight(join(dir, e.name)) : readFileSync(join(dir, e.name)).length), 0);
-console.log(`site/dist : ${Math.round(weight(dist) / 1024)} Ko, dont ${Math.round(Buffer.byteLength(html) / 1024)} Ko de HTML et ${used.size} images.`);
+const filmWeight = film.flatMap((v) => v.files).filter((f) => f.endsWith('.mp4')).reduce((sum, f) => sum + readFileSync(join(filmDir, f)).length, 0);
+console.log(`site/dist : ${Math.round((weight(dist) - filmWeight) / 1024)} Ko hors films (${Math.round(filmWeight / 1024)} Ko, chargés au clic), dont ${Math.round(Buffer.byteLength(html) / 1024)} Ko de HTML et ${used.size} images.`);
 const unused = readdirSync(shots).filter((f) => f.endsWith('.webp') && !used.has(f));
 if (unused.length) console.log(`Captures non utilisées par la page : ${unused.join(', ')}`);
 if (missing.size) {

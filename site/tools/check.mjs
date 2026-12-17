@@ -84,7 +84,7 @@ try {
     if (!(await page.eval(`(document.querySelector('.views__link path')?.getAttribute('d') || '').length > 10`))) problems.push(`${v.name} : le fil entre les deux dessins n’est pas tracé`);
     // Les bascules : chaque bouton d'étape montre son écran, et un seul.
     const steps = await page.eval(`(async () => { const seen = []; for (const b of document.querySelectorAll('[data-step]')) { b.click(); await new Promise((r) => setTimeout(r, 500)); seen.push([...document.querySelectorAll('[data-panel]')].filter((p) => p.offsetParent !== null).map((p) => p.dataset.panel).join(',')); } return seen.join(' '); })()`);
-    if (steps !== '0 1 2 3') problems.push(`${v.name} : étapes, écrans affichés après chaque clic = ${steps}`);
+    if (steps && steps !== '0 1 2 3') problems.push(`${v.name} : étapes, écrans affichés après chaque clic = ${steps}`);
   }
   for (const e of page.errors) problems.push('exception : ' + e);
 } finally {

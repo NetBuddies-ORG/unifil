@@ -3,6 +3,7 @@
 - Date : 12 novembre 2026.
 - Statut : décidé ; lot 1 (une page en français) réalisé et vérifié en local (Windows 11, Edge sans fenêtre : voir « Vérification »), allégé et refait pour le téléphone le même jour sur retour du porteur ; **non publié** ; montants, preuve de fin d'études, adresse de contact et mentions de l'éditeur non fixés.
 - Remplace : rien.
+- Complété le 16 décembre 2026 par l'[ADR 0050](0050-teaser-sur-le-site.md) : le teaser au clic, le bouton « M'envoyer le lien », la page des licences ; captures refaites sur le projet de démonstration ; mentions légales remplies.
 - Section « Ce que le site dit des offres » et règle de la mention sur les feuilles montrées remplacées le 26 novembre 2026 par l'[ADR 0027](0027-gratuit-sans-licence.md) : le site n'annonce plus d'offres, les feuilles montrées n'ont plus de mention.
 - Complète : [ADR 0002](0002-cible-web.md) (la version web est ce que le site fait essayer), [ADR 0008](0008-licence.md) (offres, remplacée), [ADR 0005](0005-accueil.md) (système visuel), [ADR 0006](0006-sans-reseau.md) (aucun appel réseau).
 
@@ -71,7 +72,7 @@ Trois situations, sous un même rail :
 - Un paquet Vite + Svelte dans l'espace de travail : pas de dépendance nouvelle, mais une page rendue dans le navigateur, mal lue par les moteurs de recherche, pour un contenu qui ne change pas.
 - SvelteKit statique ou Astro : rendu à la construction et langues propres, mais des dépendances à justifier et à maintenir pour une seule page.
 - Mettre le site dans `ui/` : il entrerait dans le budget de poids de l'application et sous sa politique de contenu (`form-action 'none'`, pas de lien sortant).
-- Une vidéo de démonstration : aucun encodeur n'est installé et une vidéo en lecture automatique est de trop pour ce public. Les quatre étapes se parcourent au clic sur des captures nettes.
+- Une vidéo de démonstration : aucun encodeur n'est installé et une vidéo en lecture automatique est de trop pour ce public. Les quatre étapes se parcourent au clic sur des captures nettes. Remplacé le 16 décembre 2026 par l'[ADR 0050](0050-teaser-sur-le-site.md) : le teaser est montré, chargé seulement au clic.
 - Un formulaire de liste d'attente : il impose un serveur ou un tiers, une politique de confidentialité et une revue de sécurité. Un lien e-mail ne garde rien sur le site.
 - Des montants d'exemple : un chiffre affiché, même provisoire, devient une promesse.
 

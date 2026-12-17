@@ -1,20 +1,18 @@
 // Gabarit de la page : aucun texte ici, tout vient de content/<langue>.json par `t` (une clé) ou `x` (un texte d'une liste).
 // Le fil (`.wire`, `.node`) et les repères sont un décor, masqué aux lecteurs d'écran : la page se lit sans eux.
+// Cinq blocs (retour du porteur, 17 décembre 2026 : moins verbeux, centré sur un outil libre et gratuit) :
+// en-tête avec téléchargements et film, un point sur deux dessins, trois engagements, ce qu'il fait ou pas, pied de page.
 
-
-export function page({ t, x, c, site, img, schema, symbol, logo, links }) {
+export function page({ t, x, c, site, img, symbol, logo, links, film }) {
   const node = (n) => `<span class="node" aria-hidden="true"><i>${n}</i></span>`;
-  const todo = links.appReady ? '' : ' data-todo="appUrl"';
-  const tryButton = (label, cls = 'primary') => `<a class="button ${cls}" href="${links.app}"${todo}>${label}</a>`;
-  const notifyButton = (label, cls = '') => `<a class="button ${cls}" href="${links.notify}">${label}</a>`;
-  const steps = c.steps.items;
+  const os = (key, href) => `<a class="button large" href="${href}" data-os="${key}" download>${t(`hero.${key}`)}</a>`;
 
   return `<!doctype html>
 <html lang="${site.lang}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'self'; script-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'self'; script-src 'self'; font-src 'self'; media-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <title>${t('meta.title', { plain: true })}</title>
 <meta name="description" content="${t('meta.description', { plain: true })}">
@@ -32,10 +30,10 @@ export function page({ t, x, c, site, img, schema, symbol, logo, links }) {
   <div class="top__in">
     <a class="brand" href="#" aria-label="${t('nav.logoAlt', { plain: true })}">${logo}<span>${x('{name}')}</span></a>
     <nav aria-label="${t('nav.label', { plain: true })}">
-      <a href="#etapes">${t('nav.how')}</a>
-      <a href="#questions">${t('nav.faq')}</a>
+      <a href="#vues">${t('nav.how')}</a>
+      <a href="${links.repo}">${t('nav.code')}</a>
     </nav>
-    <a class="button primary small" href="${links.app}"${todo} aria-label="${t('nav.try', { plain: true })}"><span class="wide">${t('nav.try')}</span><span class="narrow">${t('nav.tryShort')}</span></a>
+    <a class="button primary small" href="#telecharger">${t('nav.try')}</a>
   </div>
 </header>
 
@@ -44,42 +42,35 @@ export function page({ t, x, c, site, img, schema, symbol, logo, links }) {
 
   <section class="hero" data-section>
     ${node(1)}
-    <p class="eyebrow">${t('hero.eyebrow')}</p>
     <h1>${c.hero.title.map((line) => `<span>${x(line)}</span>`).join(' ')}</h1>
     <p class="lead">${t('hero.subtitle')}</p>
-    <div class="actions">
-      <div class="action">
-        ${tryButton(t('hero.primary'), 'primary large')}
-        <p class="note">${t('hero.primaryNote')}</p>
+    <div class="get" id="telecharger" role="group" aria-label="${t('hero.downloadsLabel', { plain: true })}">
+      <div class="get__os">
+        ${os('windows', links.windows)}
+        ${os('macos', links.macos)}
+        ${os('linux', links.linux)}
       </div>
-      <div class="action">
-        ${notifyButton(t('hero.secondary'), 'large')}
-        <p class="note note--wide">${t('hero.secondaryNote')}</p>
-      </div>
+      <a class="get__web" href="${links.app}">${t('hero.web')}</a>
+      <p class="facts">${t('hero.facts')} · v${x('{version}')}</p>
+      <details class="first-run">
+        <summary>${t('hero.firstRun')}</summary>
+        <p>${t('hero.firstRunWindows')}</p>
+        <p>${t('hero.firstRunMac')}</p>
+      </details>
     </div>
-    <p class="phone-note">${t('hero.phoneNote')}</p>
-    <figure class="shot shot--hero" data-reveal>
-      <figcaption>${t('hero.frame')}</figcaption>
-      ${img('installation', t('hero.alt', { plain: true }), { eager: true, phone: true })}
+    <div class="phone-note">
+      <p>${t('hero.phoneNote')}</p>
+      <a class="button" href="${links.phone}">${t('hero.phoneButton')}</a>
+      <p class="note">${t('hero.phoneButtonNote')}</p>
+    </div>
+    <figure class="film">
+      ${film.map((f) => `<video class="film__${f.kind}" controls preload="none" playsinline poster="${f.poster}" width="${f.w}" height="${f.h}" aria-label="${t('hero.filmPlay', { plain: true })}"><source src="${f.src}" type="video/mp4"></video>`).join('\n      ')}
+      <figcaption class="note">${t('hero.filmNote')}</figcaption>
     </figure>
   </section>
 
-  <section id="etapes" data-section>
-    ${node(2)}
-    <h2>${t('steps.title')}</h2>
-    <div class="steps" data-steps>
-      <div class="steps__bar" role="group" aria-label="${t('steps.label', { plain: true })}">
-        ${steps.map((s, i) => `<button type="button" aria-pressed="${i === 1}" data-step="${i}"${i < 1 ? ' data-done' : ''}><b>${i + 1}</b> <span>${x(s.title)}</span></button>`).join('\n        ')}
-      </div>
-      ${steps.map((s, i) => `<article class="step" data-panel="${i}"${i === 1 ? ' data-on' : ''}>
-        <div class="step__text"><h3><b>${i + 1}</b> ${x(s.title)}</h3><p>${x(s.text)}</p></div>
-        <figure class="shot">${img(s.shot, x(s.alt, { plain: true }), { phone: true })}</figure>
-      </article>`).join('\n      ')}
-    </div>
-  </section>
-
   <section id="vues" data-section>
-    ${node(3)}
+    ${node(2)}
     <h2>${t('views.title')}</h2>
     <p class="sub">${t('views.subtitle')}</p>
     <div class="views" data-views data-reveal>
@@ -93,39 +84,25 @@ export function page({ t, x, c, site, img, schema, symbol, logo, links }) {
       </figure>
       <svg class="views__link" aria-hidden="true" focusable="false"><path pathLength="1"/></svg>
     </div>
-    <p class="views__text">${t('views.text')}</p>
     <p class="caption">${t('views.caption')}</p>
   </section>
 
-  <section id="fonctions" data-section>
-    ${node(4)}
-    <h2>${t('features.title')}</h2>
-    <ul class="features">
-      ${c.features.items.map((f) => `<li>${symbol(f.icon)}<div><h3>${x(f.title)}</h3><p>${x(f.text)}</p></div></li>`).join('\n      ')}
+  <section id="engagements" data-section>
+    ${node(3)}
+    <h2>${t('pledges.title')}</h2>
+    <ul class="pledges">
+      ${c.pledges.items.map((p) => `<li><h3>${x(p.title)}</h3><p>${x(p.text)}</p></li>`).join('\n      ')}
     </ul>
-    <div class="soon">
-      <h3>${t('features.soonTitle')}</h3>
-      <ul class="list list--later">${c.features.soon.map((s) => `<li>${x(s)}</li>`).join('')}</ul>
-    </div>
   </section>
 
-  <section id="questions" data-section>
-    ${node(5)}
-    <h2>${t('faq.title')}</h2>
-    <div class="faq">
-      ${c.faq.items.map((q) => `<details><summary>${x(q.q)}</summary><p>${x(q.a)}</p></details>`).join('\n      ')}
+  <section id="perimetre" data-section>
+    ${node(4)}
+    <h2>${t('scope.title')}</h2>
+    <div class="scope">
+      <div><h3>${t('scope.doesLabel')}</h3><ul class="list list--now">${c.scope.does.map((s) => `<li>${x(s)}</li>`).join('')}</ul></div>
+      <div><h3>${t('scope.doesNotLabel')}</h3><ul class="list list--not">${c.scope.doesNot.map((s) => `<li>${x(s)}</li>`).join('')}</ul></div>
     </div>
-  </section>
-
-  <section class="end" data-section>
-    ${node(6)}
-    <h2>${t('end.title')}</h2>
-    <p class="sub">${t('end.text')}</p>
-    <div class="actions actions--row">
-      ${tryButton(t('end.primary'), 'primary large')}
-      ${notifyButton(t('end.secondary'), 'large')}
-    </div>
-    <div class="end__schema" data-reveal data-draw>${schema(t('end.alt', { plain: true }))}</div>
+    <p class="caption">${t('scope.later')}</p>
   </section>
 </main>
 
@@ -133,17 +110,20 @@ export function page({ t, x, c, site, img, schema, symbol, logo, links }) {
   <div class="foot__in">
     <div>
       <p class="brand">${logo}<span>${t('footer.name')}</span></p>
-      <p>${t('footer.state')}</p>
-      <p>${t('footer.disclaimer')}</p>
+      <h2>${t('footer.join')}</h2>
+      <ul>
+        <li><a href="${links.issues}">${t('footer.issue')}</a></li>
+        <li><a href="${links.repo}">${t('footer.code')}</a></li>
+        <li><a href="${links.releases}">${t('footer.releases')}</a></li>
+      </ul>
     </div>
     <div>
       <h2>${t('footer.legal')}</h2>
       <ul>
         <li>${t('footer.publisher')}</li>
-        <li>${t('footer.company')}</li>
-        <li>${t('footer.address')}</li>
         <li>${t('footer.host')}</li>
         <li>${t('footer.contact')}</li>
+        <li><a href="licence.html">${t('footer.license')}</a></li>
       </ul>
     </div>
     <div>

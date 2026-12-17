@@ -2,175 +2,117 @@
   "site": {
     "lang": "fr",
     "name": "Unifil",
-    "appUrl": "",
+    "appUrl": "https://app-unifil.alexianmoins.be/",
     "email": "alexian.moins@outlook.com",
-    "publisher": "",
-    "company": "",
-    "address": "",
-    "host": ""
+    "publisher": "Alexian Moins",
+    "host": "Cloudflare, Inc., 101 Townsend Street, San Francisco, CA 94107, États-Unis",
+    "repo": "https://github.com/NetBuddies-ORG/unifil",
+    "version": "0.1.0"
   },
   "todo": "à compléter",
   "meta": {
-    "title": "{name} — Schéma unifilaire et plan de position (RGIE)",
-    "description": "Décrivez votre installation électrique : {name} trace le schéma unifilaire et le plan de position. Gratuit dans le navigateur. Produit en préparation."
+    "title": "{name} — Le schéma unifilaire, libre et gratuit",
+    "description": "Schéma unifilaire, plan de position et dossier PDF pour le contrôle RGIE. Logiciel libre, gratuit pour tous, sans compte. Windows, macOS, Linux et navigateur."
   },
   "nav": {
     "skip": "Aller au contenu",
     "label": "Sections de la page",
-    "how": "Comment ça marche",
-    "faq": "Questions",
-    "try": "Essayer dans le navigateur",
-    "tryShort": "Essayer",
-    "logoAlt": "{name}, retour en haut de la page"
+    "how": "Ce qu’il fait",
+    "code": "Code source",
+    "logoAlt": "{name}, retour en haut de la page",
+    "try": "Télécharger",
+    "tryShort": "Télécharger"
   },
   "hero": {
-    "eyebrow": "En préparation · Belgique · RGIE, Livre 1",
     "title": [
-      "Décrivez votre installation.",
-      "{name} trace le schéma."
+      "Le schéma unifilaire,",
+      "libre et gratuit."
     ],
-    "subtitle": "Le schéma unifilaire et le plan de position d’une installation domestique, dans un dossier PDF pour préparer le contrôle.",
-    "primary": "Essayer dans le navigateur",
-    "primaryNote": "Gratuit, sans compte.",
-    "secondary": "Me prévenir de la sortie",
-    "secondaryNote": "Pour l’application à installer. Ce bouton ouvre votre messagerie.",
-    "phoneNote": "{name} se travaille sur un ordinateur : gardez cette page pour plus tard.",
-    "alt": "Écran d’{name} : le schéma unifilaire d’une maison, avec le compteur, les différentiels, les circuits et leurs repères.",
-    "frame": "Étape Installation · projet d’exemple"
+    "subtitle": "Schéma, plan de position et dossier PDF pour le contrôle RGIE. Glissez une prise sur un circuit : tout suit.",
+    "downloadsLabel": "Télécharger {name} {version}",
+    "windows": "Windows",
+    "macos": "macOS",
+    "linux": "Linux (.deb)",
+    "web": "Ou essayer dans le navigateur, sans rien installer",
+    "facts": "Open source (MIT / Apache-2.0) · Gratuit pour tous · Sans compte",
+    "firstRun": "Première ouverture : l’installeur n’est pas encore signé",
+    "firstRunWindows": "Windows affiche « Windows a protégé votre ordinateur » : cliquez « Informations complémentaires », puis « Exécuter quand même ».",
+    "firstRunMac": "macOS refuse d’ouvrir l’application : ouvrez Réglages, Confidentialité et sécurité, puis « Ouvrir quand même ».",
+    "phoneNote": "{name} se travaille sur un ordinateur.",
+    "phoneButton": "M’envoyer le lien",
+    "phoneButtonNote": "Votre messagerie s’ouvre avec l’adresse déjà écrite : envoyez-la-vous.",
+    "filmPlay": "Regarder le film (46 s, avec le son)",
+    "filmNote": "Le film du projet de démonstration. Il ne se charge que si vous appuyez sur lecture."
   },
-  "mailto": {
-    "subject": "Prévenez-moi de la sortie d’{name}",
-    "body": "Bonjour, merci de me prévenir quand l’application {name} à installer sera disponible."
-  },
-  "steps": {
-    "title": "Quatre étapes, dans l’ordre que vous voulez",
-    "label": "Les quatre étapes d’{name}",
-    "items": [
-      {
-        "title": "Projet",
-        "text": "Notez l’adresse de l’installation et vos coordonnées : elles s’inscrivent dans le cadre de chaque feuille.",
-        "shot": "project",
-        "alt": "Étape Projet : le formulaire du projet, avec l’adresse de l’installation."
-      },
-      {
-        "title": "Installation",
-        "text": "Ajoutez les différentiels, les circuits et les points ; le schéma se trace et se numérote tout seul.",
-        "shot": "installation-add",
-        "alt": "Étape Installation : la fenêtre « Ajouter au circuit F » ouverte sur le schéma, avec la recherche et les symboles les plus courants."
-      },
-      {
-        "title": "Plan",
-        "text": "Tracez les murs, puis posez chaque point à sa place ; la liste « À placer » dit ce qu’il reste.",
-        "shot": "plan",
-        "alt": "Étape Plan : les murs du rez-de-chaussée et les symboles posés dans les pièces, avec leurs repères."
-      },
-      {
-        "title": "Dossier",
-        "text": "Enregistrez le PDF : schéma, liste des circuits, plan de position et cadre à signer.",
-        "shot": "dossier",
-        "alt": "Étape Dossier : une feuille du schéma avec son cadre, et la case de l’organisme agréé prête pour sa signature."
-      }
-    ]
+  "phoneMail": {
+    "subject": "{name}, à ouvrir sur l’ordinateur",
+    "body": "Le schéma unifilaire et le plan de position, dans le navigateur : {appUrl}"
   },
   "views": {
-    "title": "Une prise, deux dessins",
-    "subtitle": "Vous ajoutez un point une seule fois. Il apparaît sur le schéma unifilaire et sur le plan de position, avec le même repère.",
-    "text": "Vous changez son nom ou son circuit : les deux documents suivent.",
+    "title": "Un point, une fois. Tout suit.",
+    "subtitle": "La prise Q1 posée sur le schéma est la même sur le plan et dans le dossier, avec le même repère.",
     "schema": "Schéma unifilaire",
     "plan": "Plan de position",
-    "caption": "Le cercle bleu est ajouté par ce site, pour montrer la même prise des deux côtés.",
-    "schemaAlt": "Schéma unifilaire : la prise F3, troisième point du circuit F « Prises séjour », entourée.",
-    "planAlt": "Plan de position : la même prise F3 posée contre le mur du séjour, entourée."
+    "caption": "Le cercle bleu est ajouté par ce site.",
+    "schemaAlt": "Schéma unifilaire : la prise Q1 « Salon - prises », premier point du circuit Q, entourée.",
+    "planAlt": "Plan de position : la même prise Q1 posée contre le mur du salon, entourée."
   },
-  "features": {
-    "title": "Ce qu’{name} fait aujourd’hui",
+  "pledges": {
+    "title": "Trois engagements",
     "items": [
       {
-        "icon": "socket",
-        "title": "Le schéma se trace seul",
-        "text": "Vous ajoutez un circuit ou une prise ; {name} les met en place et les aligne."
+        "title": "Gratuit pour tous",
+        "text": "Ni version pro, ni abonnement, ni publicité."
       },
       {
-        "icon": "light",
-        "title": "Des repères automatiques",
-        "text": "A1, A2, B1… Chaque point reçoit son repère, le même sur le schéma et sur le plan."
+        "title": "Libre",
+        "text": "Le code est ouvert : lisez-le, modifiez-le, redistribuez-le."
       },
       {
-        "icon": "wall_light",
-        "title": "Des avertissements en clair",
-        "text": "Une prise dessinée sans contact de terre, plus de huit prises sur un circuit : {name} le signale et cite l’article du RGIE."
-      },
-      {
-        "icon": "washing_machine",
-        "title": "Un plan par niveau",
-        "text": "Murs, portes, fenêtres, escaliers ; vous pouvez glisser dessous l’image de votre plan pour la suivre."
-      },
-      {
-        "icon": "fridge",
-        "title": "Rien ne se perd",
-        "text": "Le travail s’enregistre tout seul, et « Annuler » rattrape une erreur d’un clic."
-      },
-      {
-        "icon": "heat_pump",
-        "title": "Des modèles pour démarrer",
-        "text": "Maison, appartement, garage, borne de recharge : partez d’un exemple et adaptez-le."
+        "title": "Chez vous",
+        "text": "Ni compte ni traceur. Vos projets ne quittent pas votre ordinateur."
       }
+    ]
+  },
+  "scope": {
+    "title": "Ce qu’il fait, ce qu’il ne fait pas",
+    "does": [
+      "Relit le RGIE pendant que vous dessinez et cite l’article.",
+      "Liste des circuits et tableau DIN, tirés du schéma.",
+      "Plan par niveau, en couches : éclairage, prises, appareils.",
+      "Dossier PDF en A4 ou A3, avec le cadre à signer."
     ],
-    "soonTitle": "À venir, sans date",
-    "soon": [
-      "L’application à installer, pour Windows, macOS et Linux.",
-      "Le néerlandais, puis l’allemand.",
-      "Davantage de symboles : alarme, parlophonie, domotique."
-    ]
-  },
-  "faq": {
-    "title": "Questions fréquentes",
-    "items": [
-      {
-        "q": "Puis-je présenter mon dossier au contrôle ?",
-        "a": "Le PDF ne porte aucune mention : chaque feuille garde la case de l’organisme agréé, avec son nom et la place pour sa signature. C’est l’organisme agréé qui juge le dossier et l’installation."
-      },
-      {
-        "q": "{name} garantit-il que mon installation est conforme ?",
-        "a": "Non. {name} vérifie ce que vous avez dessiné, pas l’installation elle-même, et seulement une partie des règles du RGIE, Livre 1. L’absence d’avertissement ne prouve pas que l’installation est en règle ; seul l’organisme agréé décide."
-      },
-      {
-        "q": "Qu’est-ce qu’{name} ne fait pas ?",
-        "a": "{name} ne calcule rien (ni chute de tension, ni courant de court-circuit), ne traite pas les installations non domestiques et ne remplace pas le contrôle. Ses avertissements suivent les règles d’une installation domestique neuve ; une installation existante peut relever d’autres règles. Aucun dossier fait avec {name} n’a encore été présenté à un contrôle."
-      },
-      {
-        "q": "Faut-il savoir dessiner ?",
-        "a": "Non. Vous choisissez les circuits et les points dans des listes, et {name} trace le schéma ; sur le plan, seuls les murs se tracent, d’un clic à l’autre."
-      },
-      {
-        "q": "Où mon travail est-il gardé ?",
-        "a": "Dans votre navigateur, sur votre ordinateur : rien n’est envoyé. Téléchargez le fichier du projet pour le garder en sécurité."
-      },
-      {
-        "q": "Quand sort l’application à installer ?",
-        "a": "Aucune date n’est fixée. Elle est prévue pour Windows, macOS et Linux ; écrivez-nous pour être prévenu."
-      }
-    ]
-  },
-  "end": {
-    "title": "Essayez sur une installation que vous connaissez",
-    "text": "Ouvrez le modèle « Maison unifamiliale » et changez ce qui diffère chez vous.",
-    "primary": "Essayer dans le navigateur",
-    "secondary": "Me prévenir de la sortie",
-    "alt": "Le schéma unifilaire du projet d’exemple, tel qu’{name} le trace."
+    "doesNot": [
+      "Aucun calcul : ni chute de tension, ni court-circuit.",
+      "Installations domestiques seulement.",
+      "Ne remplace pas l’organisme agréé : lui seul juge l’installation."
+    ],
+    "doesLabel": "Ce qu’il fait",
+    "doesNotLabel": "Ce qu’il ne fait pas",
+    "later": "Pas encore : l’allemand (le néerlandais est en test), alarme, parlophonie, domotique."
   },
   "footer": {
     "name": "{name} (nom provisoire)",
-    "state": "Produit en préparation. Ce site ne vend rien pour l’instant.",
-    "disclaimer": "{name} aide à préparer le dossier. Seul l’organisme agréé décide si l’installation est conforme.",
+    "join": "Participer",
+    "issue": "Signaler un problème",
+    "code": "Code source",
+    "releases": "Toutes les versions",
     "legal": "Mentions légales",
     "publisher": "Éditeur : {publisher}",
-    "company": "Numéro d’entreprise : {company}",
-    "address": "Adresse : {address}",
     "host": "Hébergeur : {host}",
-    "privacy": "Ce site ne dépose aucun cookie et ne mesure pas vos visites. Si vous nous écrivez, votre adresse sert seulement à vous répondre et à vous prévenir de la sortie.",
     "contact": "Nous écrire : {email}",
+    "privacy": "Ce site ne dépose aucun cookie et ne mesure pas vos visites. Son hébergeur voit votre adresse IP pour vous envoyer la page. Si vous nous écrivez, votre adresse sert seulement à vous répondre ; demandez son effacement à la même adresse.",
+    "license": "Licences et notices tierces",
     "copyright": "© 2026 {publisher}",
     "top": "Retour en haut de la page"
+  },
+  "licence": {
+    "title": "Licences — {name}",
+    "heading": "Licences et notices tierces",
+    "intro": "Le code source d’{name} est sous double licence MIT ou Apache-2.0, au choix. Ce site utilise la police Inter, sous licence SIL Open Font License 1.1. La musique et les sons du film sont synthétisés par nos propres outils ; les images du film et du site sont des captures d’{name}.",
+    "mit": "Licence MIT",
+    "apache": "Licence Apache, version 2.0",
+    "inter": "Police Inter (SIL Open Font License 1.1)",
+    "back": "Retour à la page d’accueil"
   }
 }

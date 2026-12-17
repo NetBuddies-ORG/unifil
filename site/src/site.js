@@ -55,6 +55,12 @@
     draw();
   }
 
+  // --- Téléchargements : le bouton du système du visiteur passe en tête et en bleu. Sans script, les trois restent égaux. ---
+  const ua = navigator.userAgentData?.platform || navigator.platform || navigator.userAgent;
+  const mine = /Win/i.test(ua) ? 'windows' : /Mac/i.test(ua) ? 'macos' : /Linux/i.test(ua) && !/Android/i.test(navigator.userAgent) ? 'linux' : null;
+  const pick = mine && document.querySelector(`[data-os="${mine}"]`);
+  if (pick) { pick.setAttribute('data-mine', ''); pick.classList.add('primary'); }
+
   // --- Ce qui se trace une fois en arrivant : les cercles des deux vues, le schéma final (délais précalculés par build.mjs). ---
   once($$('[data-reveal]'), (el) => el.classList.add('in'));
 
