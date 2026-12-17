@@ -46,7 +46,7 @@ Une saisie pour deux documents, la vérification des règles et le guidage ne di
 
 ## Ce que le produit n'est pas
 
-- Pas un logiciel de calcul d'installations industrielles (pas de calcul de court-circuit, de sélectivité, de chute de tension avancée).
+- Pas un logiciel de calcul d'installations industrielles (pas de calcul de court-circuit, de sélectivité, de chute de tension avancée). Seule exception, une aide affichée à l'écran : la longueur maximale qu'un disjoncteur protège encore, estimée et jamais imprimée (`docs/adr/0051-aide-longueur-maximale-protegee.md`).
 - Pas un outil de CAO généraliste.
 - Pas une garantie de conformité : l'organisme agréé reste seul juge. L'application le dit clairement.
 

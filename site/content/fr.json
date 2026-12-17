@@ -78,12 +78,13 @@
     "title": "Ce qu’il fait, ce qu’il ne fait pas",
     "does": [
       "Relit le RGIE pendant que vous dessinez et cite l’article.",
+      "Estime la longueur de câble que chaque disjoncteur protège encore, avec ses hypothèses.",
       "Liste des circuits et tableau DIN, tirés du schéma.",
       "Plan par niveau, en couches : éclairage, prises, appareils.",
       "Dossier PDF en A4 ou A3, avec le cadre à signer."
     ],
     "doesNot": [
-      "Aucun calcul : ni chute de tension, ni court-circuit.",
+      "Ni chute de tension, ni courant de court-circuit à l’arrivée, ni note de calcul.",
       "Installations domestiques seulement.",
       "Ne remplace pas l’organisme agréé : lui seul juge l’installation."
     ],

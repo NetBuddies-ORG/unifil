@@ -1061,6 +1061,25 @@ street: string, house: string, postcode: string, city: string, country: string, 
 
 
 /**
+ * The result for one circuit, recomputed with every view and never saved.
+ */
+export type ProtectedLength = { circuit: number, 
+/**
+ * Longest cable, in whole metres (rounded down), that keeps the minimum short-circuit current at the far
+ * end above `Ia`.
+ */
+max_m: number, 
+/**
+ * `Ia` used, in amperes.
+ */
+trip_a: number, 
+/**
+ * The length typed for the circuit is longer than `max_m`. `false` when no length is typed.
+ */
+over: boolean, };
+
+
+/**
  * The residual current function of a combined breaker (RCBO): one device, one circuit. The text treats it as a
  * residual current device (4.4.4.2, 5.3.5.5 e).
  */
@@ -1606,7 +1625,12 @@ conduits: Array<Conduit>,
 /**
  * The RGIE version and the rules applied, shown on the home screen.
  */
-reference: Reference, findings: Array<Finding>, can_undo: boolean, can_redo: boolean, 
+reference: Reference, findings: Array<Finding>, 
+/**
+ * Calculation aid shown in a circuit's panel, never printed: the longest cable its breaker still protects
+ * (`calc`, `docs/adr/0051-aide-longueur-maximale-protegee.md`). Not a finding.
+ */
+protected: Array<ProtectedLength>, can_undo: boolean, can_redo: boolean, 
 /**
  * The document differs from the last file opened or saved.
  */

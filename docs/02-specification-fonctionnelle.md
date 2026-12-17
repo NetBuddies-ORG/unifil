@@ -130,4 +130,4 @@ Le nom du client, l'EAN, le logo, le n° de procès-verbal et la liaison à la t
 
 ## 9. Hors périmètre
 
-Calculs de court-circuit et de sélectivité, installations industrielles et haute tension, chiffrage et devis, gestion de chantier.
+Calculs de court-circuit et de sélectivité (sauf l'aide de longueur maximale protégée, à l'écran seulement, `docs/adr/0051-aide-longueur-maximale-protegee.md`), installations industrielles et haute tension, chiffrage et devis, gestion de chantier.

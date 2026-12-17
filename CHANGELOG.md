@@ -12,6 +12,7 @@ Première entrée du journal : état courant du prototype, sans tag ni publicati
 - Modèle unique pour l'unifilaire et le plan de position, commandes annulables, règles RGIE référencées et export PDF.
 - Import et export Trikker, fichiers `.unifil` versionnés, modèles de départ et projet de démonstration.
 - Génération du contrat TypeScript depuis les types Rust ; vérification Svelte/TypeScript, parcours navigateur automatisé et budgets de performance du cœur dans la CI.
+- Aide de calcul dans la fiche d'un circuit : longueur de câble que son disjoncteur protège encore (RGIE 5.3.5.5 h), estimée, hypothèses affichées, jamais imprimée (`docs/adr/0051-aide-longueur-maximale-protegee.md`).
 - Licence du code source original MIT ou Apache-2.0, avec notice OFL séparée pour la police Inter.
 
 ### Modifié
