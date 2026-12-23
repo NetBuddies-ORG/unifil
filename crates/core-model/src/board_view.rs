@@ -106,29 +106,13 @@ pub struct BoardFace {
     pub earth_terminals: u32,
 }
 
-/// Poles of a circuit's breaker: two on a single-phase circuit (a line and the neutral, or two phases), all the live
-/// conductors on a three-phase one.
-fn breaker_poles(doc: &Document, c: &Circuit) -> u8 {
-    if c.three_phase {
-        doc.network.poles()
-    } else {
-        2
-    }
-}
-
-/// Usual width in modules of each device.
+/// Usual width in modules of a breaker: one per pole; four for a three-phase one with its residual current function.
+/// Compact two-pole breakers of one module exist: the wider one is kept, so the enclosure is never proposed too small.
 fn breaker_modules(doc: &Document, c: &Circuit) -> u32 {
-    let single_neutral =
-        matches!(doc.network, Network::Mono230 | Network::Tri400N) && !c.three_phase;
-    match (c.rcd.is_some(), single_neutral) {
-        // 1P+N: one module; with its residual current function, two.
-        (false, true) => 1,
-        (true, true) => 2,
-        // Two phases (2 x 230 V, or one circuit between two phases of 3 x 230 V): 2P.
-        (false, false) if !c.three_phase => 2,
-        (true, false) if !c.three_phase => 2,
-        (false, false) => breaker_poles(doc, c) as u32,
-        (true, false) => 4,
+    if c.rcd.is_some() && c.three_phase {
+        4
+    } else {
+        doc.breaker_poles(c) as u32
     }
 }
 
@@ -185,7 +169,7 @@ fn circuit_slots(doc: &Document, labels: &Labels, c: &Circuit) -> Vec<Slot> {
         row: 0,
         start: 0,
         modules: breaker_modules(doc, c),
-        poles: breaker_poles(doc, c),
+        poles: doc.breaker_poles(c),
         letter: letter.clone(),
         name: c.name.clone(),
         number: 0,
@@ -430,7 +414,7 @@ mod tests {
     }
 
     #[test]
-    fn a_single_phase_breaker_takes_one_module_and_a_four_pole_differential_four() {
+    fn a_single_phase_breaker_takes_two_modules_and_a_four_pole_differential_four() {
         let doc = doc_with(3);
         let f = face(&doc);
         let kinds: Vec<(SlotKind, u32)> = f.slots.iter().map(|s| (s.kind, s.modules)).collect();
@@ -439,12 +423,12 @@ mod tests {
             vec![
                 (SlotKind::Differential, 4),
                 (SlotKind::Differential, 4),
-                (SlotKind::Breaker, 1),
-                (SlotKind::Breaker, 1),
-                (SlotKind::Breaker, 1)
+                (SlotKind::Breaker, 2),
+                (SlotKind::Breaker, 2),
+                (SlotKind::Breaker, 2)
             ]
         );
-        assert_eq!(f.used, 11);
+        assert_eq!(f.used, 14);
         assert_eq!(f.slots[2].letter, "A");
         assert_eq!(f.slots[2].lines, vec!["C20"]);
         assert_eq!(f.slots[2].cable, "XVB 3G2,5");
@@ -466,30 +450,54 @@ mod tests {
         doc.circuits[1].three_phase = false;
         let f = face(&doc);
         assert_eq!(f.slots[0].modules, 2, "a two-pole differential");
-        assert_eq!(f.slots[3].modules, 1);
+        assert_eq!(f.slots[3].modules, 2);
         doc.network = Network::Bi230;
         assert_eq!(face(&doc).slots[3].modules, 2, "two phases: 2P");
     }
 
     #[test]
+    fn a_breaker_has_the_same_poles_in_every_view() {
+        for (network, three_phase, poles) in [
+            (Network::Mono230, false, 2),
+            (Network::Bi230, false, 2),
+            (Network::Tri230, false, 2),
+            (Network::Tri230, true, 3),
+            (Network::Tri400N, false, 2),
+            (Network::Tri400N, true, 4),
+        ] {
+            let mut doc = doc_with(1);
+            doc.network = network;
+            doc.circuits[0].three_phase = three_phase;
+            let labels = labels::compute(&doc);
+            assert_eq!(face(&doc).slots[2].poles, poles, "{network:?}");
+            assert_eq!(crate::listing::rows(&doc, &labels)[0].poles, poles);
+            let written = format!("{poles}P");
+            assert!(
+                layout::unifilaire(&doc, &labels)
+                    .texts
+                    .iter()
+                    .any(|t| t.text == written),
+                "{network:?}: {written} on the diagram"
+            );
+        }
+    }
+
+    #[test]
     fn the_enclosure_keeps_a_fifth_free() {
         // 4 + 4 + 2 = 10 modules on one row of 13: 10 <= 0.8 x 13, one row, 3 free (23 %).
-        let f = face(&doc_with(2));
-        assert_eq!((f.used, f.rows, f.free), (10, 1, 3));
-        // 4 + 4 + 1 = 9: one row, 4 free (30 %).
         let f = face(&doc_with(1));
-        assert_eq!((f.rows, f.free, f.free_percent), (1, 4, 30));
-        // 11 > 10.4: a second row is proposed, 15 free.
-        let f = face(&doc_with(3));
-        assert_eq!((f.used, f.rows, f.free), (11, 2, 15));
+        assert_eq!((f.used, f.rows, f.free, f.free_percent), (10, 1, 3, 23));
+        // 12 > 10.4: a second row is proposed, 14 free.
+        let f = face(&doc_with(2));
+        assert_eq!((f.used, f.rows, f.free), (12, 2, 14));
         assert!(f.free_percent >= RESERVE_PERCENT);
         assert_eq!(
             f.spare,
             vec![
                 Spare {
                     row: 0,
-                    start: 11,
-                    modules: 2
+                    start: 12,
+                    modules: 1
                 },
                 Spare {
                     row: 1,
@@ -504,7 +512,7 @@ mod tests {
     #[test]
     fn a_group_that_does_not_fit_starts_the_next_row() {
         let mut doc = doc_with(4);
-        // A second 30 mA under the head, with 4 circuits: 4 + 4 + 4 = 12 on row 0, then 4 + 4 on row 1.
+        // A second 30 mA under the head, with 4 circuits: 4 on row 0, then 4 + 8 = 12 on row 1 and on row 2.
         let head = doc.differentials[0].id;
         let main = doc.main_board();
         let second = doc.fresh_id();
@@ -525,7 +533,7 @@ mod tests {
         let diff2 = f.slots.iter().find(|s| s.target.id == second).unwrap();
         assert_eq!(
             (diff2.row, diff2.start),
-            (1, 0),
+            (2, 0),
             "kept with its circuits on a new row"
         );
         assert!(f.slots.iter().all(|s| s.start + s.modules <= ROW_MODULES));
@@ -535,8 +543,8 @@ mod tests {
     fn a_group_wider_than_a_row_is_cut() {
         let f = face(&doc_with(12));
         assert!(f.slots.iter().all(|s| s.start + s.modules <= ROW_MODULES));
-        assert_eq!(f.slots.last().unwrap().row, 1);
-        assert_eq!(f.used, 4 + 4 + 12);
+        assert!(f.slots.last().unwrap().row > f.slots[1].row);
+        assert_eq!(f.used, 4 + 4 + 12 * 2);
     }
 
     #[test]

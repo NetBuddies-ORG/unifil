@@ -1,6 +1,6 @@
 # Plan de correction de l'interface
 
-Proposition du 23 décembre 2026, après une revue des écrans. Corrigés le même jour, vérifiés sur le web : 1.1, 1.2, 1.4, 2.5, 3.1 et 3.4 à 3.8. Retiré : 2.3, contraire à un choix déjà fait. Le reste attend une décision.
+Proposition du 23 décembre 2026, après une revue des écrans. Corrigés le même jour, vérifiés sur le web : 1.1 à 1.4, 2.5, 3.1 et 3.4 à 3.8. Retiré : 2.3, contraire à un choix déjà fait. Le reste attend une décision.
 
 - **Revue faite sur** : la version web (`main` à `c3edc3e`), en 1440 × 900 et en partie en 1024 × 768, avec le projet de démonstration et un projet neuf.
 - **Pas testé** : l'application desktop, le néerlandais, le texte à 200 %, le glisser-déposer.
@@ -10,7 +10,7 @@ Proposition du 23 décembre 2026, après une revue des écrans. Corrigés le mê
 
 | Lot | Contenu | Décision à prendre avant |
 | --- | --- | --- |
-| 1 | Corriger ce qui trompe ou casse | Oui, pour 1.3 seulement |
+| 1 | Corriger ce qui trompe ou casse | Non, tout est fait |
 | 2 | Aider le débutant | Oui, pour 2.1, 2.2 et 2.4 (2.5 est fait) |
 | 3 | Finitions | Oui, pour 3.2 et 3.3 |
 
@@ -34,11 +34,13 @@ Un commit par point, dans l'ordre du tableau. Chaque lot peut s'arrêter là san
 - **À garder** : aucun compte rouge tant qu'aucun circuit n'existe (décision du 13 novembre 2026).
 - **Terminé quand** : la somme des compteurs est égale au total de la barre d'état, et chaque compteur est sur l'étape où l'on corrige.
 
-### 1.3 Le même disjoncteur a deux libellés
+### 1.3 (fait) Le même disjoncteur a deux libellés
 
 - **Constat** : « 2P » sur le schéma et le dossier, « 1P+N » dans la vue Tableau.
 - **Cause** : le schéma écrit toujours « 2P » pour un circuit monophasé (`crates/core-model/src/layout.rs:2049`). La vue Tableau écrit « 1P+N » quand le réseau a un neutre (`ui/src/lib/BoardView.svelte:83`), et le cœur compte alors un seul module (`breaker_modules`, `crates/core-model/src/board_view.rs`).
-- **Décision préalable** : faire trancher le libellé par `expert-rgie`, avec sa référence.
+- **Ce que dit le RGIE** (4.4.4.2, p. 119, cité dans `docs/01-domaine-rgie.md`) : dans un circuit monophasé ou biphasé domestique, la surintensité est détectée sur les deux conducteurs actifs, sauf si un disjoncteur différentiel protège le circuit et coupe les deux.
+- **Proposition** : « 2P » partout pour un disjoncteur ordinaire. Un « 1P+N » dont le neutre n'est pas protégé ne suffit que dans l'exception du disjoncteur différentiel.
+- **Décision** : « 2P » partout, y compris pour un disjoncteur différentiel (utilisateur, 23 décembre 2026). Largeur retenue : 2 modules (`docs/adr/0035-vue-tableau.md`).
 - **Correction** : un seul libellé, calculé par le cœur et repris par le schéma, le dossier et la vue Tableau. Si « 2P » l'emporte, revoir aussi la largeur en modules, donc la place libre annoncée.
 - **Terminé quand** : un test du cœur vérifie le même libellé dans les vues, pour les trois réseaux.
 
@@ -94,7 +96,7 @@ Erreur de la revue : leur absence est voulue. La fiche retenue le 15 décembre 2
 | 3.7 (fait) | « Chauffe-eau » déborde de son étiquette dans la vue Tableau | Couper aussi au trait d'union (`wrap`, `ui/src/lib/BoardView.svelte:153`) |
 | 3.8 (fait) | « 0.1.0· Bêta » : espace manquante sur l'accueil | Ajouter l'espace |
 | 3.9 (fait) | « Plus de détails » replie des réglages, alors que `docs/04-ux.md` disait « plus aucun repli » | Choix du 15 décembre 2026 : document mis à jour, écran inchangé |
-| 3.10 | Le rappel « Votre travail n'est gardé que dans ce navigateur » reste affiché en ouvrant la démonstration après un projet, et couvre la barre du haut (vu le 23 décembre 2026) | Le retirer à l'ouverture de la démonstration ; revoir sa place |
+| 3.10 (fait en partie) | Le rappel « Votre travail n'est gardé que dans ce navigateur » reste affiché en ouvrant la démonstration après un projet, et couvre la barre du haut (vu le 23 décembre 2026) | Retiré à l'ouverture de la démonstration (fait). Reste : dans un vrai projet, il couvre encore la barre du haut du Plan et du Dossier |
 
 ## Vérification
 
@@ -110,7 +112,7 @@ Mettre à jour `docs/04-ux.md` dans le même commit quand un comportement décri
 
 ## Décisions attendues
 
-1. **1.3** : « 2P » ou « 1P+N » (avis de `expert-rgie`).
+1. ~~**1.3**~~ : « 2P » partout, décidé le 23 décembre 2026.
 2. **2.1** : bouton toujours visible, ou départ direct sur l'Installation.
 3. **2.2** : retirer les points des étapes, ou leur faire dire l'avancement.
 4. **2.4** : zoom de départ d'un grand schéma.

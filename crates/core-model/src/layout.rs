@@ -1303,7 +1303,6 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
             opts: String::new(),
         })
     };
-    let poles = doc.network.poles();
     let sheet_of = |col: usize| {
         page.map_or(0, |(_, all)| {
             all.iter()
@@ -2046,7 +2045,7 @@ fn build(doc: &Document, labels: &Labels, page: Option<(usize, &[Sheet])>) -> Sc
             &mut s,
             x + 6.0,
             y_breaker + 26.0,
-            format!("{}P", if c.three_phase { poles } else { 2 }),
+            format!("{}P", doc.breaker_poles(c)),
             "start",
             false,
             false,

@@ -87,11 +87,7 @@ pub fn rows(doc: &Document, labels: &Labels) -> Vec<Row> {
                 breaker_a: c.breaker_a,
                 curve: c.curve,
                 rcbo: c.rcd.is_some(),
-                poles: if c.three_phase {
-                    doc.network.poles()
-                } else {
-                    2
-                },
+                poles: doc.breaker_poles(c),
                 cable: cable_text(doc, c),
                 // In a conduit: the key of its marks ("conduit_embedded"), translated as the laying and the conduit.
                 laying: crate::catalog::laying_marks(&c.laying, c.in_conduit)

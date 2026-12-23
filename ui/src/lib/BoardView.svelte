@@ -80,7 +80,6 @@
   const isNeutral = (s: BoardSlot, i: number) => neutral && (s.poles === 2 || s.poles === 4) && i === 0;
   /** L'abscisse des bornes d'un appareil, une par pôle, à partir de son bord gauche. */
   const terminals = (s: BoardSlot) => Array.from({ length: s.poles }, (_, i) => ((i + 0.5) * s.modules * M) / s.poles);
-  const poleText = (s: BoardSlot) => (neutral && s.poles === 2 ? '1P+N' : neutral && s.poles === 4 ? '3P+N' : s.poles + 'P');
   const mm2 = (x10: number) => String(x10 / 10).replace('.', ',');
   const gauge = (x10: number) => (x10 <= 15 ? 2.2 : x10 <= 25 ? 3 : x10 <= 40 ? 3.8 : 4.8);
 
@@ -289,7 +288,7 @@
                 <text x={cx} y={sy + 97} class="mid small muted">{s.rating_a} A · {s.lines[1]}</text>
               {:else}
                 <text x={cx} y={sy + 79} class="mid rating">{s.lines[0]}</text>
-                <text x={cx} y={sy + 90} class="mid tiny muted">{poleText(s)}</text>
+                <text x={cx} y={sy + 90} class="mid tiny muted">{s.poles}P</text>
                 {#if s.sensitivity_ma}<text x={cx} y={sy + 101} class="mid tiny rcd">{s.sensitivity_ma} mA</text>{/if}
               {/if}
               {#if s.cable}<path d="M{cx} {sy + DEV} v {STUB + 8}" class="sheath" style="stroke-width:{gauge(s.section_x10)}" />{/if}
@@ -306,7 +305,7 @@
                 <circle {cx} cy={ty + 7} r="2.6" class="hole" />
                 <rect x={sx + 3} y={ty + 13} width={w - 6} height="15" class="band" />
                 <text x={cx} y={ty + 24} class="mid bandtext">{s.letter}</text>
-                {@const parts = wrap(title(s), 10, 2)}
+                {@const parts = wrap(title(s), 10, s.modules > 1 ? 3 : 2)}
                 {#each parts as line, k (k)}
                   <text transform="translate({cx + 3.5 + (k - (parts.length - 1) / 2) * 12} {ty + 57}) rotate(-90)" class="mid small">{line}</text>
                 {/each}

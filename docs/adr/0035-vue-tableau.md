@@ -30,13 +30,16 @@ Le Livre 1 n'impose ni réserve de place, ni ordre sur le rail, ni taille de cof
   Les appareils d'une dérivation suivent le disjoncteur de leur circuit.
 - **Rangées.** Une rangée fait `ROW_MODULES` = 13 modules. Un groupe qui ne tient pas dans ce qui reste de la rangée passe à la suivante. Un groupe plus large qu'une rangée entière est coupé.
 - **Largeurs.** Ce sont des valeurs d'usage, en modules de 17,5 mm :
-  - disjoncteur 1P+N : 1 module ; disjoncteur 2P (2 × 230 V, ou deux phases du 3 × 230 V) : 2 ; disjoncteur triphasé : autant que de pôles ;
-  - disjoncteur différentiel : 2 modules en 1P+N, 4 en triphasé ;
+  - disjoncteur : autant de modules que de pôles, donc 2 pour un circuit monophasé (révisé le 23 décembre 2026, voir plus bas) ;
+  - disjoncteur différentiel : 2 modules en monophasé, 4 en triphasé ;
   - différentiel : 2 modules en 2 pôles, 4 au-delà ;
   - parafoudre : autant de modules que de pôles ;
   - appareil de dérivation : 1 module, sauf le délesteur et le contacteur d'un circuit triphasé (2).
 
   Un test vérifie que chaque clé de `catalog::DEVICES` a sa largeur.
+- **« 2P » partout (23 décembre 2026, décision de l'utilisateur).** Cette vue écrivait « 1P+N » et comptait 1 module, alors que le schéma écrivait « 2P ». `Document::breaker_poles` donne maintenant les pôles à toutes les vues.
+  - Raison : dans un circuit monophasé domestique, la surintensité est détectée sur les deux conducteurs actifs, sauf derrière un disjoncteur différentiel qui coupe les deux (4.4.4.2, p. 119).
+  - Largeur : 2 modules (Hager MWN220A, catalogue belge, lu le 23 décembre 2026). Des 2P compacts existent (Vynckier Unibis, annoncé moitié moins large) : on garde le plus large, pour ne pas proposer un coffret trop petit. Le réglage global prévu devient donc « disjoncteurs 2P en 1 module ».
 - **Étiquettes.** Chaque place porte le nom écrit par l’utilisateur (`Slot.name`) et, pour un différentiel, son numéro dans le tableau (`Slot.number`), dans le même ordre que la fiche. L’interface coupe le nom pour le dessin ; le nom complet reste dans l’infobulle. L’ordre vient de `Document::board_holders`, partagé avec le schéma.
 - **Fils et détails.** Chaque place dit ce qui l’alimente (`Slot.holder`), son calibre, sa sensibilité et la section de son câble. L’interface dessine bornes, levier, peignes et câbles à partir de là. Ce dessin est schématique : le modèle ne connaît pas la phase de chaque circuit, aucune répartition n’est affirmée.
 - **Coffret proposé.** C'est le plus petit nombre de rangées qui tient après les retours à la ligne et qui laisse `RESERVE_PERCENT` = 20 % de place libre. On ne propose rien d'autre. La place libre est donnée rangée par rangée (`spare`), avec le nombre de bornes du bornier de terre (une par circuit, plus l'arrivée). Aucun constat n'en découle : le texte n'exige rien.
@@ -80,7 +83,7 @@ Vérifié en local le 13 décembre 2026, sous macOS.
 - `ui/src/lib/types.ts` suit le contrat : `BoardFace`, `BoardSlot`, `View.boards`, l'écran `board` de `show`. `prefs.ts` garde la vue `board`.
 - Étapes suivantes (`docs/propositions/2026-12-13-vue-tableau.html`, § 8) :
   - glisser pour réordonner, avec les commandes existantes ;
-  - un coffret, une réserve et des sauts de rangée réglables, avec le réglage global des 1P+N en 2 modules (format de fichier + 1) ;
+  - un coffret, une réserve et des sauts de rangée réglables, avec le réglage global des 2P compacts en 1 module (format de fichier + 1) ;
   - ~~la feuille « Tableau » facultative du dossier, et les étiquettes de repérage imprimées~~ : faites le 13 décembre 2026 (format 22) : `Meta::dossier_boards` ajoute une feuille par tableau, `Meta::dossier_labels` des bandes d'étiquettes à l'échelle 1:1 (1 module = 17,5 mm), décochées par défaut ; test `dossier::tests::board_and_label_sheets_and_old_part_and_presets_render_to_pdf` ;
   - la nomenclature, qui reprendra le même comptage.
 - Règles possibles plus tard, dans un lot à part avec `expert-rgie` : tableau dans les volumes 0 à 2 (7.1.5.2 a), différentiels d'une salle de bain dans son local (7.1.4.3), interrupteur-sectionneur général (5.3.5.1 b).

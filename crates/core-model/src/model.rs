@@ -1572,6 +1572,17 @@ pub enum Upstream<'a> {
 }
 
 impl Document {
+    /// Poles of a circuit's breaker, the same in every view: two on a single-phase circuit (a line and the neutral,
+    /// or two phases), all the live conductors on a three-phase one. Written "2P", never "1P+N": in a household
+    /// single-phase circuit both live conductors are protected (RGIE 4.4.4.2, p. 119).
+    pub fn breaker_poles(&self, c: &Circuit) -> u8 {
+        if c.three_phase {
+            self.network.poles()
+        } else {
+            2
+        }
+    }
+
     /// A new document is never empty: the main board with a 300 mA head differential and a 30 mA one below
     /// it, and one level for the position plan.
     pub fn new() -> Self {
