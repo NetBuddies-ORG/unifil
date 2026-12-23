@@ -732,7 +732,8 @@ mod tests {
                 .any(|i| matches!(i, Item::Text { text, .. } if text.contains(name)))
         };
         let items = dossier::plan_thumbnail(&scene);
-        assert_eq!(symbols(&items), symbols(&sheet.items));
+        // The sheet also explains the board in its legend.
+        assert_eq!(symbols(&items) + 1, symbols(&sheet.items));
         assert!(named(&sheet.items, "Salon") && named(&sheet.items, "Tableau"));
         assert!(!named(&items, "Salon") && !named(&items, "Tableau"));
     }

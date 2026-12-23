@@ -391,6 +391,22 @@ impl Point {
         .collect()
     }
 
+    /// Identical sockets drawn side by side stand on one base: one symbol to place on the plan.
+    pub fn grouped(&self) -> bool {
+        self.side_by_side
+            && self.quantity > 1
+            && crate::catalog::kind(&self.kind).is_some_and(|k| k.socket)
+    }
+
+    /// Outlets of one symbol of this point on the plan: those of a box, or of the whole group.
+    pub fn plan_outlets(&self) -> u8 {
+        if self.grouped() {
+            self.per_box.saturating_mul(self.quantity.min(8) as u8)
+        } else {
+            self.per_box
+        }
+    }
+
     /// True while the socket options are those of a new point.
     pub fn default_socket_options(&self) -> bool {
         self.earth && self.child_safe && !self.waterproof && !self.switched
@@ -1175,7 +1191,7 @@ pub const PLAN_MAX_CM: i32 = 10_000;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WallKind {
-    /// An outside wall, 30 cm.
+    /// An outside wall, 20 cm (30 cm before format 30).
     Exterior,
     /// An inside wall, 10 cm.
     #[default]
@@ -1186,7 +1202,7 @@ impl WallKind {
     /// Thickness as drawn, in centimetres. Only a landmark: nothing is checked against it.
     pub fn thickness_cm(self) -> i32 {
         match self {
-            WallKind::Exterior => 30,
+            WallKind::Exterior => 20,
             WallKind::Partition => 10,
         }
     }
@@ -1251,6 +1267,15 @@ pub struct Placement {
     #[cfg_attr(test, ts(optional = nullable))]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<[i32; 2]>,
+    /// Height above the finished floor, in centimetres, when it was set by hand (format 30); absent, the symbol is
+    /// at the usual height of its kind (`plan::height`). Only for what hangs on a wall, for the 3D view.
+    #[cfg_attr(test, ts(optional = nullable))]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub height_cm: Option<i32>,
+    /// The user said it is on purpose behind a wardrobe or a door (format 30, `reach.rs`): the plan stops marking it,
+    /// until the symbol moves.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hidden_ok: bool,
 }
 
 #[cfg_attr(test, derive(ts_rs::TS))]
@@ -1491,6 +1516,11 @@ pub struct Document {
     pub floors: Vec<Floor>,
 }
 
+/// 30 (23 December 2026): sockets drawn side by side are one symbol on the position plan (`Point::grouped`), and an
+/// outside wall is 20 cm thick instead of 30. In a format 29 file, what hangs on an outside wall moves 5 cm to stay
+/// against it, and side-by-side sockets already placed one by one go back to the "x4" writing, so none is lost.
+/// A symbol on a wall may have a height of its own (`Placement::height_cm`) and be hidden on purpose
+/// (`Placement::hidden_ok`); a format 29 file has neither.
 /// 29 (15 December 2026): a staircase turning on winders (`StairShape::Winder`), and stairs of any size a
 /// drawing needs: a flight from 10 cm, 20 cm wide, a spiral 50 cm across (`plan::stair_ok`). A format 28 file
 /// opens as it was.
@@ -1562,7 +1592,7 @@ pub struct Document {
 /// level: every point is still to place.
 /// 5 (11 November 2026): socket options on a point. A format 4 file opens as it was: its sockets get the
 /// default options (earth and child protection), which is how they were drawn.
-pub const FORMAT_VERSION: u32 = 29;
+pub const FORMAT_VERSION: u32 = 30;
 
 /// A differential, or a sub-board's feed: what a circuit hangs on, and what a differential sits under.
 #[derive(Clone, Copy, Debug, PartialEq)]

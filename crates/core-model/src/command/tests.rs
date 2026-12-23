@@ -1343,6 +1343,31 @@ fn one_switch_for_two_lights_is_one_point_and_placed_once() {
 }
 
 #[test]
+fn several_sockets_start_side_by_side_and_lights_do_not() {
+    let mut doc = Document::new();
+    let c = circuit(&mut doc, child_of_new(), Some("socket"));
+    let socket = point_ids(&doc, c)[0];
+    let quantity = |point, quantity| Command::SetQuantity { point, quantity };
+    run(&mut doc, quantity(socket, 4));
+    assert!(doc.point(socket).unwrap().side_by_side);
+    // Turned off by hand, it stays off when the number changes.
+    run(
+        &mut doc,
+        Command::SetSideBySide {
+            point: socket,
+            on: false,
+        },
+    );
+    run(&mut doc, quantity(socket, 3));
+    assert!(!doc.point(socket).unwrap().side_by_side);
+
+    let c = circuit(&mut doc, child_of_new(), Some("light"));
+    let light = point_ids(&doc, c)[0];
+    run(&mut doc, quantity(light, 4));
+    assert!(!doc.point(light).unwrap().side_by_side);
+}
+
+#[test]
 fn a_switch_switches_the_lights_right_after_it_on_its_branch() {
     let mut doc = Document::new();
     let c = circuit(&mut doc, child_of_new(), Some("control_switch"));

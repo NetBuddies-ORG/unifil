@@ -5,6 +5,15 @@
 - Remplace : rien.
 - Complète : [ADR 0009](0009-plan-de-position.md) (murs du plan), [ADR 0013](0013-ouvertures-et-symboles-au-mur.md) (ouvertures et collage au mur), [ADR 0003](0003-fichier-unifil.md) (format 14).
 
+## Modification du 23 décembre 2026
+
+L'utilisateur a jugé les murs extérieurs « très épais ». Ce qui suit remplace les valeurs et le dessin décrits plus bas :
+
+- **Épaisseur** : un mur extérieur fait 20 cm au lieu de 30 ; une cloison reste à 10 cm.
+- **Dessin** : deux traits fins et un intérieur gris clair (`#e3e7ec`), au lieu d'un gris plein, à l'écran comme sur la feuille. Les contours sont tracés avant les intérieurs, pour que deux murs s'ouvrent l'un dans l'autre.
+- **Fichier, format 30** : à l'ouverture d'un fichier plus ancien (`plan::to_30`), ce qui était collé à un mur extérieur avance de 5 cm pour le toucher encore. Des prises « côte à côte » déjà placées une à une repassent en « x4 », pour n'en perdre aucune.
+- **Conséquence** : une version d'Unifil antérieure refuse un fichier de format 30.
+
 ## Contexte
 
 Le 12 novembre 2026, l'utilisateur a jugé le noir des murs et des portes « trop fort », et voulu un mur intérieur plus fin qu'un mur extérieur.

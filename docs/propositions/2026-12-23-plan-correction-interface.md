@@ -96,7 +96,7 @@ Erreur de la revue : leur absence est voulue. La fiche retenue le 15 décembre 2
 | 3.7 (fait) | « Chauffe-eau » déborde de son étiquette dans la vue Tableau | Couper aussi au trait d'union (`wrap`, `ui/src/lib/BoardView.svelte:153`) |
 | 3.8 (fait) | « 0.1.0· Bêta » : espace manquante sur l'accueil | Ajouter l'espace |
 | 3.9 (fait) | « Plus de détails » replie des réglages, alors que `docs/04-ux.md` disait « plus aucun repli » | Choix du 15 décembre 2026 : document mis à jour, écran inchangé |
-| 3.10 (fait en partie) | Le rappel « Votre travail n'est gardé que dans ce navigateur » reste affiché en ouvrant la démonstration après un projet, et couvre la barre du haut (vu le 23 décembre 2026) | Retiré à l'ouverture de la démonstration (fait). Reste : dans un vrai projet, il couvre encore la barre du haut du Plan et du Dossier |
+| 3.10 (fait) | Le rappel « Votre travail n'est gardé que dans ce navigateur » reste affiché en ouvrant la démonstration après un projet, et couvre la barre du haut (vu le 23 décembre 2026) | Retiré à l'ouverture de la démonstration (fait). Au Plan et au Dossier, il se pose en bas, au-dessus du message « Annuler » (fait) |
 
 ## Vérification
 

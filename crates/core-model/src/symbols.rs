@@ -103,6 +103,8 @@ const RX: f64 = 7.5;
 const RY: f64 = 7.0;
 const TICK: f64 = 2.5;
 const PITCH: f64 = 10.0;
+/// From one socket of a row to the next: their feet touch, so that they read as one base.
+const ROW_PITCH: f64 = 2.0 * (RX + TICK);
 
 /// Options of a new socket: earth contact and child protection (symbol F6).
 pub const DEFAULT_SOCKET: &str = "ec";
@@ -273,8 +275,14 @@ fn fixed(key: &str) -> Option<String> {
         "junction_box" => format!(r#"<circle cx="20" cy="20" r="12"/>{}"#, dot(20.0, 20.0, 3.5)),
         // A whirlpool bath is drawn as the fixed appliance (G25); its name is written by it (`catalog::mention`).
         "appliance" | "whirlpool" => BOX.into(),
-        // Distribution board (B1): an elongated empty rectangle. Only the position plan draws it.
-        "board" => r#"<rect x="4" y="12" width="32" height="16"/>"#.into(),
+        // Distribution board: the elongated rectangle of B1, with a row of breakers inside so that it is recognised
+        // at a glance. B1 is empty in the table 2.23: the legend explains ours (3.1.2.1 a). Only the plan draws it.
+        // Its back stays at y = 12, where it touches the wall (`plan::mount_sized`): it grows into the room.
+        "board" => concat!(
+            r#"<rect x="1" y="12" width="38" height="22"/>"#,
+            r#"<path d="M8 17 V29 M16 17 V29 M24 17 V29 M32 17 V29" style="stroke-width:4.5;stroke-linecap:butt"/>"#
+        )
+        .into(),
         // Switches and controls (family E), board devices, surge arrester.
         "control_switch" => INTER.into(),
         // Pull-cord switch (E11): E1 with a barb, and the cord as a small arrow pointing down.
@@ -352,6 +360,51 @@ pub fn upright_with(kind: &str, per_box: u8, opts: &str) -> String {
     )
 }
 
+/// Scale of each socket of a row of `n` boxes of `per_box` outlets: whole for two, which fill the usual square, a
+/// little smaller beyond so that the row stays short.
+fn row_scale(n: u32, per_box: u8) -> f64 {
+    let h = BAR + RY + PITCH * (per_box.clamp(1, 4) - 1) as f64 - STEM;
+    (30.0 / h).min(if n > 2 { 0.8 } else { 1.0 })
+}
+
+/// Width of a row of sockets, in sides of the usual square (1 at least).
+pub fn row_wide(n: u32, per_box: u8) -> f32 {
+    (n as f64 * ROW_PITCH * row_scale(n, per_box) / 40.0).max(1.0) as f32
+}
+
+/// Sockets side by side on one base, on the position plan: a row centred on x = 20, wider than the square, each
+/// stem reaching the wall like that of a single socket. Every one is the official symbol of its options.
+pub fn row(n: u32, per_box: u8, opts: &str) -> String {
+    let f = row_scale(n, per_box);
+    let top = (40.0 - (BAR + RY - STEM)) / 2.0;
+    let mut out = String::new();
+    for i in 0..n {
+        let x = 20.0 + (i as f64 - (n as f64 - 1.0) / 2.0) * ROW_PITCH * f;
+        let y = top - STEM * f;
+        out += &format!(
+            r#"<g transform="translate({:.2} {:.2}) scale({:.3})">{}</g>"#,
+            x - 20.0 * f,
+            y,
+            f,
+            socket_path(per_box, opts)
+        );
+        if opts.contains('w') {
+            out += &txt("h", x + 10.0 * f, y + 14.0 * f, 10.0 * f);
+        }
+    }
+    out
+}
+
+/// Name of the drawing `row`.
+pub fn row_name(n: u32, per_box: u8, opts: &str) -> String {
+    let variant = if opts == DEFAULT_SOCKET {
+        String::new()
+    } else {
+        format!(":{opts}")
+    };
+    format!("socket/{}x{n}{variant}", per_box.clamp(1, 4))
+}
+
 /// A symbol on the single-line diagram: a socket follows the wire, turned a quarter turn. Its watertight
 /// letter stays upright, above the stem, or below it when the switch lever is in the way.
 pub fn on_diagram(kind: &str, inline: bool, per_box: u8, opts: &str) -> String {
@@ -405,12 +458,18 @@ pub fn socket_legend_opts(key: &str) -> Option<&str> {
 }
 
 /// The upright drawing behind a name (`name` with `inline` false): a symbol of the catalogue, or a socket with
-/// its outlets and its options (`socket/2`, `socket/1:ecw`). Used by the legend and by the position plan.
+/// its outlets and its options (`socket/2`, `socket/1:ecw`), or a row of boxes (`socket/1x4`). Used by the legend and by the position plan.
 pub fn for_legend(key: &str) -> String {
     match key.strip_prefix("socket/") {
         Some(rest) => {
             let (outlets, opts) = rest.split_once(':').unwrap_or((rest, DEFAULT_SOCKET));
-            upright_with("socket", outlets.parse().unwrap_or(1), opts)
+            match outlets.split_once('x') {
+                Some((per_box, n)) => {
+                    let n = n.parse().unwrap_or(1).clamp(1, 8);
+                    row(n, per_box.parse().unwrap_or(1), opts)
+                }
+                None => upright_with("socket", outlets.parse().unwrap_or(1), opts),
+            }
         }
         None => match waterproof_legend_kind(key) {
             Some(kind) => upright_with(kind, 1, WATERPROOF),
@@ -525,6 +584,17 @@ fn build_all() -> BTreeMap<String, String> {
 /// whatever the number of possible combinations.
 pub fn for_document(doc: &crate::model::Document) -> BTreeMap<String, String> {
     let mut out = base().clone();
+    // Sockets on one base: their symbol on the plan.
+    for p in doc
+        .circuits
+        .iter()
+        .flat_map(|c| c.items())
+        .filter(|p| p.grouped())
+    {
+        let opts = p.socket_flags();
+        out.entry(row_name(p.quantity, p.per_box, &opts))
+            .or_insert_with(|| row(p.quantity, p.per_box, &opts));
+    }
     for p in doc
         .circuits
         .iter()

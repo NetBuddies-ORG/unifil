@@ -72,6 +72,14 @@ pub fn check(data: &str) -> Result<(String, Picture), CoreError> {
     ))
 }
 
+/// The bytes of a PNG given in base64, within the limits of any picture. `None` for anything else.
+pub fn png(data: &str) -> Option<Vec<u8>> {
+    let (_, picture) = check(data).ok()?;
+    (picture.mime == "image/png")
+        .then(|| decode(data))
+        .flatten()
+}
+
 /// What a key looks like: 16 hexadecimal digits.
 pub fn is_key(key: &str) -> bool {
     key.len() == 16
@@ -219,6 +227,16 @@ pub(crate) mod tests {
         b.extend_from_slice(&w.to_be_bytes());
         b.extend_from_slice(&[1, 1, 0x11, 0, 0xff, 0xd9]);
         encode(&b)
+    }
+
+    #[test]
+    fn only_a_png_leaves_as_an_image_of_the_3d_view() {
+        assert!(
+            super::png(&png(2400, 1600)).is_some_and(|b| b.starts_with(&[0x89, b'P', b'N', b'G']))
+        );
+        assert!(super::png(&jpeg(2400, 1600)).is_none());
+        assert!(super::png(&png(9000, 9000)).is_none());
+        assert!(super::png("not base64!").is_none());
     }
 
     #[test]

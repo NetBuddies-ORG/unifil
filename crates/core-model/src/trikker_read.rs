@@ -1102,6 +1102,10 @@ impl Im {
         {
             self.notes.push(("quantity", here));
         }
+        // Each socket of the file has its own box and its own place on the plan.
+        if item.quantity > 1 && item.kind == "socket" {
+            self.run(Command::SetSideBySide { point, on: false });
+        }
         if item.per_box > 1 {
             self.run(Command::SetPerBox {
                 point,

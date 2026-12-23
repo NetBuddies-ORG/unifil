@@ -390,6 +390,15 @@ pub fn upgrade(doc: &mut Document) -> Result<(), CoreError> {
         .iter()
         .flat_map(|f| f.placements.iter())
         .any(|p| p.label.is_some());
+    let raised = doc
+        .floors
+        .iter()
+        .flat_map(|f| f.placements.iter())
+        .any(|p| p.height_cm.is_some() || p.hidden_ok);
+    // Before format 30 no height was set by hand, and nothing was hidden on purpose.
+    if doc.format < 30 && raised {
+        return Err(CoreError::FileDamaged);
+    }
     if doc.format < 24 && (moved || doc.meta.dossier_split_lights) {
         return Err(CoreError::FileDamaged);
     }
@@ -432,6 +441,10 @@ pub fn upgrade(doc: &mut Document) -> Result<(), CoreError> {
         .any(|s| s.shape == crate::model::StairShape::Winder);
     if doc.format < 29 && winder {
         return Err(CoreError::FileDamaged);
+    }
+    // Before format 30 side-by-side sockets were placed one by one, and an outside wall was 30 cm thick.
+    if doc.format < 30 {
+        crate::plan::to_30(doc);
     }
     doc.format = FORMAT_VERSION;
     Ok(())

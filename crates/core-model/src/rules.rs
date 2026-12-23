@@ -1598,6 +1598,8 @@ mod tests {
             y,
             angle: 0,
             label: None,
+            height_cm: None,
+            hidden_ok: false,
         });
     }
 
@@ -1674,6 +1676,8 @@ mod tests {
             y: 70,
             angle: 0,
             label: None,
+            height_cm: None,
+            hidden_ok: false,
         });
         assert_eq!(
             found(&d, "bathroom_socket_10ma"),
@@ -1693,6 +1697,8 @@ mod tests {
             y: -70,
             angle: 0,
             label: None,
+            height_cm: None,
+            hidden_ok: false,
         });
         assert_eq!(
             found(&d, "bathroom_board_in_volume"),

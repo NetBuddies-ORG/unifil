@@ -169,13 +169,17 @@ pub fn default_width(kind: OpeningKind) -> i32 {
 /// Whether `flip` only carries bits meaningful for `kind`: bit 0 ("inverser") for door, sliding door and bay
 /// window; bit 1 ("retourner") for door, double door and garage door.
 pub fn opening_flip_ok(kind: OpeningKind, flip: u8) -> bool {
-    let allowed = match kind {
+    flip & !opening_flips(kind) == 0
+}
+
+/// The bits of `Opening::flip` that mean something for `kind`.
+pub fn opening_flips(kind: OpeningKind) -> u8 {
+    match kind {
         OpeningKind::Door => 3,
         OpeningKind::DoubleDoor | OpeningKind::Garage => 2,
         OpeningKind::SlidingDoor | OpeningKind::BayWindow => 1,
         OpeningKind::Window => 0,
-    };
-    flip & !allowed == 0
+    }
 }
 
 /// Narrowest flight, and shortest straight one: a staircase follows the drawing, even one no builder would make.
@@ -380,6 +384,109 @@ pub fn kind_mount(kind: &str) -> Option<Mount> {
     };
     Some(Mount { turn, offset_cm })
 }
+/// Heights a symbol on a wall may take, in centimetres above the finished floor: up to the ceiling of the 3D view.
+pub const HEIGHT_CM: std::ops::RangeInclusive<i32> = 0..=250;
+
+/// Where a symbol stands in the room, for the 3D view (`docs/adr/0053-vue-3d.md`).
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Fixing {
+    Floor,
+    Wall,
+    Ceiling,
+}
+
+/// How high a symbol hangs on its wall, in centimetres: the usual height, or the one set by hand. Usual heights are
+/// an indication for the 3D view, never a rule of the RGIE (which gives no height for a socket since 1 March 2025,
+/// `docs/01-domaine-rgie.md`): `rules.rs` ignores them and nothing prints them.
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct Height {
+    pub cm: i32,
+    pub usual: i32,
+    pub set: bool,
+}
+
+/// Height of an outlet or a switch above a worktop.
+const WORKTOP_CM: i32 = 110;
+
+/// Where a kind stands, and its usual height on a wall.
+fn stand_of(kind: &str) -> (Fixing, i32) {
+    let wall = |cm| (Fixing::Wall, cm);
+    match kind {
+        "light" | "spot" | "fluorescent" | "fluorescent_triple" | "led_strip"
+        | "smoke_detector" | "gas_detector" | "fan" => (Fixing::Ceiling, 0),
+        "washing_machine" | "dryer" | "dishwasher" | "oven" | "cooker" | "hob" | "fridge"
+        | "freezer" | "appliance" | "pump" | "motor" | "heat_pump" | "battery" | "whirlpool" => {
+            (Fixing::Floor, 0)
+        }
+        "socket" | "data_socket" | "tv_socket" | "beacon" => wall(30),
+        "heater" | "storage_heater" | "storage_heater_fan" => wall(40),
+        "valve" => wall(60),
+        "door_strike" => wall(105),
+        "alarm_keypad" => wall(140),
+        "intercom" | "video_intercom" | "door_panel" => wall(145),
+        "boiler" | "water_heater" => wall(150),
+        "hood" => wall(175),
+        "wall_light" => wall(180),
+        "clock" | "master_clock" | "speaker" | "opening_contact" => wall(200),
+        "emergency_light" | "emergency_block" => wall(215),
+        "control_detector"
+        | "control_detector_wide"
+        | "control_detector_narrow"
+        | "alarm_detector"
+        | "bell"
+        | "buzzer"
+        | "horn"
+        | "siren"
+        | "junction_box" => wall(220),
+        "floodlight" | "floodlight_narrow" | "floodlight_wide" | "camera" => wall(230),
+        "doorbell_button" => wall(110),
+        k if catalog::kind(k).is_some_and(|k| k.switch) => wall(110),
+        _ => wall(120),
+    }
+}
+
+pub fn stand(doc: &Document, what: Placed) -> (Fixing, i32) {
+    match what {
+        Placed::Board { .. } => (Fixing::Wall, 150),
+        Placed::Intermediate { .. } | Placed::Button { .. } => stand_of("control_switch"),
+        Placed::Point { point } => stand_of(doc.point(point).map_or("", |p| p.kind.as_str())),
+    }
+}
+
+pub fn height_allowed(doc: &Document, what: Placed, cm: i32) -> bool {
+    HEIGHT_CM.contains(&cm) && stand(doc, what).0 == Fixing::Wall
+}
+
+/// The height of a symbol of `floor`; `None` for what stands on the floor or hangs from the ceiling. An outlet
+/// against a kitchen unit or a sink is above the worktop, not behind the cupboard.
+pub fn height(doc: &Document, floor: &Floor, p: &crate::model::Placement) -> Option<Height> {
+    let (stand, mut usual) = stand(doc, p.what);
+    if stand != Fixing::Wall {
+        return None;
+    }
+    let outlet = matches!(p.what, Placed::Point { point }
+        if doc.point(point).is_some_and(|p| matches!(p.kind.as_str(), "socket" | "data_socket" | "tv_socket")));
+    let over = |m: &Furniture| {
+        let (dx, dy) = ((p.x - m.x) as f32, (p.y - m.y) as f32);
+        let (sin, cos) = (m.angle as f32).to_radians().sin_cos();
+        let (x, y) = (dx * cos + dy * sin, dy * cos - dx * sin);
+        matches!(m.kind.as_str(), "kitchen_unit" | "sink")
+            && x.abs() <= m.width_cm as f32 / 2.0
+            && y.abs() <= m.depth_cm as f32 / 2.0
+    };
+    if outlet && floor.furniture.iter().any(over) {
+        usual = WORKTOP_CM;
+    }
+    Some(Height {
+        cm: p.height_cm.unwrap_or(usual),
+        usual,
+        set: p.height_cm.is_some(),
+    })
+}
+
 /// Area shown while the plan is empty, in the middle of the space: the dwelling can then grow on every side.
 const EMPTY: Bounds = Bounds {
     x: 4_400,
@@ -417,6 +524,8 @@ pub fn wanted(doc: &Document, what: Placed) -> u32 {
             .map_or(0, |p| {
                 if p.is_control() {
                     catalog::control_symbols(&p.kind)
+                } else if p.grouped() {
+                    1
                 } else {
                     p.quantity
                 }
@@ -439,6 +548,64 @@ pub fn placed(doc: &Document, what: Placed) -> u32 {
         .flat_map(|f| f.placements.iter())
         .filter(|p| p.what == what)
         .count() as u32
+}
+
+/// Brings the plan of an older file to format 30 (`FORMAT_VERSION`): nothing placed is lost, and what hangs on an
+/// outside wall, now 20 cm thick instead of 30, still touches it.
+pub fn to_30(doc: &mut Document) {
+    let mut count: HashMap<Placed, u32> = HashMap::new();
+    for p in doc.floors.iter().flat_map(|f| f.placements.iter()) {
+        *count.entry(p.what).or_insert(0) += 1;
+    }
+    for (what, n) in count {
+        if let Placed::Point { point } = what {
+            if let Some(p) = doc.point_mut(point).filter(|p| n > 1 && p.grouped()) {
+                p.side_by_side = false;
+            }
+        }
+    }
+    const THINNER: f64 = 5.0;
+    let mut moves = Vec::new();
+    for (fi, f) in doc.floors.iter().enumerate() {
+        for (pi, p) in f.placements.iter().enumerate() {
+            let Some(m) = mount(doc, p.what) else {
+                continue;
+            };
+            let a = ((p.angle as i32 - m.turn as i32).rem_euclid(360) as f64).to_radians();
+            // Away from the wall, and how far the axis of a 30 cm wall stood.
+            let away = (-a.sin(), a.cos());
+            let gap = 15.0 + m.offset_cm as f64;
+            let (x, y) = (p.x as f64, p.y as f64);
+            let hung = f.walls.iter().any(|w| {
+                let d = ((w.x2 as f64 - w.x1 as f64), (w.y2 as f64 - w.y1 as f64));
+                let len = d.0.hypot(d.1);
+                if w.kind != WallKind::Exterior || len < 1.0 {
+                    return false;
+                }
+                let u = (d.0 / len, d.1 / len);
+                let foot = (
+                    x - away.0 * gap - w.x1 as f64,
+                    y - away.1 * gap - w.y1 as f64,
+                );
+                let along = foot.0 * u.0 + foot.1 * u.1;
+                let off = (foot.0 * u.1 - foot.1 * u.0).abs();
+                let across = (away.0 * u.0 + away.1 * u.1).abs();
+                off <= 2.0 && across < 0.1 && (0.0..=len).contains(&along)
+            });
+            if hung {
+                moves.push((
+                    fi,
+                    pi,
+                    (x - away.0 * THINNER).round() as i32,
+                    (y - away.1 * THINNER).round() as i32,
+                ));
+            }
+        }
+    }
+    for (fi, pi, x, y) in moves {
+        let p = &mut doc.floors[fi].placements[pi];
+        (p.x, p.y) = (x.clamp(0, PLAN_MAX_CM), y.clamp(0, PLAN_MAX_CM));
+    }
 }
 
 /// Removes the placements that have nothing left to show: their point is gone, its quantity went down, its
@@ -482,7 +649,10 @@ pub fn valid(doc: &Document) -> bool {
                 .iter()
                 .all(|r| in_plan(r.x, r.y) && !r.name.is_empty() && r.name.chars().count() <= 60)
             && f.placements.iter().all(|p| {
-                in_plan(p.x, p.y) && p.angle < 360 && p.label.is_none_or(label_within_reach)
+                in_plan(p.x, p.y)
+                    && p.angle < 360
+                    && p.label.is_none_or(label_within_reach)
+                    && p.height_cm.is_none_or(|h| height_allowed(doc, p.what, h))
             })
             && f.openings.len() <= MAX_OPENINGS
             && f.stairs.len() <= MAX_STAIRS
@@ -545,7 +715,7 @@ pub struct WallView {
     pub y2: i32,
     pub length_cm: u32,
     pub kind: WallKind,
-    /// Thickness as drawn: an outside wall 30 cm, a partition 10 cm.
+    /// Thickness as drawn: an outside wall 20 cm, a partition 10 cm.
     pub thickness_cm: i32,
 }
 
@@ -581,6 +751,15 @@ pub struct ItemView {
     /// No free place was found near the symbol: the label stays at its usual place, where it touches something.
     /// The screen marks it, never the sheet (`arrange_labels`).
     pub label_crowded: bool,
+    /// Width of the drawing before it is turned, in sides of a symbol: more than 1 for sockets on one base.
+    pub wide: f32,
+    /// Where it stands in the room, and how high when it hangs on a wall (3D view, `docs/adr/0053-vue-3d.md`).
+    pub stand: Fixing,
+    pub height: Option<Height>,
+    /// Where it touches its wall; absent away from any wall and on the ceiling.
+    pub face: Option<crate::reach::Face>,
+    /// Behind a wardrobe or an open door: marked on the screen, never on the sheet.
+    pub hidden: Option<crate::reach::Hidden>,
 }
 
 /// How a level is printed: the largest round scale at which it fits its sheet (`dossier.rs`), the sheet units per
@@ -725,11 +904,22 @@ fn arrange_labels(floor: &Floor, items: &mut [ItemView], sizes: &PlanSizes) {
     let tol = 0.06 * h;
     let width = |t: &str| crate::pdf::text_width(t, h, crate::pdf::Style::Bold);
     let centre = |it: &ItemView| [it.x as f32 + it.at[0], it.y as f32 + it.at[1]];
+    // Half the room a symbol takes, once turned.
+    let half = |it: &ItemView| {
+        let (sin, cos) = (it.angle as f32).to_radians().sin_cos();
+        let long = |a: f32, b: f32| (s / 2.0) * (a.abs() * it.wide + b.abs()).max(1.0);
+        if it.wide > 1.0 {
+            [long(cos, sin), long(sin, cos)]
+        } else {
+            [s / 2.0, s / 2.0]
+        }
+    };
     let symbols: Vec<Rect> = items
         .iter()
         .map(|it| {
             let [cx, cy] = centre(it);
-            [cx - s / 2.0, cy - s / 2.0, cx + s / 2.0, cy + s / 2.0]
+            let [hw, hh] = half(it);
+            [cx - hw, cy - hh, cx + hw, cy + hh]
         })
         .collect();
     let rooms: Vec<Rect> = floor
@@ -800,11 +990,12 @@ fn arrange_labels(floor: &Floor, items: &mut [ItemView], sizes: &PlanSizes) {
             continue;
         }
         let [cx, cy] = centre(&*it);
+        let [hw, hh] = half(&*it);
         let gap = 0.12 * s;
         let found = [0.0, 0.6 * s].into_iter().find_map(|far| {
             AROUND.iter().find_map(|&(dx, dy)| {
-                let bx = cx + dx * (s / 2.0 + gap + far + w / 2.0);
-                let by = cy + dy * (s / 2.0 + gap + far + h / 2.0) + 0.35 * h;
+                let bx = cx + dx * (hw + gap + far + w / 2.0);
+                let by = cy + dy * (hh + gap + far + h / 2.0) + 0.35 * h;
                 let r = label_box([bx, by], "middle", w, h);
                 free(r, i, &placed).then_some(([bx - x, by - y], r))
             })
@@ -1097,6 +1288,49 @@ pub fn furniture_choices() -> Vec<FurnitureChoice> {
         .collect()
 }
 
+/// The width of a door jamb and of one leaf.
+fn leaf_of(o: &Opening) -> (f32, f32) {
+    let width = o.width_cm as f32;
+    let frame = (width * 0.05).clamp(2.5, 4.5).min(width * 0.2);
+    let leaf = match o.kind {
+        OpeningKind::DoubleDoor => ((width - 2.0 * frame) / 2.0).max(width * 0.25),
+        _ => (width - 2.0 * frame).max(width * 0.5),
+    };
+    (frame, leaf)
+}
+
+/// The hinges of a door, where `opening_view` draws them; none for what does not turn.
+pub fn hinges(w: &Wall, o: &Opening) -> Vec<crate::reach::Hinge> {
+    if !crate::reach::is_hinged(o.kind) {
+        return vec![];
+    }
+    let (dx, dy) = ((w.x2 - w.x1) as f32, (w.y2 - w.y1) as f32);
+    let len = dx.hypot(dy).max(0.001);
+    let (ux, uy) = (dx / len, dy / len);
+    let side = if o.flip & 2 == 0 { 1.0 } else { -1.0 };
+    let (nx, ny) = (-uy * side, ux * side);
+    let half = w.kind.thickness_cm() as f32 / 2.0;
+    let (frame, leaf) = leaf_of(o);
+    let near = (o.at as f32 + frame, 1.0);
+    let far = ((o.at + o.width_cm) as f32 - frame, -1.0);
+    let ends = match (o.kind, o.flip & 1) {
+        (OpeningKind::DoubleDoor, _) => vec![near, far],
+        (_, 0) => vec![near],
+        _ => vec![far],
+    };
+    ends.into_iter()
+        .map(|(at, dir)| crate::reach::Hinge {
+            x: w.x1 as f32 + ux * at + nx * half,
+            y: w.y1 as f32 + uy * at + ny * half,
+            ux: ux * dir,
+            uy: uy * dir,
+            nx,
+            ny,
+            leaf,
+        })
+        .collect()
+}
+
 fn opening_view(w: &Wall, o: &Opening) -> OpeningView {
     let (ax, ay) = (w.x1 as f32, w.y1 as f32);
     let (dx, dy) = ((w.x2 - w.x1) as f32, (w.y2 - w.y1) as f32);
@@ -1193,12 +1427,11 @@ fn opening_view(w: &Wall, o: &Opening) -> OpeningView {
         // Frame jambs, rectangular leaf open at 30° and dashed swing arc.
         OpeningKind::Door => {
             let side = if o.flip & 2 == 0 { 1.0 } else { -1.0 };
-            let frame = (width * 0.05).clamp(2.5, 4.5).min(width * 0.2);
+            let (frame, leaf) = leaf_of(o);
             let jamb_h = (half * 2.0).min(12.0);
             let (ja, jb) = (side * (half - jamb_h), side * half);
             lines.push(rect_at(at, at + frame, ja, jb));
             lines.push(rect_at(at + width - frame, at + width, ja, jb));
-            let leaf = (width - 2.0 * frame).max(width * 0.5);
             let (hinge, dir) = if o.flip & 1 == 0 {
                 (at + frame, 1.0)
             } else {
@@ -1209,12 +1442,11 @@ fn opening_view(w: &Wall, o: &Opening) -> OpeningView {
         // Two symmetrical leaves open at 30° with dashed arcs meeting at the centre.
         OpeningKind::DoubleDoor => {
             let side = if o.flip & 2 == 0 { 1.0 } else { -1.0 };
-            let frame = (width * 0.05).clamp(2.5, 4.5).min(width * 0.2);
+            let (frame, leaf) = leaf_of(o);
             let jamb_h = (half * 2.0).min(12.0);
             let (ja, jb) = (side * (half - jamb_h), side * half);
             lines.push(rect_at(at, at + frame, ja, jb));
             lines.push(rect_at(at + width - frame, at + width, ja, jb));
-            let leaf = ((width - 2.0 * frame) / 2.0).max(width * 0.25);
             add_leaf(at + frame, 1.0, side, leaf, &mut lines, &mut dashed);
             add_leaf(
                 at + width - frame,
@@ -1521,6 +1753,10 @@ fn drawing(doc: &Document, what: Placed) -> (String, String) {
     match what {
         Placed::Board { .. } => (String::from("board"), String::from("plan.board")),
         Placed::Point { point } => match doc.point(point) {
+            Some(p) if p.grouped() => (
+                symbols::row_name(p.quantity, p.per_box, &symbols::opts_of(p)),
+                format!("kind.{}", p.kind),
+            ),
             Some(p) => (
                 symbols::name(&p.kind, false, p.per_box, &symbols::opts_of(p)),
                 format!("kind.{}", p.kind),
@@ -1535,6 +1771,17 @@ fn drawing(doc: &Document, what: Placed) -> (String, String) {
             String::from("control_pushbutton"),
             String::from("kind.control_pushbutton"),
         ),
+    }
+}
+
+/// Width of the drawing of `what`, in sides of a symbol (`ItemView::wide`).
+fn wide(doc: &Document, what: Placed) -> f32 {
+    match what {
+        Placed::Point { point } => doc
+            .point(point)
+            .filter(|p| p.grouped())
+            .map_or(1.0, |p| symbols::row_wide(p.quantity, p.per_box)),
+        _ => 1.0,
     }
 }
 
@@ -1710,6 +1957,10 @@ pub fn legend(doc: &Document, floor: &Floor) -> Vec<String> {
 pub fn legend_where(doc: &Document, floor: &Floor, keep: impl Fn(Placed) -> bool) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for p in floor.placements.iter().filter(|p| keep(p.what)) {
+        // The board is B1 with its breakers drawn inside: ours, so explained.
+        if matches!(p.what, Placed::Board { .. }) && !out.iter().any(|k| k == "board") {
+            out.push("board".into());
+        }
         let Placed::Point { point } = p.what else {
             continue;
         };
@@ -1834,6 +2085,8 @@ pub fn scene(
             let (drawing, name) = drawing(doc, p.what);
             let mount = mount(doc, p.what);
             let m = marks(mount, p.angle, p.label, &sizes, symbol_cm);
+            let stand = stand(doc, p.what).0;
+            let face = crate::reach::face(floor, p, stand, mount);
             ItemView {
                 id: p.id,
                 what: p.what,
@@ -1849,6 +2102,11 @@ pub fn scene(
                 label_anchor: m.anchor,
                 label_moved: p.label.is_some(),
                 label_crowded: false,
+                wide: wide(doc, p.what),
+                stand,
+                height: height(doc, floor, p),
+                face,
+                hidden: crate::reach::hidden(doc, floor, p, face),
             }
         })
         .collect::<Vec<ItemView>>();
@@ -1957,6 +2215,109 @@ mod tests {
     /// The switch before the light of `doc_with_light`.
     fn switch(doc: &Document) -> Id {
         doc.circuits[0].points()[0].id
+    }
+
+    #[test]
+    fn an_older_plan_keeps_its_sockets_and_what_hangs_on_an_outside_wall() {
+        let (mut doc, light, floor) = doc_with_light();
+        let circuit = doc.circuits[0].id;
+        let add = Command::AddBranch {
+            circuit,
+            kind: "socket".into(),
+        };
+        apply(&mut doc, &add).unwrap();
+        let point = doc.circuits[0].points().last().unwrap().id;
+        let wall = Command::AddWall {
+            floor,
+            x1: 1000,
+            y1: 1000,
+            x2: 2000,
+            y2: 1000,
+            kind: WallKind::Exterior,
+        };
+        apply(&mut doc, &wall).unwrap();
+        doc.point_mut(point).unwrap().quantity = 3;
+        // As before format 30: two sockets under a 30 cm wall, one turned over above it, a light nearby.
+        let below = 1000 + 15 + 17;
+        for (what, x, y, angle) in [
+            (Placed::Point { point }, 1200, below, 0),
+            (Placed::Point { point }, 1300, below, 0),
+            (Placed::Point { point }, 1400, 1000 - 15 - 17, 180),
+            (Placed::Point { point: light }, 1500, below, 0),
+        ] {
+            let place = Command::Place {
+                floor,
+                what,
+                x,
+                y,
+                angle,
+            };
+            apply(&mut doc, &place).unwrap();
+        }
+        doc.point_mut(point).unwrap().side_by_side = true;
+        doc.format = 29;
+        crate::file::upgrade(&mut doc).unwrap();
+        let what = Placed::Point { point };
+        assert_eq!((wanted(&doc, what), placed(&doc, what)), (3, 3));
+        let ys: Vec<i32> = doc.floors[0].placements.iter().map(|p| p.y).collect();
+        assert_eq!(ys, vec![below - 5, below - 5, 1000 - 10 - 17, below]);
+    }
+
+    #[test]
+    fn sockets_side_by_side_are_one_symbol_to_place() {
+        let (mut doc, _, floor) = doc_with_light();
+        let c = doc.circuits[0].id;
+        let add = Command::AddBranch {
+            circuit: c,
+            kind: "socket".into(),
+        };
+        apply(&mut doc, &add).unwrap();
+        let point = doc.circuits[0].points().last().unwrap().id;
+        let what = Placed::Point { point };
+        let quantity = |quantity| Command::SetQuantity { point, quantity };
+        apply(&mut doc, &quantity(4)).unwrap();
+        assert_eq!(wanted(&doc, what), 1);
+        assert_eq!(drawing(&doc, what).0, "socket/1x4");
+        assert!(
+            symbols::for_document(&doc)["socket/1x4"]
+                .matches("<path")
+                .count()
+                == 4
+        );
+        let place = |x| Command::Place {
+            floor,
+            what,
+            x,
+            y: 1000,
+            angle: 0,
+        };
+        apply(&mut doc, &place(1000)).unwrap();
+        assert_eq!(
+            apply(&mut doc, &place(1100)).unwrap_err(),
+            CoreError::AlreadyPlaced
+        );
+        apply(&mut doc, &quantity(6)).unwrap();
+        assert_eq!(drawing(&doc, what).0, "socket/1x6");
+        assert!((wide(&doc, what) - 2.4).abs() < 0.01);
+        // The PDF draws from the name alone: the same drawing as the screen, whatever the options.
+        for (option, on) in [("child_safe", false), ("waterproof", true)] {
+            let set = Command::SetSocketOption {
+                point,
+                option: option.into(),
+                on,
+            };
+            apply(&mut doc, &set).unwrap();
+            let key = drawing(&doc, what).0;
+            assert_eq!(
+                symbols::for_document(&doc)[&key],
+                symbols::for_legend(&key),
+                "{key}"
+            );
+        }
+        // Drawn "x6" again, they are six sockets to place; the first one stays where it is.
+        let apart = Command::SetSideBySide { point, on: false };
+        apply(&mut doc, &apart).unwrap();
+        assert_eq!((wanted(&doc, what), placed(&doc, what)), (6, 1));
     }
 
     #[test]
@@ -2418,6 +2779,136 @@ mod tests {
     }
 
     #[test]
+    fn walls_drawn_in_line_become_one() {
+        use crate::model::WallKind::{Exterior, Partition};
+        let start = || {
+            let (doc, _, floor) = doc_with_light();
+            (doc, floor)
+        };
+        let add = |doc: &mut Document, floor, (x1, y1, x2, y2), kind| {
+            apply(
+                doc,
+                &Command::AddWall {
+                    floor,
+                    x1,
+                    y1,
+                    x2,
+                    y2,
+                    kind,
+                },
+            )
+            .unwrap();
+            doc.floors[0].walls.last().unwrap().id
+        };
+        let lengths = |d: &Document| {
+            d.floors[0]
+                .walls
+                .iter()
+                .map(|w| length_cm(w.x1, w.y1, w.x2, w.y2))
+                .collect::<Vec<_>>()
+        };
+        // 2 m then 7.5 m: 9.5 m, whichever way each one is drawn.
+        for first in [(1000, 1000, 1200, 1000), (1200, 1000, 1000, 1000)] {
+            for second in [(1200, 1000, 1950, 1000), (1950, 1000, 1200, 1000)] {
+                let (mut doc, floor) = start();
+                let id = add(&mut doc, floor, first, Exterior);
+                assert_eq!(add(&mut doc, floor, second, Exterior), id);
+                assert_eq!(lengths(&doc), vec![950]);
+            }
+        }
+        // Another kind, a corner, a gap, a wall going back over the first one: they stay two.
+        for (second, kind) in [
+            ((1200, 1000, 1950, 1000), Partition),
+            ((1200, 1000, 1200, 1500), Exterior),
+            ((1210, 1000, 1950, 1000), Exterior),
+            ((1200, 1000, 1100, 1000), Exterior),
+        ] {
+            let (mut doc, floor) = start();
+            add(&mut doc, floor, (1000, 1000, 1200, 1000), Exterior);
+            add(&mut doc, floor, second, kind);
+            assert_eq!(doc.floors[0].walls.len(), 2);
+        }
+        // A third wall leaves from where they meet: its corner stays.
+        let (mut doc, floor) = start();
+        add(&mut doc, floor, (1000, 1000, 1200, 1000), Exterior);
+        add(&mut doc, floor, (1200, 1000, 1200, 1500), Partition);
+        add(&mut doc, floor, (1200, 1000, 1950, 1000), Exterior);
+        assert_eq!(lengths(&doc), vec![200, 500, 750]);
+    }
+
+    #[test]
+    fn joined_walls_keep_their_openings_in_place() {
+        for (left, right) in [
+            ((1000, 1000, 1300, 1000), (1500, 1000, 1900, 1000)),
+            ((1300, 1000, 1000, 1000), (1500, 1000, 1900, 1000)),
+            ((1000, 1000, 1300, 1000), (1900, 1000, 1500, 1000)),
+            ((1300, 1000, 1000, 1000), (1900, 1000, 1500, 1000)),
+        ] {
+            let (mut doc, _, floor) = doc_with_light();
+            let kind = crate::model::WallKind::Exterior;
+            for (x1, y1, x2, y2) in [left, right] {
+                apply(
+                    &mut doc,
+                    &Command::AddWall {
+                        floor,
+                        x1,
+                        y1,
+                        x2,
+                        y2,
+                        kind,
+                    },
+                )
+                .unwrap();
+                let wall = doc.floors[0].walls.last().unwrap().id;
+                let door = Command::AddOpening {
+                    wall,
+                    kind: OpeningKind::Door,
+                    at: 50,
+                    flip: 0,
+                };
+                apply(&mut doc, &door).unwrap();
+            }
+            let drawn = |d: &Document| {
+                // Every point of every stroke, whatever their order: the wall may run the other way.
+                let mut v: Vec<_> = opening_views(&d.floors[0])
+                    .iter()
+                    .flat_map(|o| {
+                        o.lines
+                            .iter()
+                            .flatten()
+                            .map(|q| (o.id, q[0].round() as i32, q[1].round() as i32))
+                            .collect::<Vec<_>>()
+                    })
+                    .collect();
+                v.sort();
+                v.dedup();
+                v
+            };
+            let before = drawn(&doc);
+            // The stroke that fills the gap: one wall of 9 m.
+            let (x1, y1, x2, y2) = (1300, 1000, 1500, 1000);
+            apply(
+                &mut doc,
+                &Command::AddWall {
+                    floor,
+                    x1,
+                    y1,
+                    x2,
+                    y2,
+                    kind,
+                },
+            )
+            .unwrap();
+            let f = &doc.floors[0];
+            assert_eq!(f.walls.len(), 1);
+            let w = &f.walls[0];
+            assert_eq!(length_cm(w.x1, w.y1, w.x2, w.y2), 900);
+            assert!(f.openings.iter().all(|o| o.wall == w.id));
+            assert_eq!(drawn(&doc), before);
+        }
+    }
+
+    #[test]
     fn dragging_a_corner_moves_the_walls_that_meet_there() {
         let (mut doc, _, floor) = doc_with_light();
         for (x1, y1, x2, y2) in [
@@ -2866,16 +3357,16 @@ mod tests {
         let views = opening_views(&doc.floors[0]);
         assert_eq!(views[0].width_cm, 140);
         assert_eq!(views[0].dashed.len(), 2);
-        // Both dashed arcs start at the same centre point on the opening face (y = 1000 - 15 = 985 because flip = 2).
-        assert_eq!(views[0].dashed[0][0].map(|v| v.round() as i32), [1120, 985]);
-        assert_eq!(views[0].dashed[1][0].map(|v| v.round() as i32), [1120, 985]);
+        // Both dashed arcs start at the same centre point on the opening face (y = 1000 - 10 = 990 because flip = 2).
+        assert_eq!(views[0].dashed[0][0].map(|v| v.round() as i32), [1120, 990]);
+        assert_eq!(views[0].dashed[1][0].map(|v| v.round() as i32), [1120, 990]);
 
-        // Sliding door stays within wall thickness (985..=1015) and has a dashed track.
+        // Sliding door stays within wall thickness (990..=1010) and has a dashed track.
         assert_eq!(views[1].width_cm, 80);
         assert_eq!(views[1].dashed.len(), 1);
         for p in views[1].lines.iter().chain(&views[1].dashed).flatten() {
             assert!(
-                (985.0..=1015.0).contains(&p[1]),
+                (990.0..=1010.0).contains(&p[1]),
                 "sliding door out of wall: {p:?}"
             );
         }
@@ -3567,9 +4058,9 @@ mod tests {
                 .iter()
                 .map(|w| (w.kind, w.thickness_cm))
                 .collect::<Vec<_>>(),
-            vec![(WallKind::Exterior, 30), (WallKind::Partition, 10)]
+            vec![(WallKind::Exterior, 20), (WallKind::Partition, 10)]
         );
-        // A door in the outside wall: its jambs cross the 30 cm of the wall, and the wall is erased that wide.
+        // A door in the outside wall: its jambs cross the 20 cm of the wall, and the wall is erased that wide.
         apply(
             &mut doc,
             &Command::AddOpening {
@@ -3582,7 +4073,7 @@ mod tests {
         .unwrap();
         let view = &opening_views(&doc.floors[0])[0];
         let ys: Vec<i32> = view.lines[0].iter().map(|p| p[1].round() as i32).collect();
-        assert_eq!((ys, view.wall_cm), (vec![985, 1015], 30));
+        assert_eq!((ys, view.wall_cm), (vec![990, 1010], 20));
         // The kind changes in one undoable step; the axis does not move.
         let before = doc.clone();
         apply(
@@ -3769,6 +4260,11 @@ mod tests {
             label_anchor: "start",
             label_moved: false,
             label_crowded: false,
+            wide: 1.0,
+            stand: Fixing::Floor,
+            height: None,
+            face: None,
+            hidden: None,
         };
         let boxes = |items: &[ItemView]| -> Vec<Rect> {
             items
@@ -4069,6 +4565,102 @@ mod tests {
             .iter()
             .any(|i| matches!(i, crate::dossier::Item::Text { text, .. } if text == "Hall")));
         assert_eq!(view(&doc), before);
+    }
+
+    /// Usual height, height set by hand, worktop, and what has no height (`docs/adr/0053-vue-3d.md`).
+    #[test]
+    fn a_symbol_on_a_wall_has_a_usual_height_that_can_be_changed() {
+        let (mut doc, light, floor) = doc_with_light();
+        let circuit = doc.circuits[0].id;
+        let put = |doc: &mut Document, kind: &str, x: i32| {
+            apply(
+                doc,
+                &Command::AddPointOnPlan {
+                    circuit,
+                    kind: kind.into(),
+                    floor,
+                    x,
+                    y: 1_000,
+                    angle: 0,
+                },
+            )
+            .unwrap();
+            doc.floors[0].placements.last().unwrap().id
+        };
+        let socket = put(&mut doc, "socket", 1_000);
+        let of = |doc: &Document, id: Id| {
+            let f = &doc.floors[0];
+            height(doc, f, f.placements.iter().find(|p| p.id == id).unwrap())
+        };
+        let usual = of(&doc, socket).unwrap();
+        assert_eq!((usual.cm, usual.set), (usual.usual, false));
+        let set = |height_cm| Command::SetHeight {
+            placement: socket,
+            height_cm,
+        };
+        apply(&mut doc, &set(Some(95))).unwrap();
+        assert_eq!(of(&doc, socket).unwrap().cm, 95);
+        // Kept when the symbol moves, and in the file; out of bounds, refused by the command and by the file.
+        apply(
+            &mut doc,
+            &Command::MovePlacement {
+                placement: socket,
+                x: 1_100,
+                y: 1_000,
+                angle: 90,
+            },
+        )
+        .unwrap();
+        assert!(of(&doc, socket).unwrap().set);
+        let text = crate::file::write(&doc);
+        assert_eq!(crate::file::read(&text).unwrap(), doc);
+        for bad in [-1, 251] {
+            assert!(apply(&mut doc.clone(), &set(Some(bad))).is_err());
+            let file = text.replace("\"height_cm\": 95", &format!("\"height_cm\": {bad}"));
+            assert_ne!(file, text);
+            assert_eq!(
+                crate::file::read(&file).unwrap_err(),
+                CoreError::FileDamaged
+            );
+        }
+        apply(&mut doc, &set(None)).unwrap();
+        assert_eq!(of(&doc, socket), Some(usual));
+        // Against a kitchen unit, turned or not, an outlet is above the worktop.
+        for angle in [0, 90] {
+            let mut doc = doc.clone();
+            apply(
+                &mut doc,
+                &Command::AddFurniture {
+                    floor,
+                    kind: "kitchen_unit".into(),
+                    x: 1_100,
+                    y: 1_020,
+                },
+            )
+            .unwrap();
+            doc.floors[0].furniture[0].angle = angle;
+            assert_eq!(of(&doc, socket).unwrap().cm, WORKTOP_CM);
+        }
+        // A light of the ceiling has no height to set.
+        let placed = doc.floors[0]
+            .placements
+            .iter()
+            .find(|p| p.what == Placed::Point { point: light })
+            .map(|p| p.id);
+        let lamp = placed.unwrap_or_else(|| put(&mut doc, "light", 2_000));
+        assert_eq!(of(&doc, lamp), None);
+        assert!(apply(
+            &mut doc,
+            &Command::SetHeight {
+                placement: lamp,
+                height_cm: Some(200)
+            }
+        )
+        .is_err());
+        // Every kind of the catalogue has a place, within what can be typed.
+        for k in catalog::KINDS {
+            assert!(HEIGHT_CM.contains(&stand_of(k.key).1), "{}", k.key);
+        }
     }
 
     #[test]

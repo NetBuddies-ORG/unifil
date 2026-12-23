@@ -279,7 +279,6 @@ impl Reader<'_> {
             .filter(|p| p.name == "Muur")
             .filter_map(|p| self.ends(p))
             .collect();
-        let mut walls: Vec<(Id, Pt, Pt)> = Vec::new();
         let mut guessed = false;
         for &(a, b) in &segments {
             let kind = if exterior((a, b), &segments) {
@@ -301,12 +300,16 @@ impl Reader<'_> {
                     continue; // a stroke too short to be a wall
                 }
                 self.outside_plan();
-                continue;
-            }
-            if let Some(w) = self.floor(floor).and_then(|f| f.walls.last()) {
-                walls.push((w.id, (w.x1 as f64, w.y1 as f64), (w.x2 as f64, w.y2 as f64)));
             }
         }
+        // Read once they are all there: two walls in line become one (`join_aligned`).
+        let walls: Vec<(Id, Pt, Pt)> = self
+            .floor(floor)
+            .map(|f| f.walls.as_slice())
+            .unwrap_or_default()
+            .iter()
+            .map(|w| (w.id, (w.x1 as f64, w.y1 as f64), (w.x2 as f64, w.y2 as f64)))
+            .collect();
         if guessed {
             self.im.note("wall_kind", About::Nothing);
         }

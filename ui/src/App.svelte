@@ -747,6 +747,17 @@
     }
   }
 
+  /** L'image de la vue 3D ; répond ce que la barre d'état en dit, rien si l'utilisateur a renoncé. */
+  async function saveImage(image: Blob): Promise<string> {
+    if (!bridge) return '';
+    try {
+      const name = await bridge.saveImage((fileName ?? (view?.address || defaultName())) + ' - ' + t('house.button'), image);
+      return name ? t('house.saved', { name }) : '';
+    } catch (e) {
+      return fileError(e);
+    }
+  }
+
   /** La date et l'heure locales, avec leur décalage, comme Trikker les écrit (« 2026-11-30T18:45:00+01:00 »). */
   function localStamp(d = new Date()): string {
     const p = (n: number) => String(Math.abs(n)).padStart(2, '0');
@@ -822,6 +833,8 @@
   // --- Essai de l'installation (docs/adr/0052-essai-de-l-installation.md). L'état vit dans le cœur, hors du document :
   // ici, seulement les clics, le délai de la minuterie et ce qu'on empêche pendant l'essai (aucune modification).
   const trial = $derived(view?.trial ?? null);
+  /** Bouton « Essayer l'installation » caché pour le moment (demande de l'utilisateur, 23 décembre 2026) ; `true` le remet. */
+  const TRIAL_SHOWN: boolean = false;
   /** Secondes avant que la minuterie s'éteigne seule : le cœur n'a pas d'horloge. */
   const TIMER_S = 5;
   const timerOff = new Map<number, ReturnType<typeof setTimeout>>();
@@ -2559,10 +2572,12 @@
 
 <!-- Toujours présent (vide le plus souvent) : le rappel du web s'insère sans décaler la page. -->
 <!-- Posé par-dessus le haut de l'étape, sans rien décaler : il apparaît après une modification, parfois en plein geste.
-     À l'étape Installation, il se pose sur le schéma, à gauche du volet de réglages. -->
+     À l'étape Installation, il se pose sur le schéma, à gauche du volet de réglages. Au Plan et au Dossier, dont les
+     boutons sont en haut, il se pose en bas. -->
 <div class="remindwrap">
   {#if remind && screen === 'project' && step !== 'installation'}
-    <WebReminder ondownload={saveCopy} onlater={() => { remind = false; remindQuietUntil = Date.now() + REMIND_AFTER_MS; }} />
+    <WebReminder style={step === 'plan' ? 'position: fixed; top: auto; bottom: 156px; left: calc(50% + 148px); max-width: min(640px, calc(100vw - 344px))' : step === 'dossier' ? 'position: fixed; top: auto; bottom: 20px' : ''}
+      ondownload={saveCopy} onlater={() => { remind = false; remindQuietUntil = Date.now() + REMIND_AFTER_MS; }} />
   {/if}
 </div>
 
@@ -2596,7 +2611,7 @@
     scrollY={scrollMemory.get('project') ?? 0} onscroll={(y) => scrollMemory.set('project', y)} />
 {:else if step === 'plan'}
   {#if PlanComp}
-    <PlanComp {view} {run} {message} onundo={() => send({ op: 'undo' })} bind:floorId={planFloor} cameras={planCameras} selected={selected?.t === 'device' ? { t: 'branch', id: selected.id } : selected} onselect={(target) => (selected = target)} onshow={showInSchema}
+    <PlanComp {view} {run} {message} onimage={saveImage} onundo={() => send({ op: 'undo' })} bind:floorId={planFloor} cameras={planCameras} selected={selected?.t === 'device' ? { t: 'branch', id: selected.id } : selected} onselect={(target) => (selected = target)} onshow={showInSchema}
       arrive={planPlace} onplaced={() => (planPlace = null)} onadded={(key) => { pushRecentKind(key); recent = recentKinds(); }}
       background={(floor, data) => send({ op: 'background', floor, data })}
       image={(floor, data, x, y) => send({ op: 'image', floor, data, x, y })}
@@ -2642,7 +2657,7 @@
           <button class:on={instView === 'list'} aria-pressed={instView === 'list'} onclick={() => showInstallation('list')}>{t('installation.list')}</button>
           <button class:on={instView === 'board'} aria-pressed={instView === 'board'} onclick={() => showInstallation('board')}>{t('installation.board')}</button>
         </div>
-        {#if instView !== 'list' && view.document.circuits.length}
+        {#if TRIAL_SHOWN && instView !== 'list' && view.document.circuits.length}
           <button class="trialbtn" class:on={!!trial} aria-pressed={!!trial} onclick={() => (trial ? stopTrial() : startTrial())}>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.6.5 1.1 1.3 1.1 2.2h5c0-.9.5-1.7 1.1-2.2A6 6 0 0 0 12 3z" /></svg>
             {trial ? t('trial.stop') : t('trial.start')}

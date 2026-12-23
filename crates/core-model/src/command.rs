@@ -15,8 +15,8 @@ mod tree;
 
 pub use limits::*;
 use plan_ops::{
-    floor_mut, furniture_mut, image_mut, move_corner, push_walls, room_mut, room_name, stair_mut,
-    zone_mut,
+    floor_mut, furniture_mut, image_mut, join_aligned, move_corner, push_walls, room_mut,
+    room_name, stair_mut, zone_mut,
 };
 use tree::{
     add_branch, add_differential, add_item, board_name, circuit_slot, detach_picked, detach_run,
@@ -515,6 +515,19 @@ pub enum Command {
         #[cfg_attr(test, ts(optional = nullable))]
         #[serde(default)]
         at: Option<[i32; 2]>,
+    },
+    /// Sets how high a symbol hangs on its wall, centimetres above the finished floor, within
+    /// `plan::HEIGHT_CM`; `None` gives back the usual height of its kind (format 30).
+    SetHeight {
+        placement: Id,
+        #[cfg_attr(test, ts(optional = nullable))]
+        #[serde(default)]
+        height_cm: Option<i32>,
+    },
+    /// Says that a symbol behind a wardrobe or an open door is there on purpose, or takes it back (format 30).
+    AcceptHidden {
+        placement: Id,
+        ok: bool,
     },
     /// Takes the symbol off the plan; the point stays in the installation.
     RemovePlacement {
@@ -1332,6 +1345,11 @@ pub fn apply(doc: &mut Document, cmd: &Command) -> Result<(), CoreError> {
             if !(1..=8).contains(quantity) || p.is_control() && *quantity != 1 {
                 return Err(CoreError::InvalidValue);
             }
+            // Several sockets start side by side; the "x3" writing stays one click away (`SetSideBySide`).
+            if p.quantity == 1 && *quantity > 1 && catalog::kind(&p.kind).is_some_and(|k| k.socket)
+            {
+                p.side_by_side = true;
+            }
             p.quantity = *quantity;
         }
         Command::SetSideBySide { point, on } => {
@@ -1585,6 +1603,7 @@ pub fn apply(doc: &mut Document, cmd: &Command) -> Result<(), CoreError> {
                 y2: *y2,
                 kind: *kind,
             });
+            join_aligned(f);
         }
         Command::SetWallKind { wall, kind } => {
             let w = doc
@@ -1699,6 +1718,8 @@ pub fn apply(doc: &mut Document, cmd: &Command) -> Result<(), CoreError> {
                 y: *y,
                 angle: *angle,
                 label: None,
+                height_cm: None,
+                hidden_ok: false,
             });
         }
         Command::AddPointOnPlan {
@@ -1741,6 +1762,8 @@ pub fn apply(doc: &mut Document, cmd: &Command) -> Result<(), CoreError> {
                 y: *y,
                 angle: *angle,
                 label: None,
+                height_cm: None,
+                hidden_ok: false,
             });
         }
         Command::MovePlacement {
@@ -1758,6 +1781,8 @@ pub fn apply(doc: &mut Document, cmd: &Command) -> Result<(), CoreError> {
                 .flat_map(|f| f.placements.iter_mut())
                 .find(|p| p.id == *placement)
                 .ok_or(CoreError::UnknownPlanItem)?;
+            // What was on purpose there may not be here.
+            p.hidden_ok &= (p.x, p.y, p.angle) == (*x, *y, *angle);
             (p.x, p.y, p.angle) = (*x, *y, *angle);
         }
         Command::MoveLabel { placement, at } => {
@@ -1771,6 +1796,48 @@ pub fn apply(doc: &mut Document, cmd: &Command) -> Result<(), CoreError> {
                 .find(|p| p.id == *placement)
                 .ok_or(CoreError::UnknownPlanItem)?;
             p.label = *at;
+        }
+        Command::AcceptHidden { placement, ok } => {
+            let (f, i) = doc
+                .floors
+                .iter()
+                .enumerate()
+                .find_map(|(f, floor)| {
+                    let i = floor.placements.iter().position(|p| p.id == *placement)?;
+                    Some((f, i))
+                })
+                .ok_or(CoreError::UnknownPlanItem)?;
+            let floor = &doc.floors[f];
+            let p = &floor.placements[i];
+            let stand = plan::stand(doc, p.what).0;
+            let face = crate::reach::face(floor, p, stand, plan::mount(doc, p.what));
+            if *ok && crate::reach::hidden(doc, floor, p, face).is_none() {
+                return Err(CoreError::InvalidValue);
+            }
+            doc.floors[f].placements[i].hidden_ok = *ok;
+        }
+        Command::SetHeight {
+            placement,
+            height_cm,
+        } => {
+            let what = doc
+                .floors
+                .iter()
+                .flat_map(|f| f.placements.iter())
+                .find(|p| p.id == *placement)
+                .ok_or(CoreError::UnknownPlanItem)?
+                .what;
+            if height_cm.is_some_and(|h| !plan::height_allowed(doc, what, h)) {
+                return Err(CoreError::InvalidValue);
+            }
+            for p in doc
+                .floors
+                .iter_mut()
+                .flat_map(|f| f.placements.iter_mut())
+                .filter(|p| p.id == *placement)
+            {
+                p.height_cm = *height_cm;
+            }
         }
         Command::RemovePlacement { placement } => {
             let f = doc

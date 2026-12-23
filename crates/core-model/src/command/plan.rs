@@ -92,6 +92,67 @@ pub(super) fn push_walls(
     }
 }
 
+/// Joins the last wall of the level with the walls it continues, so that a side drawn in two strokes is one wall with
+/// one measure. Only two walls of the same kind, end to end and in line (within a centimetre), and only when nothing
+/// else ends where they meet: that corner still serves the other wall. The wall already there keeps its id; the
+/// openings of both stay where they are. The joined wall is the last of the level.
+pub(super) fn join_aligned(f: &mut Floor) {
+    while let Some(w) = f.walls.last().cloned() {
+        let ends = [((w.x1, w.y1), (w.x2, w.y2)), ((w.x2, w.y2), (w.x1, w.y1))];
+        let found = ends.into_iter().find_map(|(p, far)| {
+            let mut there = f
+                .walls
+                .iter()
+                .enumerate()
+                .filter(|(_, o)| o.id != w.id && ((o.x1, o.y1) == p || (o.x2, o.y2) == p));
+            let (i, o) = there.next()?;
+            let from = if (o.x2, o.y2) == p {
+                (o.x1, o.y1)
+            } else {
+                (o.x2, o.y2)
+            };
+            (there.next().is_none() && o.kind == w.kind && in_line(from, p, far))
+                .then_some((i, p, from, far))
+        });
+        let Some((i, p, from, far)) = found else {
+            return;
+        };
+        f.walls.pop();
+        let mut o = f.walls.remove(i);
+        let length = |a: (i32, i32), b: (i32, i32)| plan::length_cm(a.0, a.1, b.0, b.1) as i32;
+        let (old, added) = (length(from, p), length(p, far));
+        let after = (o.x2, o.y2) == p;
+        // The added wall runs the way of the one it joins, or the other way round.
+        let same_way = ((w.x1, w.y1) == p) == after;
+        for q in &mut f.openings {
+            if q.wall == w.id {
+                if !same_way {
+                    q.at = added - q.at - q.width_cm;
+                    q.flip ^= plan::opening_flips(q.kind);
+                }
+                q.at += if after { old } else { 0 };
+                q.wall = o.id;
+            } else if q.wall == o.id && !after {
+                q.at += added;
+            }
+        }
+        if after {
+            (o.x2, o.y2) = far;
+        } else {
+            (o.x1, o.y1) = far;
+        }
+        f.walls.push(o);
+    }
+}
+
+/// Whether `p` lies between `a` and `b`, at most a centimetre off the straight line that joins them.
+fn in_line(a: (i32, i32), p: (i32, i32), b: (i32, i32)) -> bool {
+    let u = ((p.0 - a.0) as f64, (p.1 - a.1) as f64);
+    let v = ((b.0 - p.0) as f64, (b.1 - p.1) as f64);
+    let whole = ((b.0 - a.0) as f64).hypot((b.1 - a.1) as f64);
+    u.0 * v.0 + u.1 * v.1 > 0.0 && (u.0 * v.1 - u.1 * v.0).abs() <= whole
+}
+
 pub(super) fn floor_mut(doc: &mut Document, id: Id) -> Result<&mut Floor, CoreError> {
     doc.floors
         .iter_mut()

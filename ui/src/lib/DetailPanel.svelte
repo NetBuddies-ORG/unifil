@@ -1008,7 +1008,7 @@
                 onclick={() => runAndFlash('s-side', { type: 'set_side_by_side', point: p.id, on: !p.side_by_side })}
                 onkeydown={(e) => onRowKey(e, () => runAndFlash('s-side', { type: 'set_side_by_side', point: p.id, on: !p.side_by_side }))}>
                 <span class="k">{t('detail.sideBySide')}</span>
-                <span class="v"><span class="val">{t(p.side_by_side ? 'detail.yes' : 'detail.no')}</span><span class="d">{t(p.side_by_side ? 'detail.sideBySideYes' : 'detail.sideBySideNo')}</span><i class="sw" class:on={p.side_by_side}></i></span>
+                <span class="v"><span class="val">{t(p.side_by_side ? 'detail.yes' : 'detail.no')}</span><span class="d">{t(p.side_by_side ? 'detail.groupYes' : 'detail.groupNo', { n: p.quantity })}</span><i class="sw" class:on={p.side_by_side}></i></span>
               </div>
             {/if}
           {/if}

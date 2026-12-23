@@ -829,18 +829,23 @@ impl Ex<'_> {
             .get(i + 1)
             .filter(|_| matches!(roles.get(i + 1), Some(crate::model::Role::Plugged { .. })));
         if k.is_some_and(|k| k.socket) {
-            // One node per box: the plan places each box.
-            for q in 0..p.quantity {
+            // One node per box: the plan places each box. A group on one base is one node, as far as Trikker's four
+            // outlets go.
+            let (boxes, per_box) = match p.plan_outlets() {
+                n if p.grouped() && n <= 4 => (1, n),
+                _ => (p.quantity, p.per_box),
+            };
+            for q in 0..boxes {
                 let node = guid(Part::Point, p.id, q);
                 self.remember(Placed::Point { point: p.id }, &node);
-                let width = match p.per_box {
+                let width = match per_box {
                     2 => 9,
                     3 => 12,
                     4 => 15,
                     _ => 6,
                 };
                 let mut a = vec![("Id", node), ("Width", width.to_string())];
-                if let Some(w) = outlets(p.per_box) {
+                if let Some(w) = outlets(per_box) {
                     a.push(("Aantal", w.into()));
                 }
                 if p.waterproof {
@@ -1465,8 +1470,9 @@ mod tests {
             })
             .collect();
         assert_eq!(order.len(), 4);
-        // Three boxes, three nodes.
-        assert_eq!(xml.matches("<Contactdoos").count(), 3);
+        // Three sockets on one base, one node of three outlets.
+        assert_eq!(xml.matches("<Contactdoos").count(), 1);
+        assert!(xml.contains("Aantal=\"Drie\""));
         let codes: Vec<&str> = notes.iter().map(|n| n.code).collect();
         assert!(
             codes.contains(&"buttons_chained") && codes.contains(&"network"),

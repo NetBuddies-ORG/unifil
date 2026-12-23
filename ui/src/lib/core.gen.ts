@@ -295,7 +295,7 @@ end: boolean, };
 export type CircuitPreset = "sockets20a" | "lighting16a" | "dedicated20a" | "dedicated32a";
 
 
-export type Command = { "type": "set_network", network: Network, } | { "type": "add_differential", parent: number | null, board?: number | null, } | { "type": "insert_differential", parent: number | null, board?: number | null, at: number, } | { "type": "move_differential", differential: number, parent: number | null, at: number, } | { "type": "set_differential", differential: number, sensitivity_ma: number, kind: DifferentialType, rating_a: number, } | { "type": "rename_differential", differential: number, name: string, } | { "type": "remove_differential", differential: number, } | { "type": "add_circuit", differential: number, } | { "type": "add_preset_circuit", differential: number, preset: CircuitPreset, name: string, } | { "type": "set_old_part", circuit: number, on: boolean, } | { "type": "insert_circuit", differential: number, at: number, } | { "type": "duplicate_circuit", circuit: number, } | { "type": "paste_circuit", holder: number, at: number, circuit: Circuit, } | { "type": "move_circuit", circuit: number, holder: number, at: number, } | { "type": "rename_circuit", circuit: number, name: string, } | { "type": "set_breaker", circuit: number, amps: number, } | { "type": "set_section", circuit: number, section_x10: number, } | { "type": "set_three_phase", circuit: number, on: boolean, } | { "type": "set_cable", circuit: number, cable: string, } | { "type": "set_laying", circuit: number, laying: string, } | { "type": "set_in_conduit", circuit: number, on: boolean, } | { "type": "set_curve", circuit: number, curve: Curve, } | { "type": "set_breaking_capacity", circuit: number, breaking_ka_x10: number, } | { "type": "set_rcbo", circuit: number, rcd: Rcd | null, } | { "type": "set_conductors", circuit: number, conductors: number | null, } | { "type": "set_protective_conductor", circuit: number, on: boolean, } | { "type": "set_fire_class", circuit: number, fire_class: string | null, } | { "type": "set_conduit", circuit: number, conduit: string | null, } | { "type": "set_length", circuit: number, length_m: number | null, } | { "type": "set_segment", branch: number, segment: Segment | null, } | { "type": "remove_circuit", circuit: number, } | { "type": "add_branch", circuit: number, kind: string, } | { "type": "insert_branch", circuit: number, kind: string, at: number, } | { "type": "move_branch", branch: number, circuit: number, at: number, } | { "type": "duplicate_branch", branch: number, } | { "type": "paste_branch", circuit: number, at: number, branch: Branch, } | { "type": "remove_branch", branch: number, } | { "type": "add_item", branch: number, kind: string, } | { "type": "insert_item", branch: number, kind: string, at: number, } | { "type": "paste_item", branch: number, at: number, point: Point, } | { "type": "move_item", point: number, branch: number, at: number, } | { "type": "detach_item", point: number, circuit: number, at: number, } | { "type": "move_group", point: number, branch: number, at: number, } | { "type": "detach_group", point: number, circuit: number, at: number, } | { "type": "remove_item", point: number, } | { "type": "move_items", points: Array<number>, branch: number, at: number, } | { "type": "detach_items", points: Array<number>, circuit: number, at: number, } | { "type": "remove_items", points: Array<number>, } | { "type": "set_quantity", point: number, quantity: number, } | { "type": "set_side_by_side", point: number, on: boolean, } | { "type": "set_per_box", point: number, per_box: number, } | { "type": "set_socket_option", point: number, option: string, on: boolean, } | { "type": "set_switch_kind", point: number, kind: string, } | { "type": "set_buttons", branch: number, buttons: number, } | { "type": "set_intermediates", point: number, intermediates: number, } | { "type": "set_split", point: number, split: number, } | { "type": "set_transformer", point: number, volts_in: number, volts_out: number, power_w: number, } | { "type": "set_note", point: number, note: string, } | { "type": "set_device", branch: number, device: string | null, } | { "type": "set_surge", on: boolean, } | { "type": "set_supply", supply: Supply, } | { "type": "add_board", circuit: number, name: string, } | { "type": "rename_board", board: number, name: string, } | { "type": "remove_board", board: number, } | { "type": "set_meta", field: string, value: string, } | { "type": "clear_client_address" } | { "type": "set_paper", a3: boolean, } | { "type": "set_milliamps", on: boolean, } | { "type": "set_logo", logo?: Logo | null, } | { "type": "set_dossier_boards", on: boolean, } | { "type": "set_dossier_labels", on: boolean, } | { "type": "set_dossier_split_lights", on: boolean, } | { "type": "set_symbol_size", size: SymbolSize, } | { "type": "add_wall", floor: number, x1: number, y1: number, x2: number, y2: number, kind: WallKind, } | { "type": "set_wall_kind", wall: number, kind: WallKind, } | { "type": "set_wall_length", wall: number, length_cm: number, } | { "type": "move_corner", floor: number, x: number, y: number, to_x: number, to_y: number, } | { "type": "remove_wall", wall: number, } | { "type": "add_room", floor: number, name: string, x: number, y: number, } | { "type": "rename_room", room: number, name: string, } | { "type": "move_room", room: number, x: number, y: number, } | { "type": "remove_room", room: number, } | { "type": "place", floor: number, what: Placed, x: number, y: number, angle: number, } | { "type": "add_point_on_plan", circuit: number, kind: string, floor: number, x: number, y: number, angle: number, } | { "type": "move_placement", placement: number, x: number, y: number, angle: number, } | { "type": "move_label", placement: number, at?: [number, number] | null, } | { "type": "remove_placement", placement: number, } | { "type": "add_opening", wall: number, kind: OpeningKind, at: number, flip: number, } | { "type": "move_opening", opening: number, wall: number, at: number, } | { "type": "set_opening_width", opening: number, width_cm: number, } | { "type": "flip_opening", opening: number, side: boolean, } | { "type": "remove_opening", opening: number, } | { "type": "add_stair", floor: number, x: number, y: number, } | { "type": "move_stair", stair: number, x: number, y: number, } | { "type": "set_stair", stair: number, width_cm: number, length_cm: number, angle: number, length2_cm: number, mirror: boolean, } | { "type": "set_stair_shape", stair: number, shape: StairShape, } | { "type": "remove_stair", stair: number, } | { "type": "add_furniture", floor: number, kind: string, x: number, y: number, } | { "type": "move_furniture", furniture: number, x: number, y: number, angle: number, } | { "type": "set_furniture_size", furniture: number, width_cm: number, depth_cm: number, } | { "type": "remove_furniture", furniture: number, } | { "type": "move_image", image: number, x: number, y: number, angle: number, } | { "type": "set_image", image: number, width_cm: number, mirror: boolean, } | { "type": "remove_image", image: number, } | { "type": "add_zone", floor: number, x: number, y: number, } | { "type": "move_zone", zone: number, x: number, y: number, angle: number, } | { "type": "set_zone", zone: number, width_cm: number, depth_cm: number, color: string, } | { "type": "remove_zone", zone: number, } | { "type": "place_background", floor: number, x: number, y: number, scale: number, angle: number, } | { "type": "scale_background", floor: number, x1: number, y1: number, x2: number, y2: number, length_cm: number, } | { "type": "remove_background", floor: number, } | { "type": "add_floor", name: string, after?: number | null, walls_from?: number | null, } | { "type": "rename_floor", floor: number, name: string, } | { "type": "move_floor", floor: number, up: boolean, } | { "type": "remove_floor", floor: number, };
+export type Command = { "type": "set_network", network: Network, } | { "type": "add_differential", parent: number | null, board?: number | null, } | { "type": "insert_differential", parent: number | null, board?: number | null, at: number, } | { "type": "move_differential", differential: number, parent: number | null, at: number, } | { "type": "set_differential", differential: number, sensitivity_ma: number, kind: DifferentialType, rating_a: number, } | { "type": "rename_differential", differential: number, name: string, } | { "type": "remove_differential", differential: number, } | { "type": "add_circuit", differential: number, } | { "type": "add_preset_circuit", differential: number, preset: CircuitPreset, name: string, } | { "type": "set_old_part", circuit: number, on: boolean, } | { "type": "insert_circuit", differential: number, at: number, } | { "type": "duplicate_circuit", circuit: number, } | { "type": "paste_circuit", holder: number, at: number, circuit: Circuit, } | { "type": "move_circuit", circuit: number, holder: number, at: number, } | { "type": "rename_circuit", circuit: number, name: string, } | { "type": "set_breaker", circuit: number, amps: number, } | { "type": "set_section", circuit: number, section_x10: number, } | { "type": "set_three_phase", circuit: number, on: boolean, } | { "type": "set_cable", circuit: number, cable: string, } | { "type": "set_laying", circuit: number, laying: string, } | { "type": "set_in_conduit", circuit: number, on: boolean, } | { "type": "set_curve", circuit: number, curve: Curve, } | { "type": "set_breaking_capacity", circuit: number, breaking_ka_x10: number, } | { "type": "set_rcbo", circuit: number, rcd: Rcd | null, } | { "type": "set_conductors", circuit: number, conductors: number | null, } | { "type": "set_protective_conductor", circuit: number, on: boolean, } | { "type": "set_fire_class", circuit: number, fire_class: string | null, } | { "type": "set_conduit", circuit: number, conduit: string | null, } | { "type": "set_length", circuit: number, length_m: number | null, } | { "type": "set_segment", branch: number, segment: Segment | null, } | { "type": "remove_circuit", circuit: number, } | { "type": "add_branch", circuit: number, kind: string, } | { "type": "insert_branch", circuit: number, kind: string, at: number, } | { "type": "move_branch", branch: number, circuit: number, at: number, } | { "type": "duplicate_branch", branch: number, } | { "type": "paste_branch", circuit: number, at: number, branch: Branch, } | { "type": "remove_branch", branch: number, } | { "type": "add_item", branch: number, kind: string, } | { "type": "insert_item", branch: number, kind: string, at: number, } | { "type": "paste_item", branch: number, at: number, point: Point, } | { "type": "move_item", point: number, branch: number, at: number, } | { "type": "detach_item", point: number, circuit: number, at: number, } | { "type": "move_group", point: number, branch: number, at: number, } | { "type": "detach_group", point: number, circuit: number, at: number, } | { "type": "remove_item", point: number, } | { "type": "move_items", points: Array<number>, branch: number, at: number, } | { "type": "detach_items", points: Array<number>, circuit: number, at: number, } | { "type": "remove_items", points: Array<number>, } | { "type": "set_quantity", point: number, quantity: number, } | { "type": "set_side_by_side", point: number, on: boolean, } | { "type": "set_per_box", point: number, per_box: number, } | { "type": "set_socket_option", point: number, option: string, on: boolean, } | { "type": "set_switch_kind", point: number, kind: string, } | { "type": "set_buttons", branch: number, buttons: number, } | { "type": "set_intermediates", point: number, intermediates: number, } | { "type": "set_split", point: number, split: number, } | { "type": "set_transformer", point: number, volts_in: number, volts_out: number, power_w: number, } | { "type": "set_note", point: number, note: string, } | { "type": "set_device", branch: number, device: string | null, } | { "type": "set_surge", on: boolean, } | { "type": "set_supply", supply: Supply, } | { "type": "add_board", circuit: number, name: string, } | { "type": "rename_board", board: number, name: string, } | { "type": "remove_board", board: number, } | { "type": "set_meta", field: string, value: string, } | { "type": "clear_client_address" } | { "type": "set_paper", a3: boolean, } | { "type": "set_milliamps", on: boolean, } | { "type": "set_logo", logo?: Logo | null, } | { "type": "set_dossier_boards", on: boolean, } | { "type": "set_dossier_labels", on: boolean, } | { "type": "set_dossier_split_lights", on: boolean, } | { "type": "set_symbol_size", size: SymbolSize, } | { "type": "add_wall", floor: number, x1: number, y1: number, x2: number, y2: number, kind: WallKind, } | { "type": "set_wall_kind", wall: number, kind: WallKind, } | { "type": "set_wall_length", wall: number, length_cm: number, } | { "type": "move_corner", floor: number, x: number, y: number, to_x: number, to_y: number, } | { "type": "remove_wall", wall: number, } | { "type": "add_room", floor: number, name: string, x: number, y: number, } | { "type": "rename_room", room: number, name: string, } | { "type": "move_room", room: number, x: number, y: number, } | { "type": "remove_room", room: number, } | { "type": "place", floor: number, what: Placed, x: number, y: number, angle: number, } | { "type": "add_point_on_plan", circuit: number, kind: string, floor: number, x: number, y: number, angle: number, } | { "type": "move_placement", placement: number, x: number, y: number, angle: number, } | { "type": "move_label", placement: number, at?: [number, number] | null, } | { "type": "set_height", placement: number, height_cm?: number | null, } | { "type": "accept_hidden", placement: number, ok: boolean, } | { "type": "remove_placement", placement: number, } | { "type": "add_opening", wall: number, kind: OpeningKind, at: number, flip: number, } | { "type": "move_opening", opening: number, wall: number, at: number, } | { "type": "set_opening_width", opening: number, width_cm: number, } | { "type": "flip_opening", opening: number, side: boolean, } | { "type": "remove_opening", opening: number, } | { "type": "add_stair", floor: number, x: number, y: number, } | { "type": "move_stair", stair: number, x: number, y: number, } | { "type": "set_stair", stair: number, width_cm: number, length_cm: number, angle: number, length2_cm: number, mirror: boolean, } | { "type": "set_stair_shape", stair: number, shape: StairShape, } | { "type": "remove_stair", stair: number, } | { "type": "add_furniture", floor: number, kind: string, x: number, y: number, } | { "type": "move_furniture", furniture: number, x: number, y: number, angle: number, } | { "type": "set_furniture_size", furniture: number, width_cm: number, depth_cm: number, } | { "type": "remove_furniture", furniture: number, } | { "type": "move_image", image: number, x: number, y: number, angle: number, } | { "type": "set_image", image: number, width_cm: number, mirror: boolean, } | { "type": "remove_image", image: number, } | { "type": "add_zone", floor: number, x: number, y: number, } | { "type": "move_zone", zone: number, x: number, y: number, angle: number, } | { "type": "set_zone", zone: number, width_cm: number, depth_cm: number, color: string, } | { "type": "remove_zone", zone: number, } | { "type": "place_background", floor: number, x: number, y: number, scale: number, angle: number, } | { "type": "scale_background", floor: number, x1: number, y1: number, x2: number, y2: number, length_cm: number, } | { "type": "remove_background", floor: number, } | { "type": "add_floor", name: string, after?: number | null, walls_from?: number | null, } | { "type": "rename_floor", floor: number, name: string, } | { "type": "move_floor", floor: number, up: boolean, } | { "type": "remove_floor", floor: number, };
 
 
 /**
@@ -420,9 +420,21 @@ export type DossierPlacement = { page: number, x: number, y: number, w: number, 
 
 
 /**
+ * Where a symbol touches its wall, in centimetres, and which way that face of the wall looks.
+ */
+export type Face = { x: number, y: number, nx: number, ny: number, };
+
+
+/**
  * A finding carries a stable code and its numbers; the UI builds the translated sentence.
  */
 export type Finding = { severity: Severity, code: string, reference: string, verified: boolean, circuit: number | null, differential: number | null, value: number, limit: number, };
+
+
+/**
+ * Where a symbol stands in the room, for the 3D view (`docs/adr/0053-vue-3d.md`).
+ */
+export type Fixing = "floor" | "wall" | "ceiling";
 
 
 /**
@@ -480,6 +492,23 @@ export type Ghost = { x: number, y: number,
  * Ghost wires that would lead to it. Not written when empty: the wire is already there.
  */
 lines?: Array<Line>, };
+
+
+/**
+ * How high a symbol hangs on its wall, in centimetres: the usual height, or the one set by hand. Usual heights are
+ * an indication for the 3D view, never a rule of the RGIE (which gives no height for a socket since 1 March 2025,
+ * `docs/01-domaine-rgie.md`): `rules.rs` ignores them and nothing prints them.
+ */
+export type Height = { cm: number, usual: number, set: boolean, };
+
+
+/**
+ * What hides a symbol, and whether the user said it is on purpose (`Placement::hidden_ok`).
+ */
+export type Hidden = { by: HiddenBy, accepted: boolean, };
+
+
+export type HiddenBy = "wardrobe" | "door";
 
 
 export type Hit = { x: number, y: number, w: number, h: number, target: Target, };
@@ -595,7 +624,23 @@ label_at: [number, number], label_anchor: string, label_moved: boolean,
  * No free place was found near the symbol: the label stays at its usual place, where it touches something.
  * The screen marks it, never the sheet (`arrange_labels`).
  */
-label_crowded: boolean, };
+label_crowded: boolean, 
+/**
+ * Width of the drawing before it is turned, in sides of a symbol: more than 1 for sockets on one base.
+ */
+wide: number, 
+/**
+ * Where it stands in the room, and how high when it hangs on a wall (3D view, `docs/adr/0053-vue-3d.md`).
+ */
+stand: Fixing, height: Height | null, 
+/**
+ * Where it touches its wall; absent away from any wall and on the ceiling.
+ */
+face: Face | null, 
+/**
+ * Behind a wardrobe or an open door: marked on the screen, never on the sheet.
+ */
+hidden: Hidden | null, };
 
 
 export type Kind = { key: string, category: string, official: string | null, 
@@ -856,7 +901,17 @@ angle: number,
  * Where its label was moved to, from the centre of the symbol, in centimetres (format 24); absent, the
  * label takes its usual place (`plan::label_place`). Never further than `plan::LABEL_REACH_CM`.
  */
-label?: [number, number] | null, };
+label?: [number, number] | null, 
+/**
+ * Height above the finished floor, in centimetres, when it was set by hand (format 30); absent, the symbol is
+ * at the usual height of its kind (`plan::height`). Only for what hangs on a wall, for the 3D view.
+ */
+height_cm?: number | null, 
+/**
+ * The user said it is on purpose behind a wardrobe or a door (format 30, `reach.rs`): the plan stops marking it,
+ * until the symbol moves.
+ */
+hidden_ok?: boolean, };
 
 
 /**
@@ -1724,7 +1779,7 @@ export type WallKind = "exterior" | "partition";
 
 export type WallView = { id: number, x1: number, y1: number, x2: number, y2: number, length_cm: number, kind: WallKind, 
 /**
- * Thickness as drawn: an outside wall 30 cm, a partition 10 cm.
+ * Thickness as drawn: an outside wall 20 cm, a partition 10 cm.
  */
 thickness_cm: number, };
 

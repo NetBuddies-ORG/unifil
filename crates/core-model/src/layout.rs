@@ -43,6 +43,11 @@ const BRANCH_START: f32 = 12.0;
 const SYM_W: f32 = 36.0;
 /// Extra length of a socket symbol per additional outlet in the same box (symbol pitch 10 x scale 0.85).
 const BOX_PITCH: f32 = 8.5;
+/// Advance between two identical sockets drawn side by side: tighter than `SYM_W`, as a socket is narrow along its
+/// wire, but about twice `BOX_PITCH`, so that separate boxes never read as one box with several outlets (F2).
+const SOCKET_PITCH: f32 = 16.0;
+/// The same with a built-in switch (F7): its lever leans back towards the socket before.
+const SWITCHED_SOCKET_PITCH: f32 = 22.0;
 const SYM_SCALE: f32 = 0.85;
 /// Room taken on a point's feed by a board device.
 const DEVICE_W: f32 = 28.0;
@@ -643,7 +648,12 @@ fn span_of(p: &Point) -> (u32, f32, f32) {
         0.0
     };
     let count = if p.side_by_side { p.quantity.max(1) } else { 1 };
-    (count, SYM_W + extra, extra)
+    let pitch = match (socket, p.switched) {
+        (true, false) => SOCKET_PITCH,
+        (true, true) => SWITCHED_SOCKET_PITCH,
+        (false, _) => SYM_W,
+    };
+    (count, pitch + extra, extra)
 }
 
 /// The symbols of an element whose cell starts at `x`, on the line `y` of its wire: the switches of a control in
@@ -2883,7 +2893,7 @@ mod tests {
             wide.symbols.iter().filter(|s| s.kind == "socket").count(),
             3
         );
-        assert_eq!(wide.width - narrow.width, 2.0 * SYM_W);
+        assert_eq!(wide.width - narrow.width, 2.0 * SOCKET_PITCH);
         assert!(
             narrow.texts.iter().any(|t| t.text == "x3")
                 && !wide.texts.iter().any(|t| t.text == "x3")

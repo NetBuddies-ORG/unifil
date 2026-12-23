@@ -5,6 +5,10 @@
 - Remplace : rien.
 - Complète : [ADR 0024](0024-interrupteurs-sur-le-fil.md) (commandes et groupes), [ADR 0025](0025-telerupteur-et-boutons-poussoirs.md) (télérupteur), [ADR 0028](0028-minuterie-et-prise-commandee.md) (minuterie, prise commandée), [ADR 0035](0035-vue-tableau.md) (vue Tableau), [ADR 0045](0045-trois-niveaux-de-differentiels.md) (différentiels imbriqués), [ADR 0015](0015-vue-par-ecran.md) (vue par écran).
 
+## Modification du 23 décembre 2026
+
+À la demande de l'utilisateur, le bouton « Essayer l'installation » est caché pour le moment. Rien n'est retiré : le code et ses tests restent, et `TRIAL_SHOWN` dans `ui/src/App.svelte` le remet.
+
 ## Contexte
 
 Demande de l'utilisateur du 17 décembre 2026 : « tester le tableau ». Il veut pouvoir armer le différentiel, voir comment les circuits sont alimentés, voir si les lampes s'allument et si les interrupteurs et le va-et-vient fonctionnent. Le côté « jeu » doit rester léger et facultatif : l'outil reste un outil pro, mais il doit offrir une marche d'entrée aux électriciens débutants.

@@ -22,6 +22,7 @@ pub mod model;
 pub mod pdf;
 pub mod picture;
 pub mod plan;
+pub mod reach;
 pub mod rules;
 pub mod symbols;
 pub mod templates;

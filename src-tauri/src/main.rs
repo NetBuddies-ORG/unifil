@@ -1223,6 +1223,41 @@ async fn export_pdf(
     Ok(path.file_name().map(|n| n.to_string_lossy().into_owned()))
 }
 
+/// Writes an image of the 3D view where the user chooses (by default next to the project). The interface draws it, the
+/// core only lets a PNG of a sane size through. Answers the name of the file, or `None` if the user cancelled.
+#[tauri::command]
+async fn save_image(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    stem: String,
+    png: String,
+) -> Result<Option<String>, String> {
+    let failed = || String::from("image_write_failed");
+    let image = core_model::picture::png(&png).ok_or_else(failed)?;
+    let dir = lock(&state)?
+        .path
+        .as_deref()
+        .and_then(Path::parent)
+        .map(Path::to_path_buf);
+    let dir = match dir {
+        Some(dir) => dir,
+        None => default_folder(&app)?,
+    };
+    let chosen = app
+        .dialog()
+        .file()
+        .add_filter("PNG", &["png"])
+        .set_directory(dir)
+        .set_file_name(format!("{}.png", clean_stem(&stem)))
+        .blocking_save_file();
+    let Some(path) = chosen.and_then(|p| p.into_path().ok()) else {
+        return Ok(None);
+    };
+    let path = with_extension(path, "png");
+    write_atomic(&path, &image).map_err(|_| failed())?;
+    Ok(path.file_name().map(|n| n.to_string_lossy().into_owned()))
+}
+
 /// Writes the installation as a Trikker file where the user chooses (by default next to the project), one way only
 /// (docs/adr/0029-export-trikker.md). `date` and `lang` come from the interface. Answers the name of the file written
 /// and what the file says differently, or `None` if the user cancelled.
@@ -1369,7 +1404,7 @@ fn read_file(path: &Path) -> Result<String, String> {
 }
 
 /// Writes next to the target then renames, so that a crash never leaves a half-written project.
-fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
+fn write_atomic(path: &Path, content: impl AsRef<[u8]>) -> std::io::Result<()> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
     }
@@ -1380,7 +1415,7 @@ fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
     let temp = path.with_file_name(temp_name);
     let written = (|| {
         let mut file = fs::File::create(&temp)?;
-        file.write_all(text.as_bytes())?;
+        file.write_all(content.as_ref())?;
         file.sync_all()?;
         fs::rename(&temp, path)
     })();
@@ -1631,6 +1666,7 @@ fn main() {
             save_project,
             save_project_as,
             export_pdf,
+            save_image,
             export_trikker,
             list_templates,
             save_template,

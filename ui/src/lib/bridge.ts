@@ -149,6 +149,8 @@ export interface CoreBridge {
   /** Produit le PDF du dossier. Desktop : l'enregistre où l'utilisateur choisit et renvoie le nom du fichier
    * (`null` s'il annule). Web : le télécharge et renvoie `null`. */
   exportPdf(stem: string): Promise<string | null>;
+  /** Enregistre une image PNG de la vue 3D ; répond le nom du fichier (desktop), ou `null`. */
+  saveImage(stem: string, image: Blob): Promise<string | null>;
   /** Produit le fichier Trikker (`.trik`) du projet. Desktop : l'enregistre où l'utilisateur choisit ; `null` s'il annule.
    * Web : le télécharge (`name` vaut `null`). `report` : ce qui a été approché (docs/adr/0029-export-trikker.md). */
   exportTrikker(stem: string, date: string, lang: string): Promise<{ name: string | null; report: TrikkerNote[] } | null>;
@@ -338,6 +340,7 @@ async function desktop(): Promise<CoreBridge> {
       return o && project(o);
     },
     exportPdf: (stem) => call<string | null>('export_pdf', { stem }),
+    saveImage: async (stem, image) => call<string | null>('save_image', { stem, png: await base64(image) }),
     exportTrikker: (stem, date, lang) => call<{ name: string | null; report: TrikkerNote[] } | null>('export_trikker', { stem, date, lang }),
     examplePreview: async () => (await send({ op: 'preview', template: 'example' })).preview ?? null,
     preview: async () => (await send({ op: 'preview' })).preview ?? null,
@@ -829,6 +832,7 @@ async function web(): Promise<CoreBridge> {
       download(pdf, stem + '.pdf', 'application/pdf');
       return null;
     },
+    saveImage: async (stem, image) => { download(image, stem + '.png', 'image/png'); return null; },
     exportTrikker: async (stem, date, lang) => {
       const reply = call({ op: 'trikker', date, lang });
       if (reply.file === undefined) throw new FileError('file_write_failed');
@@ -949,7 +953,16 @@ function pickFile(accept = '.unifil'): Promise<File | null> {
   });
 }
 
-function download(text: string, name: string, type: string) {
+function base64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(',')[1] ?? '');
+    reader.onerror = () => reject(new FileError('image_write_failed'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+function download(text: BlobPart, name: string, type: string) {
   // Projet en `octet-stream` : sinon certains navigateurs renomment le fichier en `.json`.
   const url = URL.createObjectURL(new Blob([text], { type }));
   const a = document.createElement('a');

@@ -41,6 +41,9 @@ const CAPTION: &str = "#5d6878";
 /// Walls, doors, windows and stairs on the plan sheet: a landmark, grey so that the electrical symbols stand out
 /// (12 November 2026, `docs/04-ux.md`). Furniture, lighter still.
 const BUILDING: &str = CAPTION;
+/// Inside of a wall: its two faces are fine lines, not a solid block (23 December 2026).
+const WALL_FILL: &str = "#e3e7ec";
+const WALL_LINE: f32 = 0.8;
 const OPENING_DASH: &str = "#7b8594";
 const FURNITURE: &str = "#9aa3b0";
 const SIGN_LINE: &str = "#9aa3af";
@@ -670,9 +673,19 @@ fn plan_drawing(
     // A wall is drawn at the thickness of its kind (format 14) and lengthened by half of it at both ends, so that
     // two walls meeting at a corner close it; a partition ending in an outside wall disappears into it.
     let thick = |cm: i32| (cm as f32 * k).max(1.0);
-    for w in &scene.walls {
+    // Every outline first, then every inside: walls that meet open into one another, without a line across.
+    for (w, inside) in [false, true]
+        .into_iter()
+        .flat_map(|inside| scene.walls.iter().map(move |w| (w, inside)))
+    {
         let ((x1, y1), (x2, y2)) = (at(w.x1, w.y1), at(w.x2, w.y2));
-        let width = thick(w.thickness_cm);
+        let mut width = thick(w.thickness_cm);
+        if inside {
+            width -= 2.0 * WALL_LINE;
+            if width <= 0.2 {
+                continue; // too thin on this sheet: the outline alone
+            }
+        }
         let len = (x2 - x1).hypot(y2 - y1).max(0.001);
         let (ux, uy) = ((x2 - x1) / len * width / 2.0, (y2 - y1) / len * width / 2.0);
         p.items.push(Item::Line {
@@ -680,7 +693,7 @@ fn plan_drawing(
             y1: y1 - uy,
             x2: x2 + ux,
             y2: y2 + uy,
-            color: BUILDING,
+            color: if inside { WALL_FILL } else { BUILDING },
             width,
         });
     }
@@ -844,6 +857,9 @@ fn legend_name(key: &str, texts: &Texts) -> String {
             tr(texts, &format!("kind.{kind}"), &[]),
             tr(texts, "legend.socket.waterproof", &[])
         );
+    }
+    if key == "board" {
+        return tr(texts, "legend.board", &[]);
     }
     let Some(opts) = crate::symbols::socket_legend_opts(key) else {
         return tr(texts, &format!("kind.{key}"), &[]);

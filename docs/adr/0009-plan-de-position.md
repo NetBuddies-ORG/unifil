@@ -34,6 +34,8 @@ L'analyse a posé quatre questions à l'utilisateur le 11 novembre 2026. Ses ré
 
 **Dossier.** Une feuille « Plan de position » par niveau qui a au moins un symbole, après la liste des circuits. Le plan est imprimé à la plus grande échelle ronde qui tient dans la feuille (1 : 20 à 1 : 500), écrite sur la feuille ; l'A3 prend une échelle plus grande que l'A4. Les symboles gardent une taille lisible quelle que soit l'échelle. Les symboles hors tableau 2.23 sont repris en légende, comme sur l'unifilaire. Sans symbole placé, le dossier s'imprime comme avant.
 
+**Murs alignés (23 décembre 2026, demandé par l'utilisateur).** Un mur tracé dans le prolongement d'un autre se réunit à lui (`join_aligned`) : 2 m puis 7,5 m font un seul mur de 9,5 m, avec une seule cote, en une étape d'annulation. Il faut deux murs du même type, bout à bout, alignés à 1 cm près, et aucun autre mur à leur jonction : ce coin sert encore à l'autre mur. Les portes et fenêtres restent en place. Les murs d'un fichier déjà enregistré ne sont pas réunis à l'ouverture.
+
 **Fichier.** Format 6. Un fichier de format 4 ou 5 s'ouvre tel quel, avec un niveau vide : tout est à placer. `file::validate` refuse un plan qu'aucune commande ne produirait (coordonnées hors limites, mur trop court, nom de pièce vide, plus de symboles que l'installation n'en a).
 
 **Modèles.** Un modèle personnel ne garde ni murs, ni noms de pièces, ni positions : ils décrivent un logement précis et peuvent nommer ses occupants (`file::blank_plan`).
