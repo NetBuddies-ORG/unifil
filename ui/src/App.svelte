@@ -44,7 +44,7 @@
   import { formatRoute, parseRoute, resolveFloor, sameRoute, type AppRoute, type HomeSection } from './lib/route';
   import type { AiProposal, Branch, Circuit, Command, Differential, Kind, Part, Placed, Point, Reply, Scene, Target, View, TrikkerNote } from './lib/types';
   import { floorsOf } from './lib/cross';
-  import { articleOf, noArticleKey, quickFix, solutionKey } from './lib/findings';
+  import { articleOf, countFindings, noArticleKey, quickFix, solutionKey, stepOf, type FindingCount } from './lib/findings';
 
   const BREAKERS = [10, 16, 20, 25, 32, 40, 50, 63, 80, 100];
   const SECTIONS = [15, 25, 40, 60, 100, 160, 250, 350];
@@ -905,7 +905,9 @@
   }
   /** Le genre d'un élément ajouté par `key` : la prise d'un raccourci, sinon `key`. */
   const baseKind = (key: string) => view?.presets.find((p) => p.key === key)?.kind ?? key;
-  const popHits = $derived(popQuery.trim() ? addable.filter((key) => norm(t('kind.' + key)).includes(norm(popQuery.trim()))) : []);
+  /** « Sous-tableau » : seulement sur un circuit vide ; rare, donc après les éléments courants. */
+  const popBoard = $derived(!!popover && popover.at === undefined && accepts(popover.target, 'board'));
+  const popHits = $derived(popQuery.trim() ? [...addable, ...(popBoard ? ['board'] : [])].filter((key) => norm(t('kind.' + key)).includes(norm(popQuery.trim()))) : []);
   const popRecent = $derived(recent.filter((key) => addable.includes(key)));
   const popCommon = $derived(COMMON.filter((key) => !popRecent.includes(key)));
   // Le menu d'un circuit suit son bouton, qui descend à chaque ajout ; les autres restent où on les a ouverts.
@@ -920,22 +922,30 @@
         ? (at !== undefined ? view?.scene.item_inserts.find((q) => q.branch === target.id && q.at === at) : view?.scene.plus.find((q) => q.target.t === 'branch' && q.target.id === target.id))
         : undefined;
     // À droite de l'endroit où l'élément arrivera, pour le voir arriver.
-    if (p && cam && vpRect) { x = vpRect.left + cam.x + (p.x + 84) * cam.k; y = vpRect.top + cam.y + p.y * cam.k; }
+    if (p && cam && vpRect) {
+      x = vpRect.left + cam.x + (p.x + 84) * cam.k; y = vpRect.top + cam.y + p.y * cam.k;
+      // Sans place avant la fiche, le menu d'un circuit passe à gauche de son bouton au lieu de la recouvrir ; celui
+      // d'une dérivation cacherait alors la ligne qu'on prolonge : il reste à droite.
+      const left = vpRect.left + cam.x + p.x * cam.k - 32 - W;
+      if (panelOpen && target.t === 'circuit' && x + W + 8 > vpRect.right - PANEL_W && left >= vpRect.left) x = left;
+    }
     return { left: Math.max(8, Math.min(x, window.innerWidth - W - 8)), top: Math.max(8, Math.min(y - 28, window.innerHeight - H - 8)) };
   });
   const grid = $derived(cam ? 24 * cam.k * (cam.k < 0.6 ? 2 : 1) : 24);
   // Un seul compte partout (accueil, onglet, barre d'état, dossier) : « à corriger » ne compte que ce qui bloque
   // le contrôle ; ce qui est seulement à vérifier se dit à part.
-  const toFix = $derived(view?.findings.filter((f) => f.severity !== 'warning').length ?? 0);
-  const toCheck = $derived((view?.findings.length ?? 0) - toFix);
+  const { toFix, toCheck } = $derived(countFindings(view?.findings ?? []));
+  /** Le même compte, réparti sur l'étape où chaque constat se corrige. */
+  const stepCounts = $derived(Object.fromEntries(STEPS.map((s) => [s, countFindings((view?.findings ?? []).filter((f) => stepOf(f) === s))])) as Record<ProjectStep, FindingCount>);
   // Projet neuf : tant qu'aucun circuit n'existe, l'onglet ne porte pas de compte et la barre d'état reste neutre.
   // Les constats ne manquent que de ce qui n'a pas encore été saisi ; ils restent dans la liste et à l'étape Dossier.
   const started = $derived((view?.document.circuits.length ?? 0) > 0);
   const worst = $derived(!started ? 'idle' : toFix ? 'bad' : toCheck ? 'warn' : 'ok');
-  const findingsText = $derived(!started ? t('status.notStarted') : [
+  const countText = ({ toFix, toCheck }: FindingCount) => [
     toFix ? t(toFix > 1 ? 'home.toFixN' : 'home.toFix', { n: toFix }) : '',
     toCheck ? t(toFix ? 'status.toCheckShort' : toCheck > 1 ? 'status.toCheckN' : 'status.toCheck', { n: toCheck }) : '',
-  ].filter(Boolean).join(' · ') || t('findings.none'));
+  ].filter(Boolean).join(' · ');
+  const findingsText = $derived(!started ? t('status.notStarted') : countText({ toFix, toCheck }) || t('findings.none'));
   const focusIn = (node: HTMLElement) => { node.focus({ preventScroll: true }); };
   const kindOf = (key: string): Kind | undefined => view?.catalog.find((k) => k.key === key);
   const letterOf = (id: number | null) => (view && id !== null ? view.labels.circuits[String(id)] ?? '' : '');
@@ -2536,9 +2546,8 @@
     canUndo={!!view?.can_undo}
     canRedo={!!view?.can_redo}
     started={started}
-    toFix={toFix}
-    toCheck={toCheck}
-    findingsText={findingsText}
+    counts={stepCounts}
+    countText={countText}
     onhome={() => goHome()}
     onfile={async () => { step = 'project'; await tick(); document.getElementById('project-file')?.scrollIntoView({ block: 'start' }); }}
     onstep={openStep}
@@ -2603,7 +2612,7 @@
       onlabels={(on) => { pdfNotice = ''; run({ type: 'set_dossier_labels', on }); }}
       onsplit={(on) => { pdfNotice = ''; run({ type: 'set_dossier_split_lights', on }); }}
       picture={async (key) => (await bridge!.send({ op: 'picture', key })).file ?? ''}
-      onfix={() => (step = 'installation')}
+      onfix={() => { openStep('installation'); findingsOpen = true; }}
       scrollY={scrollMemory.get('dossier') ?? 0} onscroll={(y) => scrollMemory.set('dossier', y)} />
   {/if}
 {:else}
@@ -2762,7 +2771,7 @@
                 {@const art = articleOf(f, view.reference)}
                 {@const val = f.code.startsWith('earth_above_') || f.code === 'common_earth_above_30_ohm' ? (f.value / 10).toString().replace('.', ',') : f.value}
                 <div class="finding" class:warn={f.severity === 'warning'}>
-                  <button class="finding-go" onclick={() => { findingsOpen = false; if (f.code.startsWith('missing_')) step = 'project'; else if (f.code === 'points_to_place' || f.code === 'bathroom_board_in_volume') openStep('plan'); else if ((f.code.startsWith('earth_above_') || f.code.startsWith('common_earth_')) && instView === 'list') listMore = true; selected = f.circuit !== null ? { t: 'circuit', id: f.circuit } : f.differential !== null ? { t: 'differential', id: f.differential } : f.code.startsWith('earth_above_') || f.code.startsWith('common_earth_') ? { t: 'earth', id: 0 } : null; }}>
+                  <button class="finding-go" onclick={() => { findingsOpen = false; const to = stepOf(f); if (to !== 'installation') openStep(to); else if ((f.code.startsWith('earth_above_') || f.code.startsWith('common_earth_')) && instView === 'list') listMore = true; selected = f.circuit !== null ? { t: 'circuit', id: f.circuit } : f.differential !== null ? { t: 'differential', id: f.differential } : f.code.startsWith('earth_above_') || f.code.startsWith('common_earth_') ? { t: 'earth', id: 0 } : null; }}>
                     <span class="finding-msg">{t('finding.' + f.code, { letter: letterOf(f.circuit), value: val, limit: f.limit })}</span>
                     <span class="finding-sol">{t(solutionKey(f), { value: val, limit: f.limit })}</span>
                   </button>
@@ -2853,7 +2862,6 @@
       {:else if popover.target.t === 'board'}
         <div class="tiles">{@render tile('circuit')}{@render tile('differential')}</div>
       {:else}
-        {#if popover.at === undefined && accepts(popover.target, 'board')}<div class="tiles">{@render tile('board')}</div>{/if}
         <input class="popsearch" type="search" bind:value={popQuery} use:focusIn placeholder={t('pop.search')} aria-label={t('pop.search')}
           onkeydown={(e) => { if (e.key === 'Enter' && popHits.length) { e.preventDefault(); addHere(popHits[0]); popQuery = ''; } }} />
         {#if popAdded}{#key popAdded}<p class="added" role="status"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="check" pathLength="1" d="M5 12.5l4.5 4.5L19 7.5" /></svg><span>{popAdded}<small>{t('pop.keepHint')}</small></span></p>{/key}{/if}
@@ -2869,6 +2877,10 @@
           <!-- Les commandes, toujours à portée : on les pose avant la lampe, sur la même dérivation. -->
           <h3>{t('category.switches')}</h3>
           <div class="tiles">{#each switchKinds as key (key)}{@render tile(key)}{/each}</div>
+          {#if popBoard}
+            <h3>{t('target.board')}</h3>
+            <div class="tiles">{@render tile('board')}</div>
+          {/if}
           {#if popAll}
             {#each CATEGORIES as cat}
               <h3>{t('category.' + cat)}</h3>
@@ -3001,8 +3013,8 @@
   .finding-act:hover { background: var(--hover); }
   .drawer .failed { margin: 4px 0 8px; font-size: 13px; color: var(--warn); }
   .drawer .url { user-select: all; word-break: break-all; }
-  .ok { position: relative; margin: 0; padding: 8px 0 8px 20px; color: var(--text-2); }
-  .ok::before { content: ""; position: absolute; left: 0; top: 15px; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+  p.ok { position: relative; margin: 0; padding: 8px 0 8px 20px; color: var(--text-2); }
+  p.ok::before { content: ""; position: absolute; left: 0; top: 15px; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
   /* Projet vide : une carte en bas du schéma, qui dit quoi faire et offre le bouton pour le faire (docs/04-ux.md). */
   .empty { position: absolute; left: 50%; bottom: 24px; z-index: 5; width: min(440px, calc(100% - 32px)); transform: translateX(-50%); padding: 16px 20px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--panel); text-align: center; animation: appear-up .2s ease-out; }
   .empty b { font-size: 16px; font-weight: 650; }
@@ -3013,7 +3025,7 @@
   .msg { position: absolute; left: 16px; top: 16px; max-width: 520px; margin: 0; padding: 10px 12px; border: 1px solid #f0c4c0; border-radius: var(--radius); background: var(--err-bg); color: var(--err); }
   .note { margin-top: 16px; }
   /* Ce qu'on ajoute à l'endroit d'un « + » : un menu flottant, seul élément ombré. */
-  .pop { position: fixed; z-index: 20; width: 360px; max-height: 460px; padding: 8px 12px 8px; border: 0; border-radius: var(--radius-lg); background: rgba(255, 255, 255, .96); box-shadow: var(--glass-shadow); overflow: auto; transform-origin: top left; }
+  .pop { position: fixed; z-index: 20; width: 360px; max-height: 460px; padding: 8px 12px 8px; border: 0; border-radius: var(--radius-lg); background: var(--panel); box-shadow: var(--glass-shadow); overflow: auto; transform-origin: top left; }
   .pophead { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .pophead button { min-height: 32px; padding: 0 8px; }
   .pop h3 { margin: 8px 0 4px; font-size: 13px; font-weight: 600; color: var(--text-2); }

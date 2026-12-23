@@ -149,14 +149,14 @@
 
   /** Ce qu'on écrit sous l'appareil : le nom tel qu'écrit, sinon le tableau qu'un départ alimente. */
   const title = (s: BoardSlot) => s.name || (s.kind === 'feed' && s.feeds !== null ? boardName(s.feeds) : '');
-  /** Coupe un nom en lignes d'au plus `max` signes, aux espaces quand c'est possible, « … » s'il en reste. */
+  /** Coupe un nom en lignes d'au plus `max` signes, aux espaces ou après un trait d'union quand c'est possible, « … » s'il en reste. */
   function wrap(text: string, max: number, lines: number): string[] {
     const out: string[] = [];
     let rest = text.trim();
     while (rest && out.length < lines) {
       if (rest.length <= max) { out.push(rest); return out; }
-      const space = rest.lastIndexOf(' ', max);
-      const cut = space >= 3 ? space : max;
+      const at = Math.max(rest.lastIndexOf(' ', max), rest.lastIndexOf('-', max - 1) + 1);
+      const cut = at >= 3 ? at : max;
       out.push(rest.slice(0, cut).trimEnd());
       rest = rest.slice(cut).trimStart();
     }
@@ -306,7 +306,7 @@
                 <circle {cx} cy={ty + 7} r="2.6" class="hole" />
                 <rect x={sx + 3} y={ty + 13} width={w - 6} height="15" class="band" />
                 <text x={cx} y={ty + 24} class="mid bandtext">{s.letter}</text>
-                {@const parts = wrap(title(s), 11, 2)}
+                {@const parts = wrap(title(s), 10, 2)}
                 {#each parts as line, k (k)}
                   <text transform="translate({cx + 3.5 + (k - (parts.length - 1) / 2) * 12} {ty + 57}) rotate(-90)" class="mid small">{line}</text>
                 {/each}

@@ -74,6 +74,7 @@
 
 <div class="wrap">
   <div class="bar">
+    <div class="status">
     {#if errors}
       <span class="state err"><i></i>{t(errors > 1 ? 'dossier.errors' : 'dossier.error', { n: errors })}</span>
       <button class="link" onclick={onfix}>{t('dossier.see')}</button>
@@ -81,7 +82,12 @@
       <span class="state ok"><i></i>{t('dossier.ready')}</span>
     {/if}
     {#if message}<span class="state err" role="alert"><i></i>{message}</span>{:else if notice}<span class="state ok" role="status"><i></i>{notice}</span>{/if}
-    <span class="spacer"></span>
+    </div>
+    <div class="acts">
+      {#if ontrikker}<button disabled={busy} onclick={ontrikker}>{t('dossier.trikker')}</button>{/if}
+      <button class="primary" disabled={busy} onclick={onpdf}>{busy ? t('dossier.pdfBusy') : t('dossier.pdf')}</button>
+    </div>
+    <div class="opts">
     <label>{t('dossier.paper')}
       <select value={view.document.meta.a3 ? 'A3' : 'A4'} onchange={(e) => onpaper(e.currentTarget.value === 'A3')}><option>A4</option><option>A3</option></select>
     </label>
@@ -93,8 +99,7 @@
     <label class="chk"><input type="checkbox" checked={view.document.meta.dossier_boards} onchange={(e) => onboards(e.currentTarget.checked)} /> {t('dossier.includeBoards')}</label>
     <label class="chk"><input type="checkbox" checked={view.document.meta.dossier_labels} onchange={(e) => onlabels(e.currentTarget.checked)} /> {t('dossier.includeLabels')}</label>
     <label class="chk" title={t('dossier.splitLightsTip')}><input type="checkbox" checked={view.document.meta.dossier_split_lights} onchange={(e) => onsplit(e.currentTarget.checked)} /> {t('dossier.splitLights')}</label>
-    {#if ontrikker}<button disabled={busy} onclick={ontrikker}>{t('dossier.trikker')}</button>{/if}
-    <button class="primary" disabled={busy} onclick={onpdf}>{busy ? t('dossier.pdfBusy') : t('dossier.pdf')}</button>
+    </div>
   </div>
 
   {#if report}
@@ -152,8 +157,12 @@
 
 <style>
   .wrap { display: flex; flex-direction: column; min-height: 0; border-radius: var(--radius-lg); background: var(--panel); box-shadow: 0 0 0 1px var(--line); overflow: hidden; }
-  /* Barre d'outils du dossier : l'état à gauche, le format et l'unique action pleine à droite. */
-  .bar { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 16px; min-height: 48px; padding: 6px 24px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  /* Barre d'outils du dossier : l'état à gauche et l'unique action pleine à droite, toujours sur la première ligne ; les
+     options dessous, seules à passer à la ligne quand la place manque. */
+  .bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px 16px; min-height: 48px; padding: 6px 24px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  .status { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 16px; min-width: 0; }
+  .acts { display: flex; gap: 8px; }
+  .opts { grid-column: 1 / -1; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 20px; }
   .bar label.chk { gap: 6px; cursor: pointer; }
   .bar label { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; color: var(--muted); }
   .bar select { min-height: 32px; font-size: 13px; }
@@ -163,7 +172,6 @@
   .report h2 { margin: 0 0 8px; font-size: 14px; font-weight: 600; }
   .report ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: 13px; color: var(--text-2); }
   .report .items { color: var(--muted); }
-  .spacer { flex: 1; }
   .state { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; color: var(--text-2); }
   .state i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
   .state.err i { background: var(--err); }

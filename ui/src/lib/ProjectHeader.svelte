@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import { t } from './i18n';
+  import type { FindingCount } from './findings';
   import { STEPS, type ProjectStep } from './steps';
   let {
     step,
@@ -17,9 +18,8 @@
     canUndo,
     canRedo,
     started,
-    toFix,
-    toCheck,
-    findingsText,
+    counts,
+    countText,
     onhome,
     onfile,
     onstep,
@@ -41,9 +41,9 @@
     canUndo: boolean;
     canRedo: boolean;
     started: boolean;
-    toFix: number;
-    toCheck: number;
-    findingsText: string;
+    /** Les constats de chaque étape, là où ils se corrigent. */
+    counts: Record<ProjectStep, FindingCount>;
+    countText: (count: FindingCount) => string;
     onhome: () => void;
     onfile: () => void;
     onstep: (step: ProjectStep) => void;
@@ -89,8 +89,9 @@
   <nav class="steps" class:ready={thumbReady} bind:this={stepsEl}>
     <span class="thumb" style:left="{thumb.x}px" style:width="{thumb.w}px"></span>
     {#each STEPS as name, i}
+      {@const count = counts[name]}
       <button class:on={step === name} class:done={i < STEPS.indexOf(step)} aria-current={step === name ? 'step' : undefined} title={t('step.' + name)} aria-label={t('step.' + name)} onclick={() => onstep(name)}>
-        <span class="node"></span><span class="lbl">{t('step.' + name)}</span>{#if name === 'installation' && started && (toFix || toCheck)}<span class="badge" class:warn={!toFix} title={findingsText}>{toFix || toCheck}</span>{/if}
+        <span class="node"></span><span class="lbl">{t('step.' + name)}</span>{#if started && (count.toFix || count.toCheck)}<span class="badge" class:warn={!count.toFix} title={countText(count)}>{count.toFix || count.toCheck}</span>{/if}
       </button>
     {/each}
   </nav>

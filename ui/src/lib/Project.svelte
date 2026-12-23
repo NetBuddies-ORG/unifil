@@ -208,7 +208,8 @@
   /* Une page blanche, des sections séparées par des filets, pas de carte. Le formulaire est au milieu de la page
      (13 novembre 2026) ; sur un grand écran, le titre de chaque section est à gauche de ses cases, comme une page de
      réglages, pour que la page ne soit plus une longue colonne de cases (15 décembre 2026). */
-  .scroll { overflow: auto; background: var(--panel); border-radius: var(--radius-lg); box-shadow: 0 0 0 1px var(--line); }
+  /* `relative` : sans lui, le champ de fichier caché du logo (absolu) sort de la zone et allonge toute la page. */
+  .scroll { position: relative; overflow: auto; background: var(--panel); border-radius: var(--radius-lg); box-shadow: 0 0 0 1px var(--line); }
   .form { max-width: 920px; margin: 0 auto; padding: 32px 32px 48px; }
   .top { padding-bottom: 24px; }
   h1 { margin: 0 0 4px; font-size: 20px; font-weight: 650; letter-spacing: -0.015em; }

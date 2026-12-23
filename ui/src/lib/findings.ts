@@ -1,5 +1,6 @@
 // Aide liée aux constats RGIE et de cohérence : lien vers la page de l'article officiel dans le PDF du SPF Économie,
 // clé du conseil de résolution, et commande de correction directe en un clic lorsqu'une action sans ambiguïté existe.
+import type { ProjectStep } from './steps';
 import type { Command, Document, Finding, Reference } from './types';
 
 export interface ArticleLink {
@@ -13,10 +14,28 @@ export interface QuickFix {
   command: Command;
 }
 
+/** Un champ du cartouche à remplir ; `missing_protective_conductor` commence pareil mais concerne un circuit. */
+const ofTitleBlock = (finding: Finding): boolean => finding.code.startsWith('missing_') && finding.circuit === null;
+
+/** L'étape où le constat se corrige : celle qu'ouvre un clic sur lui, et celle qui en porte le compte. */
+export function stepOf(finding: Finding): ProjectStep {
+  if (ofTitleBlock(finding)) return 'project';
+  if (finding.code === 'points_to_place' || finding.code === 'bathroom_board_in_volume') return 'plan';
+  return 'installation';
+}
+
+export interface FindingCount { toFix: number; toCheck: number }
+
+/** « À corriger » ne compte que ce qui bloque le contrôle ; ce qui est seulement à vérifier se compte à part. */
+export function countFindings(findings: Finding[]): FindingCount {
+  const toFix = findings.filter((f) => f.severity !== 'warning').length;
+  return { toFix, toCheck: findings.length - toFix };
+}
+
 /** Page imprimée et URL officielle (`#page=…`) de l'article cité par le constat, ou `null` hors RGIE. */
 export function articleOf(finding: Finding, ref: Reference): ArticleLink | null {
   if (!finding.reference) return null;
-  const code = finding.code.startsWith('missing_') ? 'title_block' : finding.code;
+  const code = ofTitleBlock(finding) ? 'title_block' : finding.code;
   const rule = ref.rules.find((r) => r.code === code) ?? ref.rules.find((r) => r.reference === finding.reference);
   if (!rule || !rule.page) return null;
   return {
@@ -36,7 +55,7 @@ export function noArticleKey(finding: Finding): string {
 /** Clé i18n du conseil expliquant comment résoudre le constat. */
 export function solutionKey(finding: Finding): string {
   if (finding.code === 'missing_vat') return 'finding.missing_vat.fix';
-  if (finding.code.startsWith('missing_')) return 'finding.missing_meta.fix';
+  if (ofTitleBlock(finding)) return 'finding.missing_meta.fix';
   return `finding.${finding.code}.fix`;
 }
 
