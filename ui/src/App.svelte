@@ -638,7 +638,7 @@
   /** Web : le projet de démonstration, modifiable, jamais gardé ; le projet du navigateur ne change pas. */
   const openDemo = () => fileAction(async (b) => {
     const project = await b.openDemo!();
-    if (project.reply.ok) demo = true;
+    if (project.reply.ok) { demo = true; remind = false; }
     return project;
   }, enter('installation'), t('loading.project'));
   const openRecent = (path: string) => fileAction((b) => b.openRecent!(path), enter('installation'), t('loading.project'));
