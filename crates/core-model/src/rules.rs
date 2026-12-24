@@ -404,7 +404,7 @@ pub fn check(doc: &Document) -> Vec<Finding> {
         if earth_above_30
             && terminal(doc, c)
             && !lacks_30ma
-            && !c.rcd.is_some_and(|r| r.sensitivity_ma <= 100)
+            && c.rcd.is_none_or(|r| r.sensitivity_ma > 100)
             && !doc.upstream(c).iter().any(|d| d.sensitivity_ma <= 100)
         {
             let nearest = doc.upstream(c).first().map_or(0, |d| d.sensitivity_ma);
@@ -1588,6 +1588,7 @@ mod tests {
                 width_cm: 90,
                 depth_cm: 90,
                 angle: 0,
+                height_cm: None,
             });
         }
         let pid = 9_001 + f.placements.len() as Id;
@@ -1668,6 +1669,7 @@ mod tests {
             width_cm: 170,
             depth_cm: 75,
             angle: 0,
+            height_cm: None,
         });
         d.floors[0].placements.push(Placement {
             id: 9_001,

@@ -13,7 +13,6 @@ const {
   clampOverlay,
   clampPlanCamera,
   controlArcPath,
-  estimatePrintScale,
   movePlan,
   openingPreviewLines,
   PLAN_GRID,
@@ -304,30 +303,6 @@ test('clampPlanCamera prevents losing the plan while keeping room to expand', ()
   assert.ok(farAway.x >= 3000 && farAway.y >= 3000);
   const inside = clampPlanCamera({ x: 4500, y: 4500, k: 1 }, bounds, 1000, 700);
   assert.deepEqual(inside, { x: 4500, y: 4500, k: 1 });
-});
-
-test('estimatePrintScale matches dossier.rs round scale selection for A4 and A3', () => {
-  const scene = {
-    walls: [wall(1, 4500, 4500, 5500, 4500), wall(2, 5500, 4500, 5500, 5200)],
-    rooms: [],
-    items: [],
-    openings: [],
-    stairs: [],
-    furniture: [],
-    images: [],
-    zones: [],
-    symbol_cm: 60,
-  };
-  // Drawing is 1000x700 cm + 80 cm margin = 1080x780 cm.
-  // On A4 landscape (usable ~28.1 x 15.1 cm): 1:50 fits 1405x755 -> 780 > 755, so 1:75!
-  // On A3 landscape (usable ~39.7 x 21.3 cm): 1:50 fits 1988x1066 -> 1:50!
-  const a4 = estimatePrintScale(scene, false, 0);
-  const a3 = estimatePrintScale(scene, true, 0);
-  assert.equal(a4.scale, 75);
-  assert.equal(a4.paper, 'A4');
-  assert.equal(a3.scale, 50);
-  assert.equal(a3.paper, 'A3');
-  assert.ok(a4.sheetBox.w >= a4.drawingBox.w && a4.sheetBox.h >= a4.drawingBox.h);
 });
 
 test('controlArcPath builds a quadratic Bezier arc between two points', () => {

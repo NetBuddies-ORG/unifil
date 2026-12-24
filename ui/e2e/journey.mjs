@@ -300,12 +300,12 @@ try {
     const work = document.querySelector('.wrap .work')?.getBoundingClientRect();
     return {
       families: document.querySelectorAll('.wrap aside.list .rail .fam').length,
-      hasBgBtn: !!document.querySelector('.wrap .bar .bgbtn'),
-      hasMoreBtn: !!document.querySelector('.wrap .bar .morebtn'),
+      hasFloorBtn: !!document.querySelector('.wrap .bar .floorbtn'),
+      hasViewBtn: !!document.querySelector('.wrap .bar .viewbtn'),
       sideBySide: !!list && !!work && Math.abs(list.top - work.top) <= 1 && work.left >= list.right,
     };
   })()`);
-  if (planLayout.families !== 4 || !planLayout.hasBgBtn || !planLayout.hasMoreBtn || !planLayout.sideBySide) {
+  if (planLayout.families !== 4 || !planLayout.hasFloorBtn || !planLayout.hasViewBtn || !planLayout.sideBySide) {
     throw new Error(`Unexpected Plan layout: ${JSON.stringify(planLayout)}`);
   }
 
@@ -342,7 +342,7 @@ try {
     const ctx = c.getContext('2d');
     ctx.drawImage(img, 0, 0);
     const [r, g, b] = ctx.getImageData(c.width >> 1, c.height >> 1, 1, 1).data;
-    return { w: img.naturalWidth, h: img.naturalHeight, r, g, b, scaling: !!document.querySelector('.wrap .bar .bgbtn.on') };
+    return { w: img.naturalWidth, h: img.naturalHeight, r, g, b, scaling: !!document.querySelector('.wrap .bar .viewbtn.on') };
   })()`);
   // Page 2 is 400 × 200 pt: twice as wide as high. Its middle is the red JPEG 2000 square, not blank paper.
   if (Math.abs(pdfBackground.w / pdfBackground.h - 2) > 0.02 || pdfBackground.r < 150 || pdfBackground.g > 90 || pdfBackground.b > 90 || !pdfBackground.scaling) {
@@ -350,7 +350,7 @@ try {
   }
   await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
   await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
-  await click(`(() => { const b = document.querySelector('.wrap .bar .bgbtn'); if (!b) return false; b.click(); return true; })()`, 'background menu');
+  await click(`(() => { const b = document.querySelector('.wrap .bar .viewbtn'); if (!b) return false; b.click(); return true; })()`, 'view menu');
   await click(`(() => { const b = [...document.querySelectorAll('.wrap .barmenu button')].find((x) => x.textContent.trim() === 'Retirer le fond'); if (!b) return false; b.click(); return true; })()`, 'remove the background');
   await waitFor('!document.querySelector(".wrap .stage svg image.bg") && document.querySelectorAll(".wrap .empty button").length === 3', 'the background removed');
 
@@ -401,9 +401,11 @@ try {
   await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: mid.x - 80, y: mid.y + 110 });
   await waitFor('!!document.querySelector(".wrap .stage svg .furniture.ghost")', 'furniture ghost preview');
 
+  // The grid shows only while drawing.
+  await waitFor('document.querySelectorAll(".wrap .stage svg .gridrect.on").length === 2', 'grid shown while a tool is active');
   // Exit mode via pill button
   await click(`(() => { const b = document.querySelector('.wrap .modepill button'); if (!b) return false; b.click(); return true; })()`, 'Terminer in mode pill');
-  await waitFor('!document.querySelector(".wrap .modepill")', 'mode pill dismissed');
+  await waitFor('!document.querySelector(".wrap .modepill") && !document.querySelector(".wrap .stage svg .gridrect.on")', 'mode pill dismissed, grid gone');
 
   // Drag threshold check + glass card + undo toast on room label
   const roomPt = await page.evaluate('(() => { const r = document.querySelector(".wrap .stage svg text.room").getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, sx: Number(document.querySelector(".wrap .stage svg text.room").getAttribute("x")) }; })()');
@@ -411,11 +413,11 @@ try {
   await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: roomPt.x, y: roomPt.y, button: 'left', clickCount: 1 });
   await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: roomPt.x + 3, y: roomPt.y + 2 });
   await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: roomPt.x + 3, y: roomPt.y + 2, button: 'left', clickCount: 1 });
-  await waitFor('!!document.querySelector(".wrap aside.card .close") && !!document.querySelector(".wrap aside.card .pfoot .danger")', 'glass card with close button and fixed danger footer');
+  await waitFor('!!document.querySelector(".wrap aside.card .close") && !!document.querySelector(".wrap .selbar .danger") && !document.querySelector(".wrap aside.card .danger")', 'settings card with close button, actions only in the mini-bar');
   const roomAfterSmallDrag = await page.evaluate('Number(document.querySelector(".wrap .stage svg text.room").getAttribute("x"))');
   if (roomAfterSmallDrag !== roomPt.sx) throw new Error(`3 px jitter moved room: ${roomPt.sx} → ${roomAfterSmallDrag}`);
 
-  await click(`(() => { const b = document.querySelector('.wrap aside.card .pfoot .danger'); if (!b) return false; b.click(); return true; })()`, 'remove room label');
+  await click(`(() => { const b = document.querySelector('.wrap .selbar .danger'); if (!b) return false; b.click(); return true; })()`, 'remove room label');
   // No message after a removal (15 December 2026): the project bar's undo button brings it back.
   await waitFor('!document.querySelector(".wrap .stage svg text.room") && !document.querySelector(".wrap .toast")', 'room removed without a message');
   await click(`(() => { const b = document.querySelector('header button.undo'); if (!b || b.disabled) return false; b.click(); return true; })()`, 'undo from the project bar');
@@ -424,8 +426,13 @@ try {
   // Help bubble and level menu
   await click(`(() => { const b = document.querySelector('.wrap footer.status .help'); if (!b) return false; b.click(); return true; })()`, 'Plan help button');
   await waitFor('document.querySelectorAll(".wrap footer.status .bubble li").length >= 10', 'Plan help bubble with Lot 2 shortcuts');
-  await click(`(() => { const b = document.querySelector('.wrap .bar .morebtn'); if (!b) return false; b.click(); return true; })()`, 'Level actions menu');
-  await waitFor('document.querySelectorAll(".wrap .bar .barmenu button").length >= 1', 'Level actions dropdown');
+  await click(`(() => { const b = document.querySelector('.wrap .bar .floorbtn'); if (!b) return false; b.click(); return true; })()`, 'level list');
+  await click(`(() => { const b = document.querySelector('.wrap .bar .barmenu .morebtn'); if (!b) return false; b.click(); return true; })()`, 'Level actions menu');
+  await waitFor('document.querySelectorAll(".wrap .bar .barmenu .flooracts button").length >= 1', 'Level actions dropdown');
+  // Escape closes the menu and gives the focus back to its button.
+  await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  await waitFor('!document.querySelector(".wrap .barmenu") && document.activeElement?.classList.contains("floorbtn")', 'level list closed by Escape');
 
   // Position plan UX (Lot 2): draw zone by drag, resize/rotate handles + contextual mini-bar,
   // symbol card circuit summary + note edit, circuit highlight, print scale + sheet preview, plan minimap, ghost floor layer.
@@ -438,7 +445,7 @@ try {
   await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: z1.x, y: z1.y, button: 'left', clickCount: 1 });
   await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: z2.x, y: z2.y });
   await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: z2.x, y: z2.y, button: 'left', clickCount: 1 });
-  await waitFor('document.querySelectorAll(".wrap .stage svg polygon.zone").length === 1 && document.querySelectorAll(".wrap .stage svg .handle.corner").length === 4 && !!document.querySelector(".wrap .stage svg .handle.rot") && !!document.querySelector(".wrap .selbar")', 'zone drawn by drag with resize/rotate handles and contextual mini-bar');
+  await waitFor('document.querySelectorAll(".wrap .stage svg polygon.zone").length === 1 && document.querySelectorAll(".wrap .stage svg .handle.corner").length === 4 && !!document.querySelector(".wrap .stage svg .handle.rot") && !!document.querySelector(".wrap .selbar") && !document.querySelector(".wrap .stage svg .gridrect.on")', 'zone drawn by drag with resize/rotate handles and contextual mini-bar');
 
   // Resize the zone by dragging its bottom-right corner handle
   const brBefore = await page.evaluate(`(() => {
@@ -464,6 +471,8 @@ try {
   await waitFor('document.querySelectorAll(".wrap .stage svg g.item").length === 2', 'light added on plan (switch armed next)');
   await clickAt({ x: mid.x + 150, y: mid.y + 40 });
   await waitFor('document.querySelectorAll(".wrap .stage svg g.item").length === 3', 'switch placed on plan');
+  // Placing a symbol never folds the column under the pointer.
+  await waitFor('!document.querySelector(".wrap aside.list.folded")', 'column still open after placing');
   await click(`(() => { const b = document.querySelector('.wrap .modepill button'); if (!b) return false; b.click(); return true; })()`, 'exit add-point mode');
   await waitFor('!document.querySelector(".wrap .modepill")', 'add-point mode pill dismissed');
   // Let any auto-pan animation settle when the card opens on the newly added light
@@ -492,12 +501,13 @@ try {
   await click(`(() => { const b = document.querySelector('.wrap .modepill.hlpill button'); if (!b) return false; b.click(); return true; })()`, 'clear circuit highlight');
   await waitFor('!document.querySelector(".wrap .modepill.hlpill")', 'circuit highlight cleared');
 
-  // Print scale button and sheet preview rectangle: the frame is shown by default, the scale button hides and shows it.
+  // Print scale button and sheet preview rectangle: the frame is shown by default, the sheet menu hides and shows it.
   await waitFor('!!document.querySelector(".wrap footer.status .scalebtn")', 'print scale indicator in Plan status bar');
   await waitFor('!!document.querySelector(".wrap .stage svg rect.sheetframe")', 'print sheet preview frame on canvas by default');
-  await click(`(() => { const b = document.querySelector('.wrap footer.status .scalebtn'); if (!b) return false; b.click(); return true; })()`, 'hide sheet preview');
+  await click(`(() => { const b = document.querySelector('.wrap footer.status .scalebtn'); if (!b) return false; b.click(); return true; })()`, 'sheet menu');
+  await click(`(() => { const b = document.querySelector('.wrap footer.status .sheetshow'); if (!b) return false; b.click(); return true; })()`, 'hide sheet preview');
   await waitFor('!document.querySelector(".wrap .stage svg rect.sheetframe")', 'print sheet preview frame hidden');
-  await click(`(() => { const b = document.querySelector('.wrap footer.status .scalebtn'); if (!b) return false; b.click(); return true; })()`, 'show sheet preview again');
+  await click(`(() => { const b = document.querySelector('.wrap footer.status .sheetshow'); if (!b) return false; b.click(); return true; })()`, 'show sheet preview again');
   await waitFor('!!document.querySelector(".wrap .stage svg rect.sheetframe")', 'print sheet preview frame back on canvas');
 
 
@@ -509,16 +519,50 @@ try {
   await click(`(() => { const b = document.querySelector('.wrap footer.status .zoom button:last-child'); if (!b) return false; b.click(); return true; })()`, 'fit Plan');
 
   // Add second floor and toggle ghost floor overlay
-  await click(`(() => { const b = [...document.querySelectorAll('.wrap .bar .act')].find((x) => x.textContent.includes('+')); if (!b) return false; b.click(); return true; })()`, 'open add floor panel');
+  await click(`(() => { const b = document.querySelector('.wrap .bar .floorbtn'); if (!b) return false; b.click(); return true; })()`, 'level list again');
+  await click(`(() => { const b = document.querySelector('.wrap .bar .addfloor'); if (!b) return false; b.click(); return true; })()`, 'open add floor panel');
   await waitFor('!!document.querySelector(".wrap .panel button.primary")', 'add floor form');
   await click(`(() => { const b = document.querySelector('.wrap .panel button.primary'); if (!b) return false; b.click(); return true; })()`, 'create second floor');
-  await waitFor('document.querySelectorAll(".wrap .bar .seg button").length === 2 && !!document.querySelector(".wrap .bar .ghostbtn")', 'second floor tab and ghost floor toggle');
-  await click(`(() => { const b = document.querySelector('.wrap .bar .ghostbtn'); if (!b) return false; b.click(); return true; })()`, 'enable ghost floor layer');
+  await waitFor('document.querySelector(".wrap .bar .floorbtn")?.textContent.trim() === "Étage"', 'second floor shown');
+  // Page Down goes one level down, Page Up back up.
+  for (const [k, code, name] of [['PageDown', 34, 'Rez-de-chaussée'], ['PageUp', 33, 'Étage']]) {
+    await page.evaluate('document.activeElement?.blur()');
+    await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code: k, windowsVirtualKeyCode: code });
+    await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code: k, windowsVirtualKeyCode: code });
+    await waitFor(`document.querySelector(".wrap .bar .floorbtn")?.textContent.trim() === "${name}"`, `${k} shows ${name}`);
+    // The column folds by itself on a drawn level with nothing left to place; its named rail stays.
+    await waitFor(`(() => { const l = document.querySelector('.wrap aside.list'); const drawn = !!document.querySelector('.wrap .stage svg line.wall, .wrap .stage svg g.item'); return l.classList.contains('folded') === (drawn && !l.querySelector('.rail .badge')) && l.querySelectorAll('.rail .famname').length === 4; })()`, `column on ${name}`);
+  }
+  await click(`(() => { const b = document.querySelector('.wrap .bar .floorbtn'); if (!b) return false; b.click(); return true; })()`, 'level list with two levels');
+  await waitFor('[...document.querySelectorAll(".wrap .bar .floorpick .floorname")].map((x) => x.textContent).join() === "Étage,Rez-de-chaussée"', 'levels listed from top to bottom');
+  await click(`(() => { const b = document.querySelector('.wrap .bar .viewbtn'); if (!b) return false; b.click(); return true; })()`, 'view menu for the other level');
+  await click(`(() => { const s = document.querySelector('.wrap .bar .ghostpick'); if (!s || s.options.length !== 2) return false; s.value = s.options[1].value; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`, 'enable ghost floor layer');
   await waitFor('document.querySelectorAll(".wrap .stage svg g.ghostfloor line.gwall").length >= 1', 'ghost floor walls visible under upstairs level');
 
   await click(`(() => { const b = document.querySelector('button[aria-label="Dossier"]'); if (!b || b.disabled) return false; b.click(); return true; })()`, 'Dossier');
   await waitFor('document.querySelectorAll(".wrap .pages svg.page").length > 0', 'the dossier pages');
   await waitFor('location.pathname === "/dossier"', 'dossier path route');
+
+  // Images 3D à la fin du dossier (docs/adr/0054-images-3d-dans-le-dossier.md) : décochées au départ, dessinées à la demande.
+  const picturesBox = `[...document.querySelectorAll('.opts label')].find((l) => l.textContent.trim() === 'Images 3D')?.querySelector('input')`;
+  await waitFor(`!!${picturesBox}`, 'the 3D pictures checkbox');
+  if (await page.evaluate(`${picturesBox}.disabled`)) {
+    console.log('3D pictures not checked: this browser has no WebGL 2.');
+  } else {
+    const sheets = await page.evaluate('document.querySelectorAll(".pages svg.page").length');
+    if (await page.evaluate(`${picturesBox}.checked`)) throw new Error('the 3D pictures are asked for from the start');
+    await click(`(() => { ${picturesBox}.click(); return true; })()`, 'ask for the 3D pictures');
+    // Le toast annonce le travail et reste là quand on change d'étape.
+    await waitFor(`!!document.querySelector('.album progress')`, 'the progress of the 3D pictures');
+    await click(`(() => { document.querySelectorAll('nav.steps button')[1].click(); return true; })()`, 'leave the dossier meanwhile');
+    await waitFor(`!!document.querySelector('.album') && !document.querySelector('.pages')`, 'the progress on another step');
+    // Par « Précédent » : la suite du parcours compte sur l'historique.
+    await page.evaluate('history.back()');
+    await waitFor(`document.querySelectorAll('.pages svg.page').length > ${sheets} && !!document.querySelector('.pages svg.page:last-child image')`, 'the 3D pictures at the end of the dossier');
+    if (await page.evaluate(`document.querySelector('.pages svg.page:last-child').textContent.includes('Signature')`)) throw new Error('a 3D picture page asks for a signature');
+    await click(`(() => { ${picturesBox}.click(); return true; })()`, 'leave the 3D pictures out');
+    await waitFor(`document.querySelectorAll('.pages svg.page').length === ${sheets}`, 'the dossier as before');
+  }
 
   // Lot B — Path routes, Back/Forward, view memory across steps/levels, reload and forged-route fallback.
   await page.evaluate('history.back()');

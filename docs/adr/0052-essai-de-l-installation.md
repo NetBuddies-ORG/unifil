@@ -9,6 +9,10 @@
 
 À la demande de l'utilisateur, le bouton « Essayer l'installation » est caché pour le moment. Rien n'est retiré : le code et ses tests restent, et `TRIAL_SHOWN` dans `ui/src/App.svelte` le remet.
 
+## Modification du 24 décembre 2026
+
+La visite de l'intérieur en 3D se sert du même état pour allumer les lampes ([ADR 0053](0053-vue-3d.md)), sans le panneau d'essai ni ses interdits : on peut encore modifier le projet. `Part::Level` règle un variateur de 1 à 100 % et l'allume ; `Power.dimmers` et `Power.dimmed` disent le niveau de chaque variateur et de chaque lampe qu'il baisse. Éteindre un variateur garde son niveau.
+
 ## Contexte
 
 Demande de l'utilisateur du 17 décembre 2026 : « tester le tableau ». Il veut pouvoir armer le différentiel, voir comment les circuits sont alimentés, voir si les lampes s'allument et si les interrupteurs et le va-et-vient fonctionnent. Le côté « jeu » doit rester léger et facultatif : l'outil reste un outil pro, mais il doit offrir une marche d'entrée aux électriciens débutants.

@@ -55,6 +55,14 @@ Le test refuse désormais tout constat. Le 15 décembre 2026, les circuits qui m
 
 Le 15 décembre 2026, à la demande du porteur (« mon projet démo […] c'est mon projet exemple »), il n'y a plus qu'un exemple : le modèle `example` du cœur (`templates::EXAMPLE`), qui construisait « Maison unifamiliale » avec un cadre fictif « Rue de l'Exemple », lit désormais ce fichier (`templates::DEMO`) et ne garde que la date du jour. La carte « Projet d'exemple » de l'accueil ouvre la démonstration sur le web, comme la planche, et en tire un nouveau projet sur desktop, comme la planche et la visite. Les textes `example.*` du cadre fictif sont retirés. Le cadre de la démonstration reste en français, quelle que soit la langue (testé par `the_example_is_the_demonstration_project_with_the_date_of_the_day`). Le même jour, chaque convecteur et le chauffe-eau ont reçu une boîte de raccordement devant eux, comme la taque, ajoutée et placée à côté de son appareil par les commandes du cœur (`InsertItem`, `Place`) ; c'est l'usage pour un appareil fixe, pas un article vérifié du RGIE.
 
+Le 23 décembre 2026, à la demande du porteur (« plus propre et réel »), la maison a été redessinée par les commandes du cœur, sans toucher à l'installation : mêmes circuits, mêmes points, mêmes noms, mêmes identifiants de points et de symboles. Deux niveaux de 10,4 x 10,5 m, murs superposés, pièces à des dimensions courantes et toutes nommées, vrais meubles à la place des zones rouges, symboles contre les murs. Les deux salles à manger sont gardées, choix du porteur. Aucun constat, aucune alerte. Les captures et le film du site vitrine montrent encore l'ancienne maison.
+
+Le même jour, le niveau « +1 » s'appelle « 1er étage » (commande `RenameFloor`). L'import Trikker, lui, garde « +1 ».
+
+Le 24 décembre 2026, dans la buanderie, un spot descend près de la porte et le nom de la pièce se décale : il était barré. Places calculées par les commandes `MovePlacement` et `MoveRoom`, puis reportées seules dans le fichier, sans changer son format.
+
+Le même jour, la hotte de la cuisine, importée comme un ventilateur (« Cuisine - Hotte »), devient une vraie hotte, à la même place sur la dérivation et sur le plan. Résultat calculé par les commandes `InsertItem`, `RemoveItem`, `SetNote` et `Place`, puis reporté seul dans le fichier.
+
 ## Alternatives écartées
 
 - Lire le fichier `.trik` à l'ouverture : il aurait fallu livrer le fichier d'origine, avec le nom de l'école, et le rapport d'import se serait affiché au testeur.

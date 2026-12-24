@@ -49,7 +49,7 @@ Retiré, à ne pas réintroduire : le bleu d'interface comme couleur d'action (b
 
 Décidé par l'utilisateur le 13 novembre 2026 : la fiche ne s'ouvre que pour un élément choisi, posée sur le schéma, comme avant ; elle n'est pas toujours présente. Toujours ouverte avec la bibliothèque, elle ne laissait qu'environ 430 px de schéma sur son écran vertical (1077 px de large).
 
-Écart assumé : le rail de familles est en icônes seules, une exception de plus à « jamais une icône seule » (`docs/04-ux.md`), à valider aux tests utilisateurs.
+Écart assumé : le rail de familles est en icônes seules, une exception de plus à « jamais une icône seule » (`docs/04-ux.md`), à valider aux tests utilisateurs. Sur le Plan, le rail porte les noms depuis le 24 décembre 2026 (`docs/04-ux.md`, « Plan au calme ») ; la bibliothèque de l'Installation reste en icônes seules.
 
 ## Troisième lot (réalisé le même jour)
 

@@ -69,7 +69,7 @@ Deux images différentes qui auraient la même clé (FNV n'est pas une preuve) s
 - L'image se choisit par un `<input type=file>` dans la webview. Ni la permission Tauri ni la politique de sécurité de contenu ne changent : `img-src 'self' data:` suffisait déjà.
 - Le fichier enregistré contient les images.
 
-**Écran** (`docs/04-ux.md`, « Écran Plan ») :
+**Écran** (`docs/04-ux.md`, « Écran Plan » ; depuis le 23 décembre 2026, ces actions sont dans le menu « Affichage ») :
 - une section « Fond de plan » : importer, « Mettre à l'échelle », « Ajuster le fond », « Masquer le fond », remplacer, retirer ;
 - le fond est pâle (opacité 0,35), sous tout le reste, jamais cliquable ;
 - seul « Ajuster le fond » le déplace, avec une fiche pour l'inclinaison et le quart de tour ;

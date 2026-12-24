@@ -19,6 +19,7 @@
   import WebReminder from './lib/WebReminder.svelte';
   import ContextMenu from './lib/ContextMenu.svelte';
   import DetailPanel from './lib/DetailPanel.svelte';
+  import AlbumToast from './lib/AlbumToast.svelte';
   import ProjectHeader from './lib/ProjectHeader.svelte';
   import Minimap from './lib/Minimap.svelte';
   import Splash from './lib/Splash.svelte';
@@ -67,6 +68,8 @@
     if (view) {
       next.scene = share(view.scene, next.scene);
       next.pages = share(view.pages, next.pages);
+      // Un plan inchangé garde ses objets : la 3D ne reconstruit pas la maison pour la teinte d'une lampe (0,3 s).
+      next.plans = share(view.plans, next.plans);
     }
     return next;
   }
@@ -361,12 +364,17 @@
   /** Mémoire de vue d'un projet ouvert (caméras par niveau du plan et positions de défilement) : vidée à sa fermeture. */
   const planCameras = new Map<number, PlanCamera>();
   const scrollMemory = new Map<string, number>();
+  /** La vue du tableau, telle qu'on l'a laissée, et son zoom affiché en bas. */
+  const boardMemory: { cam: Camera | null } = { cam: null };
+  let boardZoom = $state(1);
+  let boardRef = $state<{ fit: () => void; zoomBy: (direction: 1 | -1 | null) => void } | null>(null);
   let lastPlanFloor: number | null = null;
   function resetViewMemory() {
     commitLiveCam();
     cam = null;
     autoFit = true;
     planCameras.clear();
+    boardMemory.cam = null;
     scrollMemory.clear();
     lastPlanFloor = null;
   }
@@ -732,12 +740,64 @@
     if (names !== drawingNames) { drawingNames = names; drawings.map = view.symbols; }
   });
 
+  // Les images 3D de la fin du dossier (docs/adr/0054-images-3d-dans-le-dossier.md) : dessinées ici quand le cœur les attend
+  // (`View.album_due`), à l'étape Dossier ou pour un PDF, et rendues au cœur, qui les écarte dès que l'installation change.
+  // Une fois commencées, elles continuent sur les autres étapes, un toast le dit ; une modification les arrête, et elles
+  // reprennent à la prochaine visite du Dossier.
+  let album = $state<{ done: number; total: number } | 'failed' | null>(null);
+  let albumRun: Promise<void> | null = null;
+  const albumWanted = () => pdfBusy || shown === 'dossier';
+  /** Ce que le toast annonce une fois le travail fini, quelques secondes. */
+  let albumNews = $state<'done' | 'failed' | null>(null);
+  let albumTimer = 0;
+  function tellAlbum(news: 'done' | 'failed' | null) {
+    clearTimeout(albumTimer);
+    albumNews = news;
+    if (news) albumTimer = window.setTimeout(() => (albumNews = null), news === 'done' ? 4000 : 8000);
+  }
+  /** L'installation est encore celle de `from` : ce que montrent les images n'a pas bougé. Relu seulement quand la vue change. */
+  function unchanged(from: View['document']) {
+    const key = (d: View['document']) => JSON.stringify([d.floors, d.circuits, d.boards]), was = key(from);
+    let last = from, same = true;
+    return () => { const now = view?.document; if (now && now !== last) { last = now; same = key(now) === was; } return !!now && same; };
+  }
+  async function drawAlbum() {
+    const { canDraw, shoot } = await import('./lib/album');
+    try {
+      while (bridge && view?.album_due && album !== 'failed' && albumWanted() && canDraw()) {
+        const still = unchanged(view.document), plans = (await bridge.send({ op: 'album_plans' })).plans ?? [];
+        // Une case décochée, une modification, l'accueil ou un autre projet arrêtent le travail ; changer d'étape, non.
+        const shots = await shoot(plans, view.document, (done, total) => { if (!done) tellAlbum(null); album = { done, total }; }, () => !view?.album_due || !(pdfBusy || screen === 'project') || !still(), () => pdfBusy);
+        if (!shots) continue;
+        const mine = ++sent, reply = await bridge.send({ op: 'set_album', shots });
+        if (!reply.ok) throw new Error(reply.error?.code);
+        if (mine === sent && reply.view) view = keep(reply.view);
+        // Encore attendues : l'installation a changé pendant le dessin.
+        if (!reply.view?.album_due) { if (shots.length) tellAlbum('done'); break; }
+      }
+      if (album !== 'failed') album = null;
+    } catch {
+      // Échoué pendant qu'on était ailleurs : la prochaine visite du Dossier réessaie.
+      album = albumWanted() ? 'failed' : null;
+      tellAlbum('failed');
+    }
+  }
+  const makeAlbum = () => (albumRun ??= drawAlbum().finally(() => (albumRun = null)));
+  $effect(() => {
+    const here = shown === 'dossier', due = view?.album_due;
+    if (here && due) untrack(makeAlbum);
+    // On réessaie à la prochaine visite, ou quand la case est recochée.
+    else if (!due || !pdfBusy) untrack(() => { if (album === 'failed') album = null; });
+  });
+
   async function exportPdf() {
     if (!bridge || pdfBusy) return;
     pdfBusy = true;
     pdfNotice = '';
     message = '';
     try {
+      // Le PDF attend ses images ; si elles ne se dessinent pas, il sort sans elles et l'écran le dit.
+      if (view?.album_due) await makeAlbum();
       const name = await bridge.exportPdf(fileName ?? (view?.address || defaultName()));
       if (name) pdfNotice = t('dossier.pdfSaved', { name });
     } catch (e) {
@@ -832,7 +892,7 @@
   /** Le panneau de droite : l'assistant IA quand il est ouvert, sinon la fiche de l'élément choisi. */
   // --- Essai de l'installation (docs/adr/0052-essai-de-l-installation.md). L'état vit dans le cœur, hors du document :
   // ici, seulement les clics, le délai de la minuterie et ce qu'on empêche pendant l'essai (aucune modification).
-  const trial = $derived(view?.trial ?? null);
+  const trial = $derived(step === 'installation' ? view?.trial ?? null : null);
   /** Bouton « Essayer l'installation » caché pour le moment (demande de l'utilisateur, 23 décembre 2026) ; `true` le remet. */
   const TRIAL_SHOWN: boolean = false;
   /** Secondes avant que la minuterie s'éteigne seule : le cœur n'a pas d'horloge. */
@@ -852,11 +912,21 @@
     if (r.view) view = keep(r.view);
     selected = null;
   }
+  /** L'éclairage pendant la visite 3D (docs/adr/0053-vue-3d.md) : le même état que l'essai, sans son panneau ni ses interdits. */
+  let lighting = false;
+  async function light(on: boolean) {
+    if (!bridge || lighting === on) return;
+    lighting = on;
+    clearTimers();
+    const r = await bridge.send({ op: on ? 'trial_start' : 'trial_end' });
+    if (r.view && view) view = { ...view, trial: r.view.trial };
+  }
   /** `timeout` : la minuterie qui s'éteint seule, pas un appui. */
   async function flip(part: Part, timeout = false) {
     if (!bridge || !view?.trial) return;
     const r = await bridge.send({ op: 'trial_flip', part });
-    if (r.view) view = keep(r.view);
+    // Actionner ne change rien d'autre : le plan et le schéma gardent leurs objets, rien ne se redessine.
+    if (r.view) view = { ...view, trial: r.view.trial };
     message = errorText(r);
     // La minuterie s'allume à l'appui puis s'éteint seule ; un nouvel appui relance le délai.
     if (part.t === 'device' && !timeout) {
@@ -903,7 +973,7 @@
     };
   });
   // L'essai ne vit que sur les vues Schéma et Tableau de l'étape Installation.
-  $effect(() => { if (trial && (screen !== 'project' || step !== 'installation' || instView === 'list')) untrack(() => stopTrial()); });
+  $effect(() => { if (view?.trial && !lighting && (screen !== 'project' || step !== 'installation' || instView === 'list')) untrack(() => stopTrial()); });
 
   const panelOpen = $derived(aiOpen || fiche || !!trial);
   const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -2480,7 +2550,10 @@
       return;
     }
     // Dans la liste des circuits et la vue du tableau, ces gestes restent ceux du schéma : une touche ne doit pas y supprimer un circuit.
-    if (screen === 'project' && step === 'installation' && instView !== 'schema') return;
+    if (screen === 'project' && step === 'installation' && instView !== 'schema') {
+      if (instView === 'board' && e.shiftKey && e.code === 'Digit1') boardRef?.fit();
+      return;
+    }
     if (screen === 'project' && step === 'installation' && !touring) {
       // Suppr : supprime l'élément choisi. Ctrl/Cmd + D : duplique le circuit choisi.
       if ((e.key === 'Delete' || e.key === 'Backspace') && selected && !popover) { e.preventDefault(); removeSelected(); return; }
@@ -2570,6 +2643,10 @@
   />
 {/if}
 
+{#if screen === 'project' && (albumNews || (album && album !== 'failed'))}
+  <AlbumToast progress={album === 'failed' ? null : album} news={albumNews} pdf={pdfBusy} onclose={() => tellAlbum(null)} />
+{/if}
+
 <!-- Toujours présent (vide le plus souvent) : le rappel du web s'insère sans décaler la page. -->
 <!-- Posé par-dessus le haut de l'étape, sans rien décaler : il apparaît après une modification, parfois en plein geste.
      À l'étape Installation, il se pose sur le schéma, à gauche du volet de réglages. Au Plan et au Dossier, dont les
@@ -2611,7 +2688,7 @@
     scrollY={scrollMemory.get('project') ?? 0} onscroll={(y) => scrollMemory.set('project', y)} />
 {:else if step === 'plan'}
   {#if PlanComp}
-    <PlanComp {view} {run} {message} onimage={saveImage} onundo={() => send({ op: 'undo' })} bind:floorId={planFloor} cameras={planCameras} selected={selected?.t === 'device' ? { t: 'branch', id: selected.id } : selected} onselect={(target) => (selected = target)} onshow={showInSchema}
+    <PlanComp {view} {run} {message} onlight={light} onact={(part) => flip(part)} onimage={saveImage} onundo={() => send({ op: 'undo' })} bind:floorId={planFloor} cameras={planCameras} selected={selected?.t === 'device' ? { t: 'branch', id: selected.id } : selected} onselect={(target) => (selected = target)} onshow={showInSchema}
       arrive={planPlace} onplaced={() => (planPlace = null)} onadded={(key) => { pushRecentKind(key); recent = recentKinds(); }}
       background={(floor, data) => send({ op: 'background', floor, data })}
       image={(floor, data, x, y) => send({ op: 'image', floor, data, x, y })}
@@ -2626,6 +2703,7 @@
       onboards={(on) => { pdfNotice = ''; run({ type: 'set_dossier_boards', on }); }}
       onlabels={(on) => { pdfNotice = ''; run({ type: 'set_dossier_labels', on }); }}
       onsplit={(on) => { pdfNotice = ''; run({ type: 'set_dossier_split_lights', on }); }}
+      onpictures={(on) => { pdfNotice = ''; run({ type: 'set_dossier_pictures', on }); }} {album}
       picture={async (key) => (await bridge!.send({ op: 'picture', key })).file ?? ''}
       onfix={() => { openStep('installation'); findingsOpen = true; }}
       scrollY={scrollMemory.get('dossier') ?? 0} onscroll={(y) => scrollMemory.set('dossier', y)} />
@@ -2670,9 +2748,9 @@
       </div>
       <div class="stage">
         {#if instView === 'board'}
-          <div class="listwrap" use:keepScroll={'installation:board'} style="right: {panelOpen ? PANEL_W : 0}px">
+          <div class="listwrap boardwrap">
             {#if BoardViewComp}
-              <BoardViewComp {view} {selected} {boardName} {trial} ontest={(id) => { selected = { t: doc?.differentials.some((d) => d.id === id) ? 'differential' : 'circuit', id }; flip({ t: 'test', id }); }}
+              <BoardViewComp bind:this={boardRef} bind:zoom={boardZoom} memory={boardMemory} covered={panelOpen ? PANEL_W : 0} onwidth={(board, modules) => run({ type: 'set_board_width', board, modules })} {view} {selected} {boardName} {trial} ontest={(id) => { selected = { t: doc?.differentials.some((d) => d.id === id) ? 'differential' : 'circuit', id }; flip({ t: 'test', id }); }}
                 onselect={(target) => { if (trial) { trialClick(target); return; } selected = target; popover = null; findingsOpen = false; helpOpen = false; }} />
             {/if}
           </div>
@@ -2815,7 +2893,16 @@
         </button>
         {/if}
         </div>
-        {#if instView === 'schema'}
+        {#if instView === 'board'}
+        <div class="tools">
+          <div class="zoom">
+            <button title={t('zoom.out')} aria-label={t('zoom.out')} disabled={!boardRef} onclick={() => boardRef?.zoomBy(-1)}>−</button>
+            <button title={t('zoom.reset')} disabled={!boardRef} onclick={() => boardRef?.zoomBy(null)}>{Math.round(boardZoom * 100)} %</button>
+            <button title={t('zoom.in')} aria-label={t('zoom.in')} disabled={!boardRef} onclick={() => boardRef?.zoomBy(1)}>+</button>
+            <button title={t('boardview.fitTitle')} disabled={!boardRef} onclick={() => boardRef?.fit()}>{t('zoom.fit')}</button>
+          </div>
+        </div>
+        {:else if instView === 'schema'}
         <div class="tools">
           <div class="zoom">
             <button title={t('zoom.out')} aria-label={t('zoom.out')} disabled={!cam} onclick={() => zoomAt(1 / 1.25 ** zoomSpeed(currentZoom(), currentMinZoom()), undefined, undefined, true)}>−</button>
@@ -2969,6 +3056,7 @@
   .listwrap { position: absolute; top: 0; left: 0; bottom: 0; overflow: auto; background: var(--panel); }
   .stage { position: relative; min-height: 0; overflow: hidden; }
   /* Un plan de travail blanc, une grille de points qui suit la vue : le schéma y est posé, sans cadre. */
+  .boardwrap { right: 0; container: boardwrap / size; display: flex; flex-direction: column; overflow: hidden; }
   .canvas { position: absolute; inset: 0; overflow: hidden; touch-action: none; background-color: #fff; background-image: radial-gradient(circle, #dde1e7 1px, transparent 1.2px); }
   .sheet { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
   .sheet.gesturing { will-change: transform; }

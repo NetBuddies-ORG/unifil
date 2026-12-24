@@ -2,6 +2,7 @@
   // Étape « Plan » : la seconde vue du même modèle (docs/adr/0009-plan-de-position.md). La liste « À placer »,
   // les symboles, leurs repères et les mesures viennent du cœur (`View.plans`) ; ce composant ne garde que la
   // vue (déplacement, zoom) et le geste en cours, et n'envoie que des commandes.
+  import { formatRoute } from './route';
   import { untrack } from 'svelte';
   import { t } from './i18n';
   import { panelSlide, pop, slidingPill } from './motion';
@@ -52,9 +53,11 @@
     type WallSnap,
   } from './plan-snap';
   import PlanMinimap from './PlanMinimap.svelte';
+  import LampChoice from './LampChoice.svelte';
+  import { isLamp } from './lighting';
   import DragCard, { type Box } from './DragCard.svelte';
   import { LABEL_REACH_CM, MAX_NOTE_CHARS } from './types';
-  import type { Branch, Circuit, Command, FurnitureChoice, ItemView, Kind, Mount, OpeningKind, Placed, PlanOpening, Point, Row, SocketOption, StairShape, Stroke, SymbolSize, Target, ToPlace, View, WallKind } from './types';
+  import type { Branch, Circuit, Command, FurnitureChoice, ItemView, Kind, Mount, OpeningKind, Part, Placed, PlanOpening, Point, Row, SocketOption, StairShape, Stroke, SymbolSize, Target, ToPlace, View, WallKind } from './types';
 
   // `floorId` : le niveau affiché, lié à `App.svelte`, qui l'annonce au cœur avec l'écran (docs/adr/0015-vue-par-ecran.md).
   // `background` : met une image sous un niveau (requête `background`) ; `picture` : l'adresse `data:` d'une image gardée.
@@ -62,7 +65,8 @@
   // `onshow` ouvre le schéma sur lui. `arrive` : ce qu'on prend dans « À placer » en arrivant (`onplaced` une fois pris).
   // `onadded` : un point vient d'être ajouté depuis le plan (« utilisés récemment », partagé avec l'étape Installation).
   // `image` : pose une image imprimée sur le plan (requête `image`, format 20). `onundo` : annuler depuis le toast.
-  let { view, run, message, onundo, onimage, floorId = $bindable(null), cameras, background, image, picture, selected, onselect, onshow, arrive, onplaced, onadded }: {
+  let { view, run, message, onundo, onimage, floorId = $bindable(null), cameras, background, image, picture, selected, onselect, onshow, arrive, onplaced, onadded, onlight, onact }: {
+    /** L'éclairage de la visite 3D : l'ouvrir ou le fermer, puis chaque interrupteur. */ onlight: (on: boolean) => void; onact: (part: Part) => Promise<void>;
     view: View; run: (command: Command) => Promise<boolean>; message: string; onundo?: () => Promise<boolean>;
     /** Enregistre une image de la vue 3D ; répond ce qu'il faut en dire. */
     onimage: (image: Blob) => Promise<string>; floorId?: number | null;
@@ -159,8 +163,39 @@
   const PRESETS = ['cellar', 'ground', 'upstairs', 'attic', 'garage'];
   /** Ajout, renommage ou suppression en cours, dans la barre des niveaux : jamais de fenêtre par-dessus. */
   let panel = $state<{ t: 'add'; name: string; copy: boolean } | { t: 'rename'; name: string } | { t: 'remove' } | null>(null);
-  /** Menus déroulants de la barre du haut (`bg` : fond de plan, `floor` : actions du niveau) et bulle d'aide `?`. */
-  let barMenu = $state<'bg' | 'floor' | null>(null);
+  /** Menus déroulants (`floors` : niveaux, `view` : affichage, `sheet` : feuille, en bas) et bulle d'aide `?`. */
+  type BarMenu = 'floors' | 'view' | 'sheet';
+  let barMenu = $state<BarMenu | null>(null);
+  /** Les actions du niveau affiché, dépliées dans la liste des niveaux par son bouton ⋯. */
+  let floorActions = $state(false);
+  function toggleMenu(m: BarMenu) {
+    barMenu = barMenu === m ? null : m;
+    floorActions = false; helpOpen = false; ctx = null;
+  }
+  /** Clavier d'un menu déroulant : le choix en cours prend le focus, les flèches passent d'une ligne à l'autre, Échap
+   *  rend le focus au bouton. Rien de tout cela n'arrive au plan, où les mêmes touches déplacent ou retirent. */
+  function menuKeys(node: HTMLElement) {
+    const lines = () => [...node.querySelectorAll<HTMLElement>('button:not(:disabled), select')];
+    (node.querySelector<HTMLElement>('button.on') ?? lines()[0])?.focus({ preventScroll: true });
+    const onkey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault(); e.stopPropagation();
+        barMenu = null;
+        node.parentElement?.querySelector<HTMLElement>(':scope > button')?.focus();
+        return;
+      }
+      if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown', 'Delete', 'Backspace'].includes(e.key)) return;
+      e.stopPropagation();
+      if (e.target instanceof HTMLSelectElement) return;
+      const all = lines(), at = all.indexOf(e.target as HTMLElement);
+      const to = e.key === 'ArrowDown' ? at + 1 : e.key === 'ArrowUp' ? at - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? all.length - 1 : null;
+      if (to === null) return;
+      e.preventDefault();
+      all[(to + all.length) % all.length]?.focus();
+    };
+    node.addEventListener('keydown', onkey);
+    return { destroy: () => node.removeEventListener('keydown', onkey) };
+  }
   let helpOpen = $state(false);
   /** Menu contextuel (clic droit sur un élément du plan). Jamais nécessaire : tout est dans la fiche. */
   let ctx = $state<{ sel: Sel; x: number; y: number } | null>(null);
@@ -202,8 +237,8 @@
     if (panel?.t !== 'rename' || !panel.name.trim() || !floor) return;
     if (await exec({ type: 'rename_floor', floor: floor.id, name: panel.name })) panel = null;
   }
+  /** Le menu reste ouvert : on y voit le niveau changer de place. */
   async function moveFloor(id: number, up: boolean) {
-    barMenu = null;
     await exec({ type: 'move_floor', floor: id, up });
   }
   async function removeFloor(targetFloor = floor) {
@@ -254,6 +289,8 @@
   let worldEl = $state<SVGGElement>();
   let stageRect: DOMRect | null = null;
   let w = $state(0), h = $state(0);
+  /** Un menu tient dans la hauteur du plan, texte à 200 % compris : au-delà, il défile. */
+  const menuMax = $derived(Math.max(160, h - 12));
   /** Coin haut gauche de la vue, en centimètres, et pixels par centimètre. */
   let cam = $state<PlanCamera | null>(null);
   let camGoal: PlanCamera | null = null;
@@ -346,8 +383,8 @@
   let highlightCircuit = $state<number | null>(null);
   /** Symbole survolé en mode sélection, pour montrer les arcs interrupteur ↔ lampe en direct. */
   let hoveredItem = $state<number | null>(null);
-  /** Calque fantôme du niveau inférieur (ou adjacent) pour aligner murs et escaliers. */
-  let ghostFloorOn = $state(false);
+  /** L'autre niveau montré en filigrane pour aligner murs et escaliers, choisi dans « Affichage » ; null : aucun. */
+  let ghostId = $state<number | null>(null);
   /** Cadre discret de l'emprise imprimée A4/A3 sur le canevas. */
   let showSheet = $state(true);
   /** Cote en mètres tapée au clavier pendant le tracé d'un mur (optionnel). */
@@ -621,9 +658,8 @@
       .map(([key, g]) => ({ key, circuitId: g.circuitId, title: g.title, rows: g.rows }));
   });
 
-  // Calque fantôme du niveau inférieur (ou du niveau au-dessus quand on est au rez-de-chaussée).
-  const refFloor = $derived(floors.length > 1 ? (floorIndex > 0 ? floors[floorIndex - 1] : floors[1]) : null);
-  const ghostFloor = $derived(ghostFloorOn && refFloor ? refFloor : null);
+  // Le filigrane : jamais le niveau affiché lui-même ; un niveau supprimé n'est plus trouvé.
+  const ghostFloor = $derived(floors.find((f) => f.id === ghostId && f.id !== floor?.id) ?? null);
   const ghostFloorDraw = $derived.by(() => {
     if (!ghostFloor) return null;
     const wallById = new Map(ghostFloor.walls.map((w) => [w.id, w]));
@@ -823,7 +859,7 @@
 
   let wallFrom = $state<P | null>(null);
   /** Le pointeur sur le plan, aimanté (pour murs, escaliers, meubles, mise à l'échelle). */
-  let hover = $state<P | null>(null);
+  let hover = $state<(P & { angle?: number }) | null>(null);
   /** Résultat complet de l'aimantation des murs (coin, jonction en T, lignes guides). */
   let wallSnap = $state<WallSnap | null>(null);
   /** Où le symbole armé se poserait : collé au mur proche, sinon sur la grille. */
@@ -849,6 +885,9 @@
     | { t: 'list'; what: Placed; drawing: string; label: string; mount: Mount | null; x0: number; y0: number; active: boolean }
     | { t: 'label'; id: number; ix: number; iy: number; gx: number; gy: number; x: number; y: number; sx0: number; sy0: number; active: boolean; moved: boolean };
   let drag = $state<Drag | null>(null);
+  /** Le quadrillage ne sert qu'à dessiner : outil de pose pris, élément en main, ou élément qu'on glisse ou étire. */
+  const gridOn = $derived(!!armed || !['select', 'calibrate', 'adjust'].includes(tool)
+    || (!!drag && drag.t !== 'pan' && drag.t !== 'background' && drag.t !== 'corner' && drag.t !== 'label' && ('active' in drag ? drag.active : drag.moved)));
   /** Le geste est relâché, la commande part : plus rien ne bouge jusqu'à la réponse. */
   let released = false;
   let skipClick = false;
@@ -982,6 +1021,8 @@
   // Vue 3D du niveau (docs/adr/0053-vue-3d.md) : posée sur le plan, elle partage sa sélection et sa fiche. Son code et
   // Three.js ne sont chargés qu'à la première ouverture. Prendre un outil ou un élément à placer ramène au plan.
   let inHouse = $state(false);
+  /** En 3D, à hauteur d'yeux dans une pièce : la souris n'y fait pas la même chose que vue d'en haut. */
+  let visiting = $state(false);
   let HouseComp = $state<typeof import('./House3d.svelte').default | null>(null);
   let houseFailed = $state(false);
   async function toggleHouse() {
@@ -993,9 +1034,29 @@
     try { HouseComp ??= (await import('./House3d.svelte')).default; } catch { houseFailed = true; }
   }
   $effect(() => { if (tool !== 'select' || armed) inHouse = false; });
-  let houseView = $state<{ image: () => Promise<Blob | null> }>();
+  /** Le niveau que montre la 3D : le précédent, tant que le cœur n'a pas envoyé celui qu'on vient de choisir. */
+  let lastPlan: typeof plan;
+  const housePlan = $derived(plan ? (lastPlan = plan) : lastPlan);
+  /** La visite prend l'escalier : le niveau change sans ajouter d'étape au bouton Retour du navigateur. */
+  function climbTo(id: number) {
+    houseRoom = null;
+    history.replaceState(null, '', formatRoute({ screen: 'project', step: 'plan', floor: id }));
+    show(id);
+  }
+  let houseView = $state<{ image: () => Promise<Blob | null>; leave: () => boolean }>();
+  /** La pièce où commencer, quand la visite se demande depuis sa fiche. */
+  let houseRoom = $state<number | null>(null);
+  function visitRoom(id: number) {
+    houseRoom = id; sel = null;
+    if (!inHouse) void toggleHouse();
+  }
+  /** Ce qui change la vue sans que son bouton le nomme : dit dans l'infobulle de « Affichage », avec un point. */
+  const viewNotes = $derived(inHouse ? [] : [
+    ghostFloor ? t('plan.ghostFloor.active', { name: floorName(ghostFloor) }) : '',
+    bg && bgHidden ? t('plan.bg.hidden') : '',
+  ].filter(Boolean));
   let imageBusy = $state(false), imageNotice = $state('');
-  $effect(() => { if (!inHouse) imageNotice = ''; });
+  $effect(() => { if (!inHouse) { imageNotice = ''; houseRoom = null; } });
   async function saveHouse() {
     if (imageBusy || !houseView) return;
     imageBusy = true; imageNotice = '';
@@ -1044,7 +1105,7 @@
   const px = (n: number) => n / (cam?.k ?? 1);
   /** Épaisseur de trait des symboles, posée une seule fois sur `<svg>` via `--sy-sw` (jamais sur chaque symbole). */
   const symbolStrokeWidth = $derived(Math.max(1.6, (1.4 * 40) / (size * (cam?.k ?? 1))));
-  const hint = $derived(inHouse ? imageNotice || t('house.hint') : armedEntry ? t('plan.hint.place', { name: [armedEntry.label, t(armedEntry.name)].filter(Boolean).join(' ') }) + (armedEntry.mount ? ' ' + t('plan.hint.stick') : '')
+  const hint = $derived(inHouse ? imageNotice || t(visiting ? 'house.hintInside' : 'house.hint') : armedEntry ? t('plan.hint.place', { name: [armedEntry.label, t(armedEntry.name)].filter(Boolean).join(' ') }) + (armedEntry.mount ? ' ' + t('plan.hint.stick') : '')
     : isWall(tool) ? t(wallFrom ? 'plan.hint.wallNext' : 'plan.hint.wall') : tool === 'room' ? t('plan.hint.room')
     : isOpening(tool) ? t(
       canFlipHinge(tool) && canFlipSide(tool) ? 'plan.hint.openingFlip'
@@ -1057,7 +1118,7 @@
     : tool === 'furniture' && furnitureKey ? t('plan.hint.furniture', { name: t('furniture.' + furnitureKey) })
     : tool === 'point' && adding && addTarget ? t('plan.hint.add', { name: t('kind.' + adding), circuit: addTarget.letter }) + (plan?.kind_mounts[adding] ? ' ' + t('plan.hint.stick') : '')
     : tool === 'calibrate' ? t(!gauge ? 'plan.hint.calibrate1' : !gauge.b ? 'plan.hint.calibrate2' : 'plan.hint.calibrate3')
-    : tool === 'adjust' ? t('plan.hint.adjust') : t('plan.hint.select'));
+    : tool === 'adjust' ? t('plan.hint.adjust') : '');
 
   /** Libellé court de la pilule de mode actif en haut du canevas ; vide en mode sélection. */
   const modeLabel = $derived.by(() => {
@@ -1080,9 +1141,9 @@
 
   const path = (lines: Stroke[]) => lines.map((l) => 'M' + l.map((p) => p.join(' ')).join('L')).join('');
 
-  function fit(animate = false) {
-    if (!plan || !w || !h) return;
-    const b = plan.bounds, W = roomW(), k = Math.min(W / b.w, h / b.h, 1.2);
+  function fit(animate = false, b = plan?.bounds) {
+    if (!b || !w || !h) return;
+    const W = roomW(), k = Math.min(W / b.w, h / b.h, 1.2);
     moveTo({ k, x: b.x - (W / k - b.w) / 2, y: b.y - (h / k - b.h) / 2 }, animate);
   }
   // Changement de niveau piloté depuis l'extérieur (Retour / Avancer du navigateur) : on sauve la vue précédente
@@ -1145,7 +1206,10 @@
     if (selItem) { const r = size / 2; return { x1: selItem.x - r, y1: selItem.y - r, x2: selItem.x + r, y2: selItem.y + r }; }
     if (selWall) return { x1: Math.min(selWall.x1, selWall.x2), y1: Math.min(selWall.y1, selWall.y2), x2: Math.max(selWall.x1, selWall.x2), y2: Math.max(selWall.y1, selWall.y2) };
     if (selOpening) return { x1: Math.min(selOpening.x1, selOpening.x2), y1: Math.min(selOpening.y1, selOpening.y2), x2: Math.max(selOpening.x1, selOpening.x2), y2: Math.max(selOpening.y1, selOpening.y2) };
-    if (selRoom) return { x1: selRoom.x - 60, y1: selRoom.y - 25, x2: selRoom.x + 60, y2: selRoom.y + 25 };
+    if (selRoom) {
+      const x = selRoom.x + selRoom.at[0], y = selRoom.y + selRoom.at[1];
+      return { x1: x - 60, y1: y - 25, x2: x + 60, y2: y + 25 };
+    }
     const poly = selStair?.outline ?? selFurniture?.outline ?? selImage?.corners ?? selZone?.corners;
     if (poly?.length) {
       let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
@@ -1232,6 +1296,12 @@
       y: clampPlan(Math.round(near.wall.y1 + near.uy * along + ny * (near.wall.thickness_cm / 2 + mount.offset_cm))),
       angle: ((turn % 360) + 360) % 360,
     };
+  }
+
+  /** Une télé se colle au mur comme une prise, son dos contre lui ; les autres meubles se posent librement. */
+  function furnMount(key: string, depth?: number): Mount | null {
+    const c = plan?.furniture_choices.find((x) => x.key === key);
+    return c?.on_wall ? { turn: 0, offset_cm: Math.ceil((depth ?? c.depth_cm) / 2) } : null;
   }
 
   /** Où une ouverture de cette largeur se poserait sur le mur proche du pointeur. */
@@ -1384,7 +1454,7 @@
       drag = { t: 'drawZone', x0, y0, x1: x0, y1: y0, sx0: e.clientX, sy0: e.clientY, moved: false };
     } else if (tool === 'furniture' && furnitureKey) {
       // Comme l'escalier : le meuble posé est aussitôt choisi, sa taille et son sens se règlent dans la fiche.
-      if (await exec({ type: 'add_furniture', floor: plan.floor, kind: furnitureKey, x: movePlan(p.x, e.shiftKey), y: movePlan(p.y, e.shiftKey) })) {
+      if (await exec({ type: 'add_furniture', floor: plan.floor, kind: furnitureKey, ...stick(p, furnMount(furnitureKey), e.shiftKey) })) {
         const added = current()?.furniture.at(-1);
         choose('select');
         sel = added ? { t: 'furniture', id: added.id } : null;
@@ -1420,7 +1490,8 @@
     share(t === 'item' ? id : null);
     if (t === 'wall') return;
     const p = at(e);
-    const mount = t === 'item' ? plan?.items.find((i) => i.id === id)?.mount ?? null : undefined;
+    const furn = t === 'furniture' ? plan?.furniture.find((i) => i.id === id) : undefined;
+    const mount = t === 'item' ? plan?.items.find((i) => i.id === id)?.mount ?? null : furn && furnMount(furn.kind, furn.depth_cm);
     drag = { t, id, dx: x - p.x, dy: y - p.y, x, y, angle, mount, sx0: e.clientX, sy0: e.clientY, active: false, moved: false };
   }
   /** Saisit le repère d'un symbole pour le déplacer (format 24) ; le symbole, lui, ne bouge pas. */
@@ -1526,8 +1597,10 @@
       drag.moved = true;
       return;
     } else if (drag?.t === 'resizeRect') {
+      const id = drag.id, kind = drag.kind === 'furniture' ? plan?.furniture.find((m) => m.id === id)?.kind : undefined;
+      const [wide, deep] = plan?.furniture_choices.find((c) => c.key === kind)?.bounds ?? [FURNITURE_CM, FURNITURE_CM];
       const bounds = drag.kind === 'furniture'
-        ? { minW: FURNITURE_CM[0], maxW: FURNITURE_CM[1], minH: FURNITURE_CM[0], maxH: FURNITURE_CM[1] }
+        ? { minW: wide[0], maxW: wide[1], minH: deep[0], maxH: deep[1] }
         : drag.kind === 'zone'
           ? { minW: ZONE_CM[0], maxW: ZONE_CM[1], minH: ZONE_CM[0], maxH: ZONE_CM[1] }
           : drag.kind === 'image'
@@ -1569,7 +1642,7 @@
         const reach = (v: number) => Math.max(-LABEL_REACH_CM, Math.min(LABEL_REACH_CM, Math.round(v)));
         const x = reach(p.x + drag.gx - drag.ix), y = reach(p.y + drag.gy - drag.iy);
         if (x !== drag.x || y !== drag.y) { drag.x = x; drag.y = y; drag.moved = true; }
-      } else if (drag.t === 'item') {
+      } else if (drag.t === 'item' || (drag.t === 'furniture' && drag.mount)) {
         const s = stick({ x: p.x + drag.dx, y: p.y + drag.dy }, drag.mount ?? null, e.shiftKey, drag.angle);
         if (s.x !== drag.x || s.y !== drag.y || s.angle !== drag.angle) { drag.x = s.x; drag.y = s.y; drag.angle = s.angle; drag.moved = true; }
       } else if (drag.t === 'room' || drag.t === 'stair' || drag.t === 'furniture' || drag.t === 'image' || drag.t === 'zone') {
@@ -1598,7 +1671,7 @@
     } else {
       wallSnap = null;
       const needsHover = (tool === 'calibrate' && !!gauge) || (!armed && (tool === 'stair' || (tool === 'furniture' && !!furnitureKey)));
-      hover = on && needsHover ? { x: movePlan(p.x, e.shiftKey), y: movePlan(p.y, e.shiftKey) } : null;
+      hover = on && needsHover ? stick(p, tool === 'furniture' && furnitureKey ? furnMount(furnitureKey) : null, e.shiftKey) : null;
     }
     ghost = !on ? null : armedEntry ? stick(p, armedEntry.mount, e.shiftKey)
       : tool === 'point' && adding && plan ? stick(p, plan.kind_mounts[adding] ?? null, e.shiftKey) : null;
@@ -1761,6 +1834,13 @@
     const height_cm = centimetres(input.value);
     if (!Number.isFinite(height_cm) || !(await exec({ type: 'set_height', placement: selItem.id, height_cm }))) input.value = metres(height.cm);
   }
+  /** Hauteur du centre de la télé choisie, comme `setHeight`. */
+  async function setFurnitureHeight(input: HTMLInputElement) {
+    const height = selFurniture?.height;
+    if (!selFurniture || !height) return;
+    const height_cm = centimetres(input.value);
+    if (!Number.isFinite(height_cm) || !(await exec({ type: 'set_furniture_height', furniture: selFurniture.id, height_cm }))) input.value = metres(height.cm);
+  }
   function setWidth(opening: number, text: string) {
     const cm = centimetres(text);
     if (Number.isFinite(cm) && cm > 0) exec({ type: 'set_opening_width', opening, width_cm: cm });
@@ -1884,10 +1964,15 @@
       if (ctx || barMenu || helpOpen) { ctx = null; barMenu = null; helpOpen = false; }
       else if (sel) { sel = null; share(null); }
       else if (highlightCircuit !== null) highlightCircuit = null;
-      else inHouse = false;
+      else if (!houseView?.leave()) inHouse = false;
       return;
     }
     if (e.code === 'Space') { space = true; e.preventDefault(); }
+    else if ((e.key === 'PageUp' || e.key === 'PageDown') && !drag && !wallFrom && !panel) {
+      e.preventDefault();
+      const next = floors[floorIndex + (e.key === 'PageUp' ? 1 : -1)];
+      if (next) show(next.id);
+    }
     else if (e.key === 'Escape') {
       if (ctx) ctx = null;
       else if (barMenu || helpOpen) { barMenu = null; helpOpen = false; }
@@ -2132,14 +2217,15 @@
   // Position bornée des bulles flottantes (nom de pièce, mise à l'échelle et mini-barre collée à la sélection).
   const namingPos = $derived(naming && cam ? clampOverlay((naming.x - cam.x) * cam.k - 130, (naming.y - cam.y) * cam.k - 24, 260, 128, roomW(), h) : null);
   const measurePos = $derived(tool === 'calibrate' && gauge?.b && cam ? clampOverlay((gauge.b.x - cam.x) * cam.k + 12, (gauge.b.y - cam.y) * cam.k + 12, 240, 80, roomW(), h) : null);
+  /** La vraie taille de la mini-barre : elle dépend de la langue et des actions de l'élément. */
+  let selBarW = $state(0), selBarH = $state(0);
   const selBarPos = $derived.by(() => {
     if (!sel || tool !== 'select' || armed || drag || camGesturing || ctx || naming || !cam || !w || !h) return null;
     const box = selectionBox();
     if (!box) return null;
     const x1 = (box.x1 - cam.x) * cam.k, x2 = (box.x2 - cam.x) * cam.k;
     const y1 = (box.y1 - cam.y) * cam.k, y2 = (box.y2 - cam.y) * cam.k;
-    const barW = sel.t === 'zone' ? 278 : sel.t === 'opening' ? 248 : sel.t === 'item' ? 236 : 210;
-    const barH = 38;
+    const barW = selBarW || 210, barH = selBarH || 46;
     const hasTopHandle = sel.t === 'item' || sel.t === 'furniture' || sel.t === 'zone' || sel.t === 'image' || sel.t === 'stair';
     const topSafe = (modeLabel || highlightedMeta) ? 62 : 14;
     let y = hasTopHandle ? y2 + 16 : y1 - barH - 14;
@@ -2155,6 +2241,7 @@
   const open = $derived<Family>(chosen ?? (floor && !floor.walls.length && !floor.placements.length ? 'build' : 'place'));
   function selectFamily(f: Family) {
     chosen = f;
+    if (!listShown) fold(true);
     if (f === 'add') recent = recentKinds();
   }
   /** Reprendre l'outil déjà pris revient à « Sélectionner », comme Échap. */
@@ -2167,12 +2254,24 @@
   let wrapW = $state(0);
   let listPeek = $state(false);
   const roomy = $derived(wrapW === 0 || wrapW >= LIST_ROOM);
-  const listShown = $derived(listPeek || (listOpen && roomy));
+  /** Tout est placé : la colonne se replie d'elle-même en arrivant sur un niveau, jamais à la pose du dernier symbole (le
+   *  plan bougerait sous la main). La préférence ne change pas ; rouvrir la colonne vaut jusqu'à la sortie de l'étape. */
+  let allPlaced = $state(false);
+  let reopened = false;
+  const planFloor = $derived(plan?.floor);
+  $effect.pre(() => {
+    if (planFloor === undefined) return;
+    untrack(() => { allPlaced = !reopened && plan!.remaining === 0 && (plan!.walls.length > 0 || plan!.items.length > 0); });
+  });
+  const listShown = $derived(listPeek || (listOpen && roomy && !allPlaced));
   const fold = (value: boolean) => {
+    if (value) { reopened = true; allPlaced = false; }
     listPeek = value && !roomy;
     if (roomy) { listOpen = value; setPlanListOpen(value); }
   };
 
+  /** Le nom court, sous l'icône du rail ; le nom complet reste en titre et pour le lecteur d'écran. */
+  const familyName = (f: Family) => t('plan.rail.short.' + f);
   const familyTitle = (f: Family) => (f === 'place' ? t('plan.toPlace') : f === 'add' ? t('plan.group.add') : f === 'build' ? t('plan.rail.build') : t('plan.rail.furnish'));
 </script>
 
@@ -2202,6 +2301,14 @@
       <path d="M10 12h20M16 12V8h8v4M12 12l2 20h12l2-20" />
     {/if}
   </g></svg>
+{/snippet}
+
+{#snippet chevron(open: boolean)}
+  <svg class="chev" class:open viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+{/snippet}
+
+{#snippet tick(on: boolean)}
+  {#if on}<svg class="tick" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>{/if}
 {/snippet}
 
 {#snippet railIcon(fam: Family)}
@@ -2284,20 +2391,27 @@
      colonne à rail sur sa propre feuille à gauche (288 px, repliable), zone de travail à droite. -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="wrap" bind:clientWidth={wrapW} ondragover={onWrapDragOver} ondragleave={onWrapDragLeave} ondrop={onWrapDrop}>
-  {#if listShown}
-    <aside class="list">
+  <!-- Repliée, la colonne garde son rail nommé : un clic sur une famille la rouvre. -->
+    <aside class="list" class:folded={!listShown}>
       <div class="shell">
         <nav class="rail" aria-label={t('plan.lib.title')}>
+          {#if !listShown}
+            <button class="quiet unfold" title={t('plan.lib.show')} aria-label={t('plan.lib.show')} aria-expanded="false" onclick={() => fold(true)}>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
+            </button>
+          {/if}
           {#each RAIL_FAMILIES as fam (fam)}
-            {@const active = open === fam}
+            {@const active = listShown && open === fam}
             <button class="fam" class:on={active} aria-pressed={active} title={familyTitle(fam)} aria-label={familyTitle(fam)} onclick={() => selectFamily(fam)}>
               {@render railIcon(fam)}
+              <span class="famname">{familyName(fam)}</span>
               {#if fam === 'place' && (plan?.remaining ?? 0) > 0}
                 <span class="badge">{plan!.remaining}</span>
               {/if}
             </button>
           {/each}
         </nav>
+        {#if listShown}
         <div class="col">
           <div class="head">
             <h2>{familyTitle(open)}</h2>
@@ -2455,100 +2569,107 @@
             </div>
           {/if}
         </div>
+        {/if}
       </div>
     </aside>
-  {:else}
-    <aside class="list folded">
-      <button class="unfold" title={t('plan.lib.show')} aria-label={t('plan.lib.show')} onclick={() => fold(true)}>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg><span>{t('plan.lib.title')}</span>
-      </button>
-    </aside>
-  {/if}
 
   <div class="work">
-    <!-- Barre du haut : les niveaux (du bas vers le haut), + Ajouter, Fond de plan, et le menu ⋯ du niveau. -->
+    <!-- Barre du haut : le niveau affiché, puis « Affichage » et la bascule 2D | 3D (docs/04-ux.md, « Écran Plan »).
+         Sa largeur ne dépend pas du nombre de niveaux. -->
     <div class="tophead">
       <div class="bar">
-        <div class="seg floorseg" role="tablist" aria-label={t('floor.levels')} use:slidingPill>
-          {#each floors as f (f.id)}
-            {@const tabTitle = floorTabTitle(f)}
-            <button role="tab" aria-selected={f.id === floor?.id} class:on={f.id === floor?.id} class:hascount={f.placements.length > 0}
-              title={tabTitle} aria-label={tabTitle} onclick={() => show(f.id)}>
-              <span class="tabname">{floorName(f)}</span>{#if f.placements.length}<span class="tabcount" aria-hidden="true">{f.placements.length}</span>{/if}
-            </button>
-          {/each}
-        </div>
-        <button class="act" aria-expanded={panel?.t === 'add'} onclick={() => { barMenu = null; panel = panel?.t === 'add' ? null : { t: 'add', name: unique(t('floor.preset.upstairs')), copy: false }; }}>+ {t('floor.add')}</button>
-        {#if message || localError}<span class="state err" role="alert"><i></i>{localError || message}</span>{/if}
-        <span class="spacer"></span>
-        {#if plan?.items.length}
-          <div class="seg famseg" role="group" aria-label={t('plan.family.label')} use:slidingPill>
-            <button class:on={family === null} aria-pressed={family === null} onclick={() => pickFamily(null)}>{t('plan.family.all')}</button>
-            {#each SHOW_FAMILIES as f (f)}
-              <button class:on={family === f} aria-pressed={family === f} onclick={() => pickFamily(family === f ? null : f)}>{t('plan.family.' + f)}</button>
-            {/each}
-          </div>
-        {/if}
-        {#if plan?.volumes.length && !inHouse}
-          <label class="check volcheck" title={t('plan.volumes.tip')}>
-            <input type="checkbox" checked={volumesOn} onchange={(e) => { volumesOn = e.currentTarget.checked; setShowVolumes(volumesOn); }} />
-            {t('plan.volumes.show')}
-          </label>
-        {/if}
-        {#if floor}
-          {#if refFloor && !inHouse}
-            <button class="act ghostbtn" class:on={ghostFloorOn} aria-pressed={ghostFloorOn}
-              title={t(ghostFloorOn ? 'plan.ghostFloor.active' : 'plan.ghostFloor.tip', { name: floorName(refFloor) })}
-              onclick={() => { ghostFloorOn = !ghostFloorOn; barMenu = null; helpOpen = false; ctx = null; }}>
-              {#if ghostFloorOn}<i class="bgdot"></i>{/if}
-              {@render layersIcon()}
-              <span>{t('plan.ghostFloor.button')}</span>
-            </button>
-          {/if}
-          {#if !inHouse}<div class="menuwrap">
-            {#if !bg}
-              <button class="act bgbtn" disabled={reading} title={t('plan.bg.note')} onclick={() => fileInput?.click()}>
-                {@render bgIcon('import')}<span>{t(reading ? 'plan.bg.reading' : 'plan.bg.button')}</span>
-              </button>
-            {:else}
-              <button class="act bgbtn" class:on={barMenu === 'bg' || tool === 'calibrate' || tool === 'adjust'}
-                aria-haspopup="menu" aria-expanded={barMenu === 'bg'} title={t(bgHidden ? 'plan.bg.hidden' : 'plan.bg.active')}
-                onclick={() => { barMenu = barMenu === 'bg' ? null : 'bg'; helpOpen = false; ctx = null; }}>
-                <i class="bgdot" class:hidden={bgHidden}></i>
-                <span>{t('plan.bg.button')}</span>
-                <svg class="chev" class:open={barMenu === 'bg'} viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
-              </button>
-              {#if barMenu === 'bg'}
-                <div class="barmenu glass" role="menu" aria-label={t('plan.group.background')} in:pop={{ y: -4, duration: 140 }} out:pop={{ y: -2, scale: 0.98, duration: 90, exit: true }}>
-                  <button role="menuitem" class:on={tool === 'calibrate'} disabled={bgHidden} onclick={() => pickTool('calibrate')}>{t('plan.bg.calibrate')}</button>
-                  <button role="menuitem" class:on={tool === 'adjust'} disabled={bgHidden} onclick={() => pickTool('adjust')}>{t('plan.bg.adjust')}</button>
-                  <button role="menuitem" onclick={toggleBackground}>{t(bgHidden ? 'plan.bg.show' : 'plan.bg.hide')}</button>
-                  <button role="menuitem" disabled={reading} onclick={() => { barMenu = null; fileInput?.click(); }}>{t(reading ? 'plan.bg.reading' : 'plan.bg.replace')}</button>
-                  <hr />
-                  <button role="menuitem" class="danger" onclick={removeBackground}>{t('plan.bg.remove')}</button>
+        <div class="menuwrap floorwrap">
+          <button class="act floorbtn" class:on={barMenu === 'floors'} aria-expanded={barMenu === 'floors'} title={t('floor.choose')} onclick={() => toggleMenu('floors')}>
+            {@render layersIcon()}
+            <span class="floorname">{floor ? floorName(floor) : ''}</span>
+            {@render chevron(barMenu === 'floors')}
+          </button>
+          {#if barMenu === 'floors'}
+            <div class="barmenu floormenu glass" style="max-height: {menuMax}px" role="group" aria-label={t('floor.levels')} use:menuKeys in:pop={{ y: -4, duration: 140 }} out:pop={{ y: -2, scale: 0.98, duration: 90, exit: true }}>
+              <!-- Comme la maison : le niveau le plus haut en premier. Le document garde l'ordre du bas vers le haut. -->
+              {#each [...floors].reverse() as f (f.id)}
+                {@const here = f.id === floor?.id}
+                <div class="floorrow">
+                  <button class="floorpick" class:on={here} aria-current={here ? 'true' : undefined} title={floorTabTitle(f)}
+                    onclick={() => { if (here) barMenu = null; else show(f.id); }}>
+                    <span class="floorname">{floorName(f)}</span>
+                    <span class="floorcount">{f.placements.length ? t(f.placements.length === 1 ? 'floor.countOne' : 'floor.count', { n: f.placements.length }) : t('floor.empty')}</span>
+                  </button>
+                  {#if here}
+                    <button class="morebtn" class:on={floorActions} aria-expanded={floorActions} title={t('floor.actions')} aria-label={t('floor.actions')} onclick={() => (floorActions = !floorActions)}>
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" /></svg>
+                    </button>
+                  {/if}
                 </div>
-              {/if}
-            {/if}
-          </div>{/if}
+                {#if here && floorActions}
+                  <div class="flooracts" role="group" aria-label={t('floor.actions')}>
+                    <button onclick={() => { panel = { t: 'rename', name: floorName(f) }; barMenu = null; }}>{t('floor.rename')}</button>
+                    {#if floors.length > 1}
+                      <button disabled={floorIndex === floors.length - 1} onclick={() => moveFloor(f.id, true)}>{t('floor.up')}</button>
+                      <button disabled={floorIndex === 0} onclick={() => moveFloor(f.id, false)}>{t('floor.down')}</button>
+                      <button class="danger" onclick={() => removeFloor(f)}>{t('floor.remove')}</button>
+                    {/if}
+                  </div>
+                {/if}
+              {/each}
+              <hr />
+              <button class="addfloor" onclick={() => { barMenu = null; panel = { t: 'add', name: unique(t('floor.preset.upstairs')), copy: false }; }}>+ {t('floor.add')}</button>
+            </div>
+          {/if}
+        </div>
+        {#if message || localError}<span class="state err" role="alert"><i></i>{localError || message}</span>{/if}
+        {#if reading}<span class="state reading" role="status">{t('plan.bg.reading')}</span>{/if}
+        <span class="spacer"></span>
+        {#if floor && (!inHouse || plan?.items.length)}
           <div class="menuwrap">
-            <button class="act morebtn" class:on={barMenu === 'floor'} aria-haspopup="menu" aria-expanded={barMenu === 'floor'}
-              title={t('floor.actions')} aria-label={t('floor.actions')}
-              onclick={() => { barMenu = barMenu === 'floor' ? null : 'floor'; helpOpen = false; ctx = null; }}>
-              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" /></svg>
+            <button class="act viewbtn" class:on={barMenu === 'view' || family !== null || tool === 'calibrate' || tool === 'adjust'} aria-expanded={barMenu === 'view'}
+              title={viewNotes.join(' · ') || undefined} onclick={() => toggleMenu('view')}>
+              {@render eyeIcon()}
+              <span>{family ? t('plan.view.filtered', { family: t('plan.family.' + family) }) : t('plan.view.button')}</span>
+              {#if viewNotes.length}<i class="viewdot"></i>{/if}
+              {@render chevron(barMenu === 'view')}
             </button>
-            {#if barMenu === 'floor'}
-              {@const f = floor}
-              {@const idx = floorIndex}
-              <div class="barmenu glass" role="menu" aria-label={t('floor.actions')} in:pop={{ y: -4, duration: 140 }} out:pop={{ y: -2, scale: 0.98, duration: 90, exit: true }}>
-                <button role="menuitem" onclick={() => { panel = { t: 'rename', name: floorName(f) }; barMenu = null; }}>{t('floor.rename')}</button>
-                {#if floors.length > 1}
-                  <button role="menuitem" title={t('floor.upTitle')} disabled={idx === floors.length - 1} onclick={() => moveFloor(f.id, true)}>{t('floor.up')}</button>
-                  <button role="menuitem" title={t('floor.downTitle')} disabled={idx === 0} onclick={() => moveFloor(f.id, false)}>{t('floor.down')}</button>
-                  <hr />
-                  <button role="menuitem" class="danger" onclick={() => removeFloor(f)}>{t('floor.remove')}</button>
+            {#if barMenu === 'view'}
+              <div class="barmenu glass" style="max-height: {menuMax}px" role="group" aria-label={t('plan.view.button')} use:menuKeys in:pop={{ y: -4, duration: 140 }} out:pop={{ y: -2, scale: 0.98, duration: 90, exit: true }}>
+                {#if plan?.items.length}
+                  <h3>{t('plan.family.label')}</h3>
+                  {#each [null, ...SHOW_FAMILIES] as f (f)}
+                    <button class="fampick" class:on={family === f} aria-pressed={family === f} onclick={() => pickFamily(f)}>{t('plan.family.' + (f ?? 'all'))}{@render tick(family === f)}</button>
+                  {/each}
+                {/if}
+                {#if !inHouse}
+                  {#if floors.length > 1}
+                    <h3>{t('plan.ghostFloor.label')}</h3>
+                    <select class="ghostpick" aria-label={t('plan.ghostFloor.label')} value={ghostFloor?.id ?? ''} onchange={(e) => (ghostId = e.currentTarget.value ? Number(e.currentTarget.value) : null)}>
+                      <option value="">{t('plan.ghostFloor.none')}</option>
+                      {#each [...floors].reverse().filter((f) => f.id !== floor?.id) as f (f.id)}
+                        <option value={f.id}>{f.walls.length || f.stairs.length ? floorName(f) : t('plan.ghostFloor.noWalls', { name: floorName(f) })}</option>
+                      {/each}
+                    </select>
+                  {/if}
+                  <h3>{t('plan.group.background')}</h3>
+                  {#if !bg}
+                    <button class="bgbtn" disabled={reading} title={t('plan.bg.note')} onclick={() => fileInput?.click()}>{t('plan.bg.import')}</button>
+                  {:else}
+                    <button aria-pressed={!bgHidden} onclick={toggleBackground}>{t('plan.bg.show')}{@render tick(!bgHidden)}</button>
+                    <button class:on={tool === 'calibrate'} disabled={bgHidden} onclick={() => pickTool('calibrate')}>{t('plan.bg.calibrate')}</button>
+                    <button class:on={tool === 'adjust'} disabled={bgHidden} onclick={() => pickTool('adjust')}>{t('plan.bg.adjust')}</button>
+                    <button disabled={reading} onclick={() => { barMenu = null; fileInput?.click(); }}>{t('plan.bg.replace')}</button>
+                    <button class="danger" onclick={removeBackground}>{t('plan.bg.remove')}</button>
+                  {/if}
+                  {#if plan?.volumes.length}
+                    <h3>{t('plan.volumes.group')}</h3>
+                    <button aria-pressed={volumesOn} title={t('plan.volumes.tip')} onclick={() => { volumesOn = !volumesOn; setShowVolumes(volumesOn); }}>{t('plan.volumes.show')}{@render tick(volumesOn)}</button>
+                  {/if}
                 {/if}
               </div>
             {/if}
+          </div>
+        {/if}
+        {#if inHouse || plan?.walls.length}
+          <div class="seg modeseg" role="group" aria-label={t('plan.mode.label')} use:slidingPill>
+            <button class:on={!inHouse} aria-pressed={!inHouse} title={t('house.back')} onclick={() => { if (inHouse) void toggleHouse(); }}>{t('plan.mode.flat')}</button>
+            <button class:on={inHouse} aria-pressed={inHouse} title={t('house.tip')} onclick={() => { if (!inHouse) void toggleHouse(); }}>{t('plan.mode.volume')}</button>
           </div>
         {/if}
       </div>
@@ -2593,6 +2714,17 @@
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div class="stage" class:draw={tool !== 'select' || !!armed} class:pan={drag?.t === 'pan' || space} bind:this={stage} bind:clientWidth={w} bind:clientHeight={h}
       use:wheel onpointerdown={down} oncontextmenu={rightClick} onpointerleave={() => { hover = null; wallSnap = null; ghost = null; aim = null; hoveredItem = null; }}>
+      <!-- À part du plan : elle reste ouverte pendant que le cœur prépare un autre niveau. -->
+      {#if inHouse && housePlan}
+        <div class="houseview" style="padding-right: {cardOpen ? CARD_W : 0}px">
+          {#if HouseComp}
+            <HouseComp bind:this={houseView} onvisit={(v: boolean) => (visiting = v)} plan={housePlan} items={family ? housePlan.items.filter((i) => !filteredOut(i.what)) : housePlan.items} highlight={highlightedItemIds} links={controlArcs} selected={sel?.t === 'item' ? sel.id : null} enter={houseRoom} doc={view.document} trial={view.trial} {onlight} {onact} onrun={exec} onfloor={climbTo} onclose={() => (inHouse = false)}
+              onselect={(id) => { sel = id === null ? null : { t: 'item', id }; share(id); }} />
+          {:else}
+            <p role="status">{t(houseFailed ? 'house.failed' : 'house.loading')}</p>
+          {/if}
+        </div>
+      {/if}
       {#if plan && cam}
         {@const minor = cam.k * 50 >= 10 ? 50 : 100}
         <svg bind:this={svgEl} style="--sy-sw: {symbolStrokeWidth}" viewBox="{cam.x} {cam.y} {w / cam.k} {h / cam.k}" width={w} height={h} role="img" aria-label={t('dossier.plan')}>
@@ -2602,9 +2734,9 @@
             {#each itemSymbolDefs as d (d.id)}<g id={d.id} class="sy-def">{@html d.svg}</g>{/each}
           </defs>
           <g class="world" bind:this={worldEl}>
-          <!-- Quadrillage sans bord : il remplit toujours la vue ; seul le cadre de la page imprimée sert de repère. -->
-          <rect class="gridrect" x={-5000} y={-5000} width={PLAN_MAX + 10000} height={PLAN_MAX + 10000} fill="url(#plan-minor)" />
-          <rect class="gridrect" x={-5000} y={-5000} width={PLAN_MAX + 10000} height={PLAN_MAX + 10000} fill="url(#plan-major)" />
+          <!-- Quadrillage sans bord, montré seulement en dessinant (`gridOn`) : il remplit toute la vue ; seul le cadre de la page imprimée sert de repère. -->
+          <rect class="gridrect" class:on={gridOn} x={-5000} y={-5000} width={PLAN_MAX + 10000} height={PLAN_MAX + 10000} fill="url(#plan-minor)" />
+          <rect class="gridrect" class:on={gridOn} x={-5000} y={-5000} width={PLAN_MAX + 10000} height={PLAN_MAX + 10000} fill="url(#plan-major)" />
 
           <!-- Le fond de plan : pâle, sous tout le reste, jamais cliquable ; seul « Ajuster le fond » le déplace. -->
           {#if bg && urls[bg.picture] && !bgHidden}
@@ -2782,16 +2914,17 @@
           {/if}
           {#if furnChoice && !armed && !drag && hover}
             {@const sc = Math.max(furnChoice.width_cm, furnChoice.depth_cm) / 34}
-            <g class="furniture ghost" transform="translate({hover.x} {hover.y})">
+            <g class="furniture ghost" transform="translate({hover.x} {hover.y}) rotate({hover.angle ?? 0})">
               <rect class="footprint" x={-furnChoice.width_cm / 2} y={-furnChoice.depth_cm / 2} width={furnChoice.width_cm} height={furnChoice.depth_cm} />
               <g transform="scale({sc}) translate(-20 -20)"><path class="thin" d={path(furnChoice.icon)} /></g>
             </g>
           {/if}
 
           {#each plan.rooms as room (room.id)}
-            {@const p = held('room', room.id, room.x, room.y)}
+            <!-- Le cœur écarte le nom des symboles (`RoomView.at`) ; le glisser part de l'endroit où il est écrit. -->
+            {@const p = held('room', room.id, room.x + room.at[0], room.y + room.at[1])}
             <text class="room" class:on={sel?.t === 'room' && sel.id === room.id} x={p.x} y={p.y + fs.room_dy} font-size={fs.room} text-anchor="middle"
-              onpointerdown={(e) => pick(e, 'room', room.id, room.x, room.y)} oncontextmenu={(e) => openCtx(e, 'room', room.id)}>{room.name}</text>
+              onpointerdown={(e) => pick(e, 'room', room.id, room.x + room.at[0], room.y + room.at[1])} oncontextmenu={(e) => openCtx(e, 'room', room.id)}>{room.name}</text>
           {/each}
 
           {#each plan.items as item (item.id)}
@@ -3016,8 +3149,8 @@
         <!-- Mini-barre contextuelle collée à l'élément sélectionné : gestes ultra-fréquents sans traverser l'écran. -->
         {#if selBarPos && sel && !inHouse}
           <!-- svelte-ignore a11y_no_static_element_interactions -->
-          <div class="selbar glass" role="group" aria-label={t('plan.quick.label')}
-            style="left: {selBarPos.x}px; top: {selBarPos.y}px" onpointerdown={(e) => e.stopPropagation()}
+          <div class="selbar glass" role="group" bind:offsetWidth={selBarW} bind:offsetHeight={selBarH} aria-label={t('plan.quick.label')}
+            style="left: {selBarPos.x}px; top: {selBarPos.y}px; max-width: {Math.max(160, roomW() - 24)}px" onpointerdown={(e) => e.stopPropagation()}
             in:pop={{ y: 3, scale: 0.97, duration: 130 }} out:pop={{ y: 2, scale: 0.98, duration: 90, exit: true }}>
             {#if selItem}
               {@const of = placedTarget(selItem.what)}
@@ -3033,8 +3166,6 @@
               {/if}
               <button class="danger" onclick={removeSelected}>{t('plan.quick.delete')}</button>
             {:else if selWall}
-              {@const other: WallKind = selWall.kind === 'exterior' ? 'partition' : 'exterior'}
-              <button onclick={() => exec({ type: 'set_wall_kind', wall: selWall.id, kind: other })}>{t(other === 'exterior' ? 'plan.quick.toExterior' : 'plan.quick.toPartition')}</button>
               <button class="danger" onclick={removeSelected}>{t('plan.quick.delete')}</button>
             {:else if selStair}
               <button title={t('plan.turn')} onclick={() => setStair({ turn: true })}>{@render rotIcon()}<span>{t('plan.quick.turn')}</span></button>
@@ -3050,10 +3181,6 @@
               <button aria-pressed={selImage.mirror} onclick={() => setImage({ mirror: true })}>{t('plan.mirror')}</button>
               <button class="danger" onclick={removeSelected}>{t('plan.quick.remove')}</button>
             {:else if selZone}
-              {#each plan.zone_colors as [key, hex] (key)}
-                <button class="qswatch" class:on={selZone.color === key} title={t('plan.color.' + key)} aria-label={t('plan.color.' + key)}
-                  onclick={() => setZone({ color: key })}><i style="background: {hex}"></i></button>
-              {/each}
               <button title={t('plan.turn')} onclick={() => setZone({ turn: true })}>{@render rotIcon()}<span>{t('plan.quick.turn')}</span></button>
               <button class="danger" onclick={removeSelected}>{t('plan.quick.remove')}</button>
             {:else if selRoom}
@@ -3073,17 +3200,6 @@
               <button onclick={() => { fold(true); chosen = 'place'; }}>{t('plan.emptyPlace')}</button>
               <button disabled={reading} onclick={() => fileInput?.click()}>{t(reading ? 'plan.bg.reading' : 'plan.emptyImport')}</button>
             </p>
-          </div>
-        {/if}
-
-        {#if inHouse}
-          <div class="houseview" style="padding-right: {cardOpen ? CARD_W : 0}px">
-            {#if HouseComp}
-              <HouseComp bind:this={houseView} {plan} items={family ? plan.items.filter((i) => !filteredOut(i.what)) : plan.items} highlight={highlightedItemIds} links={controlArcs} selected={sel?.t === 'item' ? sel.id : null} onclose={() => (inHouse = false)}
-                onselect={(id) => { sel = id === null ? null : { t: 'item', id }; share(id); }} />
-            {:else}
-              <p role="status">{t(houseFailed ? 'house.failed' : 'house.loading')}</p>
-            {/if}
           </div>
         {/if}
 
@@ -3147,6 +3263,7 @@
                 <button class="primary full" onclick={() => choose('select')}>{t('plan.bg.done')}</button>
               </div>
             {:else if selItem}
+              <!-- Les actions (tourner, inverser, retirer) sont dans la mini-barre ; la fiche ne les reprend qu'en 3D, sans mini-barre. -->
               {@const of = placedTarget(selItem.what)}
               {@const info = selItemInfo}
               <div class="pbody">
@@ -3169,10 +3286,12 @@
                     <span class="cbmeta">{info.circuits === 1 ? t('plan.item.boardSummaryOne') : t('plan.item.boardSummary', { n: info.circuits })}</span>
                   </div>
                 {/if}
-                <div class="acts">
-                  <button onclick={() => onshow(of)}>{t('cross.showInSchema')}</button>
-                  <button onclick={() => turnItem()}>{t('plan.turn')}</button>
-                </div>
+                {#if inHouse}
+                  <div class="acts">
+                    <button onclick={() => onshow(of)}>{t('cross.showInSchema')}</button>
+                    <button onclick={() => turnItem()}>{t('plan.turn')}</button>
+                  </div>
+                {/if}
                 {#if selItem.hidden}
                   <div class="hiddenbox" class:accepted={selItem.hidden.accepted}>
                     <b>{t(hiddenText(selItem.hidden.by))}</b>
@@ -3211,6 +3330,7 @@
                     <div class="quickopts">
                       <label class="check"><input type="checkbox" checked={info.point.waterproof} onchange={(e) => exec({ type: 'set_socket_option', point: info.point.id, option: 'waterproof', on: e.currentTarget.checked })} /> {t('light.waterproof')}</label>
                     </div>
+                    {#if isLamp(info.point.kind)}<LampChoice point={info.point} onrun={exec} />{/if}
                   {:else if !info.isIntermediate && isDetectorKind(info.point.kind)}
                     <div class="shapes" role="group" aria-label={t('detector.beam')}>
                       {#each DETECTOR_BEAMS as b (b.kind)}
@@ -3228,11 +3348,11 @@
                 {@render alsoOn(t('cross.alsoOn'))}
                 <p>{t('plan.takeOffHelp')}</p>
               </div>
-              <div class="pfoot"><button class="danger" onclick={removeSelected}>{t('plan.takeOff')}</button></div>
+              {#if inHouse}<div class="pfoot"><button class="danger" onclick={removeSelected}>{t('plan.takeOff')}</button></div>{/if}
             {:else if selOpening}
               <div class="pbody">
                 <h2>{t('plan.opening.' + selOpening.kind)}</h2>
-                {#if canFlipHinge(selOpening.kind) || canFlipSide(selOpening.kind)}
+                {#if inHouse && (canFlipHinge(selOpening.kind) || canFlipSide(selOpening.kind))}
                   <div class="acts">
                     {#if canFlipHinge(selOpening.kind)}
                       <button title={t(flipHingeTitleKey(selOpening.kind))} onclick={() => exec({ type: 'flip_opening', opening: selOpening.id, side: false })}>{t('plan.flipHinge')}</button>
@@ -3260,16 +3380,18 @@
                 <p>{t('plan.openingHelp')}</p>
                 {#if selOpening.kind === 'garage'}<p>{t('plan.garageHelp')}</p>{/if}
               </div>
-              <div class="pfoot"><button class="danger" onclick={removeSelected}>{t('plan.removeOpening')}</button></div>
+              {#if inHouse}<div class="pfoot"><button class="danger" onclick={removeSelected}>{t('plan.removeOpening')}</button></div>{/if}
             {:else if selStair}
               <div class="pbody">
                 <h2>{t('plan.stair')}</h2>
-                <div class="acts">
-                  <button onclick={() => setStair({ turn: true })}>{t('plan.turn')}</button>
-                  {#if selStair.shape !== 'straight'}
-                    <button onclick={() => setStair({ mirror: true })}>{t('plan.stairMirror.' + selStair.shape)}</button>
-                  {/if}
-                </div>
+                {#if inHouse}
+                  <div class="acts">
+                    <button onclick={() => setStair({ turn: true })}>{t('plan.turn')}</button>
+                    {#if selStair.shape !== 'straight'}
+                      <button onclick={() => setStair({ mirror: true })}>{t('plan.stairMirror.' + selStair.shape)}</button>
+                    {/if}
+                  </div>
+                {/if}
                 <div class="shapes" role="group" aria-label={t('plan.stairShape')}>
                   {#each SHAPES as shape}
                     <button class:on={selStair.shape === shape} aria-pressed={selStair.shape === shape} onclick={() => { if (selStair && selStair.shape !== shape) exec({ type: 'set_stair_shape', stair: selStair.id, shape }); }}>{t('plan.stairShape.' + shape)}</button>
@@ -3302,13 +3424,15 @@
                 {/key}
                 <p>{t('plan.stairHelp')}</p>
               </div>
-              <div class="pfoot"><button class="danger" onclick={removeSelected}>{t('plan.removeStair')}</button></div>
+              {#if inHouse}<div class="pfoot"><button class="danger" onclick={removeSelected}>{t('plan.removeStair')}</button></div>{/if}
             {:else if selFurniture}
               <div class="pbody">
                 <h2>{t('furniture.' + selFurniture.kind)}</h2>
-                <div class="acts">
-                  <button onclick={() => setFurniture({ turn: true })}>{t('plan.turn')}</button>
-                </div>
+                {#if inHouse}
+                  <div class="acts">
+                    <button onclick={() => setFurniture({ turn: true })}>{t('plan.turn')}</button>
+                  </div>
+                {/if}
                 {#key selFurniture.id + ':' + selFurniture.width_cm + ':' + selFurniture.depth_cm}
                   <div class="pair">
                     <label>{t('plan.width')}
@@ -3321,16 +3445,29 @@
                     </label>
                   </div>
                 {/key}
+                {#if selFurniture.height}
+                  {@const high = selFurniture.height}
+                  {#key selFurniture.id + ':' + high.cm + ':' + high.set}
+                    <label>{t('height.center')}
+                      <input inputmode="decimal" value={metres(high.cm)} onchange={(e) => setFurnitureHeight(e.currentTarget)}
+                        onkeydown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
+                    </label>
+                  {/key}
+                  <p class="smallhelp">{t('height.help', { value: metres(high.usual) })}</p>
+                  {#if high.set}<div class="acts"><button onclick={() => exec({ type: 'set_furniture_height', furniture: selFurniture.id, height_cm: null })}>{t('height.reset')}</button></div>{/if}
+                {/if}
                 <p>{t('plan.furnitureHelp')}</p>
               </div>
-              <div class="pfoot"><button class="danger" onclick={removeSelected}>{t('plan.removeFurniture')}</button></div>
+              {#if inHouse}<div class="pfoot"><button class="danger" onclick={removeSelected}>{t('plan.removeFurniture')}</button></div>{/if}
             {:else if selImage}
               <div class="pbody">
                 <h2>{t('plan.image')}</h2>
-                <div class="acts">
-                  <button onclick={() => setImage({ turn: true })}>{t('plan.turn')}</button>
-                  <button aria-pressed={selImage.mirror} onclick={() => setImage({ mirror: true })}>{t('plan.mirror')}</button>
-                </div>
+                {#if inHouse}
+                  <div class="acts">
+                    <button onclick={() => setImage({ turn: true })}>{t('plan.turn')}</button>
+                    <button aria-pressed={selImage.mirror} onclick={() => setImage({ mirror: true })}>{t('plan.mirror')}</button>
+                  </div>
+                {/if}
                 {#key selImage.id + ':' + selImage.width_cm}
                   <label>{t('plan.width')}
                     <input inputmode="decimal" value={metres(selImage.width_cm)} onchange={(e) => setImage({ width: e.currentTarget.value })}
@@ -3339,13 +3476,15 @@
                 {/key}
                 <p>{t('plan.imageHelp')}</p>
               </div>
-              <div class="pfoot"><button class="danger" onclick={removeSelected}>{t('plan.removeImage')}</button></div>
+              {#if inHouse}<div class="pfoot"><button class="danger" onclick={removeSelected}>{t('plan.removeImage')}</button></div>{/if}
             {:else if selZone}
               <div class="pbody">
                 <h2>{t('plan.zone')}</h2>
-                <div class="acts">
-                  <button onclick={() => setZone({ turn: true })}>{t('plan.turn')}</button>
-                </div>
+                {#if inHouse}
+                  <div class="acts">
+                    <button onclick={() => setZone({ turn: true })}>{t('plan.turn')}</button>
+                  </div>
+                {/if}
                 <div class="swatches" role="group" aria-label={t('plan.zoneColor')}>
                   {#each plan?.zone_colors ?? [] as [key, hex] (key)}
                     <button class:on={selZone.color === key} aria-pressed={selZone.color === key} title={t('plan.color.' + key)} aria-label={t('plan.color.' + key)}
@@ -3366,7 +3505,7 @@
                 {/key}
                 <p>{t('plan.zoneHelp')}</p>
               </div>
-              <div class="pfoot"><button class="danger" onclick={removeSelected}>{t('plan.removeZone')}</button></div>
+              {#if inHouse}<div class="pfoot"><button class="danger" onclick={removeSelected}>{t('plan.removeZone')}</button></div>{/if}
             {:else if selWall}
               <div class="pbody">
                 <h2>{t('plan.wall')}</h2>
@@ -3383,10 +3522,11 @@
                 {/key}
                 <p>{t('plan.lengthHelp')}</p>
               </div>
-              <div class="pfoot"><button class="danger" onclick={removeSelected}>{t('plan.removeWall')}</button></div>
+              {#if inHouse}<div class="pfoot"><button class="danger" onclick={removeSelected}>{t('plan.removeWall')}</button></div>{/if}
             {:else if selRoom}
               <div class="pbody">
                 <h2>{t('plan.room')}</h2>
+                {#if plan?.walls.length}<button title={t('house.insideTip')} onclick={() => { if (selRoom) visitRoom(selRoom.id); }}>{t('house.inside')}</button>{/if}
                 {#key selRoom.id + ':' + selRoom.name}
                   <label>{t('plan.roomName')}
                     <input maxlength="60" value={selRoom.name} onchange={(e) => exec({ type: 'rename_room', room: selRoom.id, name: e.currentTarget.value })}
@@ -3400,7 +3540,7 @@
                   {/each}
                 </div>
               </div>
-              <div class="pfoot"><button class="danger" onclick={removeSelected}>{t('plan.removeRoom')}</button></div>
+              {#if inHouse}<div class="pfoot"><button class="danger" onclick={removeSelected}>{t('plan.removeRoom')}</button></div>{/if}
             {:else if target && targetInfo && !sel && !armed && tool === 'select'}
               <!-- Le point ou le tableau choisi dans l'unifilaire n'a aucun symbole sur ce niveau. -->
               {@const shown = target}
@@ -3457,33 +3597,35 @@
       {#if plan}
         <span class="state" class:todo={plan.remaining > 0}><i></i>{plan.remaining > 0 ? t('plan.remaining', { n: plan.remaining }) : t('plan.allPlaced')}</span>
       {/if}
-      <span class="hint" role={imageNotice ? 'status' : undefined}>{hint}</span>
+      {#if hint}<span class="hint" role={imageNotice ? 'status' : undefined}>{hint}</span>{/if}
       <div class="tools">
         {#if inHouse && HouseComp}
           <button class="housebtn" disabled={imageBusy} title={t('house.saveTip')} onclick={saveHouse}>{t('house.save')}</button>
         {/if}
-        {#if inHouse || plan?.walls.length}
-          <button class="housebtn" class:on={inHouse} aria-pressed={inHouse} title={t('house.tip')} onclick={toggleHouse}>
-            <svg class="cube" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9" /></svg>
-            <span>{t('house.button')}</span>
-          </button>
-        {/if}
-        {#if plan?.items.length && !inHouse}
-          <div class="seg sizeseg" role="group" aria-label={t('plan.symbolSize.label')} title={t('plan.symbolSize.tip')} use:slidingPill>
-            {#each SYMBOL_SIZES as s (s)}
-              <button class:on={symbolSize === s} aria-pressed={symbolSize === s}
-                onclick={() => { if (symbolSize !== s) exec({ type: 'set_symbol_size', size: s }); }}>{t('plan.symbolSize.' + s)}</button>
-            {/each}
-          </div>
-        {/if}
         {#if printInfo && !inHouse}
-          <button class="scalebtn" class:on={showSheet} aria-pressed={showSheet}
-            title={t('plan.printScale.tip', { paper: printInfo.paper })}
-            onclick={() => (showSheet = !showSheet)}>
-            {printInfo.scale !== null
-              ? t('plan.printScale.value', { n: printInfo.scale, paper: printInfo.paper })
-              : t('plan.printScale.fit', { paper: printInfo.paper })}
-          </button>
+          <div class="menuwrap">
+            <button class="scalebtn" class:on={barMenu === 'sheet'} aria-expanded={barMenu === 'sheet'} title={t('plan.printScale.tip', { paper: printInfo.paper })} onclick={() => toggleMenu('sheet')}>
+              {printInfo.scale !== null
+                ? t('plan.printScale.frame', { paper: printInfo.paper, n: printInfo.scale })
+                : t('plan.printScale.frameFit', { paper: printInfo.paper })}
+              {@render chevron(barMenu === 'sheet')}
+            </button>
+            {#if barMenu === 'sheet'}
+              <div class="barmenu up glass" style="max-height: {menuMax}px" role="group" aria-label={t('plan.printScale.label')} use:menuKeys in:pop={{ y: 4, duration: 140 }} out:pop={{ y: 2, scale: 0.98, duration: 90, exit: true }}>
+                {#if plan?.items.length}
+                  <h3>{t('plan.symbolSize.label')}</h3>
+                  {#each SYMBOL_SIZES as s (s)}
+                    <button class="sizepick" class:on={symbolSize === s} aria-pressed={symbolSize === s} title={t('plan.symbolSize.tip')}
+                      onclick={() => { if (symbolSize !== s) exec({ type: 'set_symbol_size', size: s }); }}>{t('plan.symbolSize.' + s)}{@render tick(symbolSize === s)}</button>
+                  {/each}
+                {/if}
+                <h3>{t('plan.printScale.label')}</h3>
+                <button class="sheetshow" aria-pressed={showSheet} onclick={() => (showSheet = !showSheet)}>{t('plan.printScale.showFrame')}{@render tick(showSheet)}</button>
+                <button class="sheetfit" onclick={() => { barMenu = null; showSheet = true; fit(true, printInfo?.sheetBox); }}>{t('plan.printScale.fitSheet')}</button>
+                <p>{t('plan.printScale.tip', { paper: printInfo.paper })}</p>
+              </div>
+            {/if}
+          </div>
         {/if}
         {#if !inHouse}<div class="zoom">
           <button title={t('zoom.out')} aria-label={t('zoom.out')} disabled={!cam} onclick={() => zoom(0.8)}>−</button>
@@ -3497,10 +3639,12 @@
             <div class="bubble" role="note" in:pop={{ y: 6, scale: 0.96, duration: 150 }} out:pop={{ y: 4, scale: 0.98, duration: 100, exit: true }}>
               <b>{t('plan.help.label')}</b>
               <ul>
+                <li>{t('plan.help.select')}</li>
                 <li>{t('plan.help.wheel')}</li>
                 <li>{t('plan.help.zoom')}</li>
                 <li>{t('plan.help.pan')}</li>
                 <li>{t('plan.help.fit')}</li>
+                <li>{t('plan.help.floors')}</li>
                 <li>{t('plan.help.shift')}</li>
                 <li>{t('plan.help.nudge')}</li>
                 <li>{t('plan.help.wallLength')}</li>
@@ -3580,24 +3724,26 @@
   /* Même mise en page deux feuilles que l'étape Installation (App.svelte) : colonne à rail 288 px + zone de travail. */
   .wrap { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--gap); min-width: 0; min-height: 0; }
 
-  /* Colonne « Éléments du plan » : rail d'icônes (52 px) + liste, calquée sur Library.svelte. */
-  .list { width: 288px; min-height: 0; display: flex; flex-direction: column; border-radius: var(--radius-lg); background: var(--panel); box-shadow: 0 0 0 1px var(--line); overflow: hidden; }
-  .list.folded { width: 48px; align-items: center; padding-top: 8px; }
-  .unfold { display: flex; flex-direction: column; align-items: center; gap: 10px; width: 40px; min-height: 0; padding: 10px 0; border-color: transparent; background: transparent; color: var(--text-2); font-size: 13px; font-weight: 600; }
-  .unfold span { writing-mode: vertical-rl; }
+  /* Colonne « Éléments du plan » : rail nommé (72 px) + liste ; repliée, il reste le rail. */
+  .list { width: 308px; min-height: 0; display: flex; flex-direction: column; border-radius: var(--radius-lg); background: var(--panel); box-shadow: 0 0 0 1px var(--line); overflow: hidden; }
+  .list.folded { width: 72px; }
+  .list.folded .shell { grid-template-columns: 72px; }
+  .list.folded .rail { border-right: 0; }
+  .unfold { flex: none; display: grid; place-items: center; width: 40px; height: 40px; min-height: 0; padding: 0; }
   .unfold svg, .fold svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
-  .shell { flex: 1; min-height: 0; display: grid; grid-template-columns: 52px minmax(0, 1fr); }
+  .shell { flex: 1; min-height: 0; display: grid; grid-template-columns: 72px minmax(0, 1fr); }
   .rail { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 0; border-right: 1px solid var(--line); overflow: auto; }
-  .fam { position: relative; flex: none; display: grid; place-items: center; width: 40px; height: 40px; min-height: 0; padding: 0; border: 0; border-radius: var(--radius); background: transparent; color: var(--text); transition: background-color .14s var(--ease), color .14s var(--ease); }
+  .fam { position: relative; flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; width: 64px; height: 54px; min-height: 0; padding: 0; border: 0; border-radius: var(--radius); background: transparent; color: var(--text); transition: background-color .14s var(--ease), color .14s var(--ease); }
   .fam:hover { background: rgba(12, 13, 16, .06); }
   .fam svg { width: 26px; height: 26px; }
+  .famname { font-size: 11.5px; font-weight: 560; line-height: 14px; white-space: nowrap; }
   .fam .sy { stroke: currentColor; stroke-width: 2; }
   .fam .sy :global(.fill) { fill: currentColor; }
-  .fam::after { content: ""; position: absolute; left: -7px; top: 12px; width: 3px; height: 16px; border-radius: 2px; background: var(--volt); box-shadow: 0 0 0 1px var(--accent); opacity: 0; transform: scaleY(.3); transition: opacity .16s var(--ease), transform .18s var(--ease); pointer-events: none; }
+  .fam::after { content: ""; position: absolute; left: -4px; top: 19px; width: 3px; height: 16px; border-radius: 2px; background: var(--volt); box-shadow: 0 0 0 1px var(--accent); opacity: 0; transform: scaleY(.3); transition: opacity .16s var(--ease), transform .18s var(--ease); pointer-events: none; }
   .fam.on { background: var(--accent); color: #fff; }
   .fam.on::after { opacity: 1; transform: scaleY(1); }
-  .fam .badge { position: absolute; right: 2px; bottom: 2px; min-width: 16px; padding: 0 3px; border-radius: 999px; background: var(--panel); box-shadow: 0 0 0 1px var(--line-strong); font-size: 10px; font-weight: 650; line-height: 15px; text-align: center; color: var(--text); font-variant-numeric: tabular-nums; }
+  .fam .badge { position: absolute; right: 8px; top: 3px; min-width: 16px; padding: 0 3px; border-radius: 999px; background: var(--panel); box-shadow: 0 0 0 1px var(--line-strong); font-size: 10px; font-weight: 650; line-height: 15px; text-align: center; color: var(--text); font-variant-numeric: tabular-nums; }
   .fam.on .badge { background: var(--volt); box-shadow: 0 0 0 1px var(--accent); color: var(--on-volt); }
 
   .col { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
@@ -3645,7 +3791,7 @@
   .placedrow:hover, .placedrow.on { opacity: 1; }
   .chev { flex: none; width: 14px; height: 14px; fill: none; stroke: var(--muted); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transition: transform .12s var(--ease); }
   .subtoggle .chev.open { transform: rotate(90deg); }
-  .bgbtn .chev.open { transform: rotate(180deg); }
+  .act .chev.open, .scalebtn .chev.open { transform: rotate(180deg); }
   .row svg .icon { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
   .zoneicon { fill: #f2d35c; fill-opacity: .6; stroke: currentColor; }
 
@@ -3658,27 +3804,38 @@
   .seg button { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 0 12px; white-space: nowrap; border: 0; border-radius: 8px; background: transparent; font-size: 13px; color: var(--muted); font-weight: 540; }
   .seg button:hover { background: transparent; color: var(--text); }
   .seg button.on { background: #fff; color: var(--text); font-weight: 620; box-shadow: 0 0 0 1px var(--line), 0 2px 6px -2px rgba(12, 13, 16, .25); }
-  .floorseg button { gap: 6px; padding: 0 10px; color: var(--text-2); }
-  .floorseg button.hascount { padding-right: 7px; }
-  .tabcount { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; padding: 1px 5px; border-radius: 999px; background: var(--hover); box-shadow: inset 0 0 0 1px rgba(12, 13, 16, .06); font-size: 11px; font-weight: 580; line-height: 1.25; color: var(--muted); font-variant-numeric: tabular-nums; }
-  .floorseg button:not(.on) .tabcount { background: rgba(12, 13, 16, .055); box-shadow: inset 0 0 0 1px rgba(12, 13, 16, .07); color: #555a64; }
   .act { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 10px; white-space: nowrap; border: 0; background: transparent; font-size: 13px; color: var(--accent); }
   .act:hover:not(:disabled) { background: var(--hover); }
   .act.on { background: rgba(12, 13, 16, .08); font-weight: 600; }
   .act:disabled { color: var(--muted); }
-  .bgbtn svg:not(.chev) { width: 18px; height: 18px; }
-  .bgbtn .sy { stroke: currentColor; stroke-width: 2.2; }
-  .bgdot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
-  .bgdot.hidden { background: var(--idle-dot); }
-  .morebtn { width: 36px; padding: 0; justify-content: center; }
-  .morebtn svg { width: 18px; height: 18px; fill: currentColor; }
+  .act svg { flex: none; width: 18px; height: 18px; }
+  .act .chev { width: 14px; height: 14px; }
+  .viewdot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+  .floorwrap { flex: 0 1 auto; min-width: 0; }
+  .floorbtn { max-width: 100%; font-size: 14px; font-weight: 620; color: var(--text); }
+  .floorname { min-width: 0; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .reading { flex: none; color: var(--muted); }
 
   .menuwrap { position: relative; flex: none; }
-  .barmenu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; min-width: 220px; padding: 4px; background: rgba(255, 255, 255, .94); transform-origin: top right; }
+  .barmenu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; width: 272px; padding: 4px; background: #fff; transform-origin: top right; }
   .barmenu button { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 36px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; font-size: 14px; font-weight: 500; text-align: left; color: var(--text); transition: background-color .1s var(--ease); }
   .barmenu button:hover:not(:disabled) { background: var(--hover); }
   .barmenu button.on { background: var(--accent-bg); font-weight: 600; }
   .barmenu button.danger { color: var(--err); }
+  .barmenu { overflow-y: auto; }
+  .barmenu.up { top: auto; bottom: calc(100% + 6px); transform-origin: bottom right; }
+  .barmenu h3 { margin: 0; padding: 8px 10px 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
+  .barmenu p { margin: 0; padding: 4px 10px 8px; font-size: 12.5px; color: var(--muted); }
+  .barmenu select { width: calc(100% - 20px); margin: 0 10px 4px; min-height: 36px; font-size: 14px; }
+  .floormenu { left: 0; right: auto; width: 320px; max-width: calc(100cqw - 24px); transform-origin: top left; }
+  .floorrow { display: flex; align-items: center; gap: 2px; }
+  .floorrow .floorpick { flex: 1; min-width: 0; gap: 12px; }
+  .floorcount { flex: none; font-size: 12.5px; font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .floorrow .morebtn { flex: none; width: 36px; padding: 0; justify-content: center; }
+  .morebtn svg { width: 18px; height: 18px; fill: currentColor; }
+  .flooracts { margin: 0 0 4px 10px; padding-left: 6px; border-left: 1px solid var(--line); }
+  .tick { flex: none; width: 16px; height: 16px; fill: none; stroke: var(--accent); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+  .barmenu button:disabled { color: var(--muted); }
   .barmenu hr { margin: 4px 6px; border: 0; border-top: 1px solid var(--line); }
 
   .panel { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 16px 8px 12px; border-bottom: 1px solid var(--line); background: var(--panel); font-size: 13px; }
@@ -3703,7 +3860,8 @@
   .stage > svg { background: #fff; }
   .stage > svg .world { transform-origin: 0px 0px; will-change: transform; }
   .stage > svg .sy { stroke-width: var(--sy-sw, 1.6); }
-  .gridrect { pointer-events: none; }
+  .gridrect { pointer-events: none; opacity: 0; visibility: hidden; transition: opacity .16s var(--ease), visibility 0s .16s; }
+  .gridrect.on { opacity: 1; visibility: visible; transition: opacity .16s var(--ease); }
   .g1 { fill: none; stroke: #eef0f3; stroke-width: 1px; vector-effect: non-scaling-stroke; }
   .g2 { fill: none; stroke: #dfe3e9; stroke-width: 1px; vector-effect: non-scaling-stroke; }
 
@@ -3754,7 +3912,6 @@
   .volume polygon { fill: rgba(76, 157, 255, .12); stroke: rgba(76, 157, 255, .55); stroke-width: 1px; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; }
   .volume.v2 polygon { fill: rgba(76, 157, 255, .06); }
   .volume text { fill: #3d6fb0; font-family: var(--font); }
-  .volcheck { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-2); white-space: nowrap; }
   .furniture .thin { stroke: var(--faint); stroke-width: 1px; }
   .furniture.on polygon { fill: rgba(76, 157, 255, .28); }
   .furniture.on .thin { stroke: var(--accent); }
@@ -3772,7 +3929,7 @@
   .dot { fill: var(--accent); pointer-events: none; }
   .measure { fill: var(--muted); font-family: var(--font); font-variant-numeric: tabular-nums; pointer-events: none; paint-order: stroke; stroke: #fff; stroke-width: 3px; vector-effect: non-scaling-stroke; }
   .measure.strong { fill: var(--accent); font-weight: 600; }
-  .room { fill: var(--text-2); font-family: var(--font); }
+  .room { fill: var(--muted); font-family: var(--font); }
   .room.on { fill: var(--accent); font-weight: 650; paint-order: stroke; stroke: rgba(76, 157, 255, .45); stroke-width: 4px; vector-effect: non-scaling-stroke; }
   .sy { fill: none; stroke: #1b2330; stroke-linecap: round; stroke-linejoin: round; }
   .sy :global(.fill), .sy-def :global(.fill) { fill: #1b2330; }
@@ -3817,7 +3974,6 @@
   /* La vue 3D couvre le plan, sous la fiche de droite et les messages. */
   .houseview { position: absolute; inset: 0; z-index: 9; display: grid; background: var(--paper); }
   .housebtn { display: inline-flex; align-items: center; gap: 6px; }
-  .cube { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; }
   /* Au-dessus de la vue 3D : c'est aussi là qu'on arrête de suivre un circuit. */
   .modepill.hlpill { z-index: 10; }
   .houseview > p { margin: 0; padding: 24px; }
@@ -3829,15 +3985,12 @@
   .modedot.hldot { background: #3769be; box-shadow: 0 0 0 1.5px #1d4ed8; }
 
   /* Mini-barre contextuelle collée à la sélection. */
-  .selbar { position: absolute; z-index: 9; display: inline-flex; align-items: center; gap: 2px; padding: 3px; background: rgba(255, 255, 255, .94); transform-origin: center bottom; }
-  .selbar button { display: inline-flex; align-items: center; gap: 4px; min-height: 30px; padding: 0 8px; border: 0; border-radius: 7px; background: transparent; font-size: 12.5px; font-weight: 560; color: var(--text); white-space: nowrap; transition: background-color .1s var(--ease); }
+  .selbar { position: absolute; z-index: 9; display: inline-flex; flex-wrap: wrap; width: max-content; align-items: center; gap: 2px; padding: 3px; background: rgba(255, 255, 255, .94); transform-origin: center bottom; }
+  .selbar button { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 12px; border: 0; border-radius: 9px; background: transparent; font-size: 12.5px; font-weight: 560; color: var(--text); white-space: nowrap; transition: background-color .1s var(--ease); }
   .selbar button:hover { background: var(--hover); }
   .selbar button[aria-pressed="true"] { background: var(--accent-bg); font-weight: 620; }
   .selbar button.danger { color: var(--err); }
   .selbar button.danger:hover { background: var(--err-bg); }
-  .selbar .qswatch { width: 26px; height: 26px; min-height: 26px; padding: 0; justify-content: center; border-radius: 7px; }
-  .selbar .qswatch i { width: 15px; height: 15px; border-radius: 50%; }
-  .selbar .qswatch.on { box-shadow: inset 0 0 0 1.5px var(--accent); }
 
   /* Écran vide. */
   .empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 24px; text-align: center; pointer-events: none; }
@@ -3917,10 +4070,10 @@
   .status .state { flex: none; }
   .status .hint { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--muted); }
   .tools { flex: none; display: flex; align-items: center; gap: 8px; }
-  .sizeseg button { min-height: 28px; padding: 0 9px; font-size: 12.5px; }
   .scalebtn, .housebtn { flex: none; min-height: 32px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: transparent; font-size: 12.5px; font-weight: 540; color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
   .scalebtn:hover, .housebtn:hover { background: var(--hover); color: var(--text); }
-  .scalebtn.on, .housebtn.on { background: var(--accent-bg); border-color: var(--accent); color: var(--accent); font-weight: 620; }
+  .scalebtn { display: inline-flex; align-items: center; gap: 6px; }
+  .scalebtn.on { background: var(--accent-bg); border-color: var(--accent); color: var(--accent); font-weight: 620; }
   .zoom { flex: none; display: flex; border: 1px solid var(--line-strong); border-radius: var(--radius); overflow: hidden; }
   .zoom button { min-height: 32px; padding: 0 10px; border: 0; border-radius: 0; background: transparent; font-size: 13px; }
   .zoom button + button { border-left: 1px solid var(--line); }
@@ -3940,8 +4093,8 @@
   /* Zone étroite (texte agrandi, petite fenêtre) : la barre du haut et la barre d'état passent sur plusieurs lignes
      plutôt que de couper un bouton ou l'aide (WCAG 1.4.4, 1.4.10). Après leurs règles, pour l'emporter. */
   @container (max-width: 760px) {
-    .bar { flex-wrap: wrap; }
-    .bar .spacer { display: none; }
+    /* Rangé à droite, même passé à la ligne : le menu « Affichage » s'ouvre vers la gauche et serait coupé. */
+    .bar { flex-wrap: wrap; justify-content: flex-end; }
     .status { flex-wrap: wrap; height: auto; min-height: 48px; padding: 6px 12px; row-gap: 4px; }
     .status .hint { order: 3; flex-basis: 100%; white-space: normal; }
     .tools { flex-wrap: wrap; }
@@ -3952,5 +4105,4 @@
   :global([data-contrast="more"]) .sheetframe { opacity: 1; }
   :global([data-contrast="more"]) .volume polygon { stroke: var(--volt); }
   :global([data-contrast="more"]) .slot { opacity: .6; }
-  :global([data-contrast="more"]) .floorseg button:not(.on) .tabcount { color: var(--text-2); box-shadow: inset 0 0 0 1px var(--line); }
 </style>

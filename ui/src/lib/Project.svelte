@@ -49,7 +49,7 @@
     templateError = result.ok ? '' : result.text;
   }
 
-  type Field = Exclude<keyof Meta, 'a3' | 'milliamps' | 'logo' | 'dossier_boards' | 'dossier_labels' | 'dossier_split_lights'>;
+  type Field = Exclude<keyof Meta, 'a3' | 'milliamps' | 'logo' | 'dossier_boards' | 'dossier_labels' | 'dossier_split_lights' | 'dossier_pictures'>;
   let logoUrl = $state('');
   let logoError = $state('');
   let logoBusy = $state(false);

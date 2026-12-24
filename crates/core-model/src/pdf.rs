@@ -881,7 +881,7 @@ fn sheet(c: &mut Canvas, sheet: &Sheet, scenes: &[Scene], texts: &Texts, images:
     }
 }
 
-/// The whole dossier as a PDF file: one page per sheet, A4 or A3 landscape.
+/// The whole dossier as a PDF file: one page per sheet, A4 or A3, landscape or upright like the sheet.
 pub fn document(
     sheets: &[Sheet],
     scenes: &[Scene],
@@ -923,11 +923,18 @@ pub fn document(
         pictures,
         used: Vec::new(),
     };
+    let page_size = |s: &Sheet| {
+        if s.height > s.width {
+            (ph, pw)
+        } else {
+            (pw, ph)
+        }
+    };
     let mut contents = Vec::new();
     for s in sheets {
         let mut c = Canvas::default();
         // Drawing units to points, y downwards like the preview.
-        c.cm([k, 0.0, 0.0, -k, 0.0, ph]);
+        c.cm([k, 0.0, 0.0, -k, 0.0, page_size(s).1]);
         sheet(&mut c, s, scenes, texts, &mut images);
         contents.push(c.out);
     }
@@ -948,7 +955,8 @@ pub fn document(
     }
     resources.push_str(" >>");
     let mut kids = Vec::new();
-    for out in contents {
+    for (out, s) in contents.into_iter().zip(sheets) {
+        let (pw, ph) = page_size(s);
         let page_id = objects.len() + 1;
         objects.push(format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {} {}] /Resources {resources} /Contents {} 0 R >>", num(pw), num(ph), page_id + 1));
         objects.push(format!(

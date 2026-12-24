@@ -345,6 +345,7 @@ pub fn upgrade(doc: &mut Document) -> Result<(), CoreError> {
             id: main,
             name: String::new(),
             feed: None,
+            row_modules: crate::model::ROW_WIDTHS[0],
         });
         for d in &mut doc.differentials {
             d.board = main;
@@ -397,6 +398,40 @@ pub fn upgrade(doc: &mut Document) -> Result<(), CoreError> {
         .any(|p| p.height_cm.is_some() || p.hidden_ok);
     // Before format 30 no height was set by hand, and nothing was hidden on purpose.
     if doc.format < 30 && raised {
+        return Err(CoreError::FileDamaged);
+    }
+    // Before format 33 the dossier had no picture of the 3D view.
+    if doc.format < 33 && doc.meta.dossier_pictures {
+        return Err(CoreError::FileDamaged);
+    }
+    // Before format 32 a light had no colour nor strength of its own.
+    if doc.format < 32
+        && doc
+            .circuits
+            .iter()
+            .flat_map(|c| c.branches.iter())
+            .flat_map(|b| b.items.iter())
+            .any(|p| p.tint.is_some() || p.strength.is_some())
+    {
+        return Err(CoreError::FileDamaged);
+    }
+    // Before format 31 there was no television.
+    if doc.format < 31
+        && doc
+            .floors
+            .iter()
+            .flat_map(|f| f.furniture.iter())
+            .any(|m| m.height_cm.is_some() || matches!(m.kind.as_str(), "tv" | "tv_unit"))
+    {
+        return Err(CoreError::FileDamaged);
+    }
+    // Before format 31 every row had 13 modules.
+    if doc.format < 31
+        && doc
+            .boards
+            .iter()
+            .any(|b| b.row_modules != crate::model::ROW_WIDTHS[0])
+    {
         return Err(CoreError::FileDamaged);
     }
     if doc.format < 24 && (moved || doc.meta.dossier_split_lights) {
@@ -518,6 +553,13 @@ pub fn validate(doc: &Document) -> Result<(), CoreError> {
     if !supply_ok(&doc.supply) {
         return bad;
     }
+    if doc
+        .boards
+        .iter()
+        .any(|b| !crate::model::ROW_WIDTHS.contains(&b.row_modules))
+    {
+        return bad;
+    }
 
     // Boards: the main one first and only it without a feed; each feed is an existing circuit without points
     // that feeds this board alone; no board feeds itself, through any number of others.
@@ -607,6 +649,7 @@ pub(crate) fn point_ok(p: &Point) -> bool {
                 && !p.switched
                 && !p.controlled
                 && (!p.waterproof || kind.light))
+        && (kind.light || p.tint.is_none() && p.strength.is_none())
         && (!kind.switch || p.quantity == 1 && !p.side_by_side)
         && p.note == p.note.trim()
         && crate::command::clean_note(&p.note).is_ok()
@@ -888,6 +931,7 @@ mod tests {
             width_cm: 90,
             depth_cm: 200,
             angle: 90,
+            height_cm: None,
         });
         doc.floors[0].stairs.push(Stair {
             id: stair,
@@ -1809,6 +1853,63 @@ mod tests {
         }
     }
 
+    #[test]
+    fn the_colour_of_a_light_comes_with_format_32_and_only_on_a_light() {
+        // The first branch of the sample: a switch, then a light.
+        let mut doc = sample();
+        let old = tamper(&doc, |f| {
+            f["format"] = 31.into();
+            f["document"]["format"] = 31.into();
+        });
+        assert_eq!(read(&old).unwrap(), doc);
+        let light = doc.circuits[0].branches[0].items[1].id;
+        crate::command::apply(
+            &mut doc,
+            &crate::command::Command::SetLamp {
+                point: light,
+                tint: Some(crate::model::LampTint::Cold),
+                strength: Some(crate::model::LampStrength::Weak),
+            },
+        )
+        .unwrap();
+        assert_eq!(read(&write(&doc)).unwrap(), doc);
+        for (format, item, key, value) in [
+            (31, 1, "tint", "warm"),
+            (31, 1, "strength", "strong"),
+            (32, 0, "tint", "warm"),
+            (32, 1, "tint", "green"),
+        ] {
+            let bad = tamper(&sample(), |f| {
+                f["format"] = format.into();
+                f["document"]["format"] = format.into();
+                f["document"]["circuits"][0]["branches"][0]["items"][item][key] = value.into();
+            });
+            assert_eq!(read(&bad).unwrap_err(), CoreError::FileDamaged);
+        }
+    }
+
+    #[test]
+    fn a_format_30_file_opens_with_rows_of_13_modules_and_no_other_width_passes() {
+        let mut doc = Document::new();
+        let old = tamper(&doc, |f| {
+            f["format"] = 30.into();
+            f["document"]["boards"][0]
+                .as_object_mut()
+                .unwrap()
+                .remove("row_modules");
+        });
+        assert_eq!(read(&old).unwrap(), doc);
+        doc.boards[0].row_modules = 24;
+        assert_eq!(read(&write(&doc)).unwrap(), doc);
+        for (format, modules) in [(FORMAT_VERSION, 14), (FORMAT_VERSION, 0), (30, 24)] {
+            let bad = tamper(&doc, |f| {
+                f["format"] = format.into();
+                f["document"]["boards"][0]["row_modules"] = modules.into();
+            });
+            assert_eq!(read(&bad).unwrap_err(), CoreError::FileDamaged);
+        }
+    }
+
     /// What format 6 and older wrote: no board, no supply, differentials without their board.
     fn before_boards(f: &mut serde_json::Value) {
         let d = f["document"].as_object_mut().unwrap();
@@ -1839,7 +1940,8 @@ mod tests {
             vec![Board {
                 id: 5,
                 name: String::new(),
-                feed: None
+                feed: None,
+                row_modules: 13
             }],
             "the main board took a fresh identifier"
         );

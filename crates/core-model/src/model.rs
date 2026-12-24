@@ -140,6 +140,16 @@ pub struct Board {
     /// The circuit of another board that feeds this one; `None` for the main board.
     #[serde(default)]
     pub feed: Option<Id>,
+    /// Modules on one row of its rail: one of `ROW_WIDTHS`.
+    #[serde(default = "default_row_modules")]
+    pub row_modules: u32,
+}
+
+/// Rows of household enclosures, in modules of 17.5 mm; the first one is what a board has until the user chooses.
+pub const ROW_WIDTHS: [u32; 3] = [13, 18, 24];
+
+fn default_row_modules() -> u32 {
+    ROW_WIDTHS[0]
 }
 
 /// Longest board name.
@@ -308,6 +318,33 @@ pub struct Point {
     /// and on paper; never read as anything but text. Empty by default, and then not written (format 18).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub note: String,
+    /// Colour and strength of a light, for the 3D visit only (format 32, `docs/adr/0053-vue-3d.md`): never printed,
+    /// never read by a rule. Absent, what its kind usually gives; always absent on anything but a light.
+    #[cfg_attr(test, ts(optional = nullable))]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tint: Option<LampTint>,
+    #[cfg_attr(test, ts(optional = nullable))]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strength: Option<LampStrength>,
+}
+
+/// The colour of a white light: about 2 700 K, 4 000 K or 6 500 K.
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LampTint {
+    Warm,
+    Neutral,
+    Cold,
+}
+
+/// How much a light gives, compared with what its kind usually does.
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LampStrength {
+    Weak,
+    Strong,
 }
 
 fn is_zero_u16(v: &u16) -> bool {
@@ -359,6 +396,8 @@ impl Point {
             volts_out,
             power_w,
             note: String::new(),
+            tint: None,
+            strength: None,
         }
     }
 
@@ -943,6 +982,10 @@ pub struct Meta {
     /// `plan::on_sheets`). Written only when set.
     #[serde(default, skip_serializing_if = "is_false")]
     pub dossier_split_lights: bool,
+    /// End the dossier with pictures of the 3D view, by day and by night (format 33, `album`,
+    /// `docs/adr/0054-images-3d-dans-le-dossier.md`). Only this choice is kept, never a picture. Written only when set.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub dossier_pictures: bool,
     /// Size of the symbols on the position plan, on the screen and on paper (format 23). Written only when not
     /// the usual one.
     #[serde(default, skip_serializing_if = "SymbolSize::is_normal")]
@@ -1364,6 +1407,11 @@ pub struct Furniture {
     /// Degrees, clockwise (0 to 359).
     #[serde(default)]
     pub angle: u16,
+    /// Height of its centre above the finished floor, in centimetres, when it was set by hand (format 31); absent, the
+    /// usual one (`plan::furniture_height`). Only for a television, for the 3D view.
+    #[cfg_attr(test, ts(optional = nullable))]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub height_cm: Option<i32>,
 }
 
 /// A picture laid on the plan (format 20, `docs/adr/0031-images-et-zones-du-plan.md`): a photo of a detail, a
@@ -1516,6 +1564,13 @@ pub struct Document {
     pub floors: Vec<Floor>,
 }
 
+/// 33 (24 December 2026): pictures of the 3D view at the end of the dossier (`Meta::dossier_pictures`). A format 32
+/// file opens as it was, without them.
+/// 32 (24 December 2026): the colour and the strength of a light in the 3D visit (`Point::tint`, `Point::strength`).
+/// A format 31 file opens as it was: every light as its kind usually is.
+/// 31 (24 December 2026): the width of the rows of a board (`Board::row_modules`); a television and its unit among the
+/// furniture, with a height of its own for the television (`Furniture::height_cm`). A format 30 file opens as it was:
+/// rows of 13 modules, neither of these two.
 /// 30 (23 December 2026): sockets drawn side by side are one symbol on the position plan (`Point::grouped`), and an
 /// outside wall is 20 cm thick instead of 30. In a format 29 file, what hangs on an outside wall moves 5 cm to stay
 /// against it, and side-by-side sockets already placed one by one go back to the "x4" writing, so none is lost.
@@ -1592,7 +1647,7 @@ pub struct Document {
 /// level: every point is still to place.
 /// 5 (11 November 2026): socket options on a point. A format 4 file opens as it was: its sockets get the
 /// default options (earth and child protection), which is how they were drawn.
-pub const FORMAT_VERSION: u32 = 30;
+pub const FORMAT_VERSION: u32 = 33;
 
 /// A differential, or a sub-board's feed: what a circuit hangs on, and what a differential sits under.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1636,6 +1691,7 @@ impl Document {
             id: main,
             name: String::new(),
             feed: None,
+            row_modules: ROW_WIDTHS[0],
         });
         let head = doc.fresh_id();
         doc.differentials.push(Differential {

@@ -81,8 +81,9 @@ L'assistant propose ensuite une répartition en circuits, avec protections et se
 3. Plan(s) de position, un niveau par page.
 4. Légende des symboles utilisés (automatique, limitée aux symboles présents). Le RGIE ne l'exige que pour les symboles absents du tableau 2.23 ; elle est fournie pour tous par lisibilité.
 5. Liste des circuits (tableau récapitulatif : repère, désignation, protection, câble, nombre de points). V1.x.
+6. Images 3D de l'installation (option, décochée au départ) : chaque niveau, puis chaque pièce de jour et de nuit, à la fin du dossier (`docs/adr/0054-images-3d-dans-le-dossier.md`).
 
-### Cartouche (sur chaque page)
+### Cartouche (sur chaque page, sauf celles des images 3D)
 
 Trois cases distinctes, plus un bloc d'identification :
 

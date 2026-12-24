@@ -24,6 +24,8 @@ pub struct State {
     ways: BTreeMap<Id, Vec<bool>>,
     /// Board devices moved away from their rest position, by branch.
     devices: BTreeMap<Id, bool>,
+    /// Where a dimmer is set, in percent; one left out is at 100.
+    levels: BTreeMap<Id, u8>,
 }
 
 /// What a click of the trial acts on.
@@ -39,6 +41,8 @@ pub enum Part {
     Way { point: Id, way: u8 },
     /// Work the board device of a branch: a push-button of its teleswitch or of its timer, or the device itself.
     Device { branch: Id },
+    /// Set a dimmer to `percent` (1 to 100): it also closes, as turning its knob does.
+    Level { point: Id, percent: u8 },
 }
 
 /// Why an element gets no power: the first thing that cuts it, from the meter down.
@@ -83,6 +87,14 @@ pub struct DeviceState {
     pub on: bool,
 }
 
+/// How bright a dimmer lets its lamps be, or how bright a lamp is, in percent.
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct Level {
+    pub point: Id,
+    pub percent: u8,
+}
+
 /// What a trial shows (`View.trial`), every list in the order of the document.
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
@@ -102,6 +114,10 @@ pub struct Power {
     pub off: Vec<Off>,
     pub controls: Vec<Contacts>,
     pub devices: Vec<DeviceState>,
+    /// Every dimmer, and where it is set.
+    pub dimmers: Vec<Level>,
+    /// Elements of `on` that a dimmer holds below 100 %.
+    pub dimmed: Vec<Level>,
 }
 
 /// How many contacts a control has: two ends and its intermediates for a two-way switch, one per output for a
@@ -112,6 +128,10 @@ pub fn ways(p: &Point) -> usize {
         "control_double" => 2,
         _ => 1,
     }
+}
+
+fn is_dimmer(p: &Point) -> bool {
+    matches!(p.kind.as_str(), "control_dimmer" | "control_dimmer_bipolar")
 }
 
 /// Where a board device stands at the start of a trial: a load shedder is closed at rest, every other one open.
@@ -164,6 +184,14 @@ impl State {
                 let on = self.device_on(branch, device);
                 self.devices.insert(branch, !on);
             }
+            Part::Level { point, percent } => {
+                let p = doc.point(point).ok_or(CoreError::UnknownPoint)?;
+                if !is_dimmer(p) || !(1..=100).contains(&percent) {
+                    return Err(CoreError::InvalidValue);
+                }
+                self.levels.insert(point, percent);
+                self.ways.insert(point, vec![true]);
+            }
         }
         Ok(())
     }
@@ -187,6 +215,23 @@ impl State {
             "control_double" => f[if output == 2 { 1 } else { 0 }],
             _ => f[0],
         }
+    }
+
+    fn level(&self, p: &Point) -> u8 {
+        self.levels.get(&p.id).copied().unwrap_or(100)
+    }
+
+    /// How bright the dimmers of its group let `point` be; two in a row multiply.
+    fn brightness(&self, b: &Branch, point: Id) -> u8 {
+        let share = b
+            .groups()
+            .iter()
+            .filter(|g| g.served().any(|x| *x == point))
+            .flat_map(|g| g.controls.clone())
+            .filter_map(|id| b.items.iter().find(|x| x.id == id))
+            .filter(|c| is_dimmer(c))
+            .fold(100, |k, c| k * u32::from(self.level(c)) / 100);
+        share.max(1) as u8
     }
 
     /// Why a circuit gets no power, if it gets none: the feed of its board first, then its differentials from the
@@ -317,7 +362,13 @@ pub fn power(doc: &Document, state: &State) -> Power {
         for b in &c.branches {
             for (point, why) in state.branch_causes(b, cause) {
                 match why {
-                    None => out.on.push(point),
+                    None => {
+                        out.on.push(point);
+                        let percent = state.brightness(b, point);
+                        if percent < 100 {
+                            out.dimmed.push(Level { point, percent });
+                        }
+                    }
                     Some(cause) => out.off.push(Off { point, cause }),
                 }
             }
@@ -326,6 +377,12 @@ pub fn power(doc: &Document, state: &State) -> Power {
                     point: p.id,
                     flipped: state.flipped(p),
                 });
+                if is_dimmer(p) {
+                    out.dimmers.push(Level {
+                        point: p.id,
+                        percent: state.level(p),
+                    });
+                }
             }
             if let Some(d) = b.device.as_deref() {
                 out.devices.push(DeviceState {
@@ -407,6 +464,44 @@ mod tests {
         assert!(lit(&doc, &s, ids[1]));
         s.flip(&doc, flip).unwrap();
         assert!(!lit(&doc, &s, ids[1]));
+    }
+
+    #[test]
+    fn a_dimmer_sets_how_bright_its_lamp_is_and_keeps_its_place_when_switched_off() {
+        let (doc, ids) = one_branch(&["control_dimmer", "light", "socket"]);
+        let mut s = State::default();
+        let set = |percent| Part::Level {
+            point: ids[0],
+            percent,
+        };
+        let level = |percent| Level {
+            point: ids[1],
+            percent,
+        };
+        assert_eq!(power(&doc, &s).dimmers[0].percent, 100);
+        s.flip(&doc, set(30)).unwrap();
+        let p = power(&doc, &s);
+        assert!(p.on.contains(&ids[1]), "setting it lights the lamp");
+        assert_eq!(p.dimmed, vec![level(30)], "the socket is not dimmed");
+        let way = Part::Way {
+            point: ids[0],
+            way: 0,
+        };
+        s.flip(&doc, way).unwrap();
+        let p = power(&doc, &s);
+        assert!(!p.on.contains(&ids[1]) && p.dimmed.is_empty());
+        s.flip(&doc, way).unwrap();
+        assert_eq!(power(&doc, &s).dimmed, vec![level(30)]);
+        for bad in [set(0), set(101)] {
+            assert_eq!(s.flip(&doc, bad), Err(CoreError::InvalidValue));
+        }
+        let lamp = Part::Level {
+            point: ids[1],
+            percent: 50,
+        };
+        assert_eq!(s.flip(&doc, lamp), Err(CoreError::InvalidValue));
+        s.flip(&doc, set(100)).unwrap();
+        assert!(power(&doc, &s).dimmed.is_empty());
     }
 
     #[test]
@@ -502,6 +597,7 @@ mod tests {
             id: board,
             name: String::new(),
             feed: Some(feed),
+            row_modules: 13,
         });
         // The circuit of the socket now sits right on the sub-board's feed.
         doc.circuits[1].differential = board;

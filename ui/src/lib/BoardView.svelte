@@ -4,8 +4,12 @@
   // (`holder`), le coffret proposé et la place libre viennent du cœur. Ici, seulement le dessin : modules en pixels,
   // bornes, leviers, fils du peigne et étiquettes. Les fils disent qui alimente quoi, pas le câblage réel des
   // phases, que le modèle ne connaît pas. Choisir un appareil choisit son circuit, comme sur le schéma.
-  import { tick } from 'svelte';
+  // Tous les tableaux sont sur une même surface, qu'on déplace et qu'on zoome comme le schéma ; de loin, la lettre et
+  // le calibre grandissent et les noms s'effacent.
+  import { tick, untrack } from 'svelte';
   import { t } from './i18n';
+  import { clampCamera, zoomCameraAt, zoomSpeed, ZOOM_MAX, type Camera } from './camera';
+  import { slidingPill } from './motion';
   import type { BoardFace, BoardSlot, Power, Target, View } from './types';
 
   interface Props {
@@ -17,8 +21,18 @@
      * hors tension voilés, bouton « T » qui fait déclencher. */
     trial?: Power | null;
     ontest?: (id: number) => void;
+    /** Largeur cachée à droite par le volet de réglages, qui flotte sur la vue. */
+    covered?: number;
+    /** La vue telle qu'on l'a laissée, tant que le projet est ouvert. */
+    memory: { cam: Camera | null };
+    /** Le zoom affiché par la barre du bas (1 = 100 %). */
+    zoom?: number;
+    onwidth: (board: number, modules: number) => void;
   }
-  let { view, selected, boardName, onselect, trial = null, ontest = () => {} }: Props = $props();
+  let { view, selected, boardName, onselect, trial = null, ontest = () => {}, covered = 0, memory, zoom = $bindable(1), onwidth }: Props = $props();
+
+  /** Les largeurs de rangée que le cœur accepte (`ROW_WIDTHS`, `model.rs`). */
+  const WIDTHS = [13, 18, 24];
 
   /** Le levier d'un appareil pendant l'essai : en bas quand il est coupé. Hors essai, toujours en haut. */
   const isOpen = (s: BoardSlot) => !!trial && (s.target.t === 'differential' || s.target.t === 'circuit') && trial.open.includes(s.target.id);
@@ -36,7 +50,7 @@
 
   /** Un module de 17,5 mm à l'écran, les hauteurs d'une rangée (peigne, appareils, départs, étiquettes), les
    * marges du coffret (à gauche, les fils qui passent d'une rangée à l'autre) et la place du compteur. */
-  const M = 34, BUS = 40, DEV = 120, STUB = 14, TAG = 100, ROW = BUS + DEV + STUB + TAG + 14;
+  const M = 34, BUS = 40, DEV = 120, STUB = 12, TAG = 70, ROW = BUS + DEV + STUB + TAG + 10;
   const PADL = 52, PADR = 20, TOP = 20, METER = 150, EARTH = 44;
 
   const doc = $derived(view.document);
@@ -148,18 +162,30 @@
 
   /** Ce qu'on écrit sous l'appareil : le nom tel qu'écrit, sinon le tableau qu'un départ alimente. */
   const title = (s: BoardSlot) => s.name || (s.kind === 'feed' && s.feeds !== null ? boardName(s.feeds) : '');
-  /** Coupe un nom en lignes d'au plus `max` signes, aux espaces ou après un trait d'union quand c'est possible, « … » s'il en reste. */
-  function wrap(text: string, max: number, lines: number): string[] {
+  const pen = document.createElement('canvas').getContext('2d');
+  let fontsReady = $state(false);
+  document.fonts.ready.then(() => (fontsReady = true));
+  /** Coupe un nom en lignes d'au plus `room` pixels, aux espaces ou après un trait d'union quand c'est possible, « … » s'il en reste. */
+  function wrap(text: string, room: number, lines: number): string[] {
+    void fontsReady;
+    if (pen) pen.font = '10.5px "Inter Variable", system-ui, sans-serif';
+    const fits = (s: string) => (pen ? pen.measureText(s).width : s.length * 6) <= room;
     const out: string[] = [];
     let rest = text.trim();
     while (rest && out.length < lines) {
-      if (rest.length <= max) { out.push(rest); return out; }
+      if (fits(rest)) { out.push(rest); return out; }
+      let max = 1;
+      while (max < rest.length && fits(rest.slice(0, max + 1).trimEnd())) max++;
       const at = Math.max(rest.lastIndexOf(' ', max), rest.lastIndexOf('-', max - 1) + 1);
       const cut = at >= 3 ? at : max;
       out.push(rest.slice(0, cut).trimEnd());
       rest = rest.slice(cut).trimStart();
     }
-    if (rest && out.length) out[out.length - 1] = out[out.length - 1].slice(0, max - 1) + '…';
+    if (rest && out.length) {
+      let last = out[out.length - 1];
+      while (last && !fits(last + '…')) last = last.slice(0, -1);
+      out[out.length - 1] = last.trimEnd() + '…';
+    }
     return out;
   }
 
@@ -182,24 +208,167 @@
     if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onselect(s.target); }
   }
 
-  let root = $state<HTMLElement | null>(null);
-  // L'appareil choisi ailleurs reste visible.
-  $effect(() => { const c = current; const s = selected; if ((c !== null || s) && root) tick().then(() => root?.querySelector('[data-on="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })); });
+  let root = $state<HTMLElement | null>(null), sheet = $state<HTMLElement | null>(null);
+  let cam = $state<Camera | null>(untrack(() => memory.cam));
+  /** Ce que la vue garde cadré tant qu'on n'y touche pas : tout, un tableau, ou rien. */
+  let framed: 'all' | number | null = null;
+  let anim = 0;
+  const PAD = 24, FIT_MAX = 1.25;
+  /** De loin : la lettre et le calibre en grand. De plus loin encore, les noms s'effacent. */
+  const far = $derived(!!cam && cam.k < 0.75), hush = $derived(!!cam && cam.k < 0.55);
+  $effect(() => { if (cam) { zoom = cam.k; memory.cam = $state.snapshot(cam); } });
+
+  const room = () => ({ width: Math.max(0, (root?.clientWidth ?? 0) - covered), height: root?.clientHeight ?? 0 });
+  /** Pixels de l'écran par pixel de la vue : l'interface agrandie (taille du texte) compte double dans les gestes. */
+  const px = () => (root && root.offsetWidth ? root.getBoundingClientRect().width / root.offsetWidth : 1);
+  const content = () => ({ width: sheet?.offsetWidth ?? 1, height: sheet?.offsetHeight ?? 1 });
+  const scaleFor = (w: number, h: number, most: number) => Math.min(most, (room().width - 2 * PAD) / Math.max(1, w), (room().height - 2 * PAD) / Math.max(1, h));
+  const least = () => Math.max(0.02, Math.min(0.5, scaleFor(content().width, content().height, 1) * 0.8));
+  const bounded = (c: Camera) => clampCamera(c, content(), room());
+  function moveTo(next: Camera, animate = true) {
+    cancelAnimationFrame(anim);
+    if (!cam || !animate || matchMedia('(prefers-reduced-motion: reduce)').matches) { cam = next; return; }
+    const from = $state.snapshot(cam), t0 = performance.now();
+    const step = (now: number) => {
+      const p = Math.min(1, Math.max(0, (now - t0) / 240)), e = 1 - (1 - p) ** 3;
+      cam = { x: from.x + (next.x - from.x) * e, y: from.y + (next.y - from.y) * e, k: from.k + (next.k - from.k) * e };
+      if (p < 1) anim = requestAnimationFrame(step);
+    };
+    anim = requestAnimationFrame(step);
+  }
+  /** Cadre tout, ou un seul tableau. */
+  function frame(what: 'all' | number, animate = true, floor = 0.02) {
+    const el = what === 'all' ? sheet : sheet?.querySelector<HTMLElement>(`[data-board="${what}"]`);
+    if (!el || !root || !root.clientWidth) return;
+    const at = what === 'all' ? { x: 0, y: 0 } : { x: el.offsetLeft, y: el.offsetTop };
+    const whole = scaleFor(el.offsetWidth, el.offsetHeight, FIT_MAX), k = Math.max(floor, whole), r = room();
+    framed = k > whole ? null : what;
+    moveTo({ k, x: Math.max(PAD, (r.width - el.offsetWidth * k) / 2) - at.x * k, y: Math.max(PAD, (r.height - el.offsetHeight * k) / 2) - at.y * k }, animate);
+  }
+  export const fit = () => frame('all');
+  /** Un cran de zoom, autour du centre ; `null` revient à 100 %. */
+  export function zoomBy(direction: 1 | -1 | null) {
+    if (!cam) return;
+    const factor = direction === null ? 1 / cam.k : 1.25 ** (direction * zoomSpeed(cam.k, least())), r = room();
+    framed = null;
+    moveTo(bounded(zoomCameraAt(cam, factor, r.width / 2, r.height / 2, least(), ZOOM_MAX)));
+  }
+  /** Amène un appareil dans la partie visible, sans changer le zoom. */
+  function reveal(el: Element | null | undefined) {
+    if (!el || !root || !cam) return;
+    const a = el.getBoundingClientRect(), o = root.getBoundingClientRect(), r = room(), m = 16, z = px();
+    const near = (from: number, to: number, size: number) => (from < m || to - from > size - 2 * m ? m - from : to > size - m ? size - m - to : 0);
+    const dx = near((a.left - o.left) / z, (a.right - o.left) / z, r.width), dy = near((a.top - o.top) / z, (a.bottom - o.top) / z, r.height);
+    if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
+    framed = null;
+    moveTo({ ...cam, x: cam.x + dx, y: cam.y + dy });
+  }
+
+  /** Le tableau dont la barre parle : celui de l'appareil choisi, sinon le dernier choisi, sinon le principal. */
+  let picked = $state<number | null>(null);
+  const active = $derived(view.boards.find((f) => f.board === picked) ?? view.boards[0]);
+  // Seul un nouveau choix change de tableau : le dessin refait (largeur, annulation) laisse la barre où elle est.
+  $effect(() => {
+    void current;
+    const s = selected;
+    untrack(() => {
+      const f = s && view.boards.find((f) => f.slots.some((o) => chosen(o)));
+      if (f) picked = f.board;
+    });
+  });
+
+  // Première ouverture : le tableau principal en entier, ou ses premières rangées quand la fenêtre est trop basse pour
+  // qu'on y distingue quoi que ce soit. Ensuite, la vue laissée.
+  $effect(() => { if (root && sheet && view.boards.length) untrack(() => { if (!cam) frame(view.boards.length > 1 ? view.boards[0].board : 'all', false, 0.15); }); });
+  // Le dessin ou la fenêtre changent de taille : on recadre ce qui l'était, sinon on garde la vue dans ses limites.
+  $effect(() => {
+    if (!root || !sheet) return;
+    let first = true;
+    const ro = new ResizeObserver(() => {
+      if (first) { first = false; return; }
+      if (framed !== null) frame(framed, false, 0.15); else if (cam) cam = bounded(cam);
+    });
+    ro.observe(root);
+    ro.observe(sheet);
+    return () => { ro.disconnect(); cancelAnimationFrame(anim); };
+  });
+  // L'appareil choisi, ici ou ailleurs, reste visible, aussi quand le volet s'ouvre.
+  $effect(() => { const s = selected; void current; void covered; if (s && root) tick().then(() => reveal(root?.querySelector('[data-on="true"]'))); });
+
+  // Molette : déplace ; Ctrl + molette ou pincement : zoome sous le pointeur. Écouteur non passif, comme sur le schéma.
+  $effect(() => {
+    const el = root;
+    if (!el) return;
+    const onwheel = (e: WheelEvent) => {
+      if (!cam) return;
+      e.preventDefault();
+      cancelAnimationFrame(anim);
+      framed = null;
+      const o = el.getBoundingClientRect(), z = px();
+      cam = bounded(e.ctrlKey || e.metaKey
+        ? zoomCameraAt(cam, Math.exp(-e.deltaY * 0.002 * zoomSpeed(cam.k, least())), (e.clientX - o.left) / z, (e.clientY - o.top) / z, least(), ZOOM_MAX)
+        : { ...cam, x: cam.x - (e.shiftKey ? e.deltaY : e.deltaX), y: cam.y - (e.shiftKey ? 0 : e.deltaY) });
+    };
+    el.addEventListener('wheel', onwheel, { passive: false });
+    return () => el.removeEventListener('wheel', onwheel);
+  });
+  // Glisser déplace la vue, même en partant d'un appareil ; sans bouger, c'est un clic.
+  let pan: { id: number; x: number; y: number; cam: Camera } | null = null;
+  let panning = $state(false), swallow = false;
+  function down(e: PointerEvent) {
+    swallow = false;
+    if (cam && (e.button === 0 || e.button === 1)) { cancelAnimationFrame(anim); pan = { id: e.pointerId, x: e.clientX, y: e.clientY, cam: $state.snapshot(cam) }; }
+  }
+  function drag(e: PointerEvent) {
+    if (!pan || e.pointerId !== pan.id) return;
+    const dx = e.clientX - pan.x, dy = e.clientY - pan.y;
+    if (!panning && Math.hypot(dx, dy) < 5) return;
+    if (!panning) { panning = true; framed = null; root?.setPointerCapture(e.pointerId); }
+    cam = bounded({ ...pan.cam, x: pan.cam.x + dx / px(), y: pan.cam.y + dy / px() });
+  }
+  function up() { swallow = panning; pan = null; panning = false; }
 </script>
 
+{#if active}
+  <div class="bar" style="padding-right: {16 + covered}px">
+    {#if view.boards.length > 1}
+      <div class="seg" role="group" aria-label={t('boardview.which')} use:slidingPill>
+        {#each view.boards as f (f.board)}
+          <button class:on={f.board === active.board} aria-pressed={f.board === active.board} onclick={() => { picked = f.board; frame(f.board); }}>{boardName(f.board)}</button>
+        {/each}
+      </div>
+    {/if}
+    <div class="widths" role="group" aria-label={t('boardview.widthOf', { name: boardName(active.board) })}>
+      <span>{t('boardview.width')}</span>
+      <div class="seg" use:slidingPill>
+        {#each WIDTHS as n (n)}
+          <button class:on={active.row_modules === n} aria-pressed={active.row_modules === n} title={t('boardview.widthTip', { n })} disabled={!!trial}
+            onclick={() => { if (active.row_modules !== n) { framed = view.boards.length > 1 ? active.board : 'all'; onwidth(active.board, n); } }}>{n}</button>
+        {/each}
+      </div>
+      <span>{t('boardview.modules')}</span>
+    </div>
+    <span class="stats">{t('boardview.stats', { rows: active.rows, modules: active.row_modules, used: active.used, free: active.free, percent: active.free_percent })}</span>
+    <details class="about"><summary>{t('boardview.about')}</summary><p>{t('boardview.hint')}</p></details>
+  </div>
+{/if}
+
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div class="boards" bind:this={root} onclick={(e) => { if (!(e.target as Element).closest('[data-slot]')) onselect(null); }}>
+<div class="boards" class:panning class:far class:hush bind:this={root} onpointerdown={down} onpointermove={drag} onpointerup={up} onpointercancel={up}
+  onclickcapture={(e) => { if (swallow) { swallow = false; e.stopPropagation(); e.preventDefault(); } }}
+  onfocusin={(e) => { const el = e.target as Element; if (el.matches(':focus-visible')) reveal(el); }}
+  onclick={(e) => { if (!(e.target as Element).closest('[data-slot]')) onselect(null); }}>
+  <div class="sheet" bind:this={sheet} style={cam ? `transform: translate(${cam.x}px, ${cam.y}px) scale(${cam.k})` : 'visibility: hidden'}>
   {#each view.boards as f, i (f.board)}
     {@const main = i === 0}
     {@const all = wires(f, main)}
     {@const live = path(f)}
     {@const earthLabel = main && doc.supply.earth_ohm_x10 !== null ? `${t('boardview.earth', { n: f.earth_terminals })} · R = ${String(doc.supply.earth_ohm_x10 / 10).replace('.', ',')} Ω` : t('boardview.earth', { n: f.earth_terminals })}
     {@const earthW = Math.min(f.row_modules * M, main && doc.supply.earth_ohm_x10 !== null ? 320 : 280)}
-    <section class="board" aria-label={boardName(f.board)}>
+    <section class="board" data-board={f.board} aria-label={boardName(f.board)}>
       <header>
         <h2>{boardName(f.board)}</h2>
         {#if f.fed_by}<span class="fed">{t('boardview.fedBy', { letter: f.fed_by })}</span>{/if}
-        <span class="stats">{t('boardview.stats', { rows: f.rows, modules: f.row_modules, used: f.used, free: f.free, percent: f.free_percent })}</span>
       </header>
       <svg width={width(f) + (main ? METER : 0)} height={height(f)} viewBox="0 0 {width(f) + (main ? METER : 0)} {height(f)}" role="group" aria-label={boardName(f.board)}>
         <defs>
@@ -267,9 +436,14 @@
               {#if s.kind === 'surge'}<path d="M{cx} {sy + DEV} v 10 M{cx - 8} {sy + DEV + 10} h 16 M{cx - 5} {sy + DEV + 14} h 10 M{cx - 2} {sy + DEV + 18} h 4" class="ground" />{/if}
             {:else}
               {@const lw = Math.max(16, Math.min(w - 16, big ? 44 : w - 16))}
+              {@const ly = open ? 11 : 0}
+              <g class="faraway" aria-hidden="true">
+                <text x={cx} y={sy + 58} class="mid big">{big ? t('boardview.differentialShort', { n: s.number }) : s.letter}</text>
+                <text x={cx} y={sy + 93} class="mid mark" textLength={!big && s.lines[0]?.length > 3 ? w - 10 : undefined} lengthAdjust="spacingAndGlyphs">{big ? `${s.sensitivity_ma} mA` : s.lines[0]}</text>
+              </g>
+              <g class="close">
               <text x={cx} y={sy + 30} class="mid" class:letter={!big} class:small={big}>{big ? t('boardview.differentialShort', { n: s.number }) : s.letter}</text>
               <rect x={cx - lw / 2} y={sy + 35} width={lw} height="30" rx="4" class="recess" />
-              {@const ly = open ? 11 : 0}
               <rect x={cx - lw / 2 + 2} y={sy + 37 + ly} width={lw - 4} height="15" rx="3" class="lever" />
               <path d="M{cx - 4} {sy + 42 + ly} h 8 M{cx - 4} {sy + 46 + ly} h 8" class="grip" />
               <text x={cx} y={open ? sy + 46 : sy + 62} class="mid small onmark" class:trialmark={!!trial}>{open ? '0' : 'I'}</text>
@@ -291,25 +465,25 @@
                 <text x={cx} y={sy + 90} class="mid tiny muted">{s.poles}P</text>
                 {#if s.sensitivity_ma}<text x={cx} y={sy + 101} class="mid tiny rcd">{s.sensitivity_ma} mA</text>{/if}
               {/if}
+              </g>
               {#if s.cable}<path d="M{cx} {sy + DEV} v {STUB + 8}" class="sheath" style="stroke-width:{gauge(s.section_x10)}" />{/if}
               {@const ty = sy + DEV + STUB}
               {#if big}
                 <path d="M{sx + 9} {ty} H {sx + w - 9} l 6 6 V {ty + 50} H {sx + 3} V {ty + 6} Z" class="tag" />
                 <rect x={sx + 3} y={ty + 6} width={w - 6} height="15" class="band" />
                 <text x={cx} y={ty + 17} class="mid small bandtext">{t('boardview.differentialShort', { n: s.number })}</text>
-                {#each wrap(title(s), Math.floor(w / 6), 2) as line, k (k)}
-                  <text x={cx} y={ty + 34 + k * 12} class="mid">{line}</text>
+                {#each wrap(title(s), w - 14, 2) as line, k (k)}
+                  <text x={cx} y={ty + 34 + k * 12} class="mid name">{line}</text>
                 {/each}
               {:else}
                 <path d="M{sx + 8} {ty} H {sx + w - 8} l 5 6 V {ty + TAG} H {sx + 3} V {ty + 6} Z" class="tag" />
-                <circle {cx} cy={ty + 7} r="2.6" class="hole" />
-                <rect x={sx + 3} y={ty + 13} width={w - 6} height="15" class="band" />
-                <text x={cx} y={ty + 24} class="mid bandtext">{s.letter}</text>
-                {@const parts = wrap(title(s), 10, s.modules > 1 ? 3 : 2)}
+                <rect x={sx + 3} y={ty + 6} width={w - 6} height="14" class="band" />
+                <text x={sx + 8} y={ty + 16.5} class="bandtext">{s.letter}</text>
+                {#if s.section_x10}<text x={sx + w - 8} y={ty + 16} class="gauge bandtext end">{mm2(s.section_x10)}mm²</text>{/if}
+                {@const parts = wrap(title(s), w - 9, 3)}
                 {#each parts as line, k (k)}
-                  <text transform="translate({cx + 3.5 + (k - (parts.length - 1) / 2) * 12} {ty + 57}) rotate(-90)" class="mid small">{line}</text>
+                  <text x={cx} y={ty + 46 + (k - (parts.length - 1) / 2) * 13} class="mid name">{line}</text>
                 {/each}
-                {#if s.section_x10}<text x={cx} y={ty + TAG - 5} class="mid gauge muted">{mm2(s.section_x10)}mm²</text>{/if}
               {/if}
             {/if}
           </g>
@@ -330,12 +504,41 @@
       </svg>
     </section>
   {/each}
-  <p class="hint">{t('boardview.hint')}</p>
+  </div>
 </div>
+<p class="hint" style="padding-right: {16 + covered}px">{t('boardview.hint')}</p>
 
 <style>
-  .boards { position: absolute; inset: 0; overflow: auto; padding: 24px 28px 48px; background: var(--paper); }
-  .board { margin: 0 0 28px; }
+  .bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; padding: 8px 16px; border-bottom: 1px solid var(--line); background: var(--panel); font-size: 13px; color: var(--text-2); }
+  /* Fenêtre basse ou grand texte : la note se replie dans la barre, la place va au dessin. */
+  .about { display: none; position: relative; }
+  .about summary { cursor: pointer; min-height: 32px; display: flex; align-items: center; text-decoration: underline; text-underline-offset: 3px; }
+  .about p { position: absolute; z-index: 5; right: 0; top: 100%; width: min(420px, 80vw); margin: 4px 0 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); line-height: 1.45; box-shadow: 0 12px 32px -16px rgba(20, 22, 40, .4); }
+  @container boardwrap (max-height: 460px) {
+    .hint { display: none; }
+    .about { display: block; }
+  }
+  .widths { display: flex; align-items: center; gap: 8px; }
+  .seg { display: flex; gap: 2px; padding: 2px; border-radius: var(--radius); background: var(--fill); }
+  .seg button { min-height: 32px; min-width: 40px; padding: 0 12px; white-space: nowrap; border: 0; border-radius: 8px; background: transparent; font-size: 13px; color: var(--muted); font-weight: 540; font-variant-numeric: tabular-nums; }
+  .seg button:hover { color: var(--text); }
+  .seg button.on { background: #fff; color: var(--text); font-weight: 620; box-shadow: 0 0 0 1px var(--line), 0 2px 6px -2px rgba(12, 13, 16, .25); }
+  /* `clip` et non `hidden` : le navigateur ne doit pas faire défiler la surface de lui-même quand un appareil prend le focus. */
+  .boards { flex: 1; min-height: 0; position: relative; overflow: clip; touch-action: none; user-select: none; background: var(--paper); cursor: grab; }
+  .boards.panning, .boards.panning * { cursor: grabbing; }
+  .sheet { position: absolute; left: 0; top: 0; width: max-content; display: flex; align-items: flex-start; gap: 48px; transform-origin: 0 0; }
+  .faraway { display: none; }
+  .far .faraway { display: inline; }
+  .far .close { display: none; }
+  .hush .name, .hush .gauge { display: none; }
+  text.big { font-size: 34px; font-weight: 750; }
+  text.mark { font-size: 23px; font-weight: 650; }
+  .slot.differential text.big { font-size: 30px; }
+  .hush text.big { font-size: 40px; letter-spacing: -.04em; }
+  .hush text.mark { font-size: 28px; letter-spacing: -.03em; }
+  .hush .slot.differential text.big { font-size: 38px; }
+  text.name { font-size: 10.5px; }
+  text.end { text-anchor: end; }
   header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; margin: 0 0 8px; }
   h2 { margin: 0; font-size: 16px; font-weight: 650; }
   .fed { font-size: 13px; color: var(--text-2); }
@@ -402,7 +605,7 @@
   .meter:focus-visible .meterbox { stroke: var(--accent, #2b3bff); stroke-width: 3; }
   .display { fill: #eef0f2; stroke: #9a9b95; }
   .incoming { fill: none; stroke: #3b3f48; stroke-width: 3; }
-  .hint { max-width: 720px; margin: 0; font-size: 13px; line-height: 1.45; color: var(--text-2); }
+  .hint { flex: none; margin: 0; padding: 7px 16px; border-top: 1px solid var(--line); background: var(--panel); font-size: 12.5px; line-height: 1.4; color: var(--text-2); }
   /* Contraste élevé (docs/adr/0051-contraste-eleve-et-texte-a-200.md) : le contour de chaque appareil, du coffret et des emplacements
      libres passe au gris foncé ; les couleurs des fils et des leviers restent. */
   :global([data-contrast="more"]) :is(.box, .inner, .rail, .face, .recess, .tag, .hole, .display, .sheath) { stroke: var(--faint); }

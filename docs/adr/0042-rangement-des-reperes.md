@@ -29,6 +29,20 @@ Il a répondu le même jour aux questions de l'analyse :
   4. Sans place libre, il garde sa place habituelle et porte `ItemView.label_crowded`. L'écran le montre en couleur d'avertissement, avec une infobulle qui invite à le glisser ; la feuille, jamais.
 - Dans le menu, « Remettre le repère à sa place » devient « Ranger le repère automatiquement » : le repère déplacé à la main revient au rangement.
 
+### Noms de pièces (24 décembre 2026)
+
+Demandé par l'utilisateur : un nom de pièce ne doit plus être barré par un symbole.
+
+- Le cœur range d'abord les noms (`plan::arrange_rooms`), puis les repères, qui les évitent toujours. Rien n'est enregistré : `Room.x/y` et le format ne changent pas. `RoomView.at` donne le décalage, en centimètres entiers, lu par l'écran et par la feuille.
+- Un nom évite les symboles, les murs, les autres noms et les repères déplacés à la main. Sa place est gardée quand elle est libre.
+- Sinon, il prend la place libre la plus proche, à quatre fois sa hauteur au plus, sans mur entre elle et son point : il reste dans sa pièce.
+- Sans place libre, il prend celle où il est le moins couvert.
+- Un nom glissé à la main part de l'endroit où il est écrit. Lâché sur un symbole, il s'écarte aussi : le fichier ne dit pas s'il a été posé à la main.
+- La 3D garde le point enregistré.
+- Les meubles, portes, escaliers, zones et images ne comptent pas, comme pour les repères.
+
+Tests : `room_names_step_aside_from_the_symbols_and_stay_in_their_room`, `the_demonstration_room_names_are_clear`.
+
 ## Alternatives écartées
 
 - Un bouton « Ranger les repères » qui enregistre les places : les repères ne suivraient plus les changements, et le fichier porterait des centaines de décalages.

@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 
 use serde::Serialize;
 
+use crate::album::Kept;
 use crate::layout::Scene;
 use crate::listing::Row;
 use crate::model::Document;
@@ -221,6 +222,17 @@ impl Page<'_> {
 /// All the sheets of the dossier: the diagram sheets, the list of circuits, then the position plan of each
 /// level that has something placed (an installation whose plan is not started prints as before).
 pub fn sheets(doc: &Document, pages: &[Scene], rows: &[Row], texts: &Texts) -> Vec<Sheet> {
+    sheets_with(doc, pages, rows, texts, &[])
+}
+
+/// The same sheets, ended by the pictures of the 3D view (`album`) when there are some.
+pub fn sheets_with(
+    doc: &Document,
+    pages: &[Scene],
+    rows: &[Row],
+    texts: &Texts,
+    shots: &[Kept],
+) -> Vec<Sheet> {
     let lists: Vec<&[Row]> = if rows.is_empty() {
         vec![&[]]
     } else {
@@ -262,12 +274,12 @@ pub fn sheets(doc: &Document, pages: &[Scene], rows: &[Row], texts: &Texts) -> V
         Vec::new()
     };
     let board_sheets = if doc.meta.dossier_boards {
-        faces.len()
+        faces.iter().map(|f| board_parts(f).len()).sum()
     } else {
         0
     };
     let label_strips = if doc.meta.dossier_labels {
-        build_label_strips(&faces, texts)
+        build_label_strips(&faces, texts, strip_modules(doc.meta.a3))
     } else {
         Vec::new()
     };
@@ -276,7 +288,9 @@ pub fn sheets(doc: &Document, pages: &[Scene], rows: &[Row], texts: &Texts) -> V
     } else {
         label_strips.chunks(LABELS_PER_PAGE).collect()
     };
-    let total = pages.len() + lists.len() + plan_sheets.len() + board_sheets + label_pages.len();
+    let views = album_views(doc, shots);
+    let before = pages.len() + lists.len() + plan_sheets.len() + board_sheets + label_pages.len();
+    let total = before + views.len();
     let mut out = Vec::with_capacity(total);
 
     for (i, scene) in pages.iter().enumerate() {
@@ -411,12 +425,20 @@ pub fn sheets(doc: &Document, pages: &[Scene], rows: &[Row], texts: &Texts) -> V
 
     if doc.meta.dossier_boards {
         let offset = pages.len() + lists.len() + plan_sheets.len();
-        for (i, face) in faces.iter().enumerate() {
+        let parts = faces.iter().flat_map(|f| {
+            let parts = board_parts(f);
+            let n = parts.len();
+            parts
+                .into_iter()
+                .enumerate()
+                .map(move |(k, rows)| (f, rows, (k + 1, n)))
+        });
+        for (i, (face, rows, part)) in parts.enumerate() {
             let mut p = Page {
                 items: Vec::new(),
                 texts,
             };
-            board_sheet(&mut p, face);
+            board_sheet(&mut p, face, rows, part);
             title_block(&mut p, doc, offset + i + 1, total);
             out.push(Sheet {
                 width: W,
@@ -444,7 +466,135 @@ pub fn sheets(doc: &Document, pages: &[Scene], rows: &[Row], texts: &Texts) -> V
             });
         }
     }
+
+    for (i, view) in views.iter().enumerate() {
+        out.push(album_sheet(doc, view, texts, before + i + 1, total));
+    }
     out
+}
+
+/// One page of the pictures at the end of the dossier: a level by day, or a room by day and, with a lamp, by night.
+struct AlbumView<'a> {
+    floor: &'a crate::model::Floor,
+    room: Option<&'a crate::model::Room>,
+    day: &'a Kept,
+    night: Option<&'a Kept>,
+}
+
+/// The pages of the pictures, in the order of the levels and of their rooms. A picture of something that is no longer
+/// there has no page.
+fn album_views<'a>(doc: &'a Document, shots: &'a [Kept]) -> Vec<AlbumView<'a>> {
+    let mut views = Vec::new();
+    for floor in &doc.floors {
+        for room in std::iter::once(None).chain(floor.rooms.iter().map(Some)) {
+            let find = |night: bool| {
+                shots.iter().find(|s| {
+                    s.floor == floor.id && s.room == room.map(|r| r.id) && s.night == night
+                })
+            };
+            if let Some(day) = find(false) {
+                views.push(AlbumView {
+                    floor,
+                    room,
+                    day,
+                    night: find(true),
+                });
+            }
+        }
+    }
+    views
+}
+
+/// Upright when the page carries two pictures, one above the other; lying down with only one. No title block nor
+/// signature: these pages are a bonus for the client, not part of what the inspection body signs.
+fn album_sheet(doc: &Document, view: &AlbumView, texts: &Texts, n: usize, total: usize) -> Sheet {
+    let (w, h) = if view.night.is_some() { (H, W) } else { (W, H) };
+    let mut p = Page {
+        items: Vec::new(),
+        texts,
+    };
+    let margin = 50.0;
+    let area_w = w - 2.0 * margin;
+    let level = if view.floor.name.is_empty() && doc.floors.len() > 1 {
+        p.t("floor.default", &[])
+    } else {
+        view.floor.name.clone()
+    };
+    let album = p.t("dossier.album", &[]);
+    let (title, under) = match view.room {
+        Some(room) if !room.name.is_empty() => (room.name.clone(), level),
+        Some(_) => (album, level),
+        None => (album, level),
+    };
+    let title = fit(&title, 24.0, Style::Bold, area_w);
+    p.text(margin, 58.0, title, 24.0, true, INK);
+    let under = fit(&under, 13.0, Style::Regular, area_w);
+    p.text(margin, 78.0, under, 13.0, false, CAPTION);
+    let foot = h - 40.0;
+    // A room without a window has one picture, its lamps lit: its caption says so.
+    let by_day = if view.day.lit {
+        "dossier.albumDayLit"
+    } else {
+        "dossier.albumDay"
+    };
+    let shots: Vec<(&Kept, Option<&str>)> = match (view.room, view.night) {
+        (None, _) => vec![(view.day, None)],
+        (Some(_), None) => vec![(view.day, Some(by_day))],
+        (Some(_), Some(night)) => vec![
+            (view.day, Some(by_day)),
+            (night, Some("dossier.albumNight")),
+        ],
+    };
+    // Each picture as large as its share of the page allows, its caption under it.
+    let (top, caption) = (94.0, 34.0);
+    let share = (foot - 16.0 - top) / shots.len() as f32;
+    for (i, (shot, says)) in shots.into_iter().enumerate() {
+        let (pw, ph) = (shot.width as f32, shot.height as f32);
+        let k = (area_w / pw).min((share - caption) / ph);
+        let y = top + share * i as f32;
+        p.items.push(Item::Image {
+            x: w / 2.0,
+            y: y + ph * k / 2.0,
+            w: pw * k,
+            h: ph * k,
+            rotate: 0.0,
+            mirror: false,
+            picture: shot.picture.clone(),
+        });
+        if let Some(says) = says {
+            let text = p.t(says, &[]);
+            p.text(
+                (w - pw * k) / 2.0,
+                y + ph * k + 18.0,
+                text,
+                13.0,
+                false,
+                INK,
+            );
+        }
+    }
+    let note = p.t("dossier.albumNote", &[]);
+    p.text(margin, foot, note, 11.0, false, CAPTION);
+    let page = p.t(
+        "block.page",
+        &[("n", n.to_string()), ("total", total.to_string())],
+    );
+    p.items.push(Item::Text {
+        x: w - margin,
+        y: foot,
+        text: page,
+        size: 11.0,
+        bold: false,
+        anchor: "end",
+        color: CAPTION,
+        rotate: 0.0,
+    });
+    Sheet {
+        width: w,
+        height: h,
+        diagram: None,
+        items: p.items,
+    }
 }
 
 /// Writes the legend rows above the title block and answers the height they take.
@@ -736,7 +886,7 @@ fn plan_drawing(
         });
     }
     for r in scene.rooms.iter().filter(|_| !thumbnail) {
-        let (x, y) = at(r.x, r.y);
+        let (x, y) = at(r.x + r.at[0], r.y + r.at[1]);
         p.items.push(Item::Text {
             x,
             y: y + scene.sizes.room_dy * k,
@@ -762,8 +912,8 @@ fn plan_drawing(
             rotate: item.angle as f32,
         });
         // The label of a board is its name as written (`labels.rs`); the others are computed.
-        let typed = matches!(item.what, crate::model::Placed::Board { .. });
-        if !item.label.is_empty() && !(thumbnail && typed) {
+        let left_out = thumbnail && matches!(item.what, crate::model::Placed::Board { .. });
+        if !item.label.is_empty() && !left_out {
             let (lx, ly) = off(item.label_at);
             p.items.push(Item::Text {
                 x: lx,
@@ -1016,14 +1166,33 @@ fn cell_narrow(p: &mut Page, x: f32, w: f32, text_w: f32, head: String, lines: V
     }
 }
 
-/// One printed DIN board front sheet (`board_view::BoardFace`).
-fn board_sheet(p: &mut Page, face: &crate::board_view::BoardFace) {
+/// Rows of a board on one sheet: below this height, what is written on a device no longer fits.
+const BOARD_ROWS_PER_PAGE: u32 = 6;
+
+/// The rows of a board, sheet after sheet.
+fn board_parts(face: &crate::board_view::BoardFace) -> Vec<std::ops::Range<u32>> {
+    (0..face.rows.max(1))
+        .step_by(BOARD_ROWS_PER_PAGE as usize)
+        .map(|r| r..(r + BOARD_ROWS_PER_PAGE).min(face.rows))
+        .collect()
+}
+
+/// One printed DIN board front sheet (`board_view::BoardFace`): the rows `shown`, sheet `part.0` of `part.1`.
+fn board_sheet(
+    p: &mut Page,
+    face: &crate::board_view::BoardFace,
+    shown: std::ops::Range<u32>,
+    part: (usize, usize),
+) {
     let board_name = if face.name.is_empty() {
         p.t("board.main", &[])
     } else {
         face.name.clone()
     };
-    let title = format!("{} · {board_name}", p.t("dossier.board", &[]));
+    let mut title = format!("{} · {board_name}", p.t("dossier.board", &[]));
+    if part.1 > 1 {
+        title = format!("{title} · {}/{}", part.0, part.1);
+    }
     p.text(34.0, 46.0, title, 17.0, true, INK);
     let summary = p.t(
         "dossier.boardSummary",
@@ -1039,7 +1208,8 @@ fn board_sheet(p: &mut Page, face: &crate::board_view::BoardFace) {
 
     let area_top = 84.0_f32;
     let area_h = CY - area_top - 16.0;
-    let rows = face.rows.max(1) as f32;
+    // Every sheet of a board has rows of the same height.
+    let rows = face.rows.clamp(1, BOARD_ROWS_PER_PAGE) as f32;
     let row_gap = 16.0_f32;
     let row_h = ((area_h - (rows - 1.0) * row_gap) / rows).clamp(72.0, 128.0);
     let rail_pad = 12.0_f32;
@@ -1047,8 +1217,8 @@ fn board_sheet(p: &mut Page, face: &crate::board_view::BoardFace) {
     let rail_w = mod_w * face.row_modules.max(1) as f32;
     let x0 = 30.0 + (AREA_W - rail_w) / 2.0;
 
-    for r in 0..face.rows {
-        let ry = area_top + r as f32 * (row_h + row_gap);
+    for r in shown.clone() {
+        let ry = area_top + (r - shown.start) as f32 * (row_h + row_gap);
         // Rail frame
         p.rect((x0, ry, rail_w, row_h), Some(INK), Some("#f7f8fa"), 1.0);
         // DIN rail horizontal bar behind modules
@@ -1070,9 +1240,9 @@ fn board_sheet(p: &mut Page, face: &crate::board_view::BoardFace) {
         );
     }
 
-    for slot in &face.slots {
+    for slot in face.slots.iter().filter(|s| shown.contains(&s.row)) {
         let sx = x0 + slot.start as f32 * mod_w;
-        let sy = area_top + slot.row as f32 * (row_h + row_gap) + 6.0;
+        let sy = area_top + (slot.row - shown.start) as f32 * (row_h + row_gap) + 6.0;
         let sw = slot.modules as f32 * mod_w;
         let sh = row_h - 12.0;
         let fill = match slot.kind {
@@ -1134,11 +1304,15 @@ fn board_sheet(p: &mut Page, face: &crate::board_view::BoardFace) {
 struct LabelStrip {
     board: String,
     row: u32,
+    /// Which piece of the row, and of how many: a row wider than the paper is cut between two devices.
+    piece: (usize, usize),
     row_modules: u32,
     cells: Vec<LabelCell>,
 }
 
 struct LabelCell {
+    /// First module on its row, and on its strip.
+    from: u32,
     start: u32,
     modules: u32,
     head: String,
@@ -1148,7 +1322,21 @@ struct LabelCell {
 
 const LABELS_PER_PAGE: usize = 6;
 
-fn build_label_strips(faces: &[crate::board_view::BoardFace], texts: &Texts) -> Vec<LabelStrip> {
+/// A module on a sheet printed at its true size, in sheet units (A4 landscape = 297 mm, A3 landscape = 420 mm).
+fn module_width(a3: bool) -> f32 {
+    17.5 * W / if a3 { 420.0 } else { 297.0 }
+}
+
+/// Whole modules a strip of labels may hold on the paper.
+fn strip_modules(a3: bool) -> u32 {
+    ((W - 80.0) / module_width(a3)) as u32
+}
+
+fn build_label_strips(
+    faces: &[crate::board_view::BoardFace],
+    texts: &Texts,
+    most: u32,
+) -> Vec<LabelStrip> {
     let mut strips = Vec::new();
     for face in faces {
         let board_name = if face.name.is_empty() {
@@ -1173,6 +1361,7 @@ fn build_label_strips(faces: &[crate::board_view::BoardFace], texts: &Texts) -> 
                     };
                     let detail = s.lines.first().cloned().unwrap_or_default();
                     LabelCell {
+                        from: s.start,
                         start: s.start,
                         modules: s.modules,
                         head,
@@ -1181,11 +1370,32 @@ fn build_label_strips(faces: &[crate::board_view::BoardFace], texts: &Texts) -> 
                     }
                 })
                 .collect();
-            if !cells.is_empty() {
+            let mut pieces: Vec<Vec<LabelCell>> = Vec::new();
+            for mut cell in cells {
+                let from = pieces.last().map(|p: &Vec<LabelCell>| p[0].from);
+                match from {
+                    Some(from) if cell.from + cell.modules - from <= most => {
+                        cell.start = cell.from - from;
+                        pieces.last_mut().unwrap().push(cell);
+                    }
+                    _ => {
+                        cell.start = 0;
+                        pieces.push(vec![cell]);
+                    }
+                }
+            }
+            let n = pieces.len();
+            for (k, cells) in pieces.into_iter().enumerate() {
+                let end = cells.last().map_or(0, |c| c.start + c.modules);
                 strips.push(LabelStrip {
                     board: board_name.clone(),
                     row: r + 1,
-                    row_modules: face.row_modules,
+                    piece: (k + 1, n),
+                    row_modules: if n == 1 {
+                        face.row_modules.min(most)
+                    } else {
+                        end
+                    },
                     cells,
                 });
             }
@@ -1216,7 +1426,7 @@ fn labels_sheet(p: &mut Page, strips: &[LabelStrip], a3: bool, page_n: usize, pa
 
     // Exact scale: 1 mm in sheet units (A4 landscape = 297 mm, A3 landscape = 420 mm).
     let mm = W / if a3 { 420.0 } else { 297.0 };
-    let mod_w = 17.5 * mm;
+    let mod_w = module_width(a3);
     let strip_h = 15.0 * mm; // 15 mm tall strip (fits standard DIN rail label holders)
     let pitch = strip_h + 30.0;
     let x0 = 40.0_f32;
@@ -1224,13 +1434,16 @@ fn labels_sheet(p: &mut Page, strips: &[LabelStrip], a3: bool, page_n: usize, pa
 
     for (idx, strip) in strips.iter().enumerate() {
         let sy = y0 + idx as f32 * pitch;
-        let strip_w = (strip.row_modules as f32 * mod_w).min(W - 80.0);
-        let caption = format!(
+        let strip_w = strip.row_modules as f32 * mod_w;
+        let mut caption = format!(
             "{} — {} {}",
             strip.board,
             p.t("dossier.row", &[]),
             strip.row
         );
+        if strip.piece.1 > 1 {
+            caption = format!("{caption} · {}/{}", strip.piece.0, strip.piece.1);
+        }
         p.text(x0, sy - 6.0, caption, 10.0, true, CAPTION);
         // Outer cut border
         p.rect((x0, sy, strip_w, strip_h), Some(INK), Some(PAPER), 0.8);
@@ -1242,9 +1455,6 @@ fn labels_sheet(p: &mut Page, strips: &[LabelStrip], a3: bool, page_n: usize, pa
         for cell in &strip.cells {
             let cx = x0 + cell.start as f32 * mod_w;
             let cw = cell.modules as f32 * mod_w;
-            if cx + cw > x0 + strip_w + 0.5 {
-                continue;
-            }
             p.rect((cx, sy, cw, strip_h), Some(INK), None, 0.6);
             if !cell.head.is_empty() {
                 p.items.push(Item::Text {
@@ -1580,6 +1790,7 @@ mod tests {
                 kind: "table".into(),
                 x: 500,
                 y: 600,
+                angle: 0,
             },
         )
         .unwrap();
@@ -2021,6 +2232,56 @@ mod tests {
                 "Plan de position · Rez-de-chaussée"
             ]
         );
+    }
+
+    /// A board of many rows goes on over several sheets, clear of the title block; its labels are printed once each,
+    /// at their true size, whatever the paper and the width of the rows.
+    #[test]
+    fn a_large_board_stays_on_its_sheets_and_loses_no_label() {
+        use crate::command::{apply, Command};
+        let mut doc =
+            crate::file::read(include_str!("../../../ui/src/lib/demo/demo.unifil")).unwrap();
+        let board = doc.main_board();
+        let texts = Texts::new();
+        for modules in crate::model::ROW_WIDTHS {
+            apply(&mut doc, &Command::SetBoardWidth { board, modules }).unwrap();
+            let faces = crate::board_view::faces(&doc, &crate::labels::compute(&doc));
+            let f = &faces[0];
+            let parts = board_parts(f);
+            assert_eq!(parts.len() as u32, f.rows.div_ceil(BOARD_ROWS_PER_PAGE));
+            for (i, rows) in parts.iter().enumerate() {
+                let mut p = Page {
+                    items: Vec::new(),
+                    texts: &texts,
+                };
+                board_sheet(&mut p, f, rows.clone(), (i + 1, parts.len()));
+                for item in &p.items {
+                    if let Item::Rect { x, y, w, h, .. } = item {
+                        assert!(
+                            *x >= 0.0 && x + w <= W && y + h <= CY,
+                            "{modules}: {y} + {h}"
+                        );
+                    }
+                }
+            }
+            for a3 in [false, true] {
+                let most = strip_modules(a3);
+                assert!(most as f32 * module_width(a3) <= W - 80.0);
+                let strips = build_label_strips(&faces, &texts, most);
+                assert_eq!(
+                    strips.iter().map(|s| s.cells.len()).sum::<usize>(),
+                    faces.iter().map(|f| f.slots.len()).sum::<usize>()
+                );
+                for s in &strips {
+                    assert!(s.row_modules <= most);
+                    assert!(s.cells.iter().all(|c| c.start + c.modules <= s.row_modules));
+                    assert!(s
+                        .cells
+                        .windows(2)
+                        .all(|c| c[0].start + c[0].modules <= c[1].start));
+                }
+            }
+        }
     }
 
     #[test]

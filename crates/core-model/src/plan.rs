@@ -13,8 +13,8 @@ use serde::Serialize;
 use crate::catalog;
 use crate::labels::Labels;
 use crate::model::{
-    Background, Document, Floor, Furniture, Id, Opening, OpeningKind, Placed, PlanImage, Room,
-    Stair, StairShape, Wall, WallKind, Zone, PLAN_MAX_CM,
+    Background, Document, Floor, Furniture, Id, Opening, OpeningKind, Placed, PlanImage, Stair,
+    StairShape, Wall, WallKind, Zone, PLAN_MAX_CM,
 };
 use crate::symbols;
 
@@ -40,6 +40,11 @@ pub const SPIRAL_CM: i32 = 140;
 pub const MAX_FURNITURE: usize = 300;
 /// Bounds of a piece of furniture, both ways.
 pub const FURNITURE_CM: (i32, i32) = (20, 1_000);
+/// Bounds of a television, thinner than any furniture: its width, then its depth.
+const TV_CM: [(i32, i32); 2] = [(40, 300), (5, 40)];
+/// Usual height of the centre of a television on a wall, and of the unit it may stand on: habits, like `stand_of`.
+const TV_HEIGHT_CM: i32 = 110;
+const TV_UNIT_CM: i32 = 50;
 /// Pictures and coloured zones of one level (format 20), and their sides (a zone both ways, a picture its width).
 pub const MAX_IMAGES: usize = 30;
 pub const MAX_ZONES: usize = 200;
@@ -232,6 +237,14 @@ pub const FURNITURE: &[FurnitureKind] = &[
         size: (160, 150),
     },
     FurnitureKind {
+        key: "tv_unit",
+        size: (160, 40),
+    },
+    FurnitureKind {
+        key: "tv",
+        size: (125, 10),
+    },
+    FurnitureKind {
         key: "wardrobe",
         size: (120, 60),
     },
@@ -295,9 +308,53 @@ pub fn background_corners(b: &Background) -> [[f64; 2]; 4] {
         .map(|[x, y]| [b.x + x * cos - y * sin, b.y + x * sin + y * cos])
 }
 
-pub fn furniture_size_ok(width_cm: i32, depth_cm: i32) -> bool {
-    let r = FURNITURE_CM.0..=FURNITURE_CM.1;
-    r.contains(&width_cm) && r.contains(&depth_cm)
+/// The least and the most a piece of furniture may take: its width, then its depth.
+pub fn furniture_bounds(key: &str) -> [(i32, i32); 2] {
+    if key == "tv" {
+        TV_CM
+    } else {
+        [FURNITURE_CM; 2]
+    }
+}
+
+pub fn furniture_size_ok(key: &str, width_cm: i32, depth_cm: i32) -> bool {
+    let [w, d] = furniture_bounds(key);
+    (w.0..=w.1).contains(&width_cm) && (d.0..=d.1).contains(&depth_cm)
+}
+
+/// Only a television hangs on a wall.
+pub fn furniture_height_allowed(key: &str, cm: i32) -> bool {
+    key == "tv" && HEIGHT_CM.contains(&cm)
+}
+
+/// Whether (`x`, `y`) is over a piece of furniture.
+fn is_over(m: &Furniture, x: i32, y: i32) -> bool {
+    let (dx, dy) = ((x - m.x) as f32, (y - m.y) as f32);
+    let (sin, cos) = (m.angle as f32).to_radians().sin_cos();
+    (dx * cos + dy * sin).abs() <= m.width_cm as f32 / 2.0
+        && (dy * cos - dx * sin).abs() <= m.depth_cm as f32 / 2.0
+}
+
+/// How high the centre of a television is: over a television unit it stands on it, elsewhere it hangs at the usual
+/// height, unless one was set by hand. Its screen is 16 by 9. `None` for what stands on the floor.
+pub fn furniture_height(floor: &Floor, m: &Furniture) -> Option<Height> {
+    if m.kind != "tv" {
+        return None;
+    }
+    let on_unit = floor
+        .furniture
+        .iter()
+        .any(|u| u.kind == "tv_unit" && is_over(u, m.x, m.y));
+    let usual = if on_unit {
+        TV_UNIT_CM + (m.width_cm as f32 * 9.0 / 32.0).round() as i32
+    } else {
+        TV_HEIGHT_CM
+    };
+    Some(Height {
+        cm: m.height_cm.unwrap_or(usual),
+        usual,
+        set: m.height_cm.is_some(),
+    })
 }
 
 /// Keeps every opening inside its wall: it goes with a wall that is removed or has become too short, it gets
@@ -469,14 +526,8 @@ pub fn height(doc: &Document, floor: &Floor, p: &crate::model::Placement) -> Opt
     }
     let outlet = matches!(p.what, Placed::Point { point }
         if doc.point(point).is_some_and(|p| matches!(p.kind.as_str(), "socket" | "data_socket" | "tv_socket")));
-    let over = |m: &Furniture| {
-        let (dx, dy) = ((p.x - m.x) as f32, (p.y - m.y) as f32);
-        let (sin, cos) = (m.angle as f32).to_radians().sin_cos();
-        let (x, y) = (dx * cos + dy * sin, dy * cos - dx * sin);
-        matches!(m.kind.as_str(), "kitchen_unit" | "sink")
-            && x.abs() <= m.width_cm as f32 / 2.0
-            && y.abs() <= m.depth_cm as f32 / 2.0
-    };
+    let over =
+        |m: &Furniture| matches!(m.kind.as_str(), "kitchen_unit" | "sink") && is_over(m, p.x, p.y);
     if outlet && floor.furniture.iter().any(over) {
         usual = WORKTOP_CM;
     }
@@ -673,7 +724,9 @@ pub fn valid(doc: &Document) -> bool {
             && f.furniture.iter().all(|m| {
                 in_plan(m.x, m.y)
                     && furniture_kind(&m.kind).is_some()
-                    && furniture_size_ok(m.width_cm, m.depth_cm)
+                    && furniture_size_ok(&m.kind, m.width_cm, m.depth_cm)
+                    && m.height_cm
+                        .is_none_or(|h| furniture_height_allowed(&m.kind, h))
                     && m.angle < 360
             })
             && f.background.as_ref().is_none_or(background_ok)
@@ -892,45 +945,145 @@ fn label_box(at: [f32; 2], anchor: &str, w: f32, h: f32) -> Rect {
     [left, at[1] - 0.85 * h, left + w, at[1] + 0.15 * h]
 }
 
+/// The box of a room name written `at` from its point.
+fn room_box(name: &str, x: i32, y: i32, at: [i32; 2], sizes: &PlanSizes) -> Rect {
+    let w = crate::pdf::text_width(name, sizes.room, crate::pdf::Style::Regular);
+    let base = [(x + at[0]) as f32, (y + at[1]) as f32 + sizes.room_dy];
+    label_box(base, "middle", w, sizes.room)
+}
+
+/// The box a symbol takes, once turned.
+fn symbol_box(it: &ItemView, s: f32) -> Rect {
+    let (sin, cos) = (it.angle as f32).to_radians().sin_cos();
+    let long = |a: f32, b: f32| (s / 2.0) * (a.abs() * it.wide + b.abs()).max(1.0);
+    let [hw, hh] = if it.wide > 1.0 {
+        [long(cos, sin), long(sin, cos)]
+    } else {
+        [s / 2.0, s / 2.0]
+    };
+    let [cx, cy] = [it.x as f32 + it.at[0], it.y as f32 + it.at[1]];
+    [cx - hw, cy - hh, cx + hw, cy + hh]
+}
+
+/// The part of its box a symbol inks: every drawing leaves an empty edge in its 40 x 40 box.
+fn symbol_ink(it: &ItemView, s: f32) -> Rect {
+    let [x0, y0, x1, y1] = symbol_box(it, s);
+    let edge = 0.08 * s;
+    [x0 + edge, y0 + edge, x1 - edge, y1 - edge]
+}
+
+/// Whether two segments cross.
+fn segments_cross(a: [f32; 4], b: [f32; 4]) -> bool {
+    let side =
+        |s: [f32; 4], x: f32, y: f32| (s[2] - s[0]) * (y - s[1]) - (s[3] - s[1]) * (x - s[0]);
+    side(a, b[0], b[1]) * side(a, b[2], b[3]) <= 0.0
+        && side(b, a[0], a[1]) * side(b, a[2], a[3]) <= 0.0
+}
+
+/// Room names keep clear of the symbols, the walls, one another and the labels moved by hand (demande de
+/// l'utilisateur du 24 décembre 2026, `docs/adr/0042-rangement-des-reperes.md`). Calculated with each scene, never
+/// recorded, like the labels. A name whose place is free stays on its point. Else it takes the nearest free place,
+/// at most four times its height away and with no wall in between, so that it stays in its room; with none free, the
+/// place where the least of it is covered. The labels are arranged after the names and avoid them.
+fn arrange_rooms(floor: &Floor, items: &[ItemView], sizes: &PlanSizes) -> Vec<RoomView> {
+    let tol = 0.06 * sizes.room;
+    let step = (sizes.room / 4.0).round().max(1.0) as i32;
+    const RINGS: i32 = 16;
+    // Nearest first; at the same distance, sideways before up and down.
+    let mut around: Vec<[i32; 2]> = (-RINGS..=RINGS)
+        .flat_map(|i| (-RINGS..=RINGS).map(move |j| [i, j]))
+        .filter(|[i, j]| i * i + j * j <= RINGS * RINGS)
+        .collect();
+    around.sort_by_key(|[i, j]| (i * i + j * j, j.abs(), -j, -i));
+    let mut taken: Vec<Rect> = items
+        .iter()
+        .map(|it| symbol_ink(it, sizes.symbol))
+        .collect();
+    for it in items
+        .iter()
+        .filter(|it| it.label_moved && !it.label.is_empty())
+    {
+        let at = [it.x as f32 + it.label_at[0], it.y as f32 + it.label_at[1]];
+        let w = crate::pdf::text_width(&it.label, sizes.label, crate::pdf::Style::Bold);
+        taken.push(label_box(at, it.label_anchor, w, sizes.label));
+    }
+    let hits_wall = |r: Rect| {
+        floor.walls.iter().any(|w| {
+            let g = w.kind.thickness_cm() as f32 / 2.0 - tol;
+            let r = [r[0] - g, r[1] - g, r[2] + g, r[3] + g];
+            segment_hits(r, w.x1 as f32, w.y1 as f32, w.x2 as f32, w.y2 as f32)
+        })
+    };
+    let covered = |r: Rect, taken: &[Rect]| -> f32 {
+        taken
+            .iter()
+            .filter(|b| overlaps(r, **b, tol))
+            .map(|b| (r[2].min(b[2]) - r[0].max(b[0])) * (r[3].min(b[3]) - r[1].max(b[1])))
+            .sum()
+    };
+    let mut views: Vec<RoomView> = Vec::with_capacity(floor.rooms.len());
+    for room in &floor.rooms {
+        let mut at = [0, 0];
+        if !room.name.is_empty() {
+            let place = |at| room_box(&room.name, room.x, room.y, at, sizes);
+            let usual = place(at);
+            // Written across a wall, any place that crosses none is better.
+            let mut least = if hits_wall(usual) {
+                f32::INFINITY
+            } else {
+                covered(usual, &taken)
+            };
+            if least > 0.0 {
+                for [i, j] in &around {
+                    let to = [i * step, j * step];
+                    let r = place(to);
+                    let cover = covered(r, &taken);
+                    if cover >= least || hits_wall(r) {
+                        continue;
+                    }
+                    let (x, y) = (room.x as f32, room.y as f32);
+                    let way = [x, y, x + to[0] as f32, y + to[1] as f32];
+                    if floor.walls.iter().any(|w| {
+                        segments_cross(way, [w.x1 as f32, w.y1 as f32, w.x2 as f32, w.y2 as f32])
+                    }) {
+                        continue;
+                    }
+                    (least, at) = (cover, to);
+                    if cover == 0.0 {
+                        break;
+                    }
+                }
+            }
+            taken.push(place(at));
+        }
+        views.push(RoomView {
+            id: room.id,
+            name: room.name.clone(),
+            x: room.x,
+            y: room.y,
+            at,
+        });
+    }
+    views
+}
+
 /// Places the labels of a level so that they touch no other label, symbol, wall or room name (demande de
 /// l'utilisateur du 14 décembre 2026, `docs/adr/0042-rangement-des-reperes.md`). Calculated with each scene, never
 /// recorded, so the screen and the sheets show the same places. A label moved by hand stays where it was put, and
 /// the others avoid it. The others are taken in the order of the placements; each keeps its usual place when that
 /// place is free, so moving one symbol moves only the labels around it. Else the first free place among eight around
 /// the symbol, then eight a little further; with none free, it keeps its usual place and is marked `label_crowded`.
-fn arrange_labels(floor: &Floor, items: &mut [ItemView], sizes: &PlanSizes) {
+fn arrange_labels(floor: &Floor, rooms: &[RoomView], items: &mut [ItemView], sizes: &PlanSizes) {
     let s = sizes.symbol;
     let h = sizes.label;
     let tol = 0.06 * h;
     let width = |t: &str| crate::pdf::text_width(t, h, crate::pdf::Style::Bold);
     let centre = |it: &ItemView| [it.x as f32 + it.at[0], it.y as f32 + it.at[1]];
-    // Half the room a symbol takes, once turned.
-    let half = |it: &ItemView| {
-        let (sin, cos) = (it.angle as f32).to_radians().sin_cos();
-        let long = |a: f32, b: f32| (s / 2.0) * (a.abs() * it.wide + b.abs()).max(1.0);
-        if it.wide > 1.0 {
-            [long(cos, sin), long(sin, cos)]
-        } else {
-            [s / 2.0, s / 2.0]
-        }
-    };
-    let symbols: Vec<Rect> = items
-        .iter()
-        .map(|it| {
-            let [cx, cy] = centre(it);
-            let [hw, hh] = half(it);
-            [cx - hw, cy - hh, cx + hw, cy + hh]
-        })
-        .collect();
-    let rooms: Vec<Rect> = floor
-        .rooms
+    let symbols: Vec<Rect> = items.iter().map(|it| symbol_box(it, s)).collect();
+    let rooms: Vec<Rect> = rooms
         .iter()
         .filter(|r| !r.name.is_empty())
-        .map(|r| {
-            let w = crate::pdf::text_width(&r.name, sizes.room, crate::pdf::Style::Regular);
-            let base = [r.x as f32, r.y as f32 + sizes.room_dy];
-            label_box(base, "middle", w, sizes.room)
-        })
+        .map(|r| room_box(&r.name, r.x, r.y, r.at, sizes))
         .collect();
     let walls: Vec<(f32, [f32; 4])> = floor
         .walls
@@ -990,7 +1143,8 @@ fn arrange_labels(floor: &Floor, items: &mut [ItemView], sizes: &PlanSizes) {
             continue;
         }
         let [cx, cy] = centre(&*it);
-        let [hw, hh] = half(&*it);
+        let own = symbols[i];
+        let [hw, hh] = [(own[2] - own[0]) / 2.0, (own[3] - own[1]) / 2.0];
         let gap = 0.12 * s;
         let found = [0.0, 0.6 * s].into_iter().find_map(|far| {
             AROUND.iter().find_map(|&(dx, dy)| {
@@ -1068,17 +1222,22 @@ pub struct FurnitureView {
     pub width_cm: i32,
     pub depth_cm: i32,
     pub angle: u16,
+    /// Only for what may hang on a wall.
+    pub height: Option<Height>,
     pub outline: Stroke,
     pub lines: Vec<Stroke>,
 }
 
-/// What the list of the plan offers to put down: its usual size and its drawing in a 40 x 40 box.
+/// What the list of the plan offers to put down: its usual size, the least and the most of its width then of its
+/// depth, whether it sets itself against a wall, and its drawing in a 40 x 40 box.
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct FurnitureChoice {
     pub key: &'static str,
     pub width_cm: i32,
     pub depth_cm: i32,
+    pub bounds: [(i32, i32); 2],
+    pub on_wall: bool,
     pub icon: Vec<Stroke>,
 }
 
@@ -1163,6 +1322,20 @@ fn furniture_lines(key: &str, w: f32, d: f32) -> Vec<Stroke> {
             }
             out
         }
+        // Two doors and an open niche between them.
+        "tv_unit" => vec![
+            outline,
+            vec![[-hw, hd - 4.0], [hw, hd - 4.0]],
+            vec![[-hw / 3.0, -hd], [-hw / 3.0, hd - 4.0]],
+            vec![[hw / 3.0, -hd], [hw / 3.0, hd - 4.0]],
+        ],
+        // The bracket against the wall, the screen in front of it.
+        "tv" => vec![
+            rect(-hw, 0.0, hw, hd),
+            vec![[-hw * 0.3, 0.0], [-hw * 0.3, -hd]],
+            vec![[-hw * 0.3, -hd], [hw * 0.3, -hd]],
+            vec![[hw * 0.3, -hd], [hw * 0.3, 0.0]],
+        ],
         // The usual mark of a cupboard: its diagonals.
         "wardrobe" => vec![
             outline,
@@ -1235,7 +1408,7 @@ fn placed_at(x: i32, y: i32, angle: u16) -> impl Fn([f32; 2]) -> [f32; 2] {
     }
 }
 
-fn furniture_view(m: &Furniture) -> FurnitureView {
+fn furniture_view(floor: &Floor, m: &Furniture) -> FurnitureView {
     let at = placed_at(m.x, m.y, m.angle);
     let (hw, hd) = (m.width_cm as f32 / 2.0, m.depth_cm as f32 / 2.0);
     let outline = [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]]
@@ -1254,13 +1427,18 @@ fn furniture_view(m: &Furniture) -> FurnitureView {
         width_cm: m.width_cm,
         depth_cm: m.depth_cm,
         angle: m.angle,
+        height: furniture_height(floor, m),
         outline,
         lines,
     }
 }
 
 pub fn furniture_views(floor: &Floor) -> Vec<FurnitureView> {
-    floor.furniture.iter().map(furniture_view).collect()
+    floor
+        .furniture
+        .iter()
+        .map(|m| furniture_view(floor, m))
+        .collect()
 }
 
 /// The furniture the list offers, each drawn at its usual size in a 40 x 40 box.
@@ -1282,6 +1460,8 @@ pub fn furniture_choices() -> Vec<FurnitureChoice> {
                 key: k.key,
                 width_cm: k.size.0,
                 depth_cm: k.size.1,
+                bounds: furniture_bounds(k.key),
+                on_wall: k.key == "tv",
                 icon,
             }
         })
@@ -1711,13 +1891,25 @@ pub struct Bounds {
     pub h: i32,
 }
 
+/// The name of a room, ready to draw: `x`, `y` is its point, as recorded; it is written `at` from there, whole
+/// centimetres, where it touches nothing (`arrange_rooms`).
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct RoomView {
+    pub id: Id,
+    pub name: String,
+    pub x: i32,
+    pub y: i32,
+    pub at: [i32; 2],
+}
+
 /// One level, ready to draw: the screen and the printed sheet use the same data.
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct PlanScene {
     pub floor: Id,
     pub walls: Vec<WallView>,
-    pub rooms: Vec<Room>,
+    pub rooms: Vec<RoomView>,
     pub openings: Vec<OpeningView>,
     pub stairs: Vec<StairView>,
     /// Furniture of this level, drawn thin under the symbols (format 12).
@@ -2111,7 +2303,8 @@ pub fn scene(
         })
         .collect::<Vec<ItemView>>();
     let mut items = items;
-    arrange_labels(floor, &mut items, &sizes);
+    let rooms = arrange_rooms(floor, &items, &sizes);
+    arrange_labels(floor, &rooms, &mut items, &sizes);
     let to_place: Vec<ToPlace> = everything(doc)
         .into_iter()
         .filter_map(|what| {
@@ -2147,7 +2340,7 @@ pub fn scene(
                 thickness_cm: w.kind.thickness_cm(),
             })
             .collect(),
-        rooms: floor.rooms.clone(),
+        rooms,
         openings: opening_views(floor),
         stairs: stair_views(floor),
         furniture: furniture_views(floor),
@@ -3902,6 +4095,92 @@ mod tests {
     }
 
     #[test]
+    fn a_television_hangs_on_its_wall_or_stands_on_its_unit() {
+        let (mut doc, _, floor) = doc_with_light();
+        let add = |doc: &mut Document, kind: &str, y: i32| {
+            apply(
+                doc,
+                &Command::AddFurniture {
+                    floor,
+                    kind: kind.into(),
+                    x: 3_000,
+                    y,
+                    angle: 180,
+                },
+            )
+            .unwrap();
+            doc.floors[0].furniture.last().unwrap().id
+        };
+        let high = |doc: &Document, id: Id| {
+            let views = furniture_views(&doc.floors[0]);
+            views.into_iter().find(|m| m.id == id).unwrap().height
+        };
+        let tv = add(&mut doc, "tv", 3_005);
+        assert_eq!(doc.floors[0].furniture[0].angle, 180);
+        let hung = high(&doc, tv).unwrap();
+        assert_eq!((hung.cm, hung.set), (TV_HEIGHT_CM, false));
+        // Over its unit it stands on it: 125 cm wide, its screen is 70 high.
+        let unit = add(&mut doc, "tv_unit", 3_020);
+        assert_eq!(high(&doc, tv).unwrap().cm, TV_UNIT_CM + 35);
+        assert_eq!(high(&doc, unit), None);
+        // A height set by hand comes first, stays when it moves and in the file, and can be taken back.
+        let set = |furniture, height_cm| Command::SetFurnitureHeight {
+            furniture,
+            height_cm,
+        };
+        apply(&mut doc, &set(tv, Some(140))).unwrap();
+        apply(
+            &mut doc,
+            &Command::MoveFurniture {
+                furniture: tv,
+                x: 3_010,
+                y: 3_005,
+                angle: 180,
+            },
+        )
+        .unwrap();
+        assert_eq!(high(&doc, tv).unwrap().cm, 140);
+        let text = crate::file::write(&doc);
+        assert_eq!(crate::file::read(&text).unwrap(), doc);
+        for bad in [set(tv, Some(-1)), set(tv, Some(251)), set(unit, Some(100))] {
+            assert_eq!(
+                apply(&mut doc.clone(), &bad).unwrap_err(),
+                CoreError::InvalidValue
+            );
+        }
+        let file = text.replace("\"height_cm\": 140", "\"height_cm\": 251");
+        assert_ne!(file, text);
+        assert_eq!(
+            crate::file::read(&file).unwrap_err(),
+            CoreError::FileDamaged
+        );
+        let older = text.replace(
+            &format!("\"format\": {}", crate::model::FORMAT_VERSION),
+            "\"format\": 30",
+        );
+        assert_eq!(
+            crate::file::read(&older).unwrap_err(),
+            CoreError::FileDamaged
+        );
+        apply(&mut doc, &set(tv, None)).unwrap();
+        assert_eq!(high(&doc, tv).unwrap().cm, TV_UNIT_CM + 35);
+        // Thinner than any other furniture, but not as wide as a wall.
+        let size = |furniture, width_cm, depth_cm| Command::SetFurnitureSize {
+            furniture,
+            width_cm,
+            depth_cm,
+        };
+        apply(&mut doc, &size(tv, 145, 5)).unwrap();
+        for bad in [size(tv, 400, 5), size(unit, 160, 5)] {
+            assert_eq!(
+                apply(&mut doc.clone(), &bad).unwrap_err(),
+                CoreError::InvalidValue
+            );
+        }
+        assert!(valid(&doc));
+    }
+
+    #[test]
     fn furniture_is_put_moved_sized_and_never_an_appliance() {
         let (mut doc, _, floor) = doc_with_light();
         // Nothing of the furniture list is a point of the installation.
@@ -3916,6 +4195,7 @@ mod tests {
                 kind: "bed_double".into(),
                 x: 3000,
                 y: 3000,
+                angle: 0,
             },
         )
         .unwrap();
@@ -3987,12 +4267,14 @@ mod tests {
                 kind: "washing_machine".into(),
                 x: 0,
                 y: 0,
+                angle: 0,
             },
             Command::AddFurniture {
                 floor,
                 kind: "sofa".into(),
                 x: -5,
                 y: 0,
+                angle: 0,
             },
             Command::MoveFurniture {
                 furniture: bed,
@@ -4245,6 +4527,10 @@ mod tests {
             room: 25.0,
             room_dy: 8.0,
         };
+        let arrange = |floor: &Floor, items: &mut [ItemView], sizes: &PlanSizes| {
+            let rooms = arrange_rooms(floor, items, sizes);
+            arrange_labels(floor, &rooms, items, sizes);
+        };
         let item = |id: Id, x: i32, y: i32| ItemView {
             id,
             what: Placed::Point { point: id },
@@ -4285,11 +4571,11 @@ mod tests {
         floor.rooms.clear();
         // Alone: the usual place.
         let mut one = vec![item(1, 0, 0)];
-        arrange_labels(&floor, &mut one, &sizes);
+        arrange(&floor, &mut one, &sizes);
         assert_eq!(one[0].label_at, item(1, 0, 0).label_at);
         // Side by side, the label of the first would be on the second symbol: it moves; neither touches anything.
         let mut two = vec![item(1, 0, 0), item(2, 60, 0)];
-        arrange_labels(&floor, &mut two, &sizes);
+        arrange(&floor, &mut two, &sizes);
         assert_ne!(two[0].label_at, item(1, 0, 0).label_at);
         assert_eq!(two[1].label_at, item(2, 60, 0).label_at);
         let b = boxes(&two);
@@ -4297,7 +4583,7 @@ mod tests {
         assert!(!two.iter().any(|i| i.label_crowded));
         // The same items, the same places.
         let mut again = vec![item(1, 0, 0), item(2, 60, 0)];
-        arrange_labels(&floor, &mut again, &sizes);
+        arrange(&floor, &mut again, &sizes);
         assert_eq!(again, two);
         // A wall under the usual place, and a room name where the label would go next: both avoided.
         floor.walls.push(Wall {
@@ -4315,7 +4601,7 @@ mod tests {
             y: -8,
         });
         let mut walled = vec![item(1, 0, 0)];
-        arrange_labels(&floor, &mut walled, &sizes);
+        arrange(&floor, &mut walled, &sizes);
         let r = boxes(&walled)[0];
         assert!(!segment_hits(
             [r[0] - 5.0, r[1] - 5.0, r[2] + 5.0, r[3] + 5.0],
@@ -4340,7 +4626,7 @@ mod tests {
         hand[1].label_anchor = "middle";
         hand[1].label_at = [-300.0 + 35.0, 27.0];
         let kept = hand[1].label_at;
-        arrange_labels(&floor, &mut hand, &sizes);
+        arrange(&floor, &mut hand, &sizes);
         assert_eq!(hand[1].label_at, kept);
         let b = boxes(&hand);
         assert!(!overlaps(b[0], b[1], 1.0));
@@ -4354,9 +4640,129 @@ mod tests {
                 ring.push(item(100 + k as Id, dx * 40, dy * 40));
             }
         }
-        arrange_labels(&floor, &mut ring, &sizes);
+        arrange(&floor, &mut ring, &sizes);
         assert!(ring[0].label_crowded);
         assert_eq!(ring[0].label_at, item(1, 0, 0).label_at);
+    }
+
+    /// Room names (`arrange_rooms`, `docs/adr/0042-rangement-des-reperes.md`): a free place is kept; a name under a
+    /// symbol goes to a free place on its side of the wall; hemmed in, it is covered less than on its point.
+    #[test]
+    fn room_names_step_aside_from_the_symbols_and_stay_in_their_room() {
+        use crate::model::{Room, Wall, WallKind};
+        let (mut doc, light, floor) = doc_with_light();
+        let texts = crate::dossier::Texts::new();
+        doc.floors[0].walls = [
+            (0, 0, 600, 0),
+            (600, 0, 600, 400),
+            (600, 400, 0, 400),
+            (0, 400, 0, 0),
+        ]
+        .iter()
+        .enumerate()
+        .map(|(i, &(x1, y1, x2, y2))| Wall {
+            id: 900 + i as Id,
+            x1,
+            y1,
+            x2,
+            y2,
+            kind: WallKind::Partition,
+        })
+        .collect();
+        doc.floors[0].rooms = vec![Room {
+            id: 950,
+            name: "Buanderie".into(),
+            x: 300,
+            y: 340,
+        }];
+        let draw =
+            |doc: &Document| scene(doc, &crate::labels::compute(doc), &doc.floors[0], &texts);
+        assert_eq!(draw(&doc).rooms[0].at, [0, 0]);
+        let place = |doc: &mut Document, x: i32, y: i32| {
+            let what = Placed::Point { point: light };
+            apply(
+                doc,
+                &Command::Place {
+                    floor,
+                    what,
+                    x,
+                    y,
+                    angle: 0,
+                },
+            )
+            .unwrap();
+        };
+        place(&mut doc, 300, 340);
+        let s = draw(&doc);
+        let r = &s.rooms[0];
+        assert_ne!(r.at, [0, 0]);
+        assert_eq!((r.x, r.y), (300, 340), "the recorded point does not move");
+        assert_eq!(doc.floors[0].rooms[0].x, 300);
+        let b = room_box(&r.name, r.x, r.y, r.at, &s.sizes);
+        assert!(!overlaps(
+            b,
+            symbol_ink(&s.items[0], s.sizes.symbol),
+            0.06 * s.sizes.room
+        ));
+        assert!(
+            b[0] > 0.0 && b[1] > 0.0 && b[2] < 600.0 && b[3] < 400.0,
+            "{b:?}"
+        );
+        assert_eq!(draw(&doc), s);
+        // The room full of symbols: no place is free, the name takes the least covered one.
+        let one = s.items[0].clone();
+        let side = (s.sizes.symbol * 1.1) as i32;
+        let grid: Vec<ItemView> = (-9..=9)
+            .flat_map(|i| (-9..=9).map(move |j| (300 + i * side, 340 + j * side)))
+            .map(|(x, y)| ItemView {
+                x,
+                y,
+                ..one.clone()
+            })
+            .collect();
+        let cover = |at: [i32; 2]| -> f32 {
+            let r = room_box("Buanderie", 300, 340, at, &s.sizes);
+            grid.iter()
+                .map(|i| symbol_ink(i, s.sizes.symbol))
+                .map(|b| {
+                    (r[2].min(b[2]) - r[0].max(b[0])).max(0.0)
+                        * (r[3].min(b[3]) - r[1].max(b[1])).max(0.0)
+                })
+                .sum()
+        };
+        let at = arrange_rooms(&doc.floors[0], &grid, &s.sizes)[0].at;
+        assert!(cover(at) < cover([0, 0]), "{} {}", cover(at), cover([0, 0]));
+    }
+
+    /// On the demonstration, no room name is under a symbol, across a wall or on another name.
+    #[test]
+    fn the_demonstration_room_names_are_clear() {
+        let doc = crate::file::read(include_str!("../../../ui/src/lib/demo/demo.unifil")).unwrap();
+        let labels = crate::labels::compute(&doc);
+        for f in &doc.floors {
+            let s = scene(&doc, &labels, f, &crate::dossier::Texts::new());
+            let tol = 0.06 * s.sizes.room;
+            let b: Vec<Rect> = s
+                .rooms
+                .iter()
+                .map(|r| room_box(&r.name, r.x, r.y, r.at, &s.sizes))
+                .collect();
+            for (k, r) in b.iter().enumerate() {
+                let name = &s.rooms[k].name;
+                println!("{name} {:?}", s.rooms[k].at);
+                assert!(
+                    !b[k + 1..].iter().any(|o| overlaps(*r, *o, tol)),
+                    "{name} on a name"
+                );
+                for i in &s.items {
+                    assert!(
+                        !overlaps(*r, symbol_ink(i, s.sizes.symbol), tol),
+                        "{name} under {}",
+                        i.label
+                    );
+                }
+            }
+        }
     }
 
     /// The demonstration house has one staircase a level, inside its walls: on the ground floor a short flight,
@@ -4635,6 +5041,7 @@ mod tests {
                     kind: "kitchen_unit".into(),
                     x: 1_100,
                     y: 1_020,
+                    angle: 0,
                 },
             )
             .unwrap();

@@ -248,6 +248,7 @@ mod tests {
             width_cm: 120,
             depth_cm: 60,
             angle: 0,
+            height_cm: None,
         }];
     }
 
@@ -351,7 +352,11 @@ mod tests {
         let text = crate::file::write(&doc);
         assert_eq!(crate::file::read(&text).unwrap(), doc);
         // An older format never carried it.
-        let old = text.replacen("\"format\": 30", "\"format\": 29", 1);
+        let old = text.replacen(
+            &format!("\"format\": {}", crate::model::FORMAT_VERSION),
+            "\"format\": 29",
+            1,
+        );
         assert_ne!(old, text);
         assert_eq!(crate::file::read(&old).unwrap_err(), CoreError::FileDamaged);
         let to = |x| Command::MovePlacement {

@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use crate::command::{apply, Command, CoreError};
 use std::collections::BTreeMap;
 
+use crate::album::{self, Album};
 use crate::catalog::{self, Device, Kind, Laying};
 use crate::dossier::{self, Sheet, Texts};
 use crate::file;
@@ -175,6 +176,14 @@ pub enum Request {
     },
     /// Answer the dossier as a PDF file (ASCII text) in `Reply::file`. Changes nothing.
     Pdf,
+    /// Answer in `Reply::plans` every level to picture for the end of the dossier (`album`): the interface draws them
+    /// and hands the pictures back with `SetAlbum`. Not part of the document.
+    AlbumPlans,
+    /// The pictures drawn from the last `AlbumPlans`, all at once. Kept beside the document, never saved; left aside as
+    /// soon as what they show changes (`View.album_due`).
+    SetAlbum {
+        shots: Vec<album::Shot>,
+    },
     /// Answer in `Reply::file` the installation as a text to paste into an AI, without any data of the title block
     /// (`ai::export_for`, `docs/adr/0038-echange-avec-une-ia.md`), with what the user looks for: `goal` is one of
     /// `ai::GOALS`, `question` their own words. Changes nothing.
@@ -274,6 +283,9 @@ pub struct View {
     pub can_redo: bool,
     /// The document differs from the last file opened or saved.
     pub dirty: bool,
+    /// The dossier asks for pictures of the 3D view and has none of the installation as it is now: the interface draws
+    /// them (`Request::AlbumPlans`). Until then the dossier goes without.
+    pub album_due: bool,
     /// What gets power while the installation is tried out (`Request::TrialStart`); `null` otherwise.
     pub trial: Option<crate::trial::Power>,
 }
@@ -284,7 +296,7 @@ pub struct Reply {
     pub ok: bool,
     pub error: Option<CoreError>,
     /// Omitted on requests that only answer a file, picture or template list (`Save`, `Thumbnail`, `Preview`,
-    /// `Picture`, `Pdf`, `ForAi`, `Trikker`, `Templates`, `SaveTemplate`, `RenameTemplate`).
+    /// `Picture`, `Pdf`, `AlbumPlans`, `ForAi`, `Trikker`, `Templates`, `SaveTemplate`, `RenameTemplate`).
     #[cfg_attr(test, ts(optional))]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub view: Option<View>,
@@ -308,6 +320,10 @@ pub struct Reply {
     #[cfg_attr(test, ts(optional))]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub preview: Option<thumbnail::Preview>,
+    /// Only in the reply to `AlbumPlans`.
+    #[cfg_attr(test, ts(optional))]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub plans: Option<Vec<crate::plan::PlanScene>>,
 }
 
 /// Requests that only produce a file, picture or template list do not need the full `View` to be recomputed
@@ -320,6 +336,7 @@ fn needs_view(request: &Request) -> bool {
             | Request::Preview { .. }
             | Request::Picture { .. }
             | Request::Pdf
+            | Request::AlbumPlans
             | Request::ForAi { .. }
             | Request::ReadAi { .. }
             | Request::Trikker { .. }
@@ -357,6 +374,10 @@ pub struct Engine {
     preview: Option<thumbnail::Preview>,
     /// The trial under way, beside the document: never saved, never undone (`docs/adr/0052-essai-de-l-installation.md`).
     trial: Option<crate::trial::State>,
+    /// The pictures of the 3D view printed at the end of the dossier, beside the document like the trial.
+    album: Album,
+    /// What the last `AlbumPlans` request laid out, handed to its reply.
+    plans: Option<Vec<crate::plan::PlanScene>>,
 }
 
 impl Default for Engine {
@@ -380,6 +401,8 @@ impl Engine {
             ai: None,
             preview: None,
             trial: None,
+            album: Album::default(),
+            plans: None,
         }
     }
 
@@ -398,7 +421,8 @@ impl Engine {
         };
         let (pages, sheets) = if self.screen == Screen::Dossier {
             let pages = layout::printed(&self.doc, &labels);
-            let sheets = dossier::sheets(&self.doc, &pages, &rows, &self.texts);
+            let shots = self.album.shots(&self.doc);
+            let sheets = dossier::sheets_with(&self.doc, &pages, &rows, &self.texts, shots);
             (pages, sheets)
         } else {
             (Vec::new(), Vec::new())
@@ -448,6 +472,7 @@ impl Engine {
             can_undo: !self.undo.is_empty(),
             can_redo: !self.redo.is_empty(),
             dirty: self.doc != self.saved,
+            album_due: self.album.due(&self.doc),
             trial: self
                 .trial
                 .as_ref()
@@ -509,6 +534,7 @@ impl Engine {
                 return self
                     .pictures
                     .get(&key)
+                    .or_else(|| self.album.pictures().get(&key))
                     .map(|p| Some(p.data_url()))
                     .ok_or(CoreError::UnknownPlanItem)
             }
@@ -698,16 +724,34 @@ impl Engine {
                 let labels = labels::compute(&self.doc);
                 let pages = layout::printed(&self.doc, &labels);
                 let rows = listing::rows(&self.doc, &labels);
-                let sheets = dossier::sheets(&self.doc, &pages, &rows, &self.texts);
+                let shots = self.album.shots(&self.doc);
+                let sheets = dossier::sheets_with(&self.doc, &pages, &rows, &self.texts, shots);
+                let mut pictures = std::borrow::Cow::Borrowed(&self.pictures);
+                if !shots.is_empty() {
+                    let own = pictures.to_mut();
+                    for (key, picture) in self.album.pictures() {
+                        own.entry(key.clone()).or_insert_with(|| picture.clone());
+                    }
+                }
                 return Ok(Some(pdf::document(
                     &sheets,
                     &pages,
                     &self.texts,
                     self.doc.meta.a3,
                     &self.doc.meta.address_line(),
-                    &self.pictures,
+                    &pictures,
                 )));
             }
+            Request::AlbumPlans => {
+                let labels = labels::compute(&self.doc);
+                self.album.start(&self.doc);
+                self.plans = Some(
+                    album::floors(&self.doc)
+                        .map(|f| crate::plan::scene(&self.doc, &labels, f, &self.texts))
+                        .collect(),
+                );
+            }
+            Request::SetAlbum { shots } => self.album.fill(shots)?,
             Request::ForAi { goal, question } => {
                 let ask = crate::ai::Ask { goal, question };
                 return Ok(Some(crate::ai::export_for(&self.doc, &self.texts, &ask)));
@@ -800,6 +844,7 @@ impl Engine {
     fn switch_to(&mut self, doc: Document) {
         // Another project: the trial of this one ends.
         self.trial = None;
+        self.album = Album::default();
         self.undo.clear();
         self.redo.clear();
         self.pictures.clear();
@@ -839,6 +884,7 @@ impl Engine {
         let report = self.report.take();
         let ai = self.ai.take();
         let preview = self.preview.take();
+        let plans = self.plans.take();
         let reply = Reply {
             ok: error.is_none(),
             error,
@@ -848,6 +894,7 @@ impl Engine {
             report,
             ai,
             preview,
+            plans,
         };
         serde_json::to_string(&reply).unwrap_or_else(|_| String::from("{\"ok\":false}"))
     }

@@ -365,6 +365,16 @@ pub enum Command {
         point: Id,
         note: String,
     },
+    /// Colour and strength of a light in the 3D visit; `None` gives back what its kind usually has (format 32).
+    SetLamp {
+        point: Id,
+        #[cfg_attr(test, ts(optional = nullable))]
+        #[serde(default)]
+        tint: Option<crate::model::LampTint>,
+        #[cfg_attr(test, ts(optional = nullable))]
+        #[serde(default)]
+        strength: Option<crate::model::LampStrength>,
+    },
     /// `None` removes the board device of the branch. A teleswitch comes with `DEFAULT_BUTTONS` push-buttons, a timer
     /// with `DEFAULT_TIMER_BUTTONS`; one replacing the other keeps them; they go with the device.
     SetDevice {
@@ -387,6 +397,11 @@ pub enum Command {
     RenameBoard {
         board: Id,
         name: String,
+    },
+    /// The width of the rows of a board, in modules: one of `ROW_WIDTHS`.
+    SetBoardWidth {
+        board: Id,
+        modules: u32,
     },
     /// Only an empty sub-board can go; its feed stays, as an empty circuit.
     RemoveBoard {
@@ -421,6 +436,10 @@ pub enum Command {
     },
     /// Print the position plan of each level on two sheets, lighting and the rest (format 24).
     SetDossierSplitLights {
+        on: bool,
+    },
+    /// End the dossier with pictures of the 3D view (format 33).
+    SetDossierPictures {
         on: bool,
     },
     /// Size of the symbols on the position plan (format 23). What hangs on a wall moves with it, in the same step,
@@ -595,12 +614,14 @@ pub enum Command {
     RemoveStair {
         stair: Id,
     },
-    /// Puts a piece of furniture of `plan::FURNITURE` at its usual size, its back towards the top.
+    /// Puts a piece of furniture of `plan::FURNITURE` at its usual size, its back towards the top at angle 0.
     AddFurniture {
         floor: Id,
         kind: String,
         x: i32,
         y: i32,
+        #[serde(default)]
+        angle: u16,
     },
     MoveFurniture {
         furniture: Id,
@@ -613,6 +634,14 @@ pub enum Command {
         furniture: Id,
         width_cm: i32,
         depth_cm: i32,
+    },
+    /// Sets how high the centre of a television is, centimetres above the finished floor, within `plan::HEIGHT_CM`;
+    /// `None` gives back its usual height (format 31).
+    SetFurnitureHeight {
+        furniture: Id,
+        #[cfg_attr(test, ts(optional = nullable))]
+        #[serde(default)]
+        height_cm: Option<i32>,
     },
     RemoveFurniture {
         furniture: Id,
@@ -1434,6 +1463,17 @@ pub fn apply(doc: &mut Document, cmd: &Command) -> Result<(), CoreError> {
             let note = clean_note(note)?;
             doc.point_mut(*point).ok_or(CoreError::UnknownPoint)?.note = note;
         }
+        Command::SetLamp {
+            point,
+            tint,
+            strength,
+        } => {
+            let p = doc.point_mut(*point).ok_or(CoreError::UnknownPoint)?;
+            if !p.is_light() {
+                return Err(CoreError::InvalidValue);
+            }
+            (p.tint, p.strength) = (*tint, *strength);
+        }
         Command::SetDevice { branch, device } => {
             let dev = match device {
                 Some(key) => Some(catalog::device(key).ok_or(CoreError::InvalidValue)?),
@@ -1487,6 +1527,7 @@ pub fn apply(doc: &mut Document, cmd: &Command) -> Result<(), CoreError> {
                 id,
                 name,
                 feed: Some(*circuit),
+                row_modules: crate::model::ROW_WIDTHS[0],
             });
         }
         Command::RenameBoard { board, name } => {
@@ -1512,6 +1553,16 @@ pub fn apply(doc: &mut Document, cmd: &Command) -> Result<(), CoreError> {
                 .find(|b| b.id == *board)
                 .ok_or(CoreError::UnknownBoard)?
                 .name = name;
+        }
+        Command::SetBoardWidth { board, modules } => {
+            if !crate::model::ROW_WIDTHS.contains(modules) {
+                return Err(CoreError::InvalidValue);
+            }
+            doc.boards
+                .iter_mut()
+                .find(|b| b.id == *board)
+                .ok_or(CoreError::UnknownBoard)?
+                .row_modules = *modules;
         }
         Command::RemoveBoard { board } => {
             let b = doc.board(*board).ok_or(CoreError::UnknownBoard)?;
@@ -1546,6 +1597,7 @@ pub fn apply(doc: &mut Document, cmd: &Command) -> Result<(), CoreError> {
         Command::SetDossierBoards { on } => doc.meta.dossier_boards = *on,
         Command::SetDossierLabels { on } => doc.meta.dossier_labels = *on,
         Command::SetDossierSplitLights { on } => doc.meta.dossier_split_lights = *on,
+        Command::SetDossierPictures { on } => doc.meta.dossier_pictures = *on,
         Command::SetSymbolSize { size } => {
             let (old, new) = (doc.meta.symbol_size.cm(), size.cm());
             let moves: Vec<(usize, usize, i32, i32)> = doc
@@ -2196,9 +2248,15 @@ pub fn apply(doc: &mut Document, cmd: &Command) -> Result<(), CoreError> {
                 return Err(CoreError::UnknownPlanItem);
             }
         }
-        Command::AddFurniture { floor, kind, x, y } => {
+        Command::AddFurniture {
+            floor,
+            kind,
+            x,
+            y,
+            angle,
+        } => {
             let k = plan::furniture_kind(kind).ok_or(CoreError::InvalidValue)?;
-            if !plan::in_plan(*x, *y) {
+            if !plan::in_plan(*x, *y) || *angle >= 360 {
                 return Err(CoreError::InvalidValue);
             }
             let id = doc.fresh_id();
@@ -2213,7 +2271,8 @@ pub fn apply(doc: &mut Document, cmd: &Command) -> Result<(), CoreError> {
                 y: *y,
                 width_cm: k.size.0,
                 depth_cm: k.size.1,
-                angle: 0,
+                angle: *angle,
+                height_cm: None,
             });
         }
         Command::MoveFurniture {
@@ -2233,11 +2292,21 @@ pub fn apply(doc: &mut Document, cmd: &Command) -> Result<(), CoreError> {
             width_cm,
             depth_cm,
         } => {
-            if !plan::furniture_size_ok(*width_cm, *depth_cm) {
+            let m = furniture_mut(doc, *furniture)?;
+            if !plan::furniture_size_ok(&m.kind, *width_cm, *depth_cm) {
                 return Err(CoreError::InvalidValue);
             }
-            let m = furniture_mut(doc, *furniture)?;
             (m.width_cm, m.depth_cm) = (*width_cm, *depth_cm);
+        }
+        Command::SetFurnitureHeight {
+            furniture,
+            height_cm,
+        } => {
+            let m = furniture_mut(doc, *furniture)?;
+            if height_cm.is_some_and(|h| !plan::furniture_height_allowed(&m.kind, h)) {
+                return Err(CoreError::InvalidValue);
+            }
+            m.height_cm = *height_cm;
         }
         Command::RemoveFurniture { furniture } => {
             let f = doc

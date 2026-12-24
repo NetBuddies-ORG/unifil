@@ -179,6 +179,7 @@ impl Builder<'_> {
             kind: kind.into(),
             x: OX + x,
             y: OY + y,
+            angle: 0,
         })?;
         let id = self
             .doc

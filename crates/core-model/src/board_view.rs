@@ -5,7 +5,7 @@
 //!
 //! The widths are the market's usual ones, not the RGIE's (Livre 1 says nothing of the room in a board; advice of
 //! the RGIE expert, 13 December 2026). The enclosure is only proposed: the smallest one, in rows of
-//! `ROW_MODULES`, that keeps `RESERVE_PERCENT` of its room free.
+//! `Board::row_modules`, that keeps `RESERVE_PERCENT` of its room free.
 
 use serde::Serialize;
 
@@ -13,8 +13,6 @@ use crate::labels::Labels;
 use crate::layout::{self, Target};
 use crate::model::*;
 
-/// Modules on one row of rail: a common size of household enclosures. To be made adjustable with the enclosure.
-pub const ROW_MODULES: u32 = 13;
 /// Room proposed free in an enclosure, in percent: a habit of the trade, not a rule of Livre 1.
 pub const RESERVE_PERCENT: u32 = 20;
 
@@ -338,14 +336,15 @@ pub fn faces(doc: &Document, labels: &Labels) -> Vec<BoardFace> {
         .into_iter()
         .map(|board| {
             let mut gs = groups(doc, labels, board.id);
-            let taken = pack(&mut gs, ROW_MODULES);
+            let width = board.row_modules;
+            let taken = pack(&mut gs, width);
             let slots: Vec<Slot> = gs.into_iter().flatten().collect();
             let used: u32 = slots.iter().map(|s| s.modules).sum();
             // The smallest enclosure that keeps the reserve: used <= (100 - reserve) % of rows x width.
             let keep = 100 - RESERVE_PERCENT;
-            let for_reserve = (used * 100).div_ceil(keep * ROW_MODULES).max(1);
+            let for_reserve = (used * 100).div_ceil(keep * width).max(1);
             let rows = taken.max(for_reserve);
-            let room = rows * ROW_MODULES;
+            let room = rows * width;
             let free = room - used;
             let spare = (0..rows)
                 .filter_map(|row| {
@@ -355,10 +354,10 @@ pub fn faces(doc: &Document, labels: &Labels) -> Vec<BoardFace> {
                         .map(|s| s.start + s.modules)
                         .max()
                         .unwrap_or(0);
-                    (end < ROW_MODULES).then_some(Spare {
+                    (end < width).then_some(Spare {
                         row,
                         start: end,
-                        modules: ROW_MODULES - end,
+                        modules: width - end,
                     })
                 })
                 .collect();
@@ -375,7 +374,7 @@ pub fn faces(doc: &Document, labels: &Labels) -> Vec<BoardFace> {
                     .and_then(|f| labels.circuits.get(&f).cloned())
                     .unwrap_or_default(),
                 rows,
-                row_modules: ROW_MODULES,
+                row_modules: width,
                 used,
                 free,
                 free_percent: free * 100 / room,
@@ -536,13 +535,60 @@ mod tests {
             (2, 0),
             "kept with its circuits on a new row"
         );
-        assert!(f.slots.iter().all(|s| s.start + s.modules <= ROW_MODULES));
+        assert!(f.slots.iter().all(|s| s.start + s.modules <= 13));
+    }
+
+    #[test]
+    fn wider_rows_hold_more_and_each_board_has_its_own() {
+        use crate::command::{apply, Command};
+        let mut doc = doc_with(20);
+        let main = doc.main_board();
+        let feed = doc.circuits[19].id;
+        apply(
+            &mut doc,
+            &Command::AddBoard {
+                circuit: feed,
+                name: "Garage".into(),
+            },
+        )
+        .unwrap();
+        let sub = doc.boards[1].id;
+        let under = doc.differentials[1].id;
+        let narrow = faces(&doc, &labels::compute(&doc));
+        for modules in ROW_WIDTHS {
+            apply(
+                &mut doc,
+                &Command::SetBoardWidth {
+                    board: main,
+                    modules,
+                },
+            )
+            .unwrap();
+            let fs = faces(&doc, &labels::compute(&doc));
+            let f = &fs[0];
+            assert_eq!(f.row_modules, modules);
+            assert!(f.slots.iter().all(|s| s.start + s.modules <= modules));
+            assert_eq!(f.used, narrow[0].used);
+            assert!(f.rows <= narrow[0].rows && f.free_percent >= RESERVE_PERCENT);
+            assert_eq!(f.free, f.spare.iter().map(|s| s.modules).sum::<u32>());
+            assert_eq!(fs[1], narrow[1], "the sub-board keeps its own width");
+        }
+        for (board, modules) in [(main, 14), (main, 0), (under, 18)] {
+            assert!(apply(&mut doc, &Command::SetBoardWidth { board, modules }).is_err());
+        }
+        assert_eq!(
+            (
+                doc.boards[0].row_modules,
+                doc.board(sub).unwrap().row_modules
+            ),
+            (24, 13)
+        );
     }
 
     #[test]
     fn a_group_wider_than_a_row_is_cut() {
         let f = face(&doc_with(12));
-        assert!(f.slots.iter().all(|s| s.start + s.modules <= ROW_MODULES));
+        assert!(f.slots.iter().all(|s| s.start + s.modules <= 13));
         assert!(f.slots.last().unwrap().row > f.slots[1].row);
         assert_eq!(f.used, 4 + 4 + 12 * 2);
     }
@@ -636,6 +682,7 @@ mod tests {
             id: sub,
             name: "Garage".into(),
             feed: Some(feed),
+            row_modules: 13,
         });
         let id = doc.fresh_id();
         doc.circuits.push(Circuit::new(id, sub));
@@ -661,6 +708,6 @@ mod tests {
         let mut doc = Document::new();
         doc.differentials.clear();
         let f = face(&doc);
-        assert_eq!((f.used, f.rows, f.free), (0, 1, ROW_MODULES));
+        assert_eq!((f.used, f.rows, f.free), (0, 1, 13));
     }
 }

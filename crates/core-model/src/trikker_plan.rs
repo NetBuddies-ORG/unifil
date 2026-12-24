@@ -505,6 +505,7 @@ impl Reader<'_> {
             kind: kind.into(),
             x: whole(c.0),
             y: whole(c.1),
+            angle: 0,
         }) {
             self.outside_plan();
             return;

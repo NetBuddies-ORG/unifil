@@ -28,7 +28,7 @@ Le Livre 1 n'impose ni réserve de place, ni ordre sur le rail, ni taille de cof
   - le parafoudre, après la première tête du tableau principal.
 
   Les appareils d'une dérivation suivent le disjoncteur de leur circuit.
-- **Rangées.** Une rangée fait `ROW_MODULES` = 13 modules. Un groupe qui ne tient pas dans ce qui reste de la rangée passe à la suivante. Un groupe plus large qu'une rangée entière est coupé.
+- **Rangées.** Une rangée fait 13, 18 ou 24 modules, au choix pour chaque tableau (`Board::row_modules`, 13 par défaut ; commande `SetBoardWidth`, format 31, révisé le 24 décembre 2026). Un groupe qui ne tient pas dans ce qui reste de la rangée passe à la suivante. Un groupe plus large qu'une rangée entière est coupé.
 - **Largeurs.** Ce sont des valeurs d'usage, en modules de 17,5 mm :
   - disjoncteur : autant de modules que de pôles, donc 2 pour un circuit monophasé (révisé le 23 décembre 2026, voir plus bas) ;
   - disjoncteur différentiel : 2 modules en monophasé, 4 en triphasé ;
@@ -83,7 +83,8 @@ Vérifié en local le 13 décembre 2026, sous macOS.
 - `ui/src/lib/types.ts` suit le contrat : `BoardFace`, `BoardSlot`, `View.boards`, l'écran `board` de `show`. `prefs.ts` garde la vue `board`.
 - Étapes suivantes (`docs/propositions/2026-12-13-vue-tableau.html`, § 8) :
   - glisser pour réordonner, avec les commandes existantes ;
-  - un coffret, une réserve et des sauts de rangée réglables, avec le réglage global des 2P compacts en 1 module (format de fichier + 1) ;
+  - ~~la largeur des rangées~~ : faite le 24 décembre 2026, avec une vue qui se zoome comme le schéma (tableau entier à l'ouverture, lettre et calibre agrandis de loin, noms à l'horizontale), une feuille « Tableau » qui continue sur une autre au-delà de 6 rangées, et des étiquettes 1:1 coupées entre deux appareils quand la rangée dépasse le papier ;
+  - une réserve et des sauts de rangée réglables, avec le réglage global des 2P compacts en 1 module (format de fichier + 1) ;
   - ~~la feuille « Tableau » facultative du dossier, et les étiquettes de repérage imprimées~~ : faites le 13 décembre 2026 (format 22) : `Meta::dossier_boards` ajoute une feuille par tableau, `Meta::dossier_labels` des bandes d'étiquettes à l'échelle 1:1 (1 module = 17,5 mm), décochées par défaut ; test `dossier::tests::board_and_label_sheets_and_old_part_and_presets_render_to_pdf` ;
   - la nomenclature, qui reprendra le même comptage.
 - Règles possibles plus tard, dans un lot à part avec `expert-rgie` : tableau dans les volumes 0 à 2 (7.1.5.2 a), différentiels d'une salle de bain dans son local (7.1.4.3), interrupteur-sectionneur général (5.3.5.1 b).

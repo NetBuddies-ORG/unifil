@@ -512,6 +512,44 @@ fn any_laying_but_overhead_can_be_in_a_conduit() {
 }
 
 #[test]
+fn a_light_takes_a_colour_and_a_strength_that_change_nothing_on_paper() {
+    use crate::model::{LampStrength, LampTint};
+    let mut doc = Document::new();
+    let c = circuit(&mut doc, child_of_new(), Some("spot"));
+    let s = circuit(&mut doc, child_of_new(), Some("socket"));
+    let p = doc.circuit(c).unwrap().points()[0].id;
+    let socket = doc.circuit(s).unwrap().points()[0].id;
+    let set = |point, tint, strength| Command::SetLamp {
+        point,
+        tint,
+        strength,
+    };
+    let before = doc.clone();
+    let scene =
+        |d: &Document| serde_json::to_string(&layout::unifilaire(d, &labels::compute(d))).unwrap();
+    run(
+        &mut doc,
+        set(p, Some(LampTint::Neutral), Some(LampStrength::Strong)),
+    );
+    let now = doc.point(p).unwrap();
+    assert_eq!(
+        (now.tint, now.strength),
+        (Some(LampTint::Neutral), Some(LampStrength::Strong))
+    );
+    assert_eq!(scene(&doc), scene(&before));
+    assert_eq!(
+        crate::rules::check(&doc).len(),
+        crate::rules::check(&before).len()
+    );
+    run(&mut doc, set(p, None, None));
+    assert_eq!(doc, before);
+    assert_eq!(
+        apply(&mut doc, &set(socket, Some(LampTint::Warm), None)),
+        Err(CoreError::InvalidValue)
+    );
+}
+
+#[test]
 fn a_light_can_be_waterproof_and_is_then_explained_in_the_legend() {
     let mut doc = Document::new();
     let c = circuit(&mut doc, child_of_new(), Some("spot"));

@@ -59,6 +59,13 @@ Le point `x`, `y` est le centre de ce que l'escalier couvre.
 
 **Meubles.**
 - **Liste fixe** (`plan::FURNITURE`) de douze meubles et sanitaires : lit simple, lit double, canapé, table et chaises, armoire, meubles de cuisine, évier, baignoire, douche, WC, lavabo, voiture.
+- **Meuble télé et télévision** (24 décembre 2026, demande et réponses du porteur, format 31) :
+  - Les deux sont du décor : jamais sur le schéma, sans repère ni alerte.
+  - Le meuble télé (1,60 × 0,40 m) se pose au sol, comme les autres.
+  - La télévision (1,25 × 0,10 m, soit 55 pouces ; 0,40 à 3 m de large, 0,05 à 0,40 m de profondeur) se colle au mur à moins de 50 cm, posée ou glissée, comme une prise. `Maj` la laisse libre.
+  - Son centre est à 1,10 m du sol ; au-dessus d'un meuble télé, elle repose dessus (`plan::furniture_height`). Ces hauteurs sont des usages, pas des règles.
+  - Sa fiche règle cette hauteur, de 0 à 2,50 m (`Furniture.height_cm`, commande `SetFurnitureHeight`). Elle ne sert qu'à la vue 3D.
+  - Un fichier de format 30 ou moins qui en contient est refusé comme abîmé.
 - **Jamais un appareil électrique** : un appareil est un point de l'installation, placé comme symbole. Un test vérifie qu'aucune clé de la liste n'est une clé du catalogue.
 - **Données** : un meuble (`Floor.furniture`) porte sa clé, son centre, sa largeur et sa profondeur (0,20 à 10 m), et son angle.
 - **Commandes** : `AddFurniture` (taille habituelle, dos vers le haut), `MoveFurniture` (avec l'angle), `SetFurnitureSize`, `RemoveFurniture`. Au plus 300 meubles par niveau.
@@ -121,5 +128,5 @@ Non vérifié :
 - **Reste ouvert** :
   - déplacer un meuble ou un escalier avec rotation libre à la souris ;
   - portes coulissantes et doubles, escalier en U ;
-  - coller un meuble contre un mur ;
+  - coller un meuble contre un mur (fait pour la télévision seulement) ;
   - lien entre les escaliers de deux niveaux.

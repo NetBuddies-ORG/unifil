@@ -4,9 +4,10 @@
   import { t } from './i18n';
   import { symbolMarkup, symbolName } from './symbols.svelte';
   import Unifilaire from './Unifilaire.svelte';
+  import { canDraw } from './album';
   import type { TrikkerNote, View } from './types';
 
-  let { view, busy, notice, message, onpaper, onunit, onboards, onlabels, onsplit, picture, onfix, onpdf, ontrikker, report, onclosereport, scrollY = 0, onscroll }: {
+  let { view, busy, notice, message, onpaper, onunit, onboards, onlabels, onsplit, onpictures, album, picture, onfix, onpdf, ontrikker, report, onclosereport, scrollY = 0, onscroll }: {
     view: View;
     /** Le PDF est en préparation. */
     busy: boolean;
@@ -19,6 +20,9 @@
     onboards: (on: boolean) => void;
     onlabels: (on: boolean) => void;
     onsplit: (on: boolean) => void;
+    onpictures: (on: boolean) => void;
+    /** Les images 3D en préparation (pièces faites, pièces en tout), `failed` si elles n'ont pas pu être dessinées. */
+    album: { done: number; total: number } | 'failed' | null;
     picture: (key: string) => Promise<string>;
     onfix: () => void;
     onpdf: () => void;
@@ -38,6 +42,14 @@
     return { destroy: () => { save(); node.removeEventListener('scroll', save); } };
   }
 
+  const drawable = canDraw();
+  const pictures = $derived(!!view.document.meta.dossier_pictures);
+  /** Ce que la case des images 3D a à dire ; leur avancement est dans le toast (`AlbumToast.svelte`). */
+  const albumNote = $derived(
+    !drawable ? t('dossier.picturesUnable')
+    : !pictures ? ''
+    : !view.document.floors.some((f) => f.walls.length) ? t('dossier.picturesNoWalls')
+    : album === 'failed' ? t('dossier.picturesFailed') : '');
   const errors = $derived(view.findings.filter((f) => f.severity === 'error').length);
   // Mutualise les dessins uniques de chaque feuille dans `<defs>` pour limiter le DOM SVG de l'aperçu dossier.
   const sheetSymbolDefs = $derived.by(() =>
@@ -99,6 +111,9 @@
     <label class="chk"><input type="checkbox" checked={view.document.meta.dossier_boards} onchange={(e) => onboards(e.currentTarget.checked)} /> {t('dossier.includeBoards')}</label>
     <label class="chk"><input type="checkbox" checked={view.document.meta.dossier_labels} onchange={(e) => onlabels(e.currentTarget.checked)} /> {t('dossier.includeLabels')}</label>
     <label class="chk" title={t('dossier.splitLightsTip')}><input type="checkbox" checked={view.document.meta.dossier_split_lights} onchange={(e) => onsplit(e.currentTarget.checked)} /> {t('dossier.splitLights')}</label>
+    <!-- Sans WebGL 2, la case ne se coche pas ; cochée sur un autre ordinateur, elle se décoche toujours. -->
+    <label class="chk" title={t('dossier.picturesTip')}><input type="checkbox" checked={pictures} disabled={!drawable && !pictures} aria-describedby={albumNote ? 'album-note' : undefined} onchange={(e) => onpictures(e.currentTarget.checked)} /> {t('dossier.pictures')}</label>
+    {#if albumNote}<span class="note" id="album-note">{albumNote}</span>{/if}
     </div>
   </div>
 
@@ -122,7 +137,7 @@
   <div class="pages" use:rememberScroll>
     {#each view.sheets as sheet, i (i)}
       {@const defs = sheetSymbolDefs[i]}
-      <svg viewBox="0 0 {sheet.width} {sheet.height}" class="page" role="img" aria-label={t('block.page', { n: i + 1, total: view.sheets.length })}>
+      <svg viewBox="0 0 {sheet.width} {sheet.height}" class="page" class:upright={sheet.height > sheet.width} role="img" aria-label={t('block.page', { n: i + 1, total: view.sheets.length })}>
         {#if defs?.list.length}
           <defs>
             {#each defs.list as d (d.id)}<g id={d.id} class="sy-def">{@html d.svg}</g>{/each}
@@ -165,6 +180,7 @@
   .opts { grid-column: 1 / -1; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 20px; }
   .bar label.chk { gap: 6px; cursor: pointer; }
   .bar label { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; color: var(--muted); }
+  .note { font-size: 13px; color: var(--muted); }
   .bar select { min-height: 32px; font-size: 13px; }
   .bar button { min-height: 32px; padding: 0 12px; font-size: 13px; }
   .report { padding: 12px 24px 16px; border-bottom: 1px solid var(--line); background: var(--panel); max-height: 40vh; overflow: auto; }
@@ -179,6 +195,7 @@
   .link:hover { background: transparent; text-decoration: underline; }
   .pages { flex: 1; min-height: 0; overflow: auto; padding: 24px; }
   .page { display: block; margin: 0 auto 20px; width: min(1000px, 100%); height: auto; aspect-ratio: 1123 / 794; background: #fff; border: 1px solid var(--line-strong); box-shadow: 0 1px 3px rgba(17, 24, 39, .06); content-visibility: auto; contain-intrinsic-size: auto 700px; }
+  .page.upright { width: min(707px, 100%); aspect-ratio: 794 / 1123; contain-intrinsic-size: auto 1000px; }
   /* Même police que le PDF (Helvetica, ou ses équivalents métriques), pour que l'aperçu ne mente pas. */
   .page :global(svg text), .page text { font-family: Helvetica, Arial, "Liberation Sans", sans-serif; }
   .sy { fill: none; stroke: #1b2330; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }

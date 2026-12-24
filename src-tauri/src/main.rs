@@ -1491,7 +1491,7 @@ fn write_recovery(dir: &Path, project: &Path, text: &str) -> std::io::Result<()>
         _ => {}
     }
     write_atomic(&dir.join(RECOVERY), text)?;
-    write_atomic(&dir.join(RECOVERY_PATH), &project.display().to_string())
+    write_atomic(&dir.join(RECOVERY_PATH), project.display().to_string())
 }
 
 /// The project file a recovery copy of `dir` belongs to, if there is one. Only an absolute `.unifil` path
@@ -1525,7 +1525,7 @@ fn session_file(app: &AppHandle) -> Option<PathBuf> {
 
 fn mark_open(app: &AppHandle, path: &Path) {
     if let Some(f) = session_file(app) {
-        let _ = write_atomic(&f, &path.display().to_string());
+        let _ = write_atomic(&f, path.display().to_string());
     }
 }
 
@@ -1904,7 +1904,7 @@ mod tests {
         fs::remove_file(dir.join(RECOVERY)).unwrap();
         write_atomic(
             &dir.join(RECOVERY_PATH),
-            &dir.join("Maison.unifil").display().to_string(),
+            dir.join("Maison.unifil").display().to_string(),
         )
         .unwrap();
         assert_eq!(recovery_of(&dir), None);

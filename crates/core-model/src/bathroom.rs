@@ -229,6 +229,7 @@ mod tests {
             width_cm: w,
             depth_cm: d,
             angle,
+            height_cm: None,
         });
         f
     }
