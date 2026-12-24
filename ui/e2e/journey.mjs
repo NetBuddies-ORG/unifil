@@ -139,6 +139,13 @@ try {
   await click(`(() => { const b = [...document.querySelectorAll('button')].find((x) => x.textContent.replace(/\\s+/g, ' ').trim().includes('Nouveau projet')); if (!b || b.disabled) return false; b.click(); return true; })()`, 'new project');
   await waitFor('!!document.querySelector("button[aria-label=\\"Installation\\"]")', 'the installation step');
   await waitFor('document.querySelector(".steps.ready .thumb")?.getBoundingClientRect().width > 0', 'the project step highlight');
+  // No dot beside a step's name; where the names are hidden, the same neutral dot for every other step.
+  const dots = await page.evaluate(`(() => {
+    const app = document.querySelector('#app'), shown = () => [...document.querySelectorAll('.steps button')].map((b) => { const s = getComputedStyle(b.querySelector('.node')); return s.display === 'none' ? '' : s.backgroundColor + s.borderColor; });
+    const wide = shown(); app.style.width = '700px'; const narrow = shown(); app.style.width = '';
+    return { wide, narrow };
+  })()`);
+  if (dots.wide.some(Boolean) || dots.narrow[0] || !dots.narrow[1] || new Set(dots.narrow.slice(1)).size !== 1) throw new Error(`Step dots: ${JSON.stringify(dots)}`);
   // The way on stays on screen at the top of the long form and at its end, and never lies over the fields.
   const nextShown = `(() => { const r = document.querySelector('.end button.primary')?.getBoundingClientRect(), s = document.querySelector('.page > .scroll')?.getBoundingClientRect(); return !!r && !!s && r.height > 0 && r.top >= s.bottom && r.bottom <= innerHeight; })()`;
   await waitFor(`document.querySelector('.page > .scroll').scrollTop === 0 && ${nextShown}`, 'the Continue button at the top of the project form');
@@ -150,6 +157,18 @@ try {
   await click(`(() => { const b = document.querySelector('.emptyactions button.primary'); if (!b) return false; b.click(); return true; })()`, 'add a circuit');
   await waitFor('!document.querySelector(".emptyactions")', 'the first circuit');
   await waitFor('!!document.querySelector("button[aria-label=\\"Annuler\\"]:not(:disabled)")', 'undo becoming available');
+  // 200 % text on a 1024 px screen (512 px), at the step with the longest name: the file status and its longest alert are read whole.
+  const status = await page.evaluate(`(() => {
+    const app = document.querySelector('#app'), bar = document.querySelector('.bar'), file = bar.querySelector('.file'), state = file.querySelector('.fstate'), text = state.querySelector('span'), was = text.textContent;
+    const whole = () => { const r = text.getBoundingClientRect(), b = bar.getBoundingClientRect(); return text.scrollHeight <= text.clientHeight + 1 && text.scrollWidth <= text.clientWidth + 1 && r.top >= b.top && r.bottom <= b.bottom && bar.scrollWidth <= bar.clientWidth + 1; };
+    app.style.width = '512px';
+    const usual = whole();
+    file.classList.add('alert'); state.classList.add('failed'); text.textContent = 'Non gardé : téléchargez le fichier';
+    const alert = whole();
+    file.classList.remove('alert'); state.classList.remove('failed'); text.textContent = was; app.style.width = '';
+    return { was, badges: bar.querySelectorAll('.badge').length, usual, alert };
+  })()`);
+  if (!status.usual || !status.alert) throw new Error(`File status cut in the narrow bar: ${JSON.stringify(status)}`);
 
   // Space presses a button reached from the keyboard; after a mouse click it still moves the view, and the button stays quiet.
   const zoomIn = 'button[aria-label="Zoomer"]';

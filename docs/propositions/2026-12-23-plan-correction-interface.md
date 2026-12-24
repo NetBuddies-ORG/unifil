@@ -60,12 +60,13 @@ Un commit par point, dans l'ordre du tableau. Chaque lot peut s'arrêter là san
 - **Autre choix, écarté** : ouvrir un nouveau projet directement sur l'étape Installation, et remplir le cadre plus tard.
 - **Décision** : bouton toujours visible (porteur, 24 décembre 2026).
 
-### 2.2 Les points des étapes indiquent la position, pas l'avancement
+### 2.2 (fait) Les points des étapes indiquent la position, pas l'avancement
 
 - **Constat** : sur l'écran Installation, un plan entièrement placé paraît « à faire ».
 - **Cause** : `class:done={i < STEPS.indexOf(step)}` (`ui/src/lib/ProjectHeader.svelte:92`).
 - **Proposition** : retirer les points et garder seulement les compteurs du point 1.2. C'est le plus simple, et cela ne promet rien de faux.
-- **Autre choix** : un point plein seulement quand l'étape n'a plus rien à corriger.
+- **Autre choix, écarté** : un point plein seulement quand l'étape n'a plus rien à corriger.
+- **Décision** (porteur, 24 décembre 2026) : pas de point sur écran large ; un point neutre, le même pour toutes, là où les noms sont cachés.
 
 ### 2.3 (retiré) « Dupliquer » et « Monter / Descendre » dans la fiche
 
@@ -114,7 +115,7 @@ Mettre à jour `docs/04-ux.md` dans le même commit quand un comportement décri
 
 1. ~~**1.3**~~ : « 2P » partout, décidé le 23 décembre 2026.
 2. **2.1** : tranché le 24 décembre 2026, bouton toujours visible.
-3. **2.2** : retirer les points des étapes, ou leur faire dire l'avancement.
+3. **2.2** : tranché le 24 décembre 2026, points retirés, neutres sur écran étroit.
 4. **2.4** : zoom de départ d'un grand schéma.
 5. **3.2** : noms visibles dans la bibliothèque.
 6. **3.3** : taille minimale des textes, 15 px ou moins.

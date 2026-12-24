@@ -81,16 +81,16 @@
   <div class="left">
     <button class="quiet back" title={t('home.back')} aria-label={t('home.back')} onclick={onhome}><svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" /><path d="M16 4.6V10.3M20.6 16H26.2M9.4 10.3L16 21.6V27.5" /><circle cx="9.4" cy="10.3" r="2.6" /></svg><span class="lbl">{t('home.back')}</span></button>
     <span class="sepv" aria-hidden="true"></span>
-    <button class="quiet file" title="{fileName ?? (address || t('home.untitled'))} · {fileStatus} — {t('file.show')}" onclick={onfile}>
+    <button class="quiet file" class:alert={saveFailed || notKept} title="{fileName ?? (address || t('home.untitled'))} · {fileStatus} — {t('file.show')}" onclick={onfile}>
       <span class="fname">{fileName ?? (address || t('home.untitled'))}</span>
       <span class="fstate" class:failed={saveFailed || notKept} class:busy={!saveFailed && !notKept && (web || saving || dirty)} class:saving={!saveFailed && !notKept && saving}><i></i><span>{fileStatus}</span></span>
     </button>
   </div>
   <nav class="steps" class:ready={thumbReady} bind:this={stepsEl}>
     <span class="thumb" style:left="{thumb.x}px" style:width="{thumb.w}px"></span>
-    {#each STEPS as name, i}
+    {#each STEPS as name}
       {@const count = counts[name]}
-      <button class:on={step === name} class:done={i < STEPS.indexOf(step)} aria-current={step === name ? 'step' : undefined} title={t('step.' + name)} aria-label={t('step.' + name)} onclick={() => onstep(name)}>
+      <button class:on={step === name} aria-current={step === name ? 'step' : undefined} title={t('step.' + name)} aria-label={t('step.' + name)} onclick={() => onstep(name)}>
         <span class="node"></span><span class="lbl">{t('step.' + name)}</span>{#if started && (count.toFix || count.toCheck)}<span class="badge" class:warn={!count.toFix} title={countText(count)}>{count.toFix || count.toCheck}</span>{/if}
       </button>
     {/each}
@@ -160,10 +160,10 @@
   .steps.ready .thumb { transition: left .26s var(--ease), width .26s var(--ease); }
   .steps button { position: relative; display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 14px; border: 0; border-radius: 18px; background: transparent; color: var(--muted); font-size: 14px; font-weight: 560; transition: color .18s var(--ease); }
   .steps button:hover { background: transparent; color: var(--text); }
-  .steps button.done, .steps button.on { color: var(--text); }
-  .steps .node { flex: none; width: 9px; height: 9px; border-radius: 50%; border: 2px solid currentColor; background: #fff; transition: background-color .2s var(--ease), border-color .2s var(--ease), transform .2s var(--ease); }
-  .steps button.done .node, .steps button.on .node { background: var(--accent); border-color: var(--accent); }
-  .steps button.on .node { background: var(--volt); border-color: var(--volt); transform: scale(1.1); }
+  .steps button.on { color: var(--text); }
+  /* Un point neutre, le même pour toutes, seulement là où le nom de l'étape est caché : il ne dit rien de l'avancement
+     (24 décembre 2026). Les constats restants se lisent dans le compteur. */
+  .steps .node { display: none; flex: none; width: 9px; height: 9px; border-radius: 50%; border: 2px solid currentColor; background: #fff; }
   @container app (max-width: 1180px) { .steps button { gap: 6px; padding: 0 9px; } .right .save { padding: 0 10px 0 8px; } .right { gap: 4px; } .bar { gap: 12px; } .back .lbl { display: none; } .back { padding: 0 6px !important; } }
   /* Fenêtre étroite ou texte agrandi (200 % sur un portable : 683 px) : le bouton d'enregistrement garde son icône,
      son nom reste pour le lecteur d'écran ; le nom du projet garde la place qui reste. */
@@ -180,7 +180,7 @@
     .fstate span { flex: 0 1 auto; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; text-align: left; white-space: normal; }
     .fstate i { margin: 4px 0; }
   }
-  @container app (max-width: 940px) { .steps button:not(.on) .lbl { display: none; } .steps button:not(.on) { padding: 0 8px; } }
+  @container app (max-width: 940px) { .steps button:not(.on) .lbl { display: none; } .steps button:not(.on) .node { display: block; } .steps button:not(.on) { padding: 0 8px; } }
   /* Texte à 200 % sur un écran de 1024 px (512 px) : les marges cèdent leur place à l'état du fichier. */
   @container app (max-width: 600px) { .bar { gap: 2px; } .bar .file { padding: 0 2px; } .left, .right, .steps, .history { gap: 0; } .steps button.on { padding: 0 8px; } }
   .steps .badge { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; font-weight: 600; color: var(--err); font-variant-numeric: tabular-nums; animation: badge-in .16s var(--ease); }
@@ -188,6 +188,14 @@
   .steps .badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--err); }
   .steps .badge.warn { color: var(--warn); }
   .steps .badge.warn::before { background: var(--warn-dot); }
+  /* Même largeur, avec des compteurs : le chiffre garde sa couleur sans sa pastille, et une alerte (« Non gardé :
+     téléchargez le fichier ») prend la place du nom du projet, qui reste dans l'info-bulle et pour le lecteur d'écran. */
+  @container app (max-width: 600px) {
+    .steps .badge::before { display: none; }
+    .steps button, .steps button.on { gap: 4px; }
+    .file.alert .fname { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+    .file.alert .fstate span { -webkit-line-clamp: 3; line-clamp: 3; }
+  }
   @media (prefers-reduced-motion: reduce) { .right .save .check { stroke-dashoffset: 0; animation: none; } .fstate.saving i, .steps .badge { animation: none; } }
   @media print { .bar { display: none; } }
 </style>

@@ -11,7 +11,7 @@ L'utilisateur a demandé, le 13 novembre 2026, une refonte complète de l'appare
 
 ## Décision
 
-**L'idée.** Unifil veut dire « un seul fil ». Les étapes d'un projet sont des nœuds sur un conducteur : le trait noir va jusqu'à l'étape en cours, qui est seule « sous tension ».
+**L'idée.** Unifil veut dire « un seul fil ». Les étapes d'un projet sont des nœuds sur un conducteur : le trait noir va jusqu'à l'étape en cours, qui est seule « sous tension ». Depuis le 24 décembre 2026, les étapes n'ont plus de point à côté de leur nom : un point plein passait pour « étape terminée ». Il ne reste qu'un point neutre, le même pour toutes, quand la place manque pour les noms.
 
 **Couleur.**
 
