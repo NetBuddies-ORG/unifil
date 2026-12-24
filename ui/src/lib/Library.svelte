@@ -92,10 +92,9 @@
   .fam svg { width: 26px; height: 26px; }
   /* Comme le rail du Plan. */
   .famname { font-size: var(--label); font-weight: 560; line-height: 14px; white-space: nowrap; }
-  /* La famille choisie : à l'encre, avec un repère volt sur le bord. */
-  .fam::after { content: ""; position: absolute; left: -4px; top: 17px; width: 3px; height: 16px; border-radius: 2px; background: var(--volt); box-shadow: 0 0 0 1px var(--accent); opacity: 0; transform: scaleY(.3); transition: opacity .16s var(--ease), transform .18s var(--ease); pointer-events: none; }
-  .fam.on { background: var(--accent); color: #fff; }
-  .fam.on::after { opacity: 1; transform: scaleY(1); }
+  /* La famille choisie : un fond bleu pâle, rien d'autre ; son nom est aussi le titre de la liste. */
+  .fam.on { background: var(--accent-bg); }
+  :global(:root[data-contrast="more"]) .fam.on { box-shadow: inset 0 0 0 2px var(--text); }
   .col { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
   .head { display: flex; align-items: center; justify-content: space-between; height: 44px; padding: 0 6px 0 14px; }
   h2 { margin: 0; font-size: 14px; font-weight: 620; letter-spacing: -0.015em; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

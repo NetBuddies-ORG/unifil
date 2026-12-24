@@ -80,6 +80,10 @@
    * pour un choix simple ; sinon `selected` est l'un d'eux (le dernier cliqué), et le lot se glisse (`move_items`,
    * `detach_items`) ou se supprime (`remove_items`) en une étape. Rien n'est gardé dans le projet. */
   let picked = $state<number[]>([]);
+  /** L'élément choisi par le menu d'ajout : le schéma l'éclaire, mais sa fiche ne s'ouvre pas à côté du menu, ni quand
+   * il se ferme (24 décembre 2026). Comparé par référence : tout autre choix, même du même élément, est un nouvel objet
+   * et ouvre la fiche. */
+  let quiet = $state.raw<Target | null>(null);
   // `at` : le menu insère à cette position, entre deux dérivations d'un circuit (cible `circuit`) ou entre deux
   // éléments d'une dérivation (cible `branch`).
   let popover = $state<{ target: Target; x: number; y: number; at?: number } | null>(null);
@@ -148,6 +152,9 @@
   let camGoal: { x: number; y: number; k: number } | null = null;
   let camAnim = 0;
   let vpRect = $state<DOMRect | null>(null);
+  /** Texte agrandi sur le web : un zoom CSS (`bridge.setZoom`). `vpRect` et le pointeur sont en pixels de la fenêtre ;
+   * la vue (`cam`) et ce qu'on pose par-dessus le schéma, en pixels de mise en page, `uiZoom` fois plus petits. */
+  const uiZoom = () => Number(document.documentElement.style.zoom) || 1;
   // Branche survolée : son bouton d'ajout s'ouvre. Un court délai évite qu'il se referme quand on va vers lui.
   let hover = $state<Target | null>(null);
   /** La souris sur le schéma, depuis son coin haut gauche : les boutons d'ajout grandissent quand elle s'en approche. */
@@ -891,7 +898,7 @@
   /** L'appareil de tableau choisi : celui de sa dérivation, tant qu'elle en porte un. */
   const selDevice = $derived.by(() => { if (selected?.t !== 'device' || !doc) return null; const f = findBranch(selected.id); return f?.b.device ? f : null; });
   /** Le volet de réglages ne s'ouvre que pour un élément choisi : sinon, tout l'écran va au schéma. */
-  const fiche = $derived(!!selected && (instView !== 'list' || listMore) && (selected.t === 'meter' || selected.t === 'earth' || (selected.t === 'surge' && !!doc?.surge) || !!selDiff || !!selBoard || !!selCircuit || !!selBranch || !!selDevice || !!selPoint));
+  const fiche = $derived(!!selected && selected !== quiet && (instView !== 'list' || listMore) && (selected.t === 'meter' || selected.t === 'earth' || (selected.t === 'surge' && !!doc?.surge) || !!selDiff || !!selBoard || !!selCircuit || !!selBranch || !!selDevice || !!selPoint));
   /** Le panneau de droite : l'assistant IA quand il est ouvert, sinon la fiche de l'élément choisi. */
   // --- Essai de l'installation (docs/adr/0052-essai-de-l-installation.md). L'état vit dans le cœur, hors du document :
   // ici, seulement les clics, le délai de la minuterie et ce qu'on empêche pendant l'essai (aucune modification).
@@ -999,8 +1006,8 @@
   // Le menu d'un circuit suit son bouton, qui descend à chaque ajout ; les autres restent où on les a ouverts.
   const popPos = $derived.by(() => {
     if (!popover) return null;
-    const W = 360, H = popH || 460, target = popover.target;
-    let x = popover.x, y = popover.y;
+    const z = uiZoom(), W = 360, H = popH || 460, target = popover.target;
+    let x = popover.x / z, y = popover.y / z;
     const at = popover.at;
     const p = target.t === 'circuit'
       ? (at !== undefined ? view?.scene.inserts.find((q) => q.circuit === target.id && q.at === at) : view?.scene.plus.find((q) => q.target.t === 'circuit' && q.target.id === target.id))
@@ -1009,13 +1016,13 @@
         : undefined;
     // À droite de l'endroit où l'élément arrivera, pour le voir arriver.
     if (p && cam && vpRect) {
-      x = vpRect.left + cam.x + (p.x + 84) * cam.k; y = vpRect.top + cam.y + p.y * cam.k;
-      // Sans place avant la fiche, le menu d'un circuit passe à gauche de son bouton au lieu de la recouvrir ; celui
+      x = vpRect.left / z + cam.x + (p.x + 84) * cam.k; y = vpRect.top / z + cam.y + p.y * cam.k;
+      // Sans place avant la fiche ou le bord, le menu d'un circuit passe à gauche de son bouton au lieu de le couvrir ; celui
       // d'une dérivation cacherait alors la ligne qu'on prolonge : il reste à droite.
-      const left = vpRect.left + cam.x + p.x * cam.k - 32 - W;
-      if (panelOpen && target.t === 'circuit' && x + W + 8 > vpRect.right - PANEL_W && left >= vpRect.left) x = left;
+      const left = vpRect.left / z + cam.x + p.x * cam.k - 32 - W;
+      if (target.t === 'circuit' && x + W + 8 > vpRect.right / z - (panelOpen ? PANEL_W : 0) && left >= vpRect.left / z) x = left;
     }
-    return { left: Math.max(8, Math.min(x, window.innerWidth - W - 8)), top: Math.max(8, Math.min(y - 28, window.innerHeight - H - 8)) };
+    return { left: Math.max(8, Math.min(x, window.innerWidth / z - W - 8)), top: Math.max(8, Math.min(y - 28, window.innerHeight / z - H - 8)) };
   });
   const grid = $derived(cam ? 24 * cam.k * (cam.k < 0.6 ? 2 : 1) : 24);
   // Un seul compte partout (accueil, onglet, barre d'état, dossier) : « à corriger » ne compte que ce qui bloque
@@ -1247,24 +1254,26 @@
   async function addTo(target: Target, key: string, keepOpen = false, at?: number) {
     if (!doc) return;
     if (!keepOpen) popover = null;
+    // Menu ouvert : l'élément ajouté est choisi sans ouvrir sa fiche.
+    const pick = (added: Target) => { selected = added; if (keepOpen) quiet = selected; };
     if (key === 'differential') {
       const before = new Set(doc.differentials.map((d) => d.id));
       if (await run({ type: 'add_differential', parent: target.t === 'differential' ? target.id : null, board: target.t === 'board' ? target.id : null })) {
         const added = view!.document.differentials.find((d) => !before.has(d.id));
-        if (added) { selected = { t: 'differential', id: added.id }; flashOn(selected); }
+        if (added) { pick({ t: 'differential', id: added.id }); flashOn({ t: 'differential', id: added.id }); }
       }
     } else if (key === 'circuit') {
       const before = new Set(doc.circuits.map((c) => c.id));
       if (await run({ type: 'add_circuit', differential: target.id })) {
         const added = view!.document.circuits.find((c) => !before.has(c.id));
-        if (added) { selected = { t: 'circuit', id: added.id }; flashOn(selected); }
+        if (added) { pick({ t: 'circuit', id: added.id }); flashOn({ t: 'circuit', id: added.id }); }
       }
     } else if (key === 'board') {
       await addBoard(target.id);
     } else if (key === 'surge_arrester') {
       if (await run({ type: 'set_surge', on: true })) { selected = { t: 'surge', id: 0 }; flashOn(selected); }
     } else if (key.startsWith('device_')) {
-      if (target.t === 'branch' && await run({ type: 'set_device', branch: target.id, device: key.slice('device_'.length) })) { selected = { t: 'device', id: target.id }; flashOn(selected); }
+      if (target.t === 'branch' && await run({ type: 'set_device', branch: target.id, device: key.slice('device_'.length) })) { pick({ t: 'device', id: target.id }); flashOn({ t: 'device', id: target.id }); }
     } else if (target.t === 'circuit' || target.t === 'branch') {
       const before = new Set(doc.circuits.flatMap((c) => c.branches.flatMap((b) => [b.id, ...b.items.map((p) => p.id)])));
       const command: Command = target.t === 'circuit'
@@ -1274,7 +1283,7 @@
         const branches = view!.document.circuits.flatMap((c) => c.branches);
         const added = branches.flatMap((b) => b.items).find((p) => !before.has(p.id));
         const fresh = branches.find((b) => !before.has(b.id));
-        if (added) selected = { t: 'point', id: added.id };
+        if (added) pick({ t: 'point', id: added.id });
         // La suite s'ajoute après lui, sur la même dérivation : on garde l'ordre dans lequel on les ajoute.
         if (keepOpen && popover) {
           if (fresh) popover = { ...popover, target: { t: 'branch', id: fresh.id }, at: undefined };
@@ -1311,6 +1320,7 @@
     if (swallowClick) return;
     if (popover && popover.target.t === target.t && popover.target.id === target.id && popover.at === at) { popover = null; return; }
     selected = target;
+    quiet = selected;
     findingsOpen = false;
     helpOpen = false;
     popQuery = '';
@@ -1350,8 +1360,7 @@
       if (i < 0) i = lastOf((slot) => branchIs(x, slot));
       if (i >= 0) return i;
     }
-    // Projet sans circuit : la carte « Le tableau est prêt » offre déjà « Ajouter un circuit » ; le même libellé ne
-    // s'ouvre pas en plus sur le schéma (il s'ouvre toujours au survol).
+    // Projet sans circuit : le bouton « Ajouter un circuit » est déjà à la place du premier circuit.
     if (startDiff) return -1;
     // Une branche vide ne s'ouvre d'elle-même que si son libellé ne couvre rien du schéma voisin.
     for (let i = 0; i < plus.length; i++) {
@@ -1398,10 +1407,12 @@
     : slot.t === 'branch' ? t('add.toBranch', { letter: letterOf(circuitOfTarget(slot) ?? null) }) : t('add.toCircuit', { letter: letterOf(slot.id) });
   // Projet sans circuit : le tableau de départ est en place, il manque le premier circuit.
   const startDiff = $derived(doc && doc.circuits.length === 0 ? (doc.differentials.find((d) => d.parent !== null) ?? doc.differentials[0] ?? null) : null);
-  /** Ajoute le premier circuit, puis ouvre tout de suite son menu d'ajout. */
+  /** Où se posera le premier circuit, donné par le cœur : le « + » au bout du fil du différentiel (le dernier). */
+  const startAt = $derived(startDiff ? view?.scene.plus.filter((q) => q.target.t === 'differential' && q.target.id === startDiff.id).at(-1) ?? null : null);
+  /** Ajoute le premier circuit, puis ouvre tout de suite son menu d'ajout, sans la fiche. */
   async function firstCircuit() {
     if (!startDiff) return;
-    await addTo({ t: 'differential', id: startDiff.id }, 'circuit');
+    await addTo({ t: 'differential', id: startDiff.id }, 'circuit', true);
     const c = view?.document.circuits[0];
     if (!c || !vpRect) return;
     await tick();
@@ -1621,7 +1632,7 @@
 
   function insideViewport(x: number, y: number): boolean {
     if (!vpRect) return false;
-    return x >= vpRect.left && x <= vpRect.left + roomW() && y >= vpRect.top && y <= vpRect.bottom;
+    return x >= vpRect.left && x <= vpRect.left + roomW() * uiZoom() && y >= vpRect.top && y <= vpRect.bottom;
   }
 
   /** Hit-test géométrique sur `scene.hits` (et `scene.plus` hors déplacement d'élément) sans `elementFromPoint`,
@@ -1691,8 +1702,9 @@
   function takeView() { cancelAnimationFrame(camAnim); camGoal = null; autoFit = false; }
   /** Largeur visible du schéma : le volet de réglages, qui flotte dessus, en cache la droite. La bibliothèque est une
    * colonne à côté du schéma (22 novembre 2026) : elle ne cache rien. */
-  const roomW = () => Math.max(0, (vpRect?.width ?? viewport?.clientWidth ?? 0) - (panelOpen ? PANEL_W : 0));
-  const roomH = () => vpRect?.height ?? viewport?.clientHeight ?? 0;
+  /** Le menu d'ajout, large comme la fiche, demande la même place. */
+  const roomW = () => Math.max(0, (vpRect ? vpRect.width / uiZoom() : viewport?.clientWidth ?? 0) - (panelOpen || popover ? PANEL_W : 0));
+  const roomH = () => (vpRect ? vpRect.height / uiZoom() : viewport?.clientHeight ?? 0);
   const currentMinZoom = () => view && viewport
     ? minZoom(view.scene, { width: roomW(), height: roomH() }, FIT_PAD)
     : 0.25;
@@ -1779,8 +1791,9 @@
     ro.observe(el);
     return () => ro.disconnect();
   });
-  // L'élément choisi ne reste pas caché sous le volet de réglages.
-  $effect(() => { const s = selected; if (s && panelOpen) untrack(() => ensureVisible(s)); });
+  // L'élément choisi ne reste pas caché sous le volet de réglages ou le menu d'ajout.
+  const beside = $derived(panelOpen || !!popover);
+  $effect(() => { const s = selected; if (s && beside) untrack(() => ensureVisible(s)); });
   // La caméra du schéma reste mémorisée tant que le projet est ouvert ; seuls les gestes passagers s'effacent.
   $effect(() => { if (step !== 'installation') { commitLiveCam(); popover = null; drag = null; move = null; notice = null; flyKey = null; } });
   $effect(() => {
@@ -1829,7 +1842,7 @@
 
   function viewportDown(e: PointerEvent) {
     if (!cam) return;
-    const onElement = (e.target as Element).closest('[data-t], .empty, .toast, .remind');
+    const onElement = (e.target as Element).closest('[data-t], .first, .toast, .remind');
     // Ctrl (Cmd sur Mac) + clic choisit plusieurs éléments (15 décembre 2026) : il ne déplace plus la vue.
     if (e.button === 1 || (e.button === 0 && (spaceHeld || !onElement))) {
       commitLiveCam();
@@ -2431,7 +2444,7 @@
     edgeAnim = 0;
     const p = move?.active ? movePos : drag?.active ? dragPos : null;
     if (!p || !cam || !viewport) return;
-    const r = vpRect ?? viewport.getBoundingClientRect(), left = r.left, right = left + roomW();
+    const r = vpRect ?? viewport.getBoundingClientRect(), left = r.left, right = left + roomW() * uiZoom();
     // Seulement dans la partie visible du schéma : pas depuis la bibliothèque ni au-dessus du volet de réglages.
     if (p.x < left || p.x > right || p.y < r.top || p.y > r.bottom) return;
     const push = (d: number) => (d < EDGE ? EDGE_SPEED * (1 - d / EDGE) : 0);
@@ -2812,18 +2825,14 @@
             {/if}
             {#if viewport && (view.scene.width * cam.k > roomW() + 1 || view.scene.height * cam.k > roomH() + 1)}
               <Minimap scene={view.scene} camera={miniCam ?? cam} roomWidth={roomW()} roomHeight={roomH()} label={t('minimap.label')}
-                hidden={!!drag?.active || !!move?.active}
+                hidden={!!drag?.active || !!move?.active || !!popover}
                 onmove={(next) => { commitLiveCam(); takeView(); cam = boundedCamera(next); }} />
             {/if}
           {/if}
-          {#if cam && startDiff && !drag?.active}
-            <div class="empty" role="note" style:left="calc(50% - {(panelOpen ? PANEL_W : 0) / 2}px)">
-              <b>{t('empty.title')}</b>
-              <p>{t('empty.text')}</p>
-              <div class="emptyactions">
-                <button class="primary" onclick={(e) => { e.stopPropagation(); firstCircuit(); }}>{t('add.circuit')}</button>
-                <button onclick={(e) => { e.stopPropagation(); goHome('templates'); }}>{t('empty.template')}</button>
-              </div>
+          {#if cam && startAt && !drag?.active && !move?.active && !camGesturing && !popover}
+            <div class="first" style="left: clamp(110px, {cam.x + startAt.x * cam.k}px, calc(100% - 110px)); top: min({cam.y + startAt.y * cam.k}px, calc(100% - 84px))">
+              <button class="primary" onclick={(e) => { e.stopPropagation(); firstCircuit(); }}>{t('add.circuit')}</button>
+              <button class="quiet" onclick={(e) => { e.stopPropagation(); goHome('templates'); }}>{t('empty.template')}</button>
             </div>
           {/if}
           {#if message}<p class="msg" role="alert">{message}</p>{/if}
@@ -2832,7 +2841,7 @@
               ondownload={saveCopy} onlater={() => { remind = false; remindQuietUntil = Date.now() + REMIND_AFTER_MS; }} />
           {/if}
           {#if notice && !drag?.active && !move?.active}
-            <div class="toast" role="status" style="left: calc(50% - {(panelOpen ? PANEL_W : 0) / 2}px); bottom: {startDiff ? 160 : 24}px" in:pop={{ y: 8, scale: 0.98, duration: 160 }} out:pop={{ y: 6, scale: 0.98, duration: 110, exit: true }}>
+            <div class="toast" role="status" style="left: calc(50% - {(panelOpen ? PANEL_W : 0) / 2}px); bottom: 24px" in:pop={{ y: 8, scale: 0.98, duration: 160 }} out:pop={{ y: 6, scale: 0.98, duration: 110, exit: true }}>
               <span>{notice.text}</span>
               {#if view.can_undo}<button onclick={(e) => { e.stopPropagation(); undoNotice(); }}>{t('action.undo')}</button>{/if}
             </div>
@@ -3138,12 +3147,9 @@
   p.ok { position: relative; margin: 0; padding: 8px 0 8px 20px; color: var(--text-2); }
   p.ok::before { content: ""; position: absolute; left: 0; top: 15px; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
   /* Projet vide : une carte en bas du schéma, qui dit quoi faire et offre le bouton pour le faire (docs/04-ux.md). */
-  .empty { position: absolute; left: 50%; bottom: 24px; z-index: 5; width: min(440px, calc(100% - 32px)); transform: translateX(-50%); padding: 16px 20px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--panel); text-align: center; animation: appear-up .2s ease-out; }
-  .empty b { font-size: 16px; font-weight: 650; }
-  .empty p { margin: 4px 0 12px; color: var(--text-2); }
-  .emptyactions { display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; }
-  @keyframes appear-up { from { opacity: 0; transform: translate(-50%, 8px); } }
-  @media (prefers-reduced-motion: reduce) { .empty { animation: none; } }
+  /* Projet neuf : le premier bouton, au bout du fil où se posera le premier circuit. Il couvre le « + » de cet
+     endroit. */
+  .first { position: absolute; z-index: 5; display: flex; flex-direction: column; align-items: center; gap: 4px; transform: translate(-50%, -12px); white-space: nowrap; }
   .msg { position: absolute; left: 16px; top: 16px; max-width: 520px; margin: 0; padding: 10px 12px; border: 1px solid #f0c4c0; border-radius: var(--radius); background: var(--err-bg); color: var(--err); }
   .note { margin-top: 16px; }
   /* Ce qu'on ajoute à l'endroit d'un « + » : un menu flottant, seul élément ombré. */

@@ -152,10 +152,28 @@ try {
   await page.evaluate("(() => { const s = document.querySelector('.page > .scroll'); s.scrollTop = s.scrollHeight; })()");
   await waitFor(`document.querySelector('.page > .scroll').scrollTop > 0 && ${nextShown}`, 'the Continue button at the end of the project form');
   await click(`(() => { const b = document.querySelector('.end button.primary'); if (!b) return false; b.click(); return true; })()`, "Continuer vers l'installation");
-  await waitFor('!!document.querySelector(".emptyactions button.primary")', 'the empty installation prompt');
+  await waitFor('!!document.querySelector(".first button.primary")', 'the empty installation prompt');
 
-  await click(`(() => { const b = document.querySelector('.emptyactions button.primary'); if (!b) return false; b.click(); return true; })()`, 'add a circuit');
-  await waitFor('!document.querySelector(".emptyactions")', 'the first circuit');
+  await click(`(() => { const b = document.querySelector('.first button.primary'); if (!b) return false; b.click(); return true; })()`, 'add a circuit');
+  await waitFor('!document.querySelector(".first")', 'the first circuit');
+  // One panel at a time: adding shows the menu alone, a click on the drawing shows the settings alone.
+  const menuAlone = '!!document.querySelector(".pop") && !document.querySelector("aside.panel")';
+  const panelAlone = '!!document.querySelector("aside.panel") && !document.querySelector(".pop")';
+  await waitFor(menuAlone, 'the add menu of the first circuit, without its settings');
+  await sleep(300);
+  if (!(await page.evaluate(menuAlone))) throw new Error('The settings opened beside the add menu of the first circuit');
+  await click(`(() => { const b = document.querySelector('.pop .tiles button'); if (!b) return false; b.click(); return true; })()`, 'add from the menu');
+  await waitFor('!!document.querySelector("svg.screen rect.hit[data-t=point]")', 'the element added from the menu');
+  await sleep(300);
+  if (!(await page.evaluate(menuAlone))) throw new Error('The add menu closed, or the settings opened beside it, after an add');
+  await click(`(() => { const b = document.querySelector('.pop .pophead button'); if (!b) return false; b.click(); return true; })()`, 'close the add menu');
+  await waitFor('!document.querySelector(".pop") && !document.querySelector("aside.panel")', 'nothing over the drawing once the menu is closed');
+  await click(`(() => { const h = document.querySelector('svg.screen rect.hit[data-t=point]'); if (!h) return false; h.dispatchEvent(new MouseEvent('click', { bubbles: true })); return true; })()`, 'the element just added');
+  await waitFor(panelAlone, 'the settings of a clicked element, alone');
+  if (await page.evaluate(`document.querySelector('aside.panel').textContent.includes('Rien à signaler')`)) throw new Error('The settings still say there is nothing to report');
+  await click(`(() => { const b = document.querySelector('aside.panel .close'); if (!b) return false; b.click(); return true; })()`, 'close the settings');
+  await click(`(() => { const b = document.querySelector('button[aria-label="Annuler"]'); if (!b || b.disabled) return false; b.click(); return true; })()`, 'undo the added element');
+  await waitFor('!document.querySelector("svg.screen rect.hit[data-t=point]")', 'the first circuit empty again');
   await waitFor('!!document.querySelector("button[aria-label=\\"Annuler\\"]:not(:disabled)")', 'undo becoming available');
   // Every family of the library shows its short name, whole, and is announced with it.
   const families = await page.evaluate(`[...document.querySelectorAll('aside.lib .fam')].map((b) => {
@@ -263,7 +281,7 @@ try {
   if (zoomAfterExtraSteps !== zoomAtLimit) throw new Error(`Zoom lower bound moved: ${zoomAtLimit} → ${zoomAfterExtraSteps}`);
 
   await click(`(() => { const b = document.querySelector('button[aria-label="Annuler"]'); if (!b || b.disabled) return false; b.click(); return true; })()`, 'undo');
-  await waitFor('!!document.querySelector(".emptyactions")', 'undoing the circuit');
+  await waitFor('!!document.querySelector(".first")', 'undoing the circuit');
 
   await click(`(() => { const b = document.querySelectorAll('.viewbar .seg button')[1]; if (!b) return false; b.click(); return true; })()`, 'Circuit list tab');
   await waitFor('!document.querySelector("aside.lib")', 'leaving schema for list');
@@ -289,8 +307,8 @@ try {
   }
 
   // RGIE findings: each finding shows a solution, a link to the official article page, and a one-click fix when available.
-  await click(`(() => { const b = document.querySelector('.emptyactions button.primary'); if (!b) return false; b.click(); return true; })()`, 'add circuit for findings check');
-  await waitFor('!document.querySelector(".emptyactions")', 'circuit for findings check');
+  await click(`(() => { const b = document.querySelector('.first button.primary'); if (!b) return false; b.click(); return true; })()`, 'add circuit for findings check');
+  await waitFor('!document.querySelector(".first")', 'circuit for findings check');
   await click(`(() => { const b = document.querySelector('footer.status .checks'); if (!b) return false; b.click(); return true; })()`, 'open findings drawer');
   await waitFor('document.querySelectorAll(".drawer .finding").length > 0', 'findings in drawer');
   const drawerCheck = await page.evaluate(`(() => {
@@ -691,9 +709,9 @@ try {
   await click(`(() => { const b = document.querySelector('button[aria-label="Installation"]'); if (!b || b.disabled) return false; b.click(); return true; })()`, 'Installation of the second project');
   await waitFor('!!document.querySelector(".viewbar .seg button")', 'the second project Installation');
   await click(`(() => { const b = document.querySelectorAll('.viewbar .seg button')[0]; if (!b) return false; b.click(); return true; })()`, 'Schema view of the second project');
-  await waitFor('!!document.querySelector(".emptyactions button.primary")', 'the second project starting empty');
-  await click(`(() => { const b = document.querySelector('.emptyactions button.primary'); if (!b) return false; b.click(); return true; })()`, 'add a circuit to the second project');
-  await waitFor('!document.querySelector(".emptyactions")', 'the second project circuit');
+  await waitFor('!!document.querySelector(".first button.primary")', 'the second project starting empty');
+  await click(`(() => { const b = document.querySelector('.first button.primary'); if (!b) return false; b.click(); return true; })()`, 'add a circuit to the second project');
+  await waitFor('!document.querySelector(".first")', 'the second project circuit');
   await sleep(900); // the browser keeps a change 400 ms after it
   await page.send('Page.navigate', { url: `http://127.0.0.1:${port}/` });
   await waitFor(`${cards} === 2 && !document.querySelector(".splash")`, 'both projects kept after a reload');
@@ -780,8 +798,8 @@ try {
   await click(`(() => { const b = [...document.querySelectorAll('button')].find((x) => x.textContent.replace(/\\s+/g, ' ').trim().includes('Nouveau projet')); if (!b || b.disabled) return false; b.click(); return true; })()`, 'another new project');
   await waitFor('!!document.querySelector(".end button.primary")', 'its project step');
   await click(`(() => { const b = document.querySelector('.end button.primary'); if (!b) return false; b.click(); return true; })()`, 'its installation');
-  await waitFor('!!document.querySelector(".emptyactions button.primary")', 'its empty installation');
-  await click(`(() => { const b = document.querySelector('.emptyactions button.primary'); if (!b) return false; b.click(); return true; })()`, 'its first circuit');
+  await waitFor('!!document.querySelector(".first button.primary")', 'its empty installation');
+  await click(`(() => { const b = document.querySelector('.first button.primary'); if (!b) return false; b.click(); return true; })()`, 'its first circuit');
   const circuits = '[...new Set([...document.querySelectorAll("svg.screen rect.hit[data-t=circuit]")].map((h) => h.dataset.id))].length';
   await waitFor(`${circuits} === 1`, 'its first circuit drawn');
   for (let n = 2; n <= 16; n += 1) {

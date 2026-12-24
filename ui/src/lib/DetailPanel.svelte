@@ -570,10 +570,8 @@
 
 <svelte:window onpointerdown={onWindowPointerDown} />
 
-{#snippet findingsBanner(list: Finding[], okText: string)}
-  {#if list.length === 0}
-    <p class="ok-line">{okText}</p>
-  {:else}
+{#snippet findingsBanner(list: Finding[])}
+  {#if list.length}
     <div class="warn-stack">
       {#each list as f}
         {@const fix = quickFix(f, doc)}
@@ -658,7 +656,7 @@
         </div>
       </div>
 
-      {@render findingsBanner(pointIssues, t('detail.ok'))}
+      {@render findingsBanner(pointIssues)}
 
       {#if k?.socket}
         <h3>{t('detail.thisSocket')}</h3>
@@ -1071,7 +1069,7 @@
         </div>
       </div>
 
-      {@render findingsBanner(cFindings, t('detail.okCircuit'))}
+      {@render findingsBanner(cFindings)}
 
       <h3>{t('detail.thisCircuit')}</h3>
 
@@ -1399,7 +1397,7 @@
         </div>
       </div>
 
-      {@render findingsBanner(dFindings, t('detail.okDiff'))}
+      {@render findingsBanner(dFindings)}
 
       <h3>{t('detail.thisDiff')}</h3>
 
@@ -1490,8 +1488,6 @@
           <div class="sub">{[bLabels, b.items.length === 1 ? t('detail.elementsCountOne') : t('detail.elementsCount', { n: b.items.length })].filter(Boolean).join(' · ')}</div>
         </div>
       </div>
-
-      {@render findingsBanner([], t('detail.ok'))}
 
       <h3>{t('branch.items')}</h3>
       <ul class="items-list">
@@ -1801,7 +1797,7 @@
         </div>
       </div>
 
-      {@render findingsBanner(supplyFindings, t('detail.ok'))}
+      {@render findingsBanner(supplyFindings)}
 
       <h3>{t('detail.networkSection')}</h3>
       <div class="r" class:open={openRow === 'm-net'} class:up={openRow === 'm-net' && popUp} class:flash={isFlashed('m-net')}
@@ -2010,7 +2006,7 @@
         </div>
       </div>
 
-      {@render findingsBanner(eFindings, t('detail.ok'))}
+      {@render findingsBanner(eFindings)}
 
       <h3>{t('supply.earthTitle')}</h3>
       <!-- Champ immédiatement présent et focalisé à l'ouverture depuis la barrette de terre (parcours rapide & e2e). -->
@@ -2288,22 +2284,6 @@
   }
 
   /* Bandeau de vérification en tête */
-  .ok-line {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    font-size: 14px;
-    color: var(--ok);
-    margin: 8px 0 0;
-  }
-  .ok-line::before {
-    content: "";
-    flex: none;
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: var(--ok);
-  }
   .warn-stack { display: grid; gap: 6px; margin-top: 8px; }
   .calc { margin: 2px 0 6px; padding: 8px 10px; border-radius: 8px; background: var(--panel, rgba(127, 127, 127, .08)); font-size: 14px; line-height: 1.4; color: var(--text-2, inherit); }
   .calc.over { box-shadow: inset 3px 0 0 var(--warn); }
