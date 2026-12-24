@@ -3,6 +3,7 @@
   // une zone mise en évidence et une bulle à côté. On peut la passer à tout moment.
   import { onMount } from 'svelte';
   import { t } from './i18n';
+  import { onControl } from './keys';
 
   let { onclose }: { onclose: () => void } = $props();
 
@@ -37,7 +38,7 @@
   }
   function onkey(e: KeyboardEvent) {
     if (e.key === 'Escape') onclose();
-    else if (e.key === 'ArrowRight' || e.key === 'Enter') { e.preventDefault(); next(); }
+    else if (e.key === 'ArrowRight' || (e.key === 'Enter' && !onControl(e))) { e.preventDefault(); next(); }
     else if (e.key === 'ArrowLeft' && i > 0) i -= 1;
   }
 </script>

@@ -108,6 +108,17 @@ try {
     if (!clicked) throw new Error(`Could not click ${name}`);
   };
 
+  const pressKey = async (key, code, windowsVirtualKeyCode, text) => {
+    await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key, code, windowsVirtualKeyCode, text });
+    await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode });
+  };
+  const pressSpace = () => pressKey(' ', 'Space', 32, ' ');
+  // Focus given without a click, as Tab does.
+  const focusByKeyboard = async (selector) => {
+    const ok = await page.evaluate(`(() => { const b = document.querySelector(${JSON.stringify(selector)}); b?.focus(); return !!b && document.activeElement === b; })()`);
+    if (!ok) throw new Error(`No keyboard focus on ${selector}`);
+  };
+
   const navigation = await page.send('Page.navigate', { url: `http://127.0.0.1:${port}/` });
   if (navigation.errorText || navigation.isDownload) throw new Error(`Could not load the web app: ${JSON.stringify(navigation)}`);
   await waitFor('!!document.querySelector(".projects .topbar")', 'the Projects home');
@@ -134,6 +145,19 @@ try {
   await click(`(() => { const b = document.querySelector('.emptyactions button.primary'); if (!b) return false; b.click(); return true; })()`, 'add a circuit');
   await waitFor('!document.querySelector(".emptyactions")', 'the first circuit');
   await waitFor('!!document.querySelector("button[aria-label=\\"Annuler\\"]:not(:disabled)")', 'undo becoming available');
+
+  // Space presses a button reached from the keyboard; after a mouse click it still moves the view, and the button stays quiet.
+  const zoomIn = 'button[aria-label="Zoomer"]';
+  await page.evaluate(`(() => { window.__zoomClicks = 0; document.querySelector('${zoomIn}').addEventListener('click', () => { window.__zoomClicks += 1; }); })()`);
+  await focusByKeyboard(zoomIn);
+  await pressSpace();
+  if (await page.evaluate('window.__zoomClicks') !== 1) throw new Error('Space did not press the focused button of the diagram');
+  await page.evaluate('document.activeElement?.blur()');
+  const zoomAt = await page.evaluate(`(() => { const r = document.querySelector('${zoomIn}').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+  await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...zoomAt, button: 'left', clickCount: 1 });
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...zoomAt, button: 'left', clickCount: 1 });
+  await pressSpace();
+  if (await page.evaluate('window.__zoomClicks') !== 2) throw new Error('Space pressed again a button clicked with the mouse, instead of moving the view');
 
   await click(`(() => { const b = document.querySelector('button[aria-label="Zoomer"]'); if (!b) return false; for (let i = 0; i < 16; i++) b.click(); return true; })()`, 'zooming in');
   await waitFor('!!document.querySelector(".minimap svg .visible")', 'the minimap');
@@ -500,6 +524,17 @@ try {
   await waitFor('!!document.querySelector(".wrap .modepill.hlpill") && document.querySelectorAll(".wrap .stage svg g.item.hl").length >= 3', 'circuit highlight pill and highlighted items');
   await click(`(() => { const b = document.querySelector('.wrap .modepill.hlpill button'); if (!b) return false; b.click(); return true; })()`, 'clear circuit highlight');
   await waitFor('!document.querySelector(".wrap .modepill.hlpill")', 'circuit highlight cleared');
+
+  // A Plan button reached from the keyboard keeps its keys: Space presses it, Delete spares the chosen symbol.
+  await focusByKeyboard('.wrap footer.status .help');
+  await pressSpace();
+  await waitFor('!!document.querySelector(".wrap footer.status .bubble")', 'Plan help opened with Space');
+  await pressSpace();
+  await waitFor('!document.querySelector(".wrap footer.status .bubble")', 'Plan help closed with Space');
+  await pressKey('Delete', 'Delete', 46);
+  await sleep(200);
+  if (await page.evaluate('document.querySelectorAll(".wrap .stage svg g.item").length') !== 3) throw new Error('Delete on a focused button removed the chosen symbol');
+  await page.evaluate('document.activeElement?.blur()');
 
   // Print scale button and sheet preview rectangle: the frame is shown by default, the sheet menu hides and shows it.
   await waitFor('!!document.querySelector(".wrap footer.status .scalebtn")', 'print scale indicator in Plan status bar');

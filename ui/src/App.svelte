@@ -45,6 +45,7 @@
   import { formatRoute, parseRoute, resolveFloor, sameRoute, type AppRoute, type HomeSection } from './lib/route';
   import type { AiProposal, Branch, Circuit, Command, Differential, Kind, Part, Placed, Point, Reply, Scene, Target, View, TrikkerNote } from './lib/types';
   import { floorsOf } from './lib/cross';
+  import { onControl, typing } from './lib/keys';
   import { articleOf, countFindings, noArticleKey, quickFix, solutionKey, stepOf, type FindingCount } from './lib/findings';
 
   const BREAKERS = [10, 16, 20, 25, 32, 40, 50, 63, 80, 100];
@@ -2508,7 +2509,6 @@
     else if (s.t === 'surge' && doc.surge) remove({ type: 'set_surge', on: false });
   }
 
-  const typing = (e: KeyboardEvent) => /^(INPUT|SELECT|TEXTAREA)$/.test((e.target as Element).tagName);
   function onkey(e: KeyboardEvent) {
     if (e.defaultPrevented) return;
     if (e.key === 'Alt' && move && !move.many && canCopyTarget(move.what) && !move.copy) {
@@ -2526,7 +2526,7 @@
     }
     // Pendant l'essai, le dessin ne change pas : ni annuler, ni supprimer, ni copier. La vue se déplace toujours.
     if (trial && screen === 'project') {
-      if (e.code === 'Space' && !typing(e)) { spaceHeld = true; e.preventDefault(); }
+      if (e.code === 'Space' && !typing(e) && !onControl(e)) { spaceHeld = true; e.preventDefault(); }
       if (e.shiftKey && e.code === 'Digit1') fit();
       return;
     }
@@ -2593,7 +2593,7 @@
         }
       }
     }
-    if (e.code === 'Space') { spaceHeld = true; e.preventDefault(); }
+    if (e.code === 'Space' && !onControl(e)) { spaceHeld = true; e.preventDefault(); }
     if (e.shiftKey && e.code === 'Digit1') fit();
   }
   function onkeyup(e: KeyboardEvent) {

@@ -5,6 +5,7 @@
   import { formatRoute } from './route';
   import { untrack } from 'svelte';
   import { t } from './i18n';
+  import { onControl, typing } from './keys';
   import { panelSlide, pop, slidingPill } from './motion';
   import { drawings } from './symbols.svelte';
   import { planListOpen, recentKinds, setPlanListOpen, setShowVolumes, showVolumes } from './prefs';
@@ -1955,7 +1956,6 @@
     else cancelAction();
   }
 
-  const typing = (e: KeyboardEvent) => /^(INPUT|SELECT|TEXTAREA)$/.test((e.target as Element).tagName);
   function key(e: KeyboardEvent) {
     if (typing(e)) return;
     // En 3D, aucun raccourci ne touche au plan, qu'on ne voit pas : Échap lâche la sélection, puis ramène au plan.
@@ -1967,6 +1967,8 @@
       else if (!houseView?.leave()) inHouse = false;
       return;
     }
+    // Un bouton atteint au clavier garde ses touches : elles ne suppriment, ne tournent ni ne déplacent l'élément choisi.
+    if (onControl(e) && /^( |Enter|Delete|Backspace|Arrow.*|r|R)$/.test(e.key)) return;
     if (e.code === 'Space') { space = true; e.preventDefault(); }
     else if ((e.key === 'PageUp' || e.key === 'PageDown') && !drag && !wallFrom && !panel) {
       e.preventDefault();
