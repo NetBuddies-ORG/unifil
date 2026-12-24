@@ -157,6 +157,13 @@ try {
   await click(`(() => { const b = document.querySelector('.emptyactions button.primary'); if (!b) return false; b.click(); return true; })()`, 'add a circuit');
   await waitFor('!document.querySelector(".emptyactions")', 'the first circuit');
   await waitFor('!!document.querySelector("button[aria-label=\\"Annuler\\"]:not(:disabled)")', 'undo becoming available');
+  // Every family of the library shows its short name, whole, and is announced with it.
+  const families = await page.evaluate(`[...document.querySelectorAll('aside.lib .fam')].map((b) => {
+    const n = b.querySelector('.famname'), plain = (s) => s.normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase();
+    return { name: n?.textContent, ok: !!n?.textContent && !n.textContent.includes('.') && n.getBoundingClientRect().width <= b.clientWidth && plain(b.getAttribute('aria-label')).includes(plain(n.textContent)) };
+  })`);
+  if (families.length !== 11 || families.some((f) => !f.ok)) throw new Error(`Library families: ${JSON.stringify(families)}`);
+
   // 200 % text on a 1024 px screen (512 px), at the step with the longest name: the file status and its longest alert are read whole.
   const status = await page.evaluate(`(() => {
     const app = document.querySelector('#app'), bar = document.querySelector('.bar'), file = bar.querySelector('.file'), state = file.querySelector('.fstate'), text = state.querySelector('span'), was = text.textContent;
@@ -184,6 +191,9 @@ try {
   if (await page.evaluate('window.__zoomClicks') !== 2) throw new Error('Space pressed again a button clicked with the mouse, instead of moving the view');
 
   await click(`(() => { const b = document.querySelector('button[aria-label="Zoomer"]'); if (!b) return false; for (let i = 0; i < 16; i++) b.click(); return true; })()`, 'zooming in');
+  // The "add" menu, still open, can lie over the minimap: a click there would add an element instead.
+  await pressKey('Escape', 'Escape', 27);
+  await waitFor('!document.querySelector(".popsearch")', 'the add menu closed');
   await waitFor('!!document.querySelector(".minimap svg .visible")', 'the minimap');
   await sleep(300);
   const minimapHasViewport = await page.evaluate('(() => { const r = document.querySelector(".minimap svg .visible"); return !!r && Number(r.getAttribute("width")) > 0 && Number(r.getAttribute("height")) > 0; })()');

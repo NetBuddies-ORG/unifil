@@ -89,7 +89,7 @@ Erreur de la revue : leur absence est voulue. La fiche retenue le 15 décembre 2
 | # | Constat | Correction proposée |
 | --- | --- | --- |
 | 3.1 (fait) | « Calque » est affiché sur le plan, mot exclu par `docs/04-ux.md` | « Voir l'autre niveau », en français et en néerlandais (`plan.ghostFloor.*`) |
-| 3.2 | Les familles de la bibliothèque n'ont que des icônes | Nom court sous l'icône. Touche au rail de `docs/adr/0023-le-fil.md` : à décider |
+| 3.2 (fait) | Les familles de la bibliothèque n'ont que des icônes | Nom court sous l'icône. Touche au rail de `docs/adr/0023-le-fil.md` : décidé et fait le 24 décembre 2026 |
 | 3.3 | Boutons de 30 à 36 px et textes de 13 à 14 px, pour des minimums de 40 et 15 | Agrandir la zone cliquable sans grossir le dessin. Pour les textes : appliquer la règle ou la changer, à décider |
 | 3.4 (fait) | « Sous-tableau » passe avant « Prise » dans le menu d'un circuit vide | Le mettre en fin de menu |
 | 3.5 (fait) | Le menu d'ajout recouvre la fiche et la laisse voir au travers | Pour un circuit, le placer à gauche de son bouton ; fond opaque partout. Pour une dérivation, il reste à droite, pour ne pas cacher la ligne qu'on prolonge |
@@ -117,5 +117,5 @@ Mettre à jour `docs/04-ux.md` dans le même commit quand un comportement décri
 2. **2.1** : tranché le 24 décembre 2026, bouton toujours visible.
 3. **2.2** : tranché le 24 décembre 2026, points retirés, neutres sur écran étroit.
 4. **2.4** : tranché le 24 décembre 2026, ouverture à 75 % sur le compteur.
-5. **3.2** : noms visibles dans la bibliothèque.
+5. **3.2** : tranché le 24 décembre 2026, un nom court sous chaque icône.
 6. **3.3** : taille minimale des textes, 15 px ou moins.

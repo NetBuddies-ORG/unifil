@@ -41,7 +41,7 @@ Une par une, dans l'ordre. Q1 est tranchée ; A1 n'attend aucune décision.
 | **Q2** | ~~Départ d'un nouveau projet~~ | Tranché et fait le 24 décembre 2026 : l'étape Projet reste, avec « Continuer » toujours visible en bas |
 | **Q3** | ~~Points des étapes~~ | Tranché et fait le 24 décembre 2026 : retirés ; un point neutre, le même pour toutes, là où les noms sont cachés |
 | **Q4** | ~~Zoom d'un grand schéma~~ | Tranché et fait le 24 décembre 2026 : ouverture à 75 %, près du compteur ; « Tout voir » montre tout |
-| **Q5** | Noms dans la bibliothèque | Un nom court sous chaque icône |
+| **Q5** | ~~Noms dans la bibliothèque~~ | Tranché et fait le 24 décembre 2026 : un nom court sous chaque icône |
 | **Q6** | Taille des textes | 15 px dans l'interface ; une exception écrite pour les repères des dessins, qui se zooment |
 | **Q7** | Signer les installeurs ? | Première bêta non signée, avec l'avertissement expliqué ; signature décidée ensuite dans un ADR |
 | **Q8** | Adresse du site vitrine | À choisir par le porteur avant la mise en ligne |

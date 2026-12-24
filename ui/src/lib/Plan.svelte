@@ -2390,7 +2390,7 @@
 {/snippet}
 
 <!-- Mise en page alignée sur l'étape Installation (« Le fil », docs/adr/0023-le-fil.md) :
-     colonne à rail sur sa propre feuille à gauche (288 px, repliable), zone de travail à droite. -->
+     colonne à rail sur sa propre feuille à gauche (repliable), zone de travail à droite. -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="wrap" bind:clientWidth={wrapW} ondragover={onWrapDragOver} ondragleave={onWrapDragLeave} ondrop={onWrapDrop}>
   <!-- Repliée, la colonne garde son rail nommé : un clic sur une famille la rouvre. -->
@@ -3723,7 +3723,7 @@
 <DragCard bind:this={card} held={listHeld} ok={listOver} adds />
 
 <style>
-  /* Même mise en page deux feuilles que l'étape Installation (App.svelte) : colonne à rail 288 px + zone de travail. */
+  /* Même mise en page deux feuilles que l'étape Installation (App.svelte) : colonne à rail + zone de travail. */
   .wrap { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--gap); min-width: 0; min-height: 0; }
 
   /* Colonne « Éléments du plan » : rail nommé (72 px) + liste ; repliée, il reste le rail. */

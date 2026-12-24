@@ -3107,7 +3107,7 @@
   .bubble { position: absolute; right: 0; bottom: calc(100% + 10px); z-index: 15; width: 320px; padding: 12px 16px; border: 0; border-radius: var(--radius-lg); background: rgba(255, 255, 255, .96); box-shadow: var(--glass-shadow); font-size: 13px; transform-origin: bottom right; }
   .bubble ul { margin: 6px 0 0; padding-left: 18px; color: var(--text-2); }
   .bubble li + li { margin-top: 4px; }
-  aside.lib { position: relative; width: 288px; min-height: 0; display: flex; flex-direction: column; padding: 0; border: 0; border-radius: var(--radius-lg);
+  aside.lib { position: relative; width: 318px; min-height: 0; display: flex; flex-direction: column; padding: 0; border: 0; border-radius: var(--radius-lg);
     background: var(--panel); box-shadow: 0 0 0 1px var(--line); overflow: hidden; }
   aside.lib.folded { width: 48px; align-items: center; padding-top: 8px; }
   .unfold { display: flex; flex-direction: column; align-items: center; gap: 10px; width: 40px; min-height: 0; padding: 10px 0; border-color: transparent; background: transparent; color: var(--text-2); font-size: 13px; font-weight: 600; }

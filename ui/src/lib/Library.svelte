@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Bibliothèque latérale (docs/adr/0023-le-fil.md) : un rail de familles, chacune dessinée par son premier symbole,
+  // Bibliothèque latérale (docs/adr/0023-le-fil.md) : un rail de familles, chacune avec son premier symbole et un nom court,
   // et la liste de la famille choisie ; une recherche sans accents porte sur toutes les familles.
   // Un symbole se glisse sur le schéma ; un clic l'ajoute à l'endroit sélectionné.
   import { t } from './i18n';
@@ -24,6 +24,12 @@
   /** La famille affichée : toujours une, jamais toutes repliées. */
   let open = $state('sockets');
 
+  /** Le nom complet, précédé du nom court s'il ne le contient pas : on peut dire à voix haute ce qu'on lit à l'écran. */
+  function spoken(category: string): string {
+    const short = t('category.short.' + category), full = t('category.' + category);
+    return norm(full).includes(norm(short)) ? full : `${short} : ${full}`;
+  }
+
   const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
   // Les commandes (interrupteurs…) sont des éléments du catalogue (catégorie `switches`) ; les appareils de tableau
   // portent le préfixe de leur symbole.
@@ -47,13 +53,14 @@
 {/snippet}
 
 <div class="shell">
-  <!-- Le rail : une icône par famille (son premier symbole), le nom au survol et pour le lecteur d'écran. -->
+  <!-- Le rail : une icône par famille (son premier symbole) et son nom court ; le nom complet au survol et pour le lecteur d'écran. -->
   <nav class="rail" aria-label={t('library.title')}>
     {#each CATEGORIES as category}
       {@const first = keysOf(category)[0]}
       <button class="fam" class:on={!query.trim() && open === category} aria-pressed={!query.trim() && open === category}
-        title={t('category.' + category)} aria-label={t('category.' + category)} onclick={() => { query = ''; open = category; }}>
+        title={t('category.' + category)} aria-label={spoken(category)} onclick={() => { query = ''; open = category; }}>
         {#if first}<svg viewBox="0 0 40 40" aria-hidden="true"><g class="sy">{@html symbolSvg(first)}</g></svg>{/if}
+        <span class="famname">{t('category.short.' + category)}</span>
       </button>
     {/each}
   </nav>
@@ -78,13 +85,15 @@
 
 <style>
   /* Le rail à gauche, la liste à droite ; la colonne garde toute la hauteur du panneau. */
-  .shell { flex: 1; min-height: 0; display: grid; grid-template-columns: 52px minmax(0, 1fr); }
-  .rail { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 0; border-right: 1px solid var(--line); overflow: auto; }
-  .fam { position: relative; flex: none; display: grid; place-items: center; width: 40px; height: 40px; min-height: 0; padding: 0; border: 0; border-radius: var(--radius); background: transparent; color: var(--text); transition: background-color .14s var(--ease), color .14s var(--ease); }
+  .shell { flex: 1; min-height: 0; display: grid; grid-template-columns: 82px minmax(0, 1fr); }
+  .rail { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 0; border-right: 1px solid var(--line); overflow: hidden auto; scrollbar-width: thin; }
+  .fam { position: relative; flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; width: 74px; max-width: 100%; height: 50px; min-height: 0; padding: 0; border: 0; border-radius: var(--radius); background: transparent; color: var(--text); transition: background-color .14s var(--ease), color .14s var(--ease); }
   .fam:hover { background: rgba(12, 13, 16, .06); }
-  .fam svg { width: 28px; height: 28px; }
+  .fam svg { width: 26px; height: 26px; }
+  /* Comme le rail du Plan. */
+  .famname { font-size: 11.5px; font-weight: 560; line-height: 14px; white-space: nowrap; }
   /* La famille choisie : à l'encre, avec un repère volt sur le bord. */
-  .fam::after { content: ""; position: absolute; left: -7px; top: 12px; width: 3px; height: 16px; border-radius: 2px; background: var(--volt); box-shadow: 0 0 0 1px var(--accent); opacity: 0; transform: scaleY(.3); transition: opacity .16s var(--ease), transform .18s var(--ease); pointer-events: none; }
+  .fam::after { content: ""; position: absolute; left: -4px; top: 17px; width: 3px; height: 16px; border-radius: 2px; background: var(--volt); box-shadow: 0 0 0 1px var(--accent); opacity: 0; transform: scaleY(.3); transition: opacity .16s var(--ease), transform .18s var(--ease); pointer-events: none; }
   .fam.on { background: var(--accent); color: #fff; }
   .fam.on::after { opacity: 1; transform: scaleY(1); }
   .col { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
