@@ -53,12 +53,12 @@ Un commit par point, dans l'ordre du tableau. Chaque lot peut s'arrêter là san
 
 ## Lot 2 — Aider le débutant
 
-### 2.1 Un nouveau projet commence par un long formulaire
+### 2.1 (fait) Un nouveau projet commence par un long formulaire
 
 - **Constat** : « Continuer vers l'installation » est tout en bas, hors de l'écran.
 - **Proposition** : garder le bouton toujours visible, au pied de la page.
-- **Autre choix** : ouvrir un nouveau projet directement sur l'étape Installation, et remplir le cadre plus tard.
-- **Décision** : à prendre par le porteur du projet.
+- **Autre choix, écarté** : ouvrir un nouveau projet directement sur l'étape Installation, et remplir le cadre plus tard.
+- **Décision** : bouton toujours visible (porteur, 24 décembre 2026).
 
 ### 2.2 Les points des étapes indiquent la position, pas l'avancement
 
@@ -113,7 +113,7 @@ Mettre à jour `docs/04-ux.md` dans le même commit quand un comportement décri
 ## Décisions attendues
 
 1. ~~**1.3**~~ : « 2P » partout, décidé le 23 décembre 2026.
-2. **2.1** : bouton toujours visible, ou départ direct sur l'Installation.
+2. **2.1** : tranché le 24 décembre 2026, bouton toujours visible.
 3. **2.2** : retirer les points des étapes, ou leur faire dire l'avancement.
 4. **2.4** : zoom de départ d'un grand schéma.
 5. **3.2** : noms visibles dans la bibliothèque.

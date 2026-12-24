@@ -109,6 +109,7 @@
 
 <!-- Une section par bloc du cadre : son titre à gauche, ses cases à droite (15 décembre 2026). Sur un écran étroit,
      le titre repasse au-dessus des cases. -->
+<div class="page">
 <div class="scroll" use:rememberScroll>
   <div class="form">
     <header class="top">
@@ -197,11 +198,12 @@
       </div>
     </section>
     {/if}
-
-    <footer class="end">
-      <button class="primary" onclick={onnext}>{t('project.next')}</button>
-    </footer>
   </div>
+</div>
+<!-- Hors de la zone qui défile : toujours visible, sans jamais couvrir une case (24 décembre 2026). -->
+<footer class="end">
+  <div><button class="primary" onclick={onnext}>{t('project.next')}</button></div>
+</footer>
 </div>
 
 <style>
@@ -209,7 +211,8 @@
      (13 novembre 2026) ; sur un grand écran, le titre de chaque section est à gauche de ses cases, comme une page de
      réglages, pour que la page ne soit plus une longue colonne de cases (15 décembre 2026). */
   /* `relative` : sans lui, le champ de fichier caché du logo (absolu) sort de la zone et allonge toute la page. */
-  .scroll { position: relative; overflow: auto; background: var(--panel); border-radius: var(--radius-lg); box-shadow: 0 0 0 1px var(--line); }
+  .page { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; background: var(--panel); border-radius: var(--radius-lg); box-shadow: 0 0 0 1px var(--line); }
+  .scroll { position: relative; flex: 1; min-height: 0; overflow: auto; scrollbar-gutter: stable; }
   .form { max-width: 920px; margin: 0 auto; padding: 32px 32px 48px; }
   .top { padding-bottom: 24px; }
   h1 { margin: 0 0 4px; font-size: 20px; font-weight: 650; letter-spacing: -0.015em; }
@@ -252,6 +255,8 @@
   .logo-acts button { min-height: 32px; padding: 0 12px; font-size: 13px; }
   .logo-prev { max-height: 44px; max-width: 120px; border: 1px solid var(--line); border-radius: 6px; padding: 2px; background: #fff; }
   .hidden-file { position: absolute; width: 0; height: 0; opacity: 0; pointer-events: none; }
-  .end { display: flex; justify-content: flex-end; padding-top: 24px; border-top: 1px solid var(--line); }
+  /* La même gouttière que la zone qui défile : le bouton reste aligné sur les cases. */
+  .end { flex: none; overflow: hidden; scrollbar-gutter: stable; border-top: 1px solid var(--line); }
+  .end > div { display: flex; justify-content: flex-end; max-width: 920px; margin: 0 auto; padding: 12px 32px; }
   button.primary { min-height: 36px; padding: 0 16px; }
 </style>

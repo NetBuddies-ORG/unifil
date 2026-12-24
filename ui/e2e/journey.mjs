@@ -139,7 +139,12 @@ try {
   await click(`(() => { const b = [...document.querySelectorAll('button')].find((x) => x.textContent.replace(/\\s+/g, ' ').trim().includes('Nouveau projet')); if (!b || b.disabled) return false; b.click(); return true; })()`, 'new project');
   await waitFor('!!document.querySelector("button[aria-label=\\"Installation\\"]")', 'the installation step');
   await waitFor('document.querySelector(".steps.ready .thumb")?.getBoundingClientRect().width > 0', 'the project step highlight');
-  await click(`(() => { const b = document.querySelector('button[aria-label="Installation"]'); if (!b || b.disabled) return false; b.click(); return true; })()`, 'Installation');
+  // The way on stays on screen at the top of the long form and at its end, and never lies over the fields.
+  const nextShown = `(() => { const r = document.querySelector('.end button.primary')?.getBoundingClientRect(), s = document.querySelector('.page > .scroll')?.getBoundingClientRect(); return !!r && !!s && r.height > 0 && r.top >= s.bottom && r.bottom <= innerHeight; })()`;
+  await waitFor(`document.querySelector('.page > .scroll').scrollTop === 0 && ${nextShown}`, 'the Continue button at the top of the project form');
+  await page.evaluate("(() => { const s = document.querySelector('.page > .scroll'); s.scrollTop = s.scrollHeight; })()");
+  await waitFor(`document.querySelector('.page > .scroll').scrollTop > 0 && ${nextShown}`, 'the Continue button at the end of the project form');
+  await click(`(() => { const b = document.querySelector('.end button.primary'); if (!b) return false; b.click(); return true; })()`, "Continuer vers l'installation");
   await waitFor('!!document.querySelector(".emptyactions button.primary")', 'the empty installation prompt');
 
   await click(`(() => { const b = document.querySelector('.emptyactions button.primary'); if (!b) return false; b.click(); return true; })()`, 'add a circuit');
