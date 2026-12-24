@@ -179,19 +179,19 @@
   .acts { display: flex; gap: 8px; }
   .opts { grid-column: 1 / -1; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 20px; }
   .bar label.chk { gap: 6px; cursor: pointer; }
-  .bar label { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; color: var(--muted); }
-  .note { font-size: 13px; color: var(--muted); }
-  .bar select { min-height: 32px; font-size: 13px; }
-  .bar button { min-height: 32px; padding: 0 12px; font-size: 13px; }
+  .bar label { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 500; color: var(--muted); }
+  .note { font-size: 14px; color: var(--muted); }
+  .bar select { min-height: 32px; font-size: 14px; }
+  .bar button { min-height: 32px; padding: 0 12px; font-size: 14px; }
   .report { padding: 12px 24px 16px; border-bottom: 1px solid var(--line); background: var(--panel); max-height: 40vh; overflow: auto; }
   .rhead { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
   .report h2 { margin: 0 0 8px; font-size: 14px; font-weight: 600; }
-  .report ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: 13px; color: var(--text-2); }
+  .report ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: 14px; color: var(--text-2); }
   .report .items { color: var(--muted); }
-  .state { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; color: var(--text-2); }
+  .state { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 500; color: var(--text-2); }
   .state i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
   .state.err i { background: var(--err); }
-  .link { min-height: 0; padding: 0; border: 0; background: transparent; color: var(--accent); font-size: 13px; font-weight: 600; }
+  .link { min-height: 0; padding: 0; border: 0; background: transparent; color: var(--accent); font-size: 14px; font-weight: 600; }
   .link:hover { background: transparent; text-decoration: underline; }
   .pages { flex: 1; min-height: 0; overflow: auto; padding: 24px; }
   .page { display: block; margin: 0 auto 20px; width: min(1000px, 100%); height: auto; aspect-ratio: 1123 / 794; background: #fff; border: 1px solid var(--line-strong); box-shadow: 0 1px 3px rgba(17, 24, 39, .06); content-visibility: auto; contain-intrinsic-size: auto 700px; }

@@ -91,6 +91,6 @@
   .ctx button { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 36px; margin: 0; padding: 0 10px; border: 0; background: transparent; font-size: 14px; font-weight: 500; text-align: left; color: var(--text); transition: background-color .1s var(--ease); }
   .ctx button:hover:not(:disabled), .ctx button:focus-visible { background: var(--hover); }
   .ctx button.danger { color: var(--err); }
-  .ctx .many { margin: 0; padding: 8px 10px 6px; font-size: 13px; color: var(--muted); }
-  .ctx kbd { font: inherit; font-size: 12px; font-weight: 400; color: var(--muted); }
+  .ctx .many { margin: 0; padding: 8px 10px 6px; font-size: 14px; color: var(--muted); }
+  .ctx kbd { font: inherit; font-size: var(--label); font-weight: 400; color: var(--muted); }
 </style>

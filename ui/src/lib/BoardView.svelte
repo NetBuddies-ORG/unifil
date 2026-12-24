@@ -509,18 +509,18 @@
 <p class="hint" style="padding-right: {16 + covered}px">{t('boardview.hint')}</p>
 
 <style>
-  .bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; padding: 8px 16px; border-bottom: 1px solid var(--line); background: var(--panel); font-size: 13px; color: var(--text-2); }
+  .bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; padding: 8px 16px; border-bottom: 1px solid var(--line); background: var(--panel); font-size: 14px; color: var(--text-2); }
   /* Fenêtre basse ou grand texte : la note se replie dans la barre, la place va au dessin. */
   .about { display: none; position: relative; }
   .about summary { cursor: pointer; min-height: 32px; display: flex; align-items: center; text-decoration: underline; text-underline-offset: 3px; }
-  .about p { position: absolute; z-index: 5; right: 0; top: 100%; width: min(420px, 80vw); margin: 4px 0 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); line-height: 1.45; box-shadow: 0 12px 32px -16px rgba(20, 22, 40, .4); }
+  .about p { max-height: 120px; overflow-y: auto; position: absolute; z-index: 5; right: 0; top: 100%; width: min(420px, 80vw); margin: 4px 0 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); line-height: 1.45; box-shadow: 0 12px 32px -16px rgba(20, 22, 40, .4); }
   @container boardwrap (max-height: 460px) {
     .hint { display: none; }
     .about { display: block; }
   }
   .widths { display: flex; align-items: center; gap: 8px; }
   .seg { display: flex; gap: 2px; padding: 2px; border-radius: var(--radius); background: var(--fill); }
-  .seg button { min-height: 32px; min-width: 40px; padding: 0 12px; white-space: nowrap; border: 0; border-radius: 8px; background: transparent; font-size: 13px; color: var(--muted); font-weight: 540; font-variant-numeric: tabular-nums; }
+  .seg button { min-height: 32px; min-width: 40px; padding: 0 12px; white-space: nowrap; border: 0; border-radius: 8px; background: transparent; font-size: 14px; color: var(--muted); font-weight: 540; font-variant-numeric: tabular-nums; }
   .seg button:hover { color: var(--text); }
   .seg button.on { background: #fff; color: var(--text); font-weight: 620; box-shadow: 0 0 0 1px var(--line), 0 2px 6px -2px rgba(12, 13, 16, .25); }
   /* `clip` et non `hidden` : le navigateur ne doit pas faire défiler la surface de lui-même quand un appareil prend le focus. */
@@ -541,8 +541,8 @@
   text.end { text-anchor: end; }
   header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; margin: 0 0 8px; }
   h2 { margin: 0; font-size: 16px; font-weight: 650; }
-  .fed { font-size: 13px; color: var(--text-2); }
-  .stats { font-size: 13px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+  .fed { font-size: 14px; color: var(--text-2); }
+  .stats { font-size: 14px; color: var(--text-2); font-variant-numeric: tabular-nums; }
   svg { display: block; max-width: none; }
   text { font-size: 11px; fill: var(--text, #1d1f24); }
   text.mid { text-anchor: middle; }
@@ -605,7 +605,7 @@
   .meter:focus-visible .meterbox { stroke: var(--accent, #2b3bff); stroke-width: 3; }
   .display { fill: #eef0f2; stroke: #9a9b95; }
   .incoming { fill: none; stroke: #3b3f48; stroke-width: 3; }
-  .hint { flex: none; margin: 0; padding: 7px 16px; border-top: 1px solid var(--line); background: var(--panel); font-size: 12.5px; line-height: 1.4; color: var(--text-2); }
+  .hint { flex: none; margin: 0; padding: 7px 16px; border-top: 1px solid var(--line); background: var(--panel); font-size: 14px; line-height: 1.4; color: var(--text-2); }
   /* Contraste élevé (docs/adr/0051-contraste-eleve-et-texte-a-200.md) : le contour de chaque appareil, du coffret et des emplacements
      libres passe au gris foncé ; les couleurs des fils et des leviers restent. */
   :global([data-contrast="more"]) :is(.box, .inner, .rail, .face, .recess, .tag, .hole, .display, .sheath) { stroke: var(--faint); }

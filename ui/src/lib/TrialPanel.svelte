@@ -163,7 +163,7 @@
     right: var(--gap);
     bottom: var(--gap);
     z-index: 10;
-    width: 336px;
+    width: 352px;
     display: flex;
     flex-direction: column;
     border-radius: var(--radius-lg);
@@ -177,17 +177,17 @@
   @media (prefers-reduced-motion: reduce) { aside.panel { animation: none; } }
   .pbody { flex: 1; min-height: 0; overflow-y: auto; padding: 16px 18px 20px; }
   .head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
-  .kind { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
-  .stop { min-height: 32px; padding: 0 12px; font-size: 13px; }
+  .kind { font-size: var(--label); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  .stop { min-height: 32px; padding: 0 12px; font-size: 14px; }
   h2 { margin: 16px 0 4px; font-size: 17px; font-weight: 650; }
-  .summary { margin: 0; font-size: 12.5px; color: var(--text-2); font-variant-numeric: tabular-nums; }
-  .sub, .help, .intro { margin: 8px 0 0; font-size: 13px; line-height: 1.45; color: var(--text-2); }
+  .summary { margin: 0; font-size: 14px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+  .sub, .help, .intro { margin: 8px 0 0; font-size: 14px; line-height: 1.45; color: var(--text-2); }
   .intro { margin-top: 16px; }
   /* Un état = un repère et un texte, jamais la seule couleur : « I » en marche, « 0 » à l'arrêt. */
   .state { display: flex; align-items: center; gap: 8px; margin: 12px 0 0; font-weight: 600; }
   .state i, .ways i {
     display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 6px;
-    font-style: normal; font-family: var(--mono); font-size: 13px; font-weight: 700;
+    font-style: normal; font-family: var(--mono); font-size: 14px; font-weight: 700;
     background: var(--accent); color: #fff;
   }
   .state.open i, .ways small i { background: transparent; color: var(--text); box-shadow: inset 0 0 0 1.5px var(--text); }
@@ -196,10 +196,10 @@
   .ways li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 0; border-top: 1px solid var(--line); }
   .ways span { display: grid; gap: 2px; }
   .ways small { display: flex; align-items: center; gap: 6px; color: var(--text-2); }
-  .ways small i { width: 18px; height: 18px; font-size: 11px; }
+  .ways small i { width: 18px; height: 18px; font-size: var(--label); }
   .why { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
-  .why .k { font-size: 12px; font-weight: 600; color: var(--muted); }
+  .why .k { font-size: 14px; font-weight: 600; color: var(--muted); }
   .why p { margin: 4px 0 8px; font-size: 14px; line-height: 1.45; }
   .pfoot { flex: none; padding: 12px 16px; border-top: 1px solid var(--line); display: grid; gap: 8px; }
-  .notice { margin: 0; font-size: 12px; line-height: 1.4; color: var(--text-2); }
+  .notice { margin: 0; font-size: 14px; line-height: 1.4; color: var(--text-2); }
 </style>

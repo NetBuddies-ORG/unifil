@@ -180,7 +180,7 @@
   .nav.on { background: rgba(12, 13, 16, .06); color: var(--text); font-weight: 600; }
   :global([data-contrast="more"]) .nav.on { box-shadow: inset 0 0 0 2px var(--text); }
   .dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--volt); box-shadow: 0 0 0 1.5px var(--accent); }
-  .ver { margin: 0; padding: 6px 10px 2px; color: var(--muted); font-size: 12px; line-height: 1.5; }
+  .ver { margin: 0; padding: 6px 10px 2px; color: var(--muted); font-size: var(--label); line-height: 1.5; }
   .body { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
   .section-view { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
   .section-view.enter { animation: section-in .15s var(--ease); }

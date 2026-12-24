@@ -520,8 +520,8 @@
     .inline-client { display: inline !important; }
   }
   .thead, .row .open { display: grid; grid-template-columns: var(--cols); column-gap: 16px; align-items: center; }
-  .thead { height: 36px; padding: 0 64px 0 16px; border-bottom: 1px solid var(--line); font-size: 11.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
-  .group { display: flex; align-items: center; gap: 8px; height: 32px; margin: 0; padding: 0 16px; border-bottom: 1px solid var(--line); background: rgba(12, 13, 16, .025); font-size: 13px; font-weight: 600; color: var(--text-2); }
+  .thead { height: 36px; padding: 0 64px 0 16px; border-bottom: 1px solid var(--line); font-size: var(--label); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+  .group { display: flex; align-items: center; gap: 8px; height: 32px; margin: 0; padding: 0 16px; border-bottom: 1px solid var(--line); background: rgba(12, 13, 16, .025); font-size: 14px; font-weight: 600; color: var(--text-2); }
   .count { font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; }
   .rows { list-style: none; margin: 0; padding: 0; }
   .row { position: relative; display: flex; align-items: center; padding-right: 12px; border-bottom: 1px solid var(--line); transition: background .12s; }
@@ -538,14 +538,14 @@
   .ficon.missing { opacity: .5; }
   .who { display: flex; flex-direction: column; min-width: 0; }
   .title { font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .sub { font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sub { font-size: 14px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .inline-client { display: none; }
   .c-client { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .c-date { font: 500 12.5px var(--mono); letter-spacing: 0; color: var(--muted); white-space: nowrap; }
+  .c-date { font: 500 14px var(--mono); letter-spacing: 0; color: var(--muted); white-space: nowrap; }
   .row.missing .title { color: var(--muted); }
 
   /* État : un point et un texte. */
-  .state { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; color: var(--text-2); white-space: nowrap; }
+  .state { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 500; color: var(--text-2); white-space: nowrap; }
   .state i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--idle-dot); }
   .state.ok i { background: var(--ok); }
   .state.warn i { background: var(--warn-dot); }
@@ -554,7 +554,7 @@
   .row:hover .more, .more:focus-visible, .row:focus-within .more { opacity: 1; }
   .more:hover { background: rgba(12, 13, 16, .08); }
   .more svg { width: 18px; height: 18px; fill: var(--muted); }
-  .textbtn { min-height: 32px; padding: 0 8px; margin: 0 -8px; border: 0; background: transparent; color: var(--accent); font-size: 13px; font-weight: 600; }
+  .textbtn { min-height: 32px; padding: 0 8px; margin: 0 -8px; border: 0; background: transparent; color: var(--accent); font-size: 14px; font-weight: 600; }
   .textbtn:hover { background: var(--accent-bg); }
   .rename { flex: 1; display: flex; align-items: center; gap: 8px; height: 60px; padding: 0 12px 0 16px; }
   .rename input { flex: 1; min-width: 0; }
@@ -577,13 +577,13 @@
   .body { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 12px 14px 12px; }
   .body .title { padding-right: 32px; }
   .foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; margin-top: 8px; }
-  .foot .c-date { font-size: 12px; }
+  .foot .c-date { font-size: 14px; }
   .card.missing .title { color: var(--muted); }
   .card .more { position: absolute; right: 6px; bottom: 50px; width: 36px; height: 36px; }
   .card:hover .more, .card:focus-within .more { opacity: 1; }
   .locate { position: absolute; left: 14px; top: 12px; margin: 0; background: var(--panel); }
   .card-rename { flex-direction: column; align-items: stretch; height: auto; padding: 14px; }
-  .card-rename .ext { font-size: 13px; }
+  .card-rename .ext { font-size: 14px; }
   .rename-actions { display: flex; gap: 8px; }
   /* Sans survol (écran tactile), le menu reste visible. */
   @media (hover: none) { .more { opacity: 1; } }

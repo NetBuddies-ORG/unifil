@@ -256,7 +256,7 @@
   .who { flex: 1; display: flex; flex-direction: column; min-width: 0; }
   .title { font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* La description passe à la ligne plutôt que d’être coupée (texte agrandi). */
-  .sub { font-size: 13px; color: var(--muted); }
+  .sub { font-size: 14px; color: var(--muted); }
   .swap { position: relative; }
   .still, .cap { transition: opacity .15s var(--ease); }
   .still { display: block; }
@@ -265,7 +265,7 @@
   .cap span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .swap.touring .still { opacity: 0; }
   .swap.touring .cap { opacity: 1; }
-  .go { flex: none; min-height: 36px; font-size: 13px; transition: border-color .16s var(--ease); }
+  .go { flex: none; min-height: 36px; font-size: 14px; transition: border-color .16s var(--ease); }
   .go::after { content: ""; position: absolute; inset: 0; }
   .board:hover .go, .board.lit .go { border-color: var(--text-2); }
   .status { display: flex; margin-top: 2px; }

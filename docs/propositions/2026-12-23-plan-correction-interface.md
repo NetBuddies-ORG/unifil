@@ -90,10 +90,11 @@ Erreur de la revue : leur absence est voulue. La fiche retenue le 15 décembre 2
 | --- | --- | --- |
 | 3.1 (fait) | « Calque » est affiché sur le plan, mot exclu par `docs/04-ux.md` | « Voir l'autre niveau », en français et en néerlandais (`plan.ghostFloor.*`) |
 | 3.2 (fait) | Les familles de la bibliothèque n'ont que des icônes | Nom court sous l'icône. Touche au rail de `docs/adr/0023-le-fil.md` : décidé et fait le 24 décembre 2026 |
-| 3.3 | Boutons de 30 à 36 px et textes de 13 à 14 px, pour des minimums de 40 et 15 | Agrandir la zone cliquable sans grossir le dessin. Pour les textes : appliquer la règle ou la changer, à décider |
+| 3.3 (textes : fait ; boutons : à faire) | Boutons de 30 à 36 px et textes de 13 à 14 px, pour des minimums de 40 et 15 | Agrandir la zone cliquable sans grossir le dessin. Pour les textes : règle changée et appliquée le 24 décembre 2026, 14 px au moins, 12 px pour les petites étiquettes |
 | 3.4 (fait) | « Sous-tableau » passe avant « Prise » dans le menu d'un circuit vide | Le mettre en fin de menu |
 | 3.5 (fait) | Le menu d'ajout recouvre la fiche et la laisse voir au travers | Pour un circuit, le placer à gauche de son bouton ; fond opaque partout. Pour une dérivation, il reste à droite, pour ne pas cacher la ligne qu'on prolonge |
 | 3.6 (fait) | Double point vert dans la barre d'état | En garder un |
+| 3.7 | À 200 % sur 1024 px, vu le 24 décembre 2026 : sur le plan, la colonne ouverte laisse si peu de place que la fiche et les boutons de zoom sont coupés ; dans Projets, le titre de la page est coupé | Replier la colonne du plan à cette largeur, comme la bibliothèque du schéma ; laisser passer les boutons de Projets à la ligne |
 | 3.7 (fait) | « Chauffe-eau » déborde de son étiquette dans la vue Tableau | Couper aussi au trait d'union (`wrap`, `ui/src/lib/BoardView.svelte:153`) |
 | 3.8 (fait) | « 0.1.0· Bêta » : espace manquante sur l'accueil | Ajouter l'espace |
 | 3.9 (fait) | « Plus de détails » replie des réglages, alors que `docs/04-ux.md` disait « plus aucun repli » | Choix du 15 décembre 2026 : document mis à jour, écran inchangé |
@@ -118,4 +119,4 @@ Mettre à jour `docs/04-ux.md` dans le même commit quand un comportement décri
 3. **2.2** : tranché le 24 décembre 2026, points retirés, neutres sur écran étroit.
 4. **2.4** : tranché le 24 décembre 2026, ouverture à 75 % sur le compteur.
 5. **3.2** : tranché le 24 décembre 2026, un nom court sous chaque icône.
-6. **3.3** : taille minimale des textes, 15 px ou moins.
+6. **3.3** : tranché le 24 décembre 2026 pour les textes, 14 px au moins et 12 px pour les petites étiquettes.

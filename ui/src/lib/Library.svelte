@@ -91,7 +91,7 @@
   .fam:hover { background: rgba(12, 13, 16, .06); }
   .fam svg { width: 26px; height: 26px; }
   /* Comme le rail du Plan. */
-  .famname { font-size: 11.5px; font-weight: 560; line-height: 14px; white-space: nowrap; }
+  .famname { font-size: var(--label); font-weight: 560; line-height: 14px; white-space: nowrap; }
   /* La famille choisie : à l'encre, avec un repère volt sur le bord. */
   .fam::after { content: ""; position: absolute; left: -4px; top: 17px; width: 3px; height: 16px; border-radius: 2px; background: var(--volt); box-shadow: 0 0 0 1px var(--accent); opacity: 0; transform: scaleY(.3); transition: opacity .16s var(--ease), transform .18s var(--ease); pointer-events: none; }
   .fam.on { background: var(--accent); color: #fff; }
@@ -102,7 +102,7 @@
   .fold { display: grid; place-items: center; width: 32px; min-height: 32px; padding: 0; transition: background-color .14s var(--ease), color .14s var(--ease); }
   .fold svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   input { flex: none; margin: 0 10px 8px; min-height: 36px; border: 1px solid var(--line-strong); background: var(--panel); }
-  .hint { margin: 8px 0 0; font-size: 13px; color: var(--muted); }
+  .hint { margin: 8px 0 0; font-size: 14px; color: var(--muted); }
   .body { flex: 1; overflow: auto; padding: 0 6px 12px; }
   .body > .hint { padding: 0 8px; }
   .note { margin: 0 8px 6px; }

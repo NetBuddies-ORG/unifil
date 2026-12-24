@@ -675,7 +675,7 @@ export const nl: Record<string, string> = {
   'point.perBox': 'Stopcontacten in dezelfde contactdoos',
   'socket.options': 'Opties van het stopcontact',
   'socket.earth': 'Aardingscontact',
-  'socket.child_safe': 'Kinderbescherming',
+  'socket.child_safe': 'Kinder\u00ADbescherming',
   'socket.waterproof': 'Waterdicht (buiten, vochtige ruimte)',
   'light.waterproof': 'Waterdicht (buiten, badkamer)',
   'socket.switched': 'Met schakelaar',

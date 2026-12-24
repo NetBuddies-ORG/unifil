@@ -177,7 +177,7 @@
   table { width: 100%; min-width: 984px; border-collapse: separate; border-spacing: 0; table-layout: fixed; background: var(--panel); font-variant-numeric: tabular-nums; }
   th, td { padding: 0; border-bottom: 1px solid var(--line); border-right: 1px solid var(--line); text-align: left; font-weight: 400; }
   th:last-child, td:last-child { border-right: 0; }
-  thead th { position: sticky; top: 0; z-index: 2; height: 36px; padding: 0 10px; background: var(--paper); border-bottom-color: var(--line-strong); font-size: 13px; font-weight: 600; color: var(--text-2); white-space: nowrap; }
+  thead th { position: sticky; top: 0; z-index: 2; height: 36px; padding: 0 10px; background: var(--paper); border-bottom-color: var(--line-strong); font-size: 14px; font-weight: 600; color: var(--text-2); white-space: nowrap; }
   th.letter { width: 72px; }
   th.breaker { width: 96px; }
   th.section { width: 112px; }
@@ -187,7 +187,7 @@
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
   tr.board th { height: 44px; padding: 12px 10px 0; background: var(--panel); border-right: 0; font-size: 15px; font-weight: 650; vertical-align: middle; }
-  tr.holder th { height: 32px; padding: 0 10px; background: var(--paper); border-right: 0; font-size: 13px; font-weight: 600; color: var(--text-2); }
+  tr.holder th { height: 32px; padding: 0 10px; background: var(--paper); border-right: 0; font-size: 14px; font-weight: 600; color: var(--text-2); }
 
   tr.row { cursor: default; }
   tr.row th.letter { padding: 0 10px; font-weight: 650; }
@@ -202,24 +202,24 @@
   td input:hover, td select:hover { box-shadow: inset 0 0 0 1px var(--line-strong); }
   td input:focus-visible, td select:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; background: #fff; }
   td.content { padding: 0 10px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  td.more button { display: block; width: 100%; min-height: 43px; padding: 0 10px; border: 0; border-radius: 0; background: transparent; font-size: 13px; color: var(--accent); white-space: nowrap; }
+  td.more button { display: block; width: 100%; min-height: 43px; padding: 0 10px; border: 0; border-radius: 0; background: transparent; font-size: 14px; color: var(--accent); white-space: nowrap; }
   td.more button:hover { background: var(--accent-bg); }
 
-  tr.usernotes td { padding: 0 10px 8px; border-right: 0; font-size: 13px; line-height: 1.4; color: var(--text-2); }
+  tr.usernotes td { padding: 0 10px 8px; border-right: 0; font-size: 14px; line-height: 1.4; color: var(--text-2); }
   tr.usernotes.on td { background: var(--accent-bg); }
   tr.usernotes b { font-weight: 600; }
-  tr.note td { padding: 0 10px 10px; border-right: 0; font-size: 13px; line-height: 1.4; color: var(--err); }
+  tr.note td { padding: 0 10px 10px; border-right: 0; font-size: 14px; line-height: 1.4; color: var(--err); }
   tr.note.warn td { color: var(--warn); }
   tr.note svg { width: 16px; height: 16px; margin-right: 4px; vertical-align: -3px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   tr.note b { margin-right: 6px; font-weight: 600; }
   .note-help { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 4px; padding-left: 20px; color: var(--text-2); }
   .note-sol { flex: 1 1 280px; }
-  .note-act { min-height: 28px; padding: 0 10px; font-size: 12px; font-weight: 600; color: var(--text); background: var(--panel); border-color: var(--line-strong); white-space: nowrap; }
+  .note-act { min-height: 28px; padding: 0 10px; font-size: 14px; font-weight: 600; color: var(--text); background: var(--panel); border-color: var(--line-strong); white-space: nowrap; }
   .note-act:hover { background: var(--hover); }
-  .note-ref { font-size: 12px; color: var(--accent); white-space: nowrap; text-decoration: none; }
+  .note-ref { font-size: 14px; color: var(--accent); white-space: nowrap; text-decoration: none; }
   .note-ref:hover { text-decoration: underline; }
-  .note-advice { font-size: 12px; color: var(--muted); }
-  .failed { margin: 8px 10px; font-size: 13px; color: var(--warn); }
+  .note-advice { font-size: 14px; color: var(--muted); }
+  .failed { margin: 8px 10px; font-size: 14px; color: var(--warn); }
   .url { user-select: all; word-break: break-all; }
 
   .none { max-width: 440px; margin: 72px auto 0; padding: 0 24px; text-align: center; }

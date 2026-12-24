@@ -68,11 +68,11 @@
   .card { position: fixed; z-index: 61; width: 360px; padding: 16px 20px; border: 1px solid var(--line-strong); border-radius: var(--radius-lg); background: var(--panel); box-shadow: 0 12px 32px rgba(17, 24, 39, .2); transition: left .24s var(--ease), top .24s var(--ease); animation: card-in .18s var(--ease); }
   .card:focus { outline: none; }
   .stepbody { animation: step-in .15s var(--ease); }
-  .count { margin: 0; font-size: 13px; font-weight: 600; color: var(--accent); }
+  .count { margin: 0; font-size: 14px; font-weight: 600; color: var(--accent); }
   h2 { margin: 4px 0 6px; font-size: 16px; font-weight: 650; letter-spacing: -0.01em; }
   .stepbody > p:not(.count) { margin: 0; }
   .actions { display: flex; justify-content: space-between; margin-top: 16px; }
-  .actions button { min-height: 32px; padding: 0 12px; font-size: 13px; }
+  .actions button { min-height: 32px; padding: 0 12px; font-size: 14px; }
   @keyframes veil-in { from { opacity: 0; } }
   @keyframes card-in { from { opacity: 0; transform: translateY(6px) scale(.97); } }
   @keyframes step-in { from { opacity: 0; transform: translateY(3px); } }

@@ -261,7 +261,7 @@
 
 <style>
   /* Comme la fiche (App.svelte) : un panneau de verre posé sur la droite du schéma, de la même largeur (PANEL_W). */
-  aside.panel { position: absolute; top: var(--gap); right: var(--gap); bottom: var(--gap); z-index: 10; width: 336px; display: flex; flex-direction: column; border-radius: var(--radius-lg); overflow: hidden;
+  aside.panel { position: absolute; top: var(--gap); right: var(--gap); bottom: var(--gap); z-index: 10; width: 352px; display: flex; flex-direction: column; border-radius: var(--radius-lg); overflow: hidden;
     background: rgba(255, 255, 255, .97); box-shadow: var(--glass-shadow); animation: slidein .22s var(--ease); }
   @keyframes slidein { from { transform: translateX(24px); opacity: 0; } }
   @media (prefers-reduced-motion: reduce) { aside.panel { animation: none; } }
@@ -272,12 +272,12 @@
   h2 { margin: 4px 44px 8px 0; font-size: 16px; font-weight: 600; }
   h3 { margin: 20px 0 4px; font-size: 14px; font-weight: 600; }
   p { margin: 4px 0 8px; font-size: 14px; line-height: 1.45; color: var(--text); }
-  .small { font-size: 13px; color: var(--text-2); }
+  .small { font-size: 14px; color: var(--text-2); }
   .primary { min-height: 40px; }
   .done { color: var(--ok); }
   .failed { color: var(--warn); }
   .warn { margin-top: 12px; }
-  textarea { display: block; width: 100%; margin-bottom: 8px; font: 12px/1.4 var(--mono, ui-monospace, monospace); }
+  textarea { display: block; width: 100%; margin-bottom: 8px; font: 14px/1.4 var(--mono, ui-monospace, monospace); }
   .changes { list-style: none; margin: 4px 0 12px; padding: 0; }
   .changes li { display: grid; gap: 4px; padding: 10px 0; border-bottom: 1px solid var(--line); }
   .head { display: flex; align-items: flex-start; gap: 8px; }
@@ -285,26 +285,26 @@
   .what { flex: 1; min-height: 0; padding: 0; border: 0; background: transparent; font-size: 14px; font-weight: 500; line-height: 1.4; text-align: left; color: var(--text); }
   button.what:hover { text-decoration: underline; }
   li.off .what { color: var(--text-2); }
-  .why, .effect, .state { padding-left: 24px; font-size: 13px; line-height: 1.4; color: var(--text-2); }
+  .why, .effect, .state { padding-left: 24px; font-size: 14px; line-height: 1.4; color: var(--text-2); }
   .effect.bad { color: var(--err); }
   .effect.warn { color: #b45309; }
   .effect.good { color: var(--ok); }
   .state { color: var(--warn); }
   .state.ok { color: var(--ok); }
   .row { display: flex; gap: 8px; }
-  .group h3 { margin: 12px 0 0; font-size: 13px; color: var(--text-2); }
+  .group h3 { margin: 12px 0 0; font-size: 14px; color: var(--text-2); }
   .group .changes { margin-top: 0; }
-  .link { min-height: 32px; padding: 0; border: 0; background: transparent; font-size: 13px; color: var(--accent); text-decoration: underline; }
-  .kind { padding-left: 24px; font: 12px/1.4 var(--mono, ui-monospace, monospace); color: var(--text-2); overflow-wrap: anywhere; }
+  .link { min-height: 32px; padding: 0; border: 0; background: transparent; font-size: 14px; color: var(--accent); text-decoration: underline; }
+  .kind { padding-left: 24px; font: 14px/1.4 var(--mono, ui-monospace, monospace); color: var(--text-2); overflow-wrap: anywhere; }
   /* Trois étapes numérotées, dans l'ordre où on les fait ; la première se marque faite après la copie. */
   .steps { list-style: none; margin: 8px 0 0; padding: 0; }
   .steps > li { padding: 12px 0; border-top: 1px solid var(--line); }
   .steps h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; }
-  .n { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--line); font-size: 12px; font-weight: 600; }
+  .n { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--line); font-size: var(--label); font-weight: 600; }
   .steps > li.copied .n { background: var(--accent); border-color: var(--accent); color: #fff; }
   .goals { display: grid; gap: 2px; margin-bottom: 8px; }
   .goal { display: flex; align-items: center; gap: 8px; min-height: 32px; font-size: 14px; }
-  .f { display: grid; gap: 4px; font-size: 13px; color: var(--text-2); }
+  .f { display: grid; gap: 4px; font-size: 14px; color: var(--text-2); }
   .f textarea { margin-bottom: 0; font-family: var(--font); font-size: 14px; color: var(--text); }
   .nudge { margin: 4px 0 8px; padding: 8px 12px; border-radius: var(--radius); background: var(--hover); }
   .nudge p { margin-top: 0; }

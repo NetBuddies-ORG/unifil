@@ -96,8 +96,8 @@
   h3 { font-size: 16px; margin: 3px 0 4px; }
   .steps p { margin: 0; }
   .refs { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px !important; }
-  .ref { max-width: 100%; font-size: 13px; color: var(--muted); background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius); padding: 1px 8px; overflow-wrap: anywhere; }
-  .ok { font-size: 13px; color: var(--ok); font-weight: 600; }
+  .ref { max-width: 100%; font-size: 14px; color: var(--muted); background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius); padding: 1px 8px; overflow-wrap: anywhere; }
+  .ok { font-size: 14px; color: var(--ok); font-weight: 600; }
   .box { margin-top: 18px; padding: 16px; border-radius: var(--radius); background: var(--accent-bg); }
   .box h2 { font-size: 16px; margin: 0 0 8px; }
   .checks { margin: 0; padding: 0 0 0 18px; display: grid; gap: 6px; }
@@ -111,7 +111,7 @@
   .sy :global(.fill) { fill: var(--text); }
   .sy :global(text) { fill: var(--text); stroke: none; font-family: system-ui, sans-serif; }
   .sname { flex: 1; font-size: 15px; }
-  .code { font-size: 13px; font-weight: 700; color: var(--accent); }
+  .code { font-size: 14px; font-weight: 700; color: var(--accent); }
   .code.none { font-weight: 400; color: var(--muted); text-align: right; }
   .glossary { margin: 18px 0 0; display: grid; gap: 0; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
   .glossary div { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 16px; padding: 12px 16px; }

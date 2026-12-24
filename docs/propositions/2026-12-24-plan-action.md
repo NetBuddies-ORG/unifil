@@ -12,7 +12,7 @@ Taille : **S** une retouche, **M** un lot, **L** plusieurs lots.
 | | A2. Nom du produit (fait) | S | Gardé, [ADR 0055](../adr/0055-nom-unifil.md) |
 | | A3. Touche Espace (fait) | S | Rien |
 | **B. Première distribution** | B1. Notices de licences (fait) | M | Rien |
-| | B2. Cinq choix d'interface | M | Décisions Q2 à Q6 |
+| | B2. Cinq choix d'interface (fait) | M | Rien |
 | | B3. Nouvelle release | M | A2, A3, B1, décision Q7 |
 | | B4. Site vitrine | S | A2, B3, décision Q8 |
 | **C. Dossier** | C1. Saut de page manuel | M | Rien |
@@ -42,7 +42,7 @@ Une par une, dans l'ordre. Q1 est tranchée ; A1 n'attend aucune décision.
 | **Q3** | ~~Points des étapes~~ | Tranché et fait le 24 décembre 2026 : retirés ; un point neutre, le même pour toutes, là où les noms sont cachés |
 | **Q4** | ~~Zoom d'un grand schéma~~ | Tranché et fait le 24 décembre 2026 : ouverture à 75 %, près du compteur ; « Tout voir » montre tout |
 | **Q5** | ~~Noms dans la bibliothèque~~ | Tranché et fait le 24 décembre 2026 : un nom court sous chaque icône |
-| **Q6** | Taille des textes | 15 px dans l'interface ; une exception écrite pour les repères des dessins, qui se zooment |
+| **Q6** | ~~Taille des textes~~ | Tranché et fait le 24 décembre 2026 : 14 px au moins, 12 px pour les petites étiquettes, rien d'imposé dans les dessins ; un test tient la règle |
 | **Q7** | Signer les installeurs ? | Première bêta non signée, avec l'avertissement expliqué ; signature décidée ensuite dans un ADR |
 | **Q8** | Adresse du site vitrine | À choisir par le porteur avant la mise en ligne |
 | **Q9** | Que fait la version automatique ? | Date et heure de la dernière modification, comme dans la maquette ; en option, la saisie manuelle reste |
@@ -83,13 +83,14 @@ Une par une, dans l'ordre. Q1 est tranchée ; A1 n'attend aucune décision.
 - **Vérifié** : parcours web avec Edge, écran à 1024 × 768 et à 200 % en contraste élevé. **Non vérifié** : la fenêtre desktop ; le contrôle sous Linux et macOS.
 - **Reste avant B3** : les bibliothèques système qu'un AppImage peut embarquer ([application.md](../legals/application.md), section 5).
 
-### B2. Cinq choix d'interface
+### B2. Cinq choix d'interface (fait le 24 décembre 2026)
 
 Constats et pistes dans le [plan de correction](2026-12-23-plan-correction-interface.md) : 2.1, 2.2, 2.4, 3.2 et 3.3.
 
 - **Ordre** : Q2 et Q3, puis Q4, puis Q5, puis Q6. La taille des textes touche presque tous les écrans.
 - **Un commit par choix**, avec `docs/04-ux.md` à jour.
 - **Terminé quand** : chaque choix est vérifié en 1440 × 900 et 1024 × 768, en néerlandais et à 200 %.
+- **Vu en vérifiant, non corrigé** : à 200 % sur 1024 px, défauts déjà présents avant ces choix ([plan de correction](2026-12-23-plan-correction-interface.md), 3.7).
 
 ### B3. Nouvelle release
 

@@ -111,7 +111,7 @@
 
 <style>
   /* Pâle tant que le lâcher ne serait pas accepté ; à l'encre, avec un halo volt, quand il le serait. */
-  .card { position: fixed; left: 0; top: 0; z-index: 60; display: flex; align-items: center; gap: 8px; height: 40px; max-width: 280px; padding: 0 10px 0 6px; border-radius: var(--radius); background: #fff; box-shadow: 0 0 0 1px var(--line-strong), 0 12px 32px -16px rgba(20, 22, 40, .26); color: var(--text); font-size: 13px; font-weight: 560; white-space: nowrap; pointer-events: none; opacity: .6; will-change: transform; transition: opacity .12s var(--ease); animation: card-in .12s var(--ease); }
+  .card { position: fixed; left: 0; top: 0; z-index: 60; display: flex; align-items: center; gap: 8px; height: 40px; max-width: 280px; padding: 0 10px 0 6px; border-radius: var(--radius); background: #fff; box-shadow: 0 0 0 1px var(--line-strong), 0 12px 32px -16px rgba(20, 22, 40, .26); color: var(--text); font-size: 14px; font-weight: 560; white-space: nowrap; pointer-events: none; opacity: .6; will-change: transform; transition: opacity .12s var(--ease); animation: card-in .12s var(--ease); }
   .card.ok { opacity: 1; box-shadow: 0 0 0 1.5px var(--accent), 0 0 0 4.5px var(--volt), 0 12px 32px -16px rgba(20, 22, 40, .26); }
   @keyframes card-in { from { opacity: 0; } }
   .symbol { flex: none; width: 28px; height: 28px; }

@@ -226,13 +226,13 @@
     h2 { margin-bottom: 12px; }
   }
   .grid { display: grid; grid-template-columns: 1fr 1fr; align-items: end; gap: 0 16px; }
-  .f { display: block; margin: 12px 0; font-size: 13px; font-weight: 500; color: var(--muted); }
+  .f { display: block; margin: 12px 0; font-size: 14px; font-weight: 500; color: var(--muted); }
   .f em { margin-left: 4px; font-style: normal; font-weight: 400; color: var(--err); }
   .f input { display: block; width: 100%; min-height: 36px; margin-top: 4px; font-size: 15px; font-weight: 400; color: var(--text); }
   /* L'adresse comme sur une enveloppe : rue et numéro, puis code postal, localité et pays, sur deux lignes. */
   .address { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); align-items: end; gap: 0 16px; min-width: 0; margin: 20px 0 0; padding: 0; border: 0; }
   .body > .address:first-child { margin-top: 0; }
-  .address legend { padding: 0; margin-bottom: 4px; font-size: 12px; font-weight: 600; color: var(--text-2); text-transform: uppercase; letter-spacing: 0.04em; }
+  .address legend { padding: 0; margin-bottom: 4px; font-size: var(--label); font-weight: 600; color: var(--text-2); text-transform: uppercase; letter-spacing: 0.04em; }
   .address .f { min-width: 0; margin: 8px 0; }
   .address .f { grid-column: span 2; }
   .address .f:nth-of-type(1) { grid-column: span 4; }
@@ -240,19 +240,19 @@
   .check { display: flex; align-items: center; gap: 8px; margin: 4px 0 0; font-size: 14px; color: var(--text); }
   .where { margin: 0 0 12px; color: var(--text-2); }
   .body > .where:last-child { margin-bottom: 0; }
-  .hint { margin: 8px 0 0; font-size: 13px; color: var(--muted); }
+  .hint { margin: 8px 0 0; font-size: 14px; color: var(--muted); }
   .actions { display: flex; flex-wrap: wrap; gap: 8px; }
-  .actions button { min-height: 32px; padding: 0 12px; font-size: 13px; }
+  .actions button { min-height: 32px; padding: 0 12px; font-size: 14px; }
   .tpl { display: flex; align-items: flex-end; gap: 8px; }
   .tpl .f { flex: 1; margin: 0; }
-  .tpl button { min-height: 36px; padding: 0 12px; font-size: 13px; white-space: nowrap; }
+  .tpl button { min-height: 36px; padding: 0 12px; font-size: 14px; white-space: nowrap; }
   .done { margin: 12px 0 0; color: var(--text-2); }
   .done::before { content: ''; display: inline-block; width: 6px; height: 6px; margin-right: 8px; border-radius: 50%; background: var(--ok); vertical-align: middle; }
   .msg { margin: 12px 0 0; padding: 10px 12px; border-radius: var(--radius); background: var(--err-bg); color: var(--err); }
   .logo-row { margin: 20px 0 0; }
-  .logo-lbl { display: block; margin-bottom: 8px; font-size: 13px; font-weight: 500; color: var(--muted); }
+  .logo-lbl { display: block; margin-bottom: 8px; font-size: 14px; font-weight: 500; color: var(--muted); }
   .logo-acts { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .logo-acts button { min-height: 32px; padding: 0 12px; font-size: 13px; }
+  .logo-acts button { min-height: 32px; padding: 0 12px; font-size: 14px; }
   .logo-prev { max-height: 44px; max-width: 120px; border: 1px solid var(--line); border-radius: 6px; padding: 2px; background: #fff; }
   .hidden-file { position: absolute; width: 0; height: 0; opacity: 0; pointer-events: none; }
   /* La même gouttière que la zone qui défile : le bouton reste aligné sur les cases. */

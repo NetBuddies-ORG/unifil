@@ -354,7 +354,7 @@
   .slot.hot .live { fill: var(--volt); }
   .slot.hot .plus { stroke: #fff; }
   /* L'infobulle : seulement si la souris s'attarde (0,6 s), tout de suite au clavier. */
-  .tip { position: absolute; left: 32px; top: 50%; transform: translateY(-50%); padding: 3px 8px; border-radius: 6px; background: var(--text); color: #fff; font-size: 12px; font-weight: 560; line-height: 1.3; white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity .14s ease; }
+  .tip { position: absolute; left: 32px; top: 50%; transform: translateY(-50%); padding: 3px 8px; border-radius: 6px; background: var(--text); color: #fff; font-size: var(--label); font-weight: 560; line-height: 1.3; white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity .14s ease; }
   .slot.left .tip { left: auto; right: 32px; }
   .slot:hover .tip { opacity: 1; transition-delay: .6s; }
   .slot:focus-visible .tip { opacity: 1; }
@@ -377,7 +377,7 @@
   .ins:hover .mark, .ins:focus-visible .mark, .ins.active .mark { transform: none; }
   .ins:hover .mark svg, .ins:focus-visible .mark svg, .ins.active .mark svg { opacity: 1; }
   .mark svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
-  .ins .label { font-size: 12px; }
+  .ins .label { font-size: var(--label); }
   .ins:hover .mark, .ins:focus-visible .mark, .ins.active .mark { border-color: var(--volt); background: var(--volt); color: var(--on-volt); }
   /* Pendant un glisser, les places possibles se voient en bleu. */
   .moving .ins:not(.active) .mark { border-color: var(--volt); background: #fff; }

@@ -184,7 +184,7 @@
   /* Un champ comme les autres : blanc, bord fin ; en écrivant, le bord passe au bleu (2 px), sans double anneau (demande de l'utilisateur, 17 novembre 2026). */
   .filter:focus-within { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), 0 0 0 4px var(--volt); }
   section + section { margin-top: 28px; }
-  h2 { display: flex; align-items: baseline; gap: 12px; margin: 0 0 4px; font-size: 13px; font-weight: 600; color: var(--text-2); }
+  h2 { display: flex; align-items: baseline; gap: 12px; margin: 0 0 4px; font-size: 14px; font-weight: 600; color: var(--text-2); }
   .sub { color: var(--muted); max-width: 720px; margin: 0; }
   .msg { margin: 0 0 16px; background: var(--err-bg); color: var(--err); border-radius: var(--radius); padding: 10px 12px; }
   /* Une liste, jamais une grille (demande de l'utilisateur, 13 novembre 2026) : une ligne par modèle, comme les projets. */
@@ -197,24 +197,24 @@
   .big img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; padding: 4px; }
   .badge { display: none; }
   .name { grid-column: 2; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
-  .desc { grid-column: 2; font-size: 13px; color: var(--muted); }
-  .count { grid-column: 3; grid-row: 1; justify-self: end; font: 500 12.5px var(--mono); letter-spacing: 0; color: var(--muted); white-space: nowrap; }
-  .verify { grid-column: 3; justify-self: end; max-width: 280px; font-size: 12.5px; color: #8a5a00; background: #fff4d6; padding: 2px 8px; border-radius: 6px; text-align: right; }
+  .desc { grid-column: 2; font-size: 14px; color: var(--muted); }
+  .count { grid-column: 3; grid-row: 1; justify-self: end; font: 500 14px var(--mono); letter-spacing: 0; color: var(--muted); white-space: nowrap; }
+  .verify { grid-column: 3; justify-self: end; max-width: 280px; font-size: 14px; color: #8a5a00; background: #fff4d6; padding: 2px 8px; border-radius: 6px; text-align: right; }
 
   /* Un modèle personnel : la carte et sa ligne d'outils dans un même cadre. */
   .mine { display: flex; flex-direction: column; }
-  .state { grid-column: 3; justify-self: end; display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; color: var(--text-2); white-space: nowrap; }
+  .state { grid-column: 3; justify-self: end; display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 500; color: var(--text-2); white-space: nowrap; }
   .state i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--idle-dot); }
   .state.ok i { background: var(--ok); }
   .state.warn i { background: var(--warn-dot); }
-  .personal { grid-column: 2; font-size: 13px; color: var(--muted); }
+  .personal { grid-column: 2; font-size: 14px; color: var(--muted); }
   /* Les outils d'un modèle personnel, sous son texte. */
   .tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; padding: 0 16px 10px 104px; }
   .tools input { flex: 1 0 100%; min-width: 0; min-height: 32px; }
-  .tools button { min-height: 32px; font-size: 13px; }
+  .tools button { min-height: 32px; font-size: 14px; }
   .tools .primary, .tools .danger { padding: 0 12px; }
   .link { padding: 0; border: 0; background: none; color: var(--accent); font-weight: 500; }
   .link:hover { text-decoration: underline; }
-  .confirm p { flex-basis: 100%; margin: 0 0 4px; font-size: 13px; color: var(--text-2); }
+  .confirm p { flex-basis: 100%; margin: 0 0 4px; font-size: 14px; color: var(--text-2); }
   .danger { border-color: var(--err); background: var(--err); color: #fff; }
 </style>

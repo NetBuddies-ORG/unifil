@@ -191,7 +191,7 @@
   .status {
     margin: 0;
     min-height: 1.4em;
-    font-size: 13px;
+    font-size: 14px;
     font-weight: 480;
     color: var(--muted);
     letter-spacing: -0.005em;

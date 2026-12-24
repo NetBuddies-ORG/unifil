@@ -91,9 +91,9 @@
   .intro { color: var(--muted); margin: 18px 0; max-width: 720px; }
   h3 { font-size: 16px; margin: 3px 0 4px; }
   .refs { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px !important; }
-  .ref { max-width: 100%; font-size: 13px; color: var(--muted); background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius); padding: 1px 8px; overflow-wrap: anywhere; }
-  .ok { font-size: 13px; color: var(--ok); font-weight: 600; }
-  .warn { font-size: 13px; color: #8a5a00; font-weight: 600; }
+  .ref { max-width: 100%; font-size: 14px; color: var(--muted); background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius); padding: 1px 8px; overflow-wrap: anywhere; }
+  .ok { font-size: 14px; color: var(--ok); font-weight: 600; }
+  .warn { font-size: 14px; color: #8a5a00; font-weight: 600; }
   .note { color: var(--muted); font-size: 15px; margin-top: 16px; }
   .rules { list-style: none; margin: 0; padding: 0; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
   .rules li { display: flex; align-items: center; gap: 12px; padding: 12px 16px; }
@@ -106,9 +106,9 @@
   .entry { padding: 12px 16px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
   .entry p { margin: 0; }
   .tags { display: flex; align-items: center; gap: 10px; margin-bottom: 4px !important; }
-  .kind { font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: var(--radius); background: var(--paper); color: var(--muted); border: 1px solid var(--line); }
+  .kind { font-size: var(--label); font-weight: 600; padding: 1px 8px; border-radius: var(--radius); background: var(--paper); color: var(--muted); border: 1px solid var(--line); }
   .kind.rgie { background: var(--accent-bg); color: var(--accent); border-color: transparent; }
-  .source { margin-top: 8px !important; font-size: 13px; color: var(--muted); }
+  .source { margin-top: 8px !important; font-size: 14px; color: var(--muted); }
   .url { user-select: all; word-break: break-all; }
   .book { display: flex; align-items: center; gap: 16px; margin: 20px 0 0; padding: 12px 16px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
   .book > div { flex: 1; }
@@ -117,7 +117,7 @@
   .bsub { font-size: 14px; color: var(--muted); }
   .open, .read, .source a { color: var(--accent); }
   .open { white-space: nowrap; font-weight: 600; }
-  .read { font-size: 13px; white-space: nowrap; }
+  .read { font-size: 14px; white-space: nowrap; }
   .failed { margin: 8px 0 0; font-size: 14px; color: var(--warn); }
   /* Page étroite (texte agrandi jusqu'à 200 %) : la date au-dessus de son entrée, le lien sous le livre. */
   @container (max-width: 560px) {
@@ -125,5 +125,5 @@
     .book { flex-wrap: wrap; }
     .rules li { flex-wrap: wrap; }
   }
-  .new { margin-left: 8px; font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: var(--radius); background: var(--accent); color: #fff; vertical-align: 1px; }
+  .new { margin-left: 8px; font-size: var(--label); font-weight: 600; padding: 1px 8px; border-radius: var(--radius); background: var(--accent); color: #fff; vertical-align: 1px; }
 </style>

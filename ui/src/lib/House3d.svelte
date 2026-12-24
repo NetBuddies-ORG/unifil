@@ -1570,15 +1570,15 @@
   .way:global([data-side]) svg.stair { transform: none; }
   .over { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
   .tag, .room { position: absolute; top: 0; left: 0; visibility: hidden; white-space: nowrap; }
-  .tag { min-height: 0; min-width: 24px; padding: 1px 6px; border: 1px solid var(--line-strong); border-radius: 999px; background: #fff; color: var(--text); font-size: 12px; font-weight: 650; pointer-events: auto; }
+  .tag { min-height: 0; min-width: 24px; padding: 1px 6px; border: 1px solid var(--line-strong); border-radius: 999px; background: #fff; color: var(--text); font-size: var(--label); font-weight: 650; pointer-events: auto; }
   .tag.on { background: #2563eb; border-color: #2563eb; color: #fff; z-index: 1; }
   .bang { margin-right: 4px; }
   .tag.warn:not(.on) { background: #fff4e5; border-color: #b45309; color: #7c3a06; }
   .tag.linked:not(.on) { background: #fff3cd; border-color: #b27d00; }
   .tag.hl:not(.on) { border-color: #3769be; color: #1f4f9e; }
-  .room { min-height: 24px; padding: 2px 6px; border: 0; background: transparent; color: var(--text-2); font-size: 13px; font-weight: 600; pointer-events: auto; }
+  .room { min-height: 24px; padding: 2px 6px; border: 0; background: transparent; color: var(--text-2); font-size: 14px; font-weight: 600; pointer-events: auto; }
   .room:hover { background: #fff; text-decoration: underline; }
-  .notice small { display: block; color: var(--text-2); font-size: 12px; }
+  .notice small { display: block; color: var(--text-2); font-size: 14px; }
   .way { position: absolute; top: 0; left: 0; visibility: hidden; display: inline-flex; align-items: center; gap: 6px; min-width: 40px; min-height: 40px; padding: 4px 14px 4px 10px; border: 1px solid var(--line-strong); border-radius: 999px; background: rgba(255, 255, 255, .92); color: var(--text); font-size: 14px; font-weight: 620; white-space: nowrap; pointer-events: auto; box-shadow: 0 2px 8px rgba(20, 28, 40, .18); }
   .way:hover { background: #fff; border-color: var(--text); }
   .way svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
@@ -1586,19 +1586,19 @@
   .way:global([data-side='right']) svg { transform: rotate(90deg); }
   .way.further { justify-content: center; min-width: 56px; padding: 4px; border-radius: 50%; }
   .menu { position: absolute; top: 0; left: 0; z-index: 3; width: max-content; min-width: 240px; max-width: min(320px, calc(100% - 24px)); }
-  .menu p { margin: 0 0 6px; font-size: 13px; color: var(--text-2); }
+  .menu p { margin: 0 0 6px; font-size: 14px; color: var(--text-2); }
   .menu .head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .menu .close { display: grid; place-items: center; min-width: 40px; padding: 0; border-color: transparent; background: transparent; }
   .menu .card { width: 100%; margin-top: 8px; }
   .command { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; padding: 6px 0; font-size: 14px; }
   .command .what { flex: 1; min-width: 120px; }
-  .command small { display: block; color: var(--text-2); font-size: 12px; }
+  .command small { display: block; color: var(--text-2); font-size: 14px; }
   .dim { display: flex; align-items: center; gap: 8px; width: 100%; }
   .dim input { flex: 1; min-width: 0; min-height: 32px; height: 32px; padding: 0; border: 0; background: none; accent-color: var(--accent); }
   .dim output { min-width: 44px; text-align: right; font-variant-numeric: tabular-nums; }
   .pane.glass.menu:not(.notice, .moves) { display: block; padding: 8px 12px 12px; }
   .pane.glass.lamps:not(.notice, .moves) { display: block; width: 300px; max-height: min(420px, 55cqh); overflow-y: auto; padding: 10px 14px; }
-  .lamps p { margin: 6px 0; font-size: 13px; }
+  .lamps p { margin: 6px 0; font-size: 14px; }
   .lamps .both { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; }
   .time { display: flex; gap: 2px; padding: 2px; border-radius: var(--radius); background: var(--fill); }
   .time button { min-height: 36px; padding: 0 12px; border-color: transparent; background: transparent; color: var(--muted); }
@@ -1613,7 +1613,7 @@
   .pane { max-width: 100%; pointer-events: auto; }
   .pane.glass:not(.notice, .moves) { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; }
   .pane select { width: 180px; max-width: 100%; }
-  .notice { margin: 0; padding: 6px 12px; font-size: 13px; }
+  .notice { margin: 0; padding: 6px 12px; font-size: 14px; }
   .primary.pane, .toggle { display: inline-flex; align-items: center; gap: 8px; }
   .toggle, .moves button { border-color: transparent; background: transparent; }
   .toggle { padding: 0 12px 0 8px; }

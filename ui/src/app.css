@@ -14,6 +14,9 @@
 }
 
 :root {
+  /* Petites étiquettes seulement (compteurs, repères, noms sous une icône) ; tout autre texte fait 14 px au moins
+     (docs/04-ux.md, vérifié par ui/e2e/text-size.test.mjs). */
+  --label: 12px;
   --font: "Inter Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
   --mono: "JetBrains Mono", "Cascadia Code", ui-monospace, Consolas, monospace;
   /* Surfaces et filets */
@@ -98,7 +101,7 @@ input::placeholder { color: var(--muted); opacity: 1; }
 
 /* Panneau flottant, détaché du bord, sans flou d'arrière-plan (`backdrop-filter`) coûteux sur les GPU modestes. */
 .glass { background: rgba(255, 255, 255, .95); border-radius: var(--radius-lg); box-shadow: var(--glass-shadow); }
-.mono { font-family: var(--mono); font-size: 12.5px; letter-spacing: 0; }
+.mono { font-family: var(--mono); font-size: 14px; letter-spacing: 0; }
 
 /* Pastille blanche glissante des contrôles segmentés (`use:slidingPill` dans `lib/motion.ts`). */
 .seg-live { position: relative; }
@@ -110,7 +113,7 @@ input::placeholder { color: var(--muted); opacity: 1; }
 /* En-tête d'une page de l'accueil : le titre à gauche, les actions à droite. */
 .topbar { flex: none; display: flex; align-items: center; gap: 8px; height: 72px; padding: 0 32px; }
 .topbar h1 { flex: 1; min-width: 0; margin: 0; font-size: 26px; font-weight: 680; letter-spacing: -0.035em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.topbar .aside { color: var(--muted); font-size: 13px; }
+.topbar .aside { color: var(--muted); font-size: 14px; }
 /* Une seule action pleine (`.primary`), les autres discrètes. */
 .topbar button { flex: none; min-height: 36px; padding: 0 14px; font-size: 14px; white-space: nowrap; }
 .topbar button.quiet { color: var(--text-2); }

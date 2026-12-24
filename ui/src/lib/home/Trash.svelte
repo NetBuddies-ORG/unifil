@@ -113,15 +113,15 @@
   .thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; padding: 4px; }
   .who { display: flex; flex-direction: column; min-width: 0; }
   .title { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
-  .desc { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
-  .date { font-size: 13px; color: var(--text-2); text-align: right; white-space: nowrap; }
+  .desc { font-size: 14px; color: var(--muted); overflow-wrap: anywhere; }
+  .date { font-size: 14px; color: var(--text-2); text-align: right; white-space: nowrap; }
   .muted { color: var(--muted); }
   .tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; padding: 0 16px 10px 104px; }
-  .tools button { min-height: 32px; font-size: 13px; }
+  .tools button { min-height: 32px; font-size: 14px; }
   .tools .danger { padding: 0 12px; }
   .link { padding: 0; border: 0; background: none; color: var(--accent); font-weight: 500; }
   .link:hover { text-decoration: underline; }
-  .confirm p { flex-basis: 100%; margin: 0 0 4px; font-size: 13px; color: var(--text-2); }
+  .confirm p { flex-basis: 100%; margin: 0 0 4px; font-size: 14px; color: var(--text-2); }
   .danger { border-color: var(--err); background: var(--err); color: #fff; }
   .end { margin: 12px 0 0; padding: 0; }
   .confirm.end { padding: 0; }

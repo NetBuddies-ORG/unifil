@@ -15,7 +15,7 @@ Le premier écran d'accueil (nouveau, ouvrir, liste des récents) faisait « gro
 **Système visuel** (11 novembre 2026, `ui/src/app.css`). L'accueil doit avoir l'allure d'un logiciel professionnel, pas d'une maquette générée : peu d'effets, tout sur une grille.
 
 - **Police :** Inter (variable), livrée avec l'application, sous-ensemble latin de 48 Ko, licence SIL OFL 1.1. Même rendu sur Windows, macOS, Linux et le web ; chiffres tabulaires pour les dates et les compteurs. Dépendance de développement `@fontsource-variable/inter` ; aucun appel réseau.
-- **Échelle de texte :** 18 px pour un titre de page, 15 px pour le texte, 13 px pour les libellés et métadonnées (en-têtes de colonnes, dates, références). Écart assumé : `docs/04-ux.md` demande 15 px au minimum. À valider aux tests utilisateurs ; la taille du texte se règle jusqu'à 150 %.
+- **Échelle de texte :** 18 px pour un titre de page, 15 px pour le texte, 13 px pour les libellés et métadonnées (en-têtes de colonnes, dates, références). Écart assumé : `docs/04-ux.md` demande 15 px au minimum. À valider aux tests utilisateurs ; la taille du texte se règle jusqu'à 150 %. Depuis le 24 décembre 2026, ces libellés font 14 px (`docs/04-ux.md`).
 - **Grille :** espacements multiples de 4 px ; marges de page de 24 px ; barres d'en-tête de 56 px, à la même hauteur dans la colonne et la page.
 - **Formes :** filets de 1 px, rayon de 6 px, aucune ombre sauf sur le menu flottant. Pas de pastilles colorées ni de cartes empilées : un état est un point de couleur suivi d'un texte.
 - **Couleur :** blanc, gris neutres, un seul bleu réservé à l'action principale, aux liens et aux points « non lu ». L'élément actif de la navigation est gris, pas bleu.

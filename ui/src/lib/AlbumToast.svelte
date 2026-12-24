@@ -25,7 +25,7 @@
   .album { position: fixed; z-index: 15; left: 50%; bottom: 76px; transform: translateX(-50%); display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 8px 24px; width: max-content; min-width: min(320px, calc(100vw - 32px)); max-width: min(480px, calc(100vw - 32px)); padding: 12px 16px; border-radius: var(--radius-lg); font-size: 14px; }
   p { margin: 0; }
   strong { display: block; font-weight: 600; }
-  p span, .count { color: var(--text-2); font-size: 13px; }
+  p span, .count { color: var(--text-2); font-size: 14px; }
   .count { font-variant-numeric: tabular-nums; }
   progress { grid-column: 1 / -1; appearance: none; width: 100%; height: 4px; border: 0; border-radius: 2px; overflow: hidden; background: var(--line); }
   progress::-webkit-progress-bar { background: var(--line); }

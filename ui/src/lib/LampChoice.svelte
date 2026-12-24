@@ -27,12 +27,12 @@
 
 <style>
   .lamp { display: grid; gap: 4px; margin: 8px 0; }
-  .lamp > span { font-size: 13px; color: var(--text-2); }
+  .lamp > span { font-size: 14px; color: var(--text-2); }
   .seg { display: grid; grid-template-columns: repeat(3, 1fr); margin-bottom: 4px; border: 1px solid var(--line-strong); border-radius: var(--radius); overflow: hidden; }
-  .seg button { min-height: 40px; padding: 0 8px; border: 0; border-radius: 0; background: transparent; font-size: 13px; color: var(--text-2); }
+  .seg button { min-height: 40px; padding: 0 8px; border: 0; border-radius: 0; background: transparent; font-size: 14px; color: var(--text-2); }
   .seg button + button { border-left: 1px solid var(--line); }
   .seg button.on { background: var(--accent); color: #fff; font-weight: 600; }
   /* Le cadre coupe ce qui dépasse : l'anneau se dessine à l'intérieur. */
   .seg button:focus-visible { outline: none; box-shadow: inset 0 0 0 3px var(--volt), inset 0 0 0 5px #fff; }
-  p { margin: 0; font-size: 12px; color: var(--text-2); }
+  p { margin: 0; font-size: 14px; color: var(--text-2); }
 </style>
