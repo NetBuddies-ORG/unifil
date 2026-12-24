@@ -175,10 +175,14 @@
     /* L'état du fichier passe sous son nom au lieu d'être réduit à son point. */
     .file { flex-direction: column; align-items: flex-start; justify-content: center; gap: 0; line-height: 1.2; }
     .fname { max-width: 100%; font-size: 14px; }
-    .fstate { flex-shrink: 0; height: auto; max-width: 100%; font-size: 12px; line-height: 16px; }
-    .fstate i { margin: 5px 0; }
+    /* L'état se lit en entier, sur deux lignes au plus : la barre garde sa hauteur (24 décembre 2026). */
+    .fstate { flex-flow: row nowrap; flex-shrink: 0; height: auto; max-width: 100%; font-size: 12px; line-height: 14px; }
+    .fstate span { flex: 0 1 auto; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; text-align: left; white-space: normal; }
+    .fstate i { margin: 4px 0; }
   }
   @container app (max-width: 940px) { .steps button:not(.on) .lbl { display: none; } .steps button:not(.on) { padding: 0 8px; } }
+  /* Texte à 200 % sur un écran de 1024 px (512 px) : les marges cèdent leur place à l'état du fichier. */
+  @container app (max-width: 600px) { .bar { gap: 2px; } .bar .file { padding: 0 2px; } .left, .right, .steps, .history { gap: 0; } .steps button.on { padding: 0 8px; } }
   .steps .badge { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; font-weight: 600; color: var(--err); font-variant-numeric: tabular-nums; animation: badge-in .16s var(--ease); }
   @keyframes badge-in { from { opacity: 0; transform: scale(.85); } }
   .steps .badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--err); }
