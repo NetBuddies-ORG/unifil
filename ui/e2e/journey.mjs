@@ -720,6 +720,20 @@ try {
   // No message after a deletion (15 December 2026): both elements are simply gone from the diagram.
   await waitFor(`document.querySelectorAll("svg.screen rect.selbox").length === 0 && !document.querySelector(".toast")`, 'Delete removing both');
 
+  // "À propos": liability, privacy of the web version, and every third-party licence, read without leaving the app.
+  await page.send('Page.navigate', { url: `http://127.0.0.1:${port}/` });
+  const settingsButton = '[...document.querySelectorAll("button")].find((x) => x.textContent.trim() === "Réglages")';
+  await waitFor(`!!${settingsButton}`, 'the home sections');
+  await click(`(() => { ${settingsButton}.click(); return true; })()`, 'Réglages');
+  await waitFor('document.querySelectorAll("[role=tab]").length === 3', 'the settings tabs');
+  await click('(() => { const b = [...document.querySelectorAll("[role=tab]")].find((x) => x.textContent.trim() === "À propos"); if (!b) return false; b.click(); return true; })()', 'À propos');
+  await waitFor('/Il ne remplace ni/.test(document.querySelector("dl.facts")?.textContent) && /Cloudflare/.test(document.querySelector("dl.facts").textContent)', 'the liability and privacy texts');
+  await focusByKeyboard('dl.facts .link.open');
+  await pressSpace();
+  await waitFor('["Unifil —", "three ", "serde ", "Mozilla Public License", "SIL OPEN FONT LICENSE", "The PDFium Authors"].every((x) => document.querySelector(".licences pre")?.textContent.includes(x)) && document.activeElement?.closest(".licences")', 'every licence, with the focus on the way back');
+  await pressSpace();
+  await waitFor('!document.querySelector(".licences") && document.activeElement?.matches("dl.facts .link.open")', 'back to À propos, focus on the button');
+
   if (consoleErrors.length) throw new Error(`Browser console errors:\n${consoleErrors.join('\n')}`);
   console.log('Journey passed: new project → add circuit → adaptive zoom and minimap → undo → plan UX → dossier pages → path routes & view memory.');
 } finally {

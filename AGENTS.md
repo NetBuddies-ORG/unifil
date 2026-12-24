@@ -57,7 +57,7 @@ Ne pas copier l'interface ni les dessins de Trikker : on s'inspire des fonctions
 - Vérifier `git status` avant de modifier. Préserver les changements locaux de l'utilisateur.
 - Limiter le changement à la demande ; pas de reformatage global dans un changement fonctionnel.
 - Suivre les motifs existants plutôt que d'introduire une abstraction.
-- Ne jamais modifier à la main : `target/`, `node_modules/`, `ui/dist/`, `src-tauri/gen/`, `ui/src/lib/core-wasm/` (module généré par `pnpm wasm`, ignoré par git).
+- Ne jamais modifier à la main : `target/`, `node_modules/`, `ui/dist/`, `src-tauri/gen/`, `ui/src/lib/core-wasm/` (module généré par `pnpm wasm`, ignoré par git), `ui/src/lib/notices.gen.txt` (licences tierces, généré par `pnpm notices` après tout changement de dépendance).
 - Contrat du cœur modifié (`Command`, `View`, `Scene` dans `crates/core-model`) : mettre à jour les dérivations `ts-rs`, régénérer `ui/src/lib/core.gen.ts` avec `pnpm test` et adapter seulement les types d'interface propres à `ui/src/lib/types.ts`.
 - Un comportement qui change reçoit un test, ou la raison de son absence est écrite.
 

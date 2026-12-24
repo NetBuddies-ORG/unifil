@@ -2,7 +2,7 @@
   // Section « Réglages », en onglets comme Apprendre et RGIE : « Mes informations » (cadre de chaque nouveau projet),
   // « Affichage » (langue, taille du texte) et « À propos ». Les informations sont gardées par l'enveloppe (fichier de
   // configuration ou navigateur). Disposition décidée le 13 novembre 2026 (docs/adr/0005-accueil.md, « Réglages »).
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { loadLanguage, reference, t } from '../i18n';
   import { pop, slidingPill } from '../motion';
   import { FileError, type CoreBridge } from '../bridge';
@@ -46,6 +46,28 @@
       error = t('error.' + (err instanceof FileError ? err.code : 'generic'));
     }
   }
+
+  // Les licences des logiciels tiers (tools/notices/notices.mjs), chargées seulement quand on les ouvre.
+  let licences = $state<string | null>(null);
+  let licencesFailed = $state(false);
+  let licencesOpen = $state<HTMLButtonElement | null>(null);
+  let licencesBack = $state<HTMLButtonElement | null>(null);
+  async function openLicences() {
+    licencesFailed = false;
+    try {
+      licences = (await import('../notices.gen.txt?raw')).default;
+      await tick();
+      licencesBack?.focus();
+    } catch {
+      licencesFailed = true;
+    }
+  }
+  async function closeLicences() {
+    licences = null;
+    await tick();
+    licencesOpen?.focus();
+  }
+
   async function resize(v: number) {
     size = v;
     setTextSize(v);
@@ -56,7 +78,7 @@
 <div class="page">
   <div class="tabs" role="tablist" aria-label={t('settings.tabs')} use:slidingPill>
     {#each TABS as name}
-      <button role="tab" aria-selected={tab === name} class:on={tab === name} onclick={() => (tab = name)}>{t(TAB_LABEL[name])}</button>
+      <button role="tab" aria-selected={tab === name} class:on={tab === name} onclick={() => { tab = name; licences = null; }}>{t(TAB_LABEL[name])}</button>
     {/each}
   </div>
 
@@ -138,6 +160,13 @@
       </div>
     </section>
     </div>
+  {:else if tab === 'about' && licences !== null}
+    <div class="sheet licences">
+      <button type="button" bind:this={licencesBack} onclick={closeLicences}>{t('about.licencesBack')}</button>
+      <h2>{t('settings.licences')}</h2>
+      <p class="sub">{t('about.licencesSub')}</p>
+      <pre lang="en">{licences}</pre>
+    </div>
   {:else if tab === 'about'}
     <dl class="sheet facts">
       <div>
@@ -160,6 +189,21 @@
       <div>
         <dt>{t('settings.rules')}</dt>
         <dd>{t('rgie.book', { book: reference(view.reference.book), version: view.reference.version, date: view.reference.date.split('-').reverse().join('/') })}</dd>
+      </div>
+      <div>
+        <dt>{t('settings.liability')}</dt>
+        <dd>{t('about.liability')}</dd>
+      </div>
+      <div>
+        <dt>{t('settings.privacy')}</dt>
+        <dd>{t('about.privacy.' + bridge.target)}</dd>
+      </div>
+      <div>
+        <dt>{t('settings.licences')}</dt>
+        <dd>{t('about.licences')}
+          <button type="button" class="link open" bind:this={licencesOpen} onclick={openLicences}>{t('about.licencesOpen')}</button>
+          {#if licencesFailed}<p class="err" role="alert">{t('about.licencesFailed')}</p>{/if}
+        </dd>
       </div>
     </dl>
   {/if}
@@ -204,6 +248,11 @@
   .facts > div + div { border-top: 1px solid var(--line); }
   dt { color: var(--muted); font-size: 14px; }
   dd { margin: 0; font-size: 15px; }
+  dd { max-width: 62ch; line-height: 1.5; }
+  .link.open { display: block; min-height: 40px; }
+  .licences { padding-top: 20px; padding-bottom: 28px; }
+  .licences h2 { margin-top: 20px; }
+  .licences pre { margin: 20px 0 0; font-family: var(--mono); font-size: 13px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
   .muted { color: var(--muted); }
   .link { min-height: 0; padding: 0; border: 0; background: none; color: var(--accent); font-weight: 500; text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px; }
   .link:hover { background: none; text-decoration-color: currentColor; }

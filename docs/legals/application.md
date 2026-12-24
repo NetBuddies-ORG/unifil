@@ -22,7 +22,7 @@ Un projet contient des données personnelles : nom et adresse du client, adresse
 Unifil aide à préparer un dossier pour le contrôle d'une installation électrique. Une erreur du logiciel peut coûter un contrôle refusé, voire une installation non conforme.
 
 - **Les licences MIT et Apache-2.0 excluent toute garantie.** Elles protègent le porteur pour l'usage du code, mais un utilisateur peu technique ne les lit pas. Statut : vérifié (texte des licences).
-- **À ajouter dans l'application** (aucun texte de ce type n'existe au 16 décembre 2026) : une phrase visible, dans « À propos » et à l'étape Dossier, du genre « Unifil aide à dessiner le dossier. Il ne remplace ni la vérification par le responsable des travaux, ni le contrôle par un organisme agréé. » Le texte passe par l'i18n (`AGENTS.md`, règle 6) et doit être validé selon `docs/04-ux.md`. Statut : proposition.
+- **Dans l'application** : fait le 24 décembre 2026 dans « À propos » (`about.liability`) : « Unifil aide à préparer le dossier. Il ne remplace ni la vérification par le responsable des travaux, ni le contrôle par un organisme agréé. Il est fourni sans garantie. » Reste possible : la même phrase à l'étape Dossier. Statut : proposition, texte non relu par un juriste.
 - **Ne jamais écrire** « conforme au RGIE », « certifié » ou « agréé » à propos d'Unifil ou d'un dossier. La vérification affiche des constats avec leur article ; elle ne garantit pas la conformité. Statut : proposition (prudence ; les pratiques trompeuses du livre VI du CDE ne visent que les entreprises).
 - **Nouvelle directive sur la responsabilité du fait des produits** (UE 2024/2853, pour les produits mis sur le marché après le 8 ou le 9 décembre 2026 selon les sources) : elle couvre les logiciels, mais **exclut le logiciel libre développé ou fourni en dehors d'une activité commerciale**. Unifil est dans l'exclusion tant qu'il est gratuit, sans prix et sans données personnelles collectées. La Belgique avait un avant-projet de loi de transposition en juillet 2026 ; son adoption n'est pas confirmée. Statut : à vérifier (exclusion lue dans la directive ; transposition belge non suivie).
 
@@ -35,7 +35,9 @@ Unifil aide à préparer un dossier pour le contrôle d'une installation électr
 ## 5. Licences et notices
 
 - Le code original est sous `MIT OR Apache-2.0`. Les contributions extérieures demandent l'accord explicite de leur auteur sur la double licence (`docs/adr/0037-licence-code-source.md`). Statut : vérifié (dans le dépôt).
-- **Les dépendances doivent garder leurs notices** dans ce qui est distribué : installeurs desktop et fichiers de la version web. La police Inter a son avis (`ui/public/Inter-OFL.txt`). **Il n'existe pas encore de liste des licences des crates Rust et des paquets npm embarqués.** Les licences MIT, BSD et Apache demandent de reproduire leur texte et leur copyright dans les copies distribuées. À faire avant de distribuer les installeurs : un fichier de notices tierces livré avec l'application et la version web, et un lien vers ce fichier dans « À propos ». Statut : vérifié (conditions des licences MIT et Apache-2.0) ; outil à choisir (une dépendance de build se justifie, `AGENTS.md`, règle 7).
+- **Les dépendances doivent garder leurs notices** dans ce qui est distribué : installeurs desktop et fichiers de la version web. La police Inter a son avis (`ui/public/Inter-OFL.txt`). Le reste est fait le 24 décembre 2026 : `tools/notices/notices.mjs` écrit `ui/src/lib/notices.gen.txt` à partir des crates et des paquets npm réellement embarqués. L'application l'affiche (« À propos », « Voir toutes les licences ») et la version construite le contient sous `licences.txt`. `pnpm build:web`, donc la CI, échoue s'il est périmé ou si une licence n'est pas admise.
+- **Paquets sans texte de licence** : le script y met le texte type de la licence déclarée, avec les auteurs déclarés ou, à défaut, « The … contributors ». Statut : à vérifier pour ces paquets.
+- **AppImage (Linux)** : ce format peut embarquer des bibliothèques du système (WebKitGTK, GTK, sous LGPL). Elles ne sont pas dans la liste. Statut : à vérifier avant de publier un AppImage.
 - **Documents de référence du RGIE** (`docs/reference/`) : le RGIE est un arrêté royal. En droit belge, les actes officiels de l'autorité ne sont pas protégés par le droit d'auteur (article XI.172, § 2, du CDE). Statut : à vérifier (article non relu ce jour ; la mise en page d'un éditeur privé, elle, pourrait être protégée).
 
 ## 6. Interopérabilité avec Trikker
@@ -50,9 +52,9 @@ Unifil aide à préparer un dossier pour le contrôle d'une installation électr
 | Texte | Contenu | Statut |
 | --- | --- | --- |
 | Éditeur | Le nom du porteur et une adresse de contact (déjà en partie : `about.author`) | proposition |
-| Limite de responsabilité | Voir section 3 | à faire |
-| Vie privée | « Vos projets restent sur cet ordinateur (ou dans ce navigateur). Unifil n'envoie rien sur Internet. » ; pour la version web : l'hébergeur et ce qu'il voit (adresse IP) | à faire |
-| Licences | La licence d'Unifil, et le lien vers les notices tierces (section 5) | à faire |
+| Limite de responsabilité | Voir section 3 | fait le 24 décembre 2026 (FR, NL) |
+| Vie privée | Où restent les projets, selon la cible ; pour la version web, l'hébergeur (Cloudflare) et ce qu'il voit (adresse IP) | fait le 24 décembre 2026 (FR, NL) |
+| Licences | La licence d'Unifil et les notices tierces (section 5) | fait le 24 décembre 2026 (FR, NL) |
 | Signaler une faille | L'adresse de `SECURITY.md` (section 4) | proposition |
 
 ## 8. Ce qui ne s'applique pas aujourd'hui

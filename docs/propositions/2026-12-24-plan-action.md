@@ -1,6 +1,6 @@
 # Plan d'action
 
-Proposition du 24 décembre 2026. Les sujets sont choisis par le porteur ; l'ordre et les recommandations restent à valider. Fait le 24 décembre 2026 : A2 (le nom, gardé) et A3 (la touche Espace).
+Proposition du 24 décembre 2026. Les sujets sont choisis par le porteur ; l'ordre et les recommandations restent à valider. Fait le 24 décembre 2026 : A2 (le nom, gardé), A3 (la touche Espace) et B1 (les notices de licences).
 
 ## Vue d'ensemble
 
@@ -11,7 +11,7 @@ Taille : **S** une retouche, **M** un lot, **L** plusieurs lots.
 | **A. Débloquer** | A1. PR n° 1 | S | Une relecture approuvée |
 | | A2. Nom du produit (fait) | S | Gardé, [ADR 0055](../adr/0055-nom-unifil.md) |
 | | A3. Touche Espace (fait) | S | Rien |
-| **B. Première distribution** | B1. Notices de licences | M | Rien |
+| **B. Première distribution** | B1. Notices de licences (fait) | M | Rien |
 | | B2. Cinq choix d'interface | M | Décisions Q2 à Q6 |
 | | B3. Nouvelle release | M | A2, A3, B1, décision Q7 |
 | | B4. Site vitrine | S | A2, B3, décision Q8 |
@@ -33,7 +33,7 @@ Taille : **S** une retouche, **M** un lot, **L** plusieurs lots.
 
 ## Décisions à prendre
 
-Une par une, dans l'ordre. Q1 est tranchée ; A1 et B1 n'attendent aucune décision.
+Une par une, dans l'ordre. Q1 est tranchée ; A1 n'attend aucune décision.
 
 | # | Question | Recommandation |
 | --- | --- | --- |
@@ -59,7 +59,7 @@ Une par une, dans l'ordre. Q1 est tranchée ; A1 et B1 n'attendent aucune décis
 
 - **État vérifié** : contrôles verts, pas de conflit. GitHub bloque la fusion tant qu'une relecture n'est pas approuvée. Le signalement privé de failles, cité par `SECURITY.md`, est déjà activé.
 - **À faire** : relire, faire approuver, fusionner (porteur).
-- **À savoir** : la fusion pousse sur `main`, donc remet la version web en ligne. Dependabot ouvrira ensuite des PR chaque lundi.
+- **À savoir** : la fusion pousse sur `main`, donc remet la version web en ligne. Dependabot ouvrira ensuite des PR chaque lundi ; celles qui changent une dépendance livrée échoueront tant que `pnpm notices` n'a pas été relancé sur leur branche (B1).
 - **Terminé quand** : la PR est fusionnée et la CI de `main` est verte.
 
 ### A2. Nom du produit (fait)
@@ -76,14 +76,12 @@ Une par une, dans l'ordre. Q1 est tranchée ; A1 et B1 n'attendent aucune décis
 
 ## B. Première distribution
 
-### B1. Notices de licences
+### B1. Notices de licences (fait)
 
-- **État vérifié** : aucun fichier de notices tierces. Seule la police Inter a le sien.
-- **À faire** : produire la liste depuis les dépendances Rust et npm réellement embarquées, avec leurs textes et copyrights. La livrer dans les installeurs et la version web, avec un lien hors ligne dans « À propos ».
-- **Choix technique** : un outil comme `cargo-about`, ou un petit script. À justifier (règle 7 d'`AGENTS.md`).
-- **Contrôle** : la CI échoue si la liste est périmée ou si une licence n'est pas prévue. Le workflow se modifie avec l'accord du porteur.
-- **Dans le même écran** : la limite de responsabilité et la phrase sur la vie privée, notées « à faire » dans [application.md](../legals/application.md) (sections 3 et 7).
-- **Terminé quand** : le fichier s'ouvre sans réseau sur les deux cibles.
+- **Livré** : la liste complète, avec les textes, s'ouvre depuis « À propos » sur les deux cibles ; `licences.txt` accompagne la version construite. « À propos » dit aussi la limite de responsabilité et la vie privée, en français et en néerlandais.
+- **Contrôle** : `pnpm build:web`, donc la CI, échoue si la liste est périmée ou si une licence n'est pas admise. Le workflow n'a pas changé. Après un changement de dépendance : `pnpm notices`.
+- **Vérifié** : parcours web avec Edge, écran à 1024 × 768 et à 200 % en contraste élevé. **Non vérifié** : la fenêtre desktop ; le contrôle sous Linux et macOS.
+- **Reste avant B3** : les bibliothèques système qu'un AppImage peut embarquer ([application.md](../legals/application.md), section 5).
 
 ### B2. Cinq choix d'interface
 

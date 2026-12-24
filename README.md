@@ -43,7 +43,8 @@ pnpm dev:desktop
 | `pnpm check:ui` | Vérification TypeScript et Svelte (`svelte-check`) |
 | `pnpm wasm` | Compile le cœur en WebAssembly dans `ui/src/lib/core-wasm` (généré, non versionné) |
 | `pnpm dev:web` | Version web sur http://localhost:5173 |
-| `pnpm build:web` | Site statique dans `ui/dist` |
+| `pnpm notices` | Récrit la liste des licences tierces (`ui/src/lib/notices.gen.txt`), après un changement de dépendance |
+| `pnpm build:web` | Site statique dans `ui/dist` ; échoue si la liste des licences est périmée |
 | `pnpm e2e` | Parcours navigateur (après `pnpm build:web`, Chrome requis) |
 | `pnpm perf:budget` | Vérifie en mode release les budgets du cœur sur le projet de référence |
 | `pnpm dev:desktop` | Application desktop en développement |
