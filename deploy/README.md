@@ -25,7 +25,7 @@ Aucun compte, aucune base de données, aucun code exécuté : le cœur tourne da
 
 1. **Les noms de domaine.** Celui de la version web est définitif : les projets des utilisateurs sont gardés dans le stockage du navigateur (IndexedDB) de cette adresse exacte, et en changer leur fait perdre leur travail.
 2. **Les mentions du site.** `node site/build.mjs --strict` refuse de construire tant qu'il manque l'adresse de la version web, l'adresse de contact, l'éditeur, le numéro d'entreprise, l'adresse et l'hébergeur (`docs/adr/0020-site-vitrine.md`).
-3. **Le nom du produit**, encore provisoire (`docs/05-roadmap.md`, question 1).
+3. ~~Le nom du produit~~ : « Unifil », décidé le 24 décembre 2026 (`docs/adr/0055-nom-unifil.md`).
 
 ## Préparer le serveur (une fois)
 

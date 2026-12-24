@@ -86,4 +86,4 @@ Non vérifié : sur desktop, l'écran d'accueil et la liste des récents à l'é
 - Le journal des commandes pour la récupération après plantage (`docs/03-architecture.md`) reste à faire ; l'écriture atomique protège déjà le dernier état enregistré. Remplacé par la copie de secours de l'[ADR 0021](0021-copie-de-secours.md).
 - Un fichier plus récent que l'application est refusé, pas ouvert en lecture seule comme le prévoit `docs/03-architecture.md` : à faire quand il existera une deuxième version du format.
 - Web : IndexedDB et le rappel d'exporter (ADR 0002) restent à faire. Faits : rappel d'exporter (ADR 0005), document dans IndexedDB (ADR 0021).
-- Question ouverte n° 1 de `docs/05-roadmap.md` : l'extension `.unifil` suit le nom de code provisoire.
+- Question ouverte n° 1 de `docs/05-roadmap.md` : l'extension `.unifil` suit le nom de code provisoire. Tranchée le 24 décembre 2026 : nom et extension gardés ([ADR 0055](0055-nom-unifil.md)).

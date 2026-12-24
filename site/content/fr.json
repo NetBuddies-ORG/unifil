@@ -93,7 +93,7 @@
     "later": "Pas encore : l’allemand (le néerlandais est en test), alarme, parlophonie, domotique."
   },
   "footer": {
-    "name": "{name} (nom provisoire)",
+    "name": "{name}",
     "join": "Participer",
     "issue": "Signaler un problème",
     "code": "Code source",

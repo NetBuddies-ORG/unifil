@@ -26,7 +26,7 @@ Lire [../AGENTS.md](../AGENTS.md) et [../docs/adr/0001-stack-desktop.md](../docs
 - **Aucun accès réseau** (`docs/adr/0006-sans-reseau.md`) : politique de sécurité de contenu stricte dans `tauri.conf.json` (`csp`, `devCsp`), navigation limitée à l'application (`stays_in_app`), aucun plugin ni bibliothèque réseau. `tests/no_network.rs` fait échouer `cargo test -p unifil-desktop` sinon ; un usage du réseau se décide d'abord dans l'ADR.
 - `capabilities/default.json` reste au minimum : chaque permission ajoutée est demandée à l'utilisateur et justifiée.
 - `BETA` (`ui/src/lib/about.ts`) : `true` pendant la bêta (« Bêta gratuite » dans la colonne de l'accueil et « À propos ») ; à passer à `false` au lancement.
-- L'icône de `icons/` est provisoire, comme le nom et l'identifiant. Ses fichiers sont générés par `pnpm icons` depuis les dessins de `icons/source/` (pleine surface, traits épaissis pour 24 px et moins, grille d'Apple pour `icon.icns`), avec le favicon `ui/public/favicon.ico` ; ne pas les retoucher à la main. Le logo de l'accueil (`ui/src/lib/Home.svelte`) reprend `icon.svg` et change avec lui.
+- L'icône de `icons/` est provisoire, comme l'identifiant (le nom, lui, est décidé : `docs/adr/0055-nom-unifil.md`). Ses fichiers sont générés par `pnpm icons` depuis les dessins de `icons/source/` (pleine surface, traits épaissis pour 24 px et moins, grille d'Apple pour `icon.icns`), avec le favicon `ui/public/favicon.ico` ; ne pas les retoucher à la main. Le logo de l'accueil (`ui/src/lib/Home.svelte`) reprend `icon.svg` et change avec lui.
 
 ## Commandes
 

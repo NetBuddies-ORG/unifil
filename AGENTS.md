@@ -1,4 +1,4 @@
-# AGENTS.md — Unifil (nom de code provisoire)
+# AGENTS.md — Unifil
 
 Premier fichier à lire avant de modifier ce dépôt, quel que soit l'assistant (Claude Code, Codex, Copilot, Cursor…). Le guide le plus proche du fichier modifié complète celui-ci et l'emporte en cas d'écart.
 

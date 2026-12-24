@@ -1,6 +1,6 @@
 # Le nom, les domaines et la marque
 
-Recherche faite le 16 décembre 2026 sur « Unifil », qui reste le nom de code provisoire (`docs/05-roadmap.md`, question 1). Statuts et avertissement : [README.md](README.md).
+Recherche faite le 16 décembre 2026 sur « Unifil », alors nom de code provisoire. **Le porteur a décidé de garder ce nom le 24 décembre 2026** ([ADR 0055](../adr/0055-nom-unifil.md)). Statuts et avertissement : [README.md](README.md).
 
 ## 1. Marques existantes
 
@@ -46,5 +46,5 @@ La version web répond aujourd'hui sous `app-unifil.alexianmoins.be` (`deploy/RE
 
 ## 6. Question ouverte
 
-- Garder « Unifil », ou choisir un nom distinctif avant les installeurs et le site. Décision du porteur, à consigner dans un ADR si le nom change (extension de fichier, identifiant d'application, domaine).
+- ~~Garder « Unifil », ou choisir un nom distinctif avant les installeurs et le site.~~ Tranché le 24 décembre 2026 : nom gardé ([ADR 0055](../adr/0055-nom-unifil.md)).
 - Les titulaires de `unifil.be` et `unifil.fr` sont à confirmer par le porteur.
