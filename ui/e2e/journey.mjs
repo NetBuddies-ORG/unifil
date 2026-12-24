@@ -697,7 +697,13 @@ try {
   await click(`(() => { const b = [...document.querySelectorAll('.home nav button, .home aside button')].find((x) => x.textContent.trim() === 'Modèles'); if (!b) return false; b.click(); return true; })()`, 'Templates section');
   await click(`(() => { const b = [...document.querySelectorAll('button, [role=button]')].find((x) => x.textContent.includes("Projet d'exemple")); if (!b) return false; b.click(); return true; })()`, 'the example project');
   await waitFor('location.pathname === "/installation" && document.querySelectorAll("svg.screen rect.hit[data-t=point]").length > 10', 'the example diagram');
-  await click(`(() => { const b = document.querySelector('footer.status .zoom button[aria-label="Zoomer"]'); if (!b) return false; for (let i = 0; i < 4; i++) b.click(); return true; })()`, 'zoom in on the example');
+  // A large diagram opens at a readable size on the meter; "Tout voir" shows it to its last circuit.
+  const schemaZoom = 'Number(document.querySelector("footer.status .zoom button:nth-child(2)")?.textContent.replace(/\\D/g, ""))';
+  const inCanvas = (selector) => `(() => { const el = [...document.querySelectorAll(${JSON.stringify(selector)})].pop(), a = document.querySelector('section.canvas').getBoundingClientRect(), r = el?.getBoundingClientRect(); return !!r && r.left >= a.left && r.top >= a.top && r.right <= a.right && r.bottom <= a.bottom; })()`;
+  await waitFor(`${schemaZoom} === 75 && ${inCanvas('svg.screen rect.hit[data-t=meter]')}`, 'the example open at a readable size on its meter');
+  await click(`(() => { const b = document.querySelector('footer.status .zoom button:last-child'); if (!b) return false; b.click(); return true; })()`, 'Tout voir');
+  await waitFor(`(() => { const a = document.querySelector('section.canvas').getBoundingClientRect(); return [...document.querySelectorAll('svg.screen rect.hit')].every((h) => { const r = h.getBoundingClientRect(); return r.left >= a.left && r.top >= a.top && r.right <= a.right && r.bottom <= a.bottom; }); })()`, 'the whole example on screen');
+  await click(`(() => { const b = document.querySelector('footer.status .zoom button:nth-child(2)'); if (!b) return false; b.click(); return true; })()`, 'back to 100 %');
   await sleep(600);
   const pair = await page.evaluate(`(() => {
     const area = document.querySelector('section.canvas').getBoundingClientRect();
@@ -757,6 +763,24 @@ try {
   await waitFor('["Unifil —", "three ", "serde ", "Mozilla Public License", "SIL OPEN FONT LICENSE", "The PDFium Authors"].every((x) => document.querySelector(".licences pre")?.textContent.includes(x)) && document.activeElement?.closest(".licences")', 'every licence, with the focus on the way back');
   await pressSpace();
   await waitFor('!document.querySelector(".licences") && document.activeElement?.matches("dl.facts .link.open")', 'back to À propos, focus on the button');
+
+  // A diagram that grows never shrinks below a readable size, and the circuit just added stays on screen.
+  await page.send('Page.navigate', { url: `http://127.0.0.1:${port}/` });
+  await waitFor(`!!${settingsButton} && !document.querySelector(".splash")`, 'the home page again');
+  await click(`(() => { const b = [...document.querySelectorAll('button')].find((x) => x.textContent.replace(/\\s+/g, ' ').trim().includes('Nouveau projet')); if (!b || b.disabled) return false; b.click(); return true; })()`, 'another new project');
+  await waitFor('!!document.querySelector(".end button.primary")', 'its project step');
+  await click(`(() => { const b = document.querySelector('.end button.primary'); if (!b) return false; b.click(); return true; })()`, 'its installation');
+  await waitFor('!!document.querySelector(".emptyactions button.primary")', 'its empty installation');
+  await click(`(() => { const b = document.querySelector('.emptyactions button.primary'); if (!b) return false; b.click(); return true; })()`, 'its first circuit');
+  const circuits = '[...new Set([...document.querySelectorAll("svg.screen rect.hit[data-t=circuit]")].map((h) => h.dataset.id))].length';
+  await waitFor(`${circuits} === 1`, 'its first circuit drawn');
+  for (let n = 2; n <= 16; n += 1) {
+    await page.evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', code: 'KeyD', ${process.platform === 'darwin' ? 'metaKey' : 'ctrlKey'}: true, bubbles: true, cancelable: true }))`);
+    await waitFor(`${circuits} === ${n}`, `circuit ${n}`);
+    await sleep(300);
+    const zoom = await page.evaluate(schemaZoom), seen = await page.evaluate(inCanvas('svg.screen rect.selbox'));
+    if (zoom < 75 || !seen) throw new Error(`After circuit ${n}: zoom ${zoom} %, new circuit ${seen ? '' : 'not '}on screen`);
+  }
 
   if (consoleErrors.length) throw new Error(`Browser console errors:\n${consoleErrors.join('\n')}`);
   console.log('Journey passed: new project → add circuit → adaptive zoom and minimap → undo → plan UX → dossier pages → path routes & view memory.');

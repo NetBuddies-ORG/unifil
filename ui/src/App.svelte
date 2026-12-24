@@ -40,7 +40,7 @@
   let TourComp = $state.raw<TourModule['default'] | null>(null);
   let AiPanelComp = $state.raw<AiPanelModule['default'] | null>(null);
   import { STEPS, type ProjectStep } from './lib/steps';
-  import { clampCamera, fitCamera, minZoom, scenePoint, zoomCameraAt, zoomSpeed, ZOOM_MAX, type Camera } from './lib/camera';
+  import { clampCamera, fitCamera, minZoom, openCamera, scenePoint, zoomCameraAt, zoomSpeed, ZOOM_MAX, ZOOM_READ, type Camera } from './lib/camera';
   import type { PlanCamera } from './lib/plan-snap';
   import { formatRoute, parseRoute, resolveFloor, sameRoute, type AppRoute, type HomeSection } from './lib/route';
   import type { AiProposal, Branch, Circuit, Command, Differential, Kind, Part, Placed, Point, Reply, Scene, Target, View, TrikkerNote } from './lib/types';
@@ -142,7 +142,9 @@
   const FIT_PAD = 40;
   /** Largeur du volet de réglages, posé sur le schéma quand quelque chose est choisi. */
   const PANEL_W = 344;
-  let autoFit = true;
+  /** La vue suit seule le schéma : 'read' sans descendre sous une taille lisible, 'all' après « Tout voir », false dès que
+   * l'utilisateur la déplace. */
+  let autoFit: 'read' | 'all' | false = 'read';
   let camGoal: { x: number; y: number; k: number } | null = null;
   let camAnim = 0;
   let vpRect = $state<DOMRect | null>(null);
@@ -373,7 +375,7 @@
   function resetViewMemory() {
     commitLiveCam();
     cam = null;
-    autoFit = true;
+    autoFit = 'read';
     planCameras.clear();
     boardMemory.cam = null;
     scrollMemory.clear();
@@ -1698,12 +1700,29 @@
   const boundedCamera = (camera: Camera) => view && viewport
     ? clampCamera(camera, view.scene, { width: roomW(), height: roomH() })
     : camera;
+  /** « Tout voir ». */
   function fit(animate = true) {
     if (!viewport || !view) return;
     const { width: w, height: h } = view.scene;
     const W = roomW(), H = roomH();
-    autoFit = true;
+    autoFit = 'all';
     moveTo(fitCamera({ width: w, height: h }, { width: W, height: H }, FIT_MAX, FIT_PAD), animate);
+  }
+  /** La vue de départ : tout le schéma s'il reste lisible, sinon le compteur et ce qui l'entoure. */
+  const startCamera = () => {
+    const meter = view!.scene.hits.find((h) => h.target.t === 'meter');
+    return openCamera(view!.scene, { width: roomW(), height: roomH() }, FIT_MAX, FIT_PAD, meter ? { x: meter.x + meter.w / 2, y: meter.y + meter.h / 2 } : { x: 0, y: 0 });
+  };
+  /** Recadre tout seul, dans le mode en cours. */
+  function refit(animate = true) {
+    if (!viewport || !view) return;
+    if (autoFit === 'all') fit(animate); else moveTo(startCamera(), animate);
+  }
+  /** Le schéma a grandi. S'il ne tient plus à une taille lisible, la vue reste où elle est : on ne quitte pas ce qu'on dessine. */
+  function follow() {
+    if (!viewport || !view) return;
+    if (autoFit === 'read' && fitCamera(view.scene, { width: roomW(), height: roomH() }, FIT_MAX, FIT_PAD).k < ZOOM_READ) autoFit = false;
+    else refit();
   }
   function zoomAt(factor: number, cx?: number, cy?: number, animate = false) {
     if (!viewport || !cam) return;
@@ -1735,8 +1754,8 @@
     autoFit = false;
     moveTo(boundedCamera({ ...c, x: c.x + dx, y: c.y + dy }));
   }
-  // À l'arrivée sur le schéma (depuis le plan ou une autre étape), « Tout voir », puis l'élément choisi ramené à la vue.
-  $effect(() => { if (viewport && view && view.scene.width > 0 && !cam) { fit(false); untrack(() => { if (selected) ensureVisible(selected); }); } });
+  // À l'arrivée sur le schéma (depuis le plan ou une autre étape), la vue de départ, puis l'élément choisi ramené à la vue.
+  $effect(() => { if (viewport && view && view.scene.width > 0 && !cam) { refit(false); untrack(() => { if (selected) ensureVisible(selected); }); } });
   // Le schéma change de taille (ajout, suppression) : « Tout voir » de nouveau, si la vue n'a pas été prise en main.
   let sceneSize = '';
   $effect(() => {
@@ -1744,7 +1763,7 @@
     if (size === sceneSize) return;
     const first = !sceneSize;
     sceneSize = size;
-    if (!first && size) untrack(() => { if (autoFit && cam) fit(); });
+    if (!first && size) untrack(() => { if (autoFit && cam) follow(); });
   });
   // La zone du schéma change de taille (fenêtre, bibliothèque repliée ou dépliée) : on recadre, ou on garde le centre.
   $effect(() => {
@@ -1755,7 +1774,7 @@
       vpRect = el.getBoundingClientRect();
       const dw = el.clientWidth - w;
       w = el.clientWidth;
-      untrack(() => { if (!cam) return; if (autoFit) fit(false); else if (dw) cam = boundedCamera({ ...cam, x: cam.x + dw / 2 }); });
+      untrack(() => { if (!cam) return; if (autoFit) refit(false); else if (dw) cam = boundedCamera({ ...cam, x: cam.x + dw / 2 }); });
     });
     ro.observe(el);
     return () => ro.disconnect();

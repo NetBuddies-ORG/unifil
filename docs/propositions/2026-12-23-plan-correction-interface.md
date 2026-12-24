@@ -72,11 +72,11 @@ Un commit par point, dans l'ordre du tableau. Chaque lot peut s'arrêter là san
 
 Erreur de la revue : leur absence est voulue. La fiche retenue le 15 décembre 2026 (piste B, `docs/propositions/2026-12-15-volet-detail.html`) les laisse au glisser-déposer, aux raccourcis et au clic droit. `docs/04-ux.md` décrivait encore l'ancienne fiche : corrigé.
 
-### 2.4 Un grand schéma s'ouvre illisible
+### 2.4 (fait) Un grand schéma s'ouvre illisible
 
 - **Constat** : la démonstration (31 circuits) s'ouvre à 25 %, textes illisibles, et reste coupée à droite.
 - **Proposition** : à la première ouverture, partir du compteur à un zoom lisible, la mini-carte montrant le reste. « Tout voir » doit, lui, montrer vraiment tout le schéma.
-- **À vérifier** : l'échelle minimale (`ui/src/lib/camera.ts`) et les décisions du 13 décembre 2026 sur le zoom.
+- **Décision** (porteur, 24 décembre 2026) : ouverture à 75 % sur le compteur ; « Tout voir » n'est plus arrêté à 25 % (`openCamera` et `fitCamera`, `ui/src/lib/camera.ts`).
 
 ### 2.5 (fait) « Enregistrer le PDF » se perd dans la barre du Dossier
 
@@ -116,6 +116,6 @@ Mettre à jour `docs/04-ux.md` dans le même commit quand un comportement décri
 1. ~~**1.3**~~ : « 2P » partout, décidé le 23 décembre 2026.
 2. **2.1** : tranché le 24 décembre 2026, bouton toujours visible.
 3. **2.2** : tranché le 24 décembre 2026, points retirés, neutres sur écran étroit.
-4. **2.4** : zoom de départ d'un grand schéma.
+4. **2.4** : tranché le 24 décembre 2026, ouverture à 75 % sur le compteur.
 5. **3.2** : noms visibles dans la bibliothèque.
 6. **3.3** : taille minimale des textes, 15 px ou moins.

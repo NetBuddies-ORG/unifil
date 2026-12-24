@@ -5,19 +5,41 @@ export interface Camera {
 }
 
 export const ZOOM_MAX = 3;
+const ZOOM_MIN = 0.02;
+/** En dessous, les textes du schéma ne se lisent plus : la vue automatique ne descend pas plus bas (24 décembre 2026). */
+export const ZOOM_READ = 0.75;
 
+/** Tout le schéma, aussi petit qu'il le faut. */
 export function fitCamera(
   scene: { width: number; height: number },
   viewport: { width: number; height: number },
   maxZoom: number,
   padding: number,
 ): Camera {
-  const k = Math.max(0.25, Math.min(maxZoom, (viewport.width - 2 * padding) / scene.width, (viewport.height - 2 * padding) / scene.height));
+  const k = Math.max(ZOOM_MIN, Math.min(maxZoom, (viewport.width - 2 * padding) / scene.width, (viewport.height - 2 * padding) / scene.height));
   return {
     k,
     x: Math.max(padding / 2, (viewport.width - scene.width * k) / 2),
     y: Math.max(padding / 2, (viewport.height - scene.height * k) * 0.45),
   };
+}
+
+/** La vue de départ : tout le schéma s'il reste lisible, sinon une taille lisible autour de `focus` (le compteur). */
+export function openCamera(
+  scene: { width: number; height: number },
+  viewport: { width: number; height: number },
+  maxZoom: number,
+  padding: number,
+  focus: { x: number; y: number },
+): Camera {
+  const whole = fitCamera(scene, viewport, maxZoom, padding);
+  if (whole.k >= ZOOM_READ) return whole;
+  const k = ZOOM_READ;
+  // Un sens où tout tient garde le centrage habituel ; dans l'autre, le compteur se place au premier tiers, sans vide au bord.
+  const axis = (content: number, room: number, at: number, centre: number) => content * k + 2 * padding <= room
+    ? (room - content * k) * centre
+    : Math.min(padding, Math.max(room - padding - content * k, room / 3 - at * k));
+  return { k, x: axis(scene.width, viewport.width, focus.x, 0.5), y: axis(scene.height, viewport.height, focus.y, 0.45) };
 }
 
 export function minZoom(
@@ -29,7 +51,7 @@ export function minZoom(
     (room.width - 2 * padding) / Math.max(1, scene.width),
     (room.height - 2 * padding) / Math.max(1, scene.height),
   );
-  return Math.max(0.02, Math.min(0.5, fit * 0.8));
+  return Math.max(ZOOM_MIN, Math.min(0.5, fit * 0.8));
 }
 
 export function zoomSpeed(zoom: number, minimum: number): number {
