@@ -1111,7 +1111,11 @@
   });
   const section = (x10: number) => String(x10 / 10).replace('.', ',') + ' mm²';
   /** Le titre d'un groupe de la liste des circuits : son différentiel, ou l'arrivée de son sous-tableau. */
-  const holderLabel = (holder: number) => { const d = doc?.differentials.find((x) => x.id === holder); return d ? diffLabel(d) : t('move.onFeed', { name: boardName(holder) }); };
+  const holderTitle = (holder: number) => {
+    const d = doc?.differentials.find((x) => x.id === holder);
+    return d ? { name: t('detail.diffTitle', { n: boardDiffs(d.board).findIndex((x) => x.id === d.id) + 1 }), detail: t('list.holderDetail', { ma: d.sensitivity_ma, a: d.rating_a }) }
+      : { name: t('move.onFeed', { name: boardName(holder) }), detail: '' };
+  };
   async function showInstallation(v: InstallationView) {
     instView = v;
     setInstallationView(v);
@@ -2801,7 +2805,7 @@
         {:else if instView === 'list'}
           <div class="listwrap" use:keepScroll={'installation:list'} style="right: {panelOpen ? PANEL_W : 0}px">
             {#if CircuitTableComp}
-              <CircuitTableComp {view} {selected} breakers={BREAKERS} sections={SECTIONS} {section} {boardName} {holderLabel} {run}
+              <CircuitTableComp {view} {selected} breakers={BREAKERS} sections={SECTIONS} {section} {boardName} {holderTitle} {run}
                 onfix={applyQuickFix} openSource={(url) => bridge!.openSource(url)}
                 onselect={(id) => { selected = { t: 'circuit', id }; }} onmore={(id) => { selected = { t: 'circuit', id }; listMore = true; }} onschema={() => showInstallation('schema')}
                 onfirst={startDiff ? firstCircuitInList : null} ontemplate={() => goHome('templates')} />
@@ -3071,7 +3075,7 @@
      et le schéma reprend la place. La fiche de réglages, elle, flotte sur la droite du schéma. */
   main { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); min-height: 0; }
   main.withlib { grid-template-columns: auto minmax(0, 1fr); column-gap: var(--gap); }
-  .work { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-width: 0; min-height: 0; border-radius: var(--radius-lg); background: var(--panel); box-shadow: 0 0 0 1px var(--line); overflow: hidden; }
+  .work { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; min-width: 0; min-height: 0; border-radius: var(--radius-lg); background: var(--panel); box-shadow: 0 0 0 1px var(--line); overflow: hidden; }
   .work.wide { grid-column: 1; }
   /* Schéma ou liste des circuits : même barre et même bascule que les outils de l'étape Plan. */
   .viewbar { display: flex; align-items: center; gap: 16px; min-height: 48px; padding: 6px 24px 6px 12px; border-bottom: 1px solid var(--line); background: var(--panel); }

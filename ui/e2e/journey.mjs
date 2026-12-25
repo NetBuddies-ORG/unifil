@@ -374,6 +374,14 @@ try {
   }
   await click(`(() => { const b = document.querySelector('tr.note .note-act'); if (!b) return false; b.click(); return true; })()`, 'apply quick fix');
   await waitFor('!document.querySelector("tr.note") && document.querySelector("table select[data-c=\\"1\\"]")?.value === "20"', 'quick fix resolving breaker_too_high');
+  // What the cell shows follows the list laid over it. With the settings open there is less room: the appliances give way, nothing scrolls sideways.
+  const listShape = '({ shown: document.querySelector("tr.row .cell .shown").textContent, heads: document.querySelectorAll(".listwrap thead th").length, over: document.querySelector(".listwrap").scrollWidth - document.querySelector(".listwrap").clientWidth })';
+  const listWide = await page.evaluate(listShape);
+  if (listWide.shown !== '20 A' || listWide.heads !== 8 || listWide.over > 0) throw new Error(`Circuit list: ${JSON.stringify(listWide)}`);
+  await click(`(() => { const b = document.querySelector('tr.row td.more button'); if (!b) return false; b.click(); return true; })()`, 'all the settings of a circuit');
+  await waitFor(`!!document.querySelector("aside.panel") && (({ heads, over }) => heads === 7 && over <= 0)(${listShape})`, 'the list making room for the settings');
+  await click(`(() => { const b = document.querySelector('aside.panel button[aria-label="Fermer les réglages"]'); if (!b) return false; b.click(); return true; })()`, 'closing the settings');
+  await waitFor(`!document.querySelector("aside.panel") && ${listShape}.heads === 8`, 'the full list again');
 
   // Position plan UX (Lot 1): icon rail, circuit grouping, active mode pill, previews, glass card, drag threshold, undo toast, help bubble, level menu.
   await click(`(() => { const b = document.querySelector('button[aria-label="Plan"]'); if (!b || b.disabled) return false; b.click(); return true; })()`, 'Plan step');
