@@ -4,6 +4,7 @@
 use serde::Serialize;
 
 use crate::catalog::{self, Kind};
+use crate::command::Rating;
 use crate::model::*;
 use crate::plan;
 
@@ -321,6 +322,46 @@ fn sockets_and_fixed(c: &Circuit) -> u32 {
             }
         })
         .sum()
+}
+
+/// What corrects at once every breaker too strong for its cable (table 4.11) and every section too small for sockets
+/// (5.2.1.2), circuit by circuit. The section comes first: 2.5 mm² may be all a 20 A breaker was missing. A branch with
+/// a cable of its own under 2.5 mm² is left to the user. Warnings and advice are never part of it.
+pub fn rating_fixes(doc: &Document, findings: &[Finding]) -> Vec<Rating> {
+    let mut out: Vec<Rating> = Vec::new();
+    for f in findings {
+        let Some(c) = f.circuit.and_then(|id| doc.circuit(id)) else {
+            continue;
+        };
+        if !matches!(f.code, "breaker_too_high" | "socket_section_too_small")
+            || out.iter().any(|r| r.circuit == c.id)
+        {
+            continue;
+        }
+        let mut fixed = c.clone();
+        let sockets = findings
+            .iter()
+            .any(|g| g.circuit == f.circuit && g.code == "socket_section_too_small");
+        let thin_branch = c
+            .branches
+            .iter()
+            .filter_map(|b| b.segment.as_ref())
+            .any(|s| s.section_x10 < 25);
+        if sockets && !thin_branch {
+            fixed.section_x10 = fixed.section_x10.max(25);
+        }
+        if let Some(max) = max_breaker_a(fixed.smallest_section()) {
+            fixed.breaker_a = fixed.breaker_a.min(max);
+        }
+        if fixed != *c {
+            out.push(Rating {
+                circuit: c.id,
+                breaker_a: fixed.breaker_a,
+                section_x10: fixed.section_x10,
+            });
+        }
+    }
+    out
 }
 
 pub fn check(doc: &Document) -> Vec<Finding> {
@@ -1218,6 +1259,59 @@ mod tests {
             found(&doc(&[&[("fridge", 1); 9]]), "too_many_sockets"),
             None
         );
+    }
+
+    #[test]
+    fn rating_fixes_change_no_more_than_the_two_rules_ask() {
+        // Sockets on 1.5 mm² behind 20 A: the section alone answers both rules. Lights on 1.5 mm²: the breaker goes
+        // down. Sockets behind 32 A on 1.5 mm²: both. A right circuit and mere advice (sockets + light): left alone.
+        let mut d = doc(&[
+            &[("socket", 2)],
+            &[("light", 2)],
+            &[("socket", 2)],
+            &[("socket", 2)],
+            &[("socket", 2), ("light", 1)],
+        ]);
+        for (c, (amps, section)) in
+            d.circuits
+                .iter_mut()
+                .zip([(20, 15), (20, 15), (32, 15), (20, 25), (20, 25)])
+        {
+            c.breaker_a = amps;
+            c.section_x10 = section;
+        }
+        let fixes = rating_fixes(&d, &check(&d));
+        let got: Vec<_> = fixes
+            .iter()
+            .map(|r| (r.circuit, r.breaker_a, r.section_x10))
+            .collect();
+        let id = |i: usize| d.circuits[i].id;
+        assert_eq!(got, [(id(0), 20, 25), (id(1), 16, 15), (id(2), 20, 25)]);
+
+        crate::command::apply(
+            &mut d,
+            &crate::command::Command::SetRatings { ratings: fixes },
+        )
+        .unwrap();
+        for code in ["breaker_too_high", "socket_section_too_small"] {
+            assert_eq!(found(&d, code), None, "{code}");
+        }
+        assert!(found(&d, "mixed_breaker_advice").is_some());
+    }
+
+    #[test]
+    fn a_thin_branch_is_left_to_the_user_but_its_breaker_is_corrected() {
+        let mut d = doc(&[&[("socket", 2)]]);
+        d.circuits[0].breaker_a = 20;
+        d.circuits[0].branches[0].segment = Some(Segment {
+            cable: d.circuits[0].cable.clone(),
+            section_x10: 15,
+            laying: d.circuits[0].laying.clone(),
+            in_conduit: false,
+            length_m: None,
+        });
+        let fixes = rating_fixes(&d, &check(&d));
+        assert_eq!((fixes[0].breaker_a, fixes[0].section_x10), (16, 25));
     }
 
     /// Unifil's advice of 16 A on sockets + lights (15 décembre 2026): a warning with no article, never an error.

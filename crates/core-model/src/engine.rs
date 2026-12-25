@@ -276,6 +276,8 @@ pub struct View {
     /// The RGIE version and the rules applied, shown on the home screen.
     pub reference: crate::rules::Reference,
     pub findings: Vec<Finding>,
+    /// Breakers and sections that `Command::SetRatings` corrects in one step (`rules::rating_fixes`).
+    pub rating_fixes: Vec<crate::command::Rating>,
     /// Calculation aid shown in a circuit's panel, never printed: the longest cable its breaker still protects
     /// (`calc`, `docs/adr/0051-aide-longueur-maximale-protegee.md`). Not a finding.
     pub protected: Vec<crate::calc::ProtectedLength>,
@@ -445,6 +447,7 @@ impl Engine {
             }
             _ => Vec::new(),
         };
+        let findings = rules::check(&self.doc);
         View {
             document: self.doc.clone(),
             address: self.doc.meta.address_line(),
@@ -467,7 +470,8 @@ impl Engine {
             conduits: catalog::CONDUITS,
             reference: REFERENCE,
             labels,
-            findings: rules::check(&self.doc),
+            rating_fixes: rules::rating_fixes(&self.doc, &findings),
+            findings,
             protected: crate::calc::protected_lengths(&self.doc),
             can_undo: !self.undo.is_empty(),
             can_redo: !self.redo.is_empty(),
@@ -1516,6 +1520,40 @@ mod tests {
             (f[0].code, f[0].value, f[0].limit),
             ("breaker_too_high", 32, 20)
         );
+    }
+
+    #[test]
+    fn ratings_are_corrected_together_and_undone_in_one_step() {
+        let mut e = engine();
+        let (a, b) = (add_circuit(&mut e), add_circuit(&mut e));
+        for circuit in [a, b] {
+            e.handle(Request::Apply {
+                command: Command::SetBreaker { circuit, amps: 32 },
+            })
+            .unwrap();
+        }
+        let before = e.document().clone();
+        let ratings = e.view().rating_fixes;
+        assert_eq!(ratings.len(), 2);
+
+        // One circuit that does not exist, or one named twice: nothing changes, no step.
+        let mut wrong = ratings.clone();
+        wrong[1].circuit = 9_999;
+        let twice = vec![ratings[0].clone(), ratings[0].clone()];
+        for ratings in [wrong, twice, Vec::new()] {
+            let command = Command::SetRatings { ratings };
+            assert!(e.handle(Request::Apply { command }).is_err());
+            assert_eq!(e.document(), &before);
+        }
+
+        e.handle(Request::Apply {
+            command: Command::SetRatings { ratings },
+        })
+        .unwrap();
+        assert!(findings(&e).is_empty());
+        assert!(e.view().rating_fixes.is_empty());
+        e.handle(Request::Undo).unwrap();
+        assert_eq!(e.document(), &before);
     }
 
     fn sheet_texts(e: &Engine) -> Vec<String> {

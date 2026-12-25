@@ -8,7 +8,7 @@ const require = createRequire(new URL('../package.json', import.meta.url));
 const ts = require('typescript');
 const source = readFileSync(fileURLToPath(new URL('../src/lib/findings.ts', import.meta.url)), 'utf8');
 const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } });
-const { articleOf, countFindings, fieldOf, findingText, fixChange, solutionKey, sortFindings, stepOf, targetOf } = await import(
+const { articleOf, countFindings, fieldOf, findingText, fixChange, groupChanges, solutionKey, sortFindings, stepOf, targetOf } = await import(
   `data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`,
 );
 
@@ -66,4 +66,12 @@ test('a fix says the old value and the new one', () => {
   assert.deepEqual(fixChange({ type: 'set_breaker', circuit: 1, amps: 16 }, doc, mm), { from: '25 A', to: '16 A' });
   assert.deepEqual(fixChange({ type: 'set_section', circuit: 1, section_x10: 25 }, doc, mm), { from: '1.5 mm²', to: '2.5 mm²' });
   assert.equal(fixChange({ type: 'set_in_conduit', circuit: 1, on: true }, doc, mm), null);
+});
+
+test('the grouped fix lists only the values it changes', () => {
+  const doc = { circuits: [{ id: 1, breaker_a: 20, section_x10: 15 }, { id: 2, breaker_a: 32, section_x10: 15 }] };
+  const fixes = [{ circuit: 1, breaker_a: 20, section_x10: 25 }, { circuit: 2, breaker_a: 20, section_x10: 25 }];
+  assert.deepEqual(groupChanges(fixes, doc, (x) => String(x)), [
+    { circuit: 1, from: '15', to: '25' }, { circuit: 2, from: '32 A', to: '20 A' }, { circuit: 2, from: '15', to: '25' },
+  ]);
 });

@@ -3,7 +3,7 @@
   // place de la fiche, à droite. Rien n'est jugé ici : les textes viennent d'i18n, les corrections de `findings.ts`.
   import { tick } from 'svelte';
   import { reference, t } from './i18n';
-  import { articleOf, findingText, fixChange, noArticleKey, quickFix, solutionKey, sortFindings, stepOf, targetOf } from './findings';
+  import { articleOf, findingText, fixChange, groupChanges, noArticleKey, quickFix, solutionKey, sortFindings, stepOf, targetOf } from './findings';
   import type { Command, Finding, View } from './types';
 
   interface Props {
@@ -32,6 +32,11 @@
     { key: 'list.toFix', warn: false, list: items.filter((x) => x.finding.severity !== 'warning') },
     { key: 'list.toCheck', warn: true, list: items.filter((x) => x.finding.severity === 'warning') },
   ].filter((g) => g.list.length));
+
+  /** Ampérages et sections à corriger d'un coup ; à partir de deux valeurs, sinon le bouton du constat suffit. */
+  const together = $derived(groupChanges(view.rating_fixes, view.document, section));
+  const fixAll = () => fix({ type: 'set_ratings', ratings: view.rating_fixes },
+    together.length > 3 ? t('fix.values', { n: together.length }) : together.map((x) => `${letterOf(x.circuit)} ${x.to}`).join(', '));
 
   let panel = $state<HTMLElement | null>(null);
   let failed = $state<string | null>(null);
@@ -125,6 +130,15 @@
           {/if}
         </div>
       {/each}
+      {#if !g.warn && together.length > 1}
+        <section class="all" aria-label={t('fix.together')}>
+          <h4>{t('fix.together')}</h4>
+          <ul>
+            {#each together as x}<li><b>{letterOf(x.circuit)}</b><span><s>{x.from}</s> → <strong>{x.to}</strong></span></li>{/each}
+          </ul>
+          <button onclick={fixAll}>{t('fix.all', { n: together.length })}</button>
+        </section>
+      {/if}
     {:else}
       <p class="none">{t('findings.none')}</p>
     {/each}
@@ -143,7 +157,7 @@
   .body { flex: 1; min-height: 0; overflow: auto; padding: 0 16px 16px; }
 
   h3 { display: flex; align-items: center; gap: 8px; margin: 0; padding: 10px 0 6px; font-size: 14px; font-weight: 600; color: var(--text-2); }
-  .item + h3 { padding-top: 20px; }
+  .item + h3, .all + h3 { padding-top: 20px; }
   .sign { flex: none; width: 16px; height: 16px; }
   .sign .shape { fill: var(--err); stroke: none; }
   .sign.warn .shape { fill: var(--warn); }
@@ -164,8 +178,8 @@
   .more { padding: 0 0 16px 40px; }
   .more p { margin: 0 0 12px; line-height: 1.4; color: var(--text-2); text-wrap: pretty; }
   .more .change { color: var(--text); font-variant-numeric: tabular-nums; }
-  .change s { color: var(--muted); }
-  .change strong { font-weight: 650; }
+  s { color: var(--muted); }
+  strong { font-weight: 650; }
   .acts { display: flex; flex-wrap: wrap; gap: 8px; }
   form { display: flex; flex-wrap: wrap; gap: 8px; }
   form input { flex: 1 1 140px; min-width: 0; }
@@ -174,5 +188,9 @@
   .ref a:hover { text-decoration: underline; }
   .more .failed { margin: 8px 0 0; font-size: 14px; color: var(--warn); }
   .url { user-select: all; word-break: break-all; }
+  .all { margin-top: 16px; padding: 12px 14px 14px; border-radius: var(--radius); background: var(--paper); }
+  h4 { margin: 0 0 6px; font-size: 14px; font-weight: 600; color: var(--text-2); }
+  .all ul { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 0 0 12px; padding: 0; list-style: none; font-size: 14px; font-variant-numeric: tabular-nums; }
+  .all li b { margin-right: 6px; font-weight: 650; }
   .none { margin: 0; padding: 12px 0; color: var(--text-2); }
 </style>

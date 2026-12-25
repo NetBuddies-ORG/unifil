@@ -807,6 +807,26 @@ try {
   // No message after a deletion (15 December 2026): both elements are simply gone from the diagram.
   await waitFor(`document.querySelectorAll("svg.screen rect.selbox").length === 0 && !document.querySelector(".toast")`, 'Delete removing both');
 
+  // Breakers and sections corrected together: what will change is listed, one undo puts everything back.
+  await click(`(() => { const b = document.querySelectorAll('.viewbar .seg button')[1]; if (!b) return false; b.click(); return true; })()`, 'the circuit list of the example');
+  await waitFor('document.querySelectorAll("tr.row").length > 5', 'the circuits of the example');
+  const ratings = 'JSON.stringify([...document.querySelectorAll("tr.row")].map((x) => [x.querySelector("select[data-c=\\"1\\"]").value, x.querySelector("select[data-c=\\"2\\"]").value]))';
+  for (const name of ['Four', 'Chauffe-eau']) {
+    await click(`(() => { const s = [...document.querySelectorAll('tr.row')].find((x) => x.querySelector('input').value === '${name}')?.querySelector('select[data-c="2"]'); if (!s) return false; s.value = '15'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`, `${name} on 1.5 mm²`);
+    await waitFor(`!![...document.querySelectorAll('tr.row')].find((x) => x.querySelector('input').value === '${name}')?.querySelector('.cell.bad')`, `${name} at fault`);
+  }
+  const wrong = await page.evaluate(ratings);
+  await openChecks('the verification of the example');
+  // The oven has a socket: its section alone goes back up. The boiler has none: its breaker goes down.
+  await waitFor('[...document.querySelectorAll("aside.panel .all li")].map((x) => x.textContent).join() === "B1,5 mm² → 2,5 mm²,C20 A → 16 A"', 'what the grouped correction will change');
+  await click(`(() => { document.querySelector('aside.panel .all button').click(); return true; })()`, 'applying the corrections together');
+  await waitFor('!document.querySelector("tr.row .cell.bad") && !document.querySelector("aside.panel .all") && !!document.querySelector(".toast button")', 'everything corrected at once');
+  await click(`(() => { document.querySelector('.toast button').click(); return true; })()`, 'undoing the grouped correction');
+  await waitFor(`${ratings} === ${JSON.stringify(wrong)}`, 'one undo putting every rating back');
+  // The view is remembered: back to the diagram for what follows.
+  await click(`(() => { const b = document.querySelectorAll('.viewbar .seg button')[0]; if (!b) return false; b.click(); return true; })()`, 'back to the diagram');
+  await waitFor('location.pathname === "/installation"', 'the diagram remembered');
+
   // "À propos": liability, privacy of the web version, and every third-party licence, read without leaving the app.
   await page.send('Page.navigate', { url: `http://127.0.0.1:${port}/` });
   const settingsButton = '[...document.querySelectorAll("button")].find((x) => x.textContent.trim() === "Réglages")';

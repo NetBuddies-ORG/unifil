@@ -1,7 +1,7 @@
 // Aide liée aux constats RGIE et de cohérence : lien vers la page de l'article officiel dans le PDF du SPF Économie,
 // clé du conseil de résolution, et commande de correction directe en un clic lorsqu'une action sans ambiguïté existe.
 import type { ProjectStep } from './steps';
-import type { Command, Document, Finding, Reference, Target } from './types';
+import type { Command, Document, Finding, Reference, Target, View } from './types';
 
 export interface ArticleLink {
   page: number;
@@ -83,6 +83,17 @@ export function fixChange(command: Command, doc: Document, section: (x10: number
   const circuit = doc.circuits.find((c) => c.id === command.circuit);
   if (!circuit) return null;
   return command.type === 'set_breaker' ? { from: `${circuit.breaker_a} A`, to: `${command.amps} A` } : { from: section(circuit.section_x10), to: section(command.section_x10) };
+}
+
+/** Les corrections groupées préparées par le cœur (`View.rating_fixes`), valeur par valeur : ce que le bouton annonce. */
+export function groupChanges(fixes: View['rating_fixes'], doc: Document, section: (x10: number) => string): { circuit: number; from: string; to: string }[] {
+  return fixes.flatMap((fix) => [
+    { type: 'set_breaker', circuit: fix.circuit, amps: fix.breaker_a } as const,
+    { type: 'set_section', circuit: fix.circuit, section_x10: fix.section_x10 } as const,
+  ].flatMap((command) => {
+    const change = fixChange(command, doc, section);
+    return change && change.from !== change.to ? [{ circuit: fix.circuit, ...change }] : [];
+  }));
 }
 
 /** Page imprimée et URL officielle (`#page=…`) de l'article cité par le constat, ou `null` hors RGIE. */

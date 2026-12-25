@@ -23,6 +23,15 @@ use tree::{
     differential_slot, move_picked, move_run, remove_picked, renew_ids, take_item,
 };
 
+/// The breaker and the section of a circuit, set together.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Rating {
+    pub circuit: Id,
+    pub breaker_a: u32,
+    pub section_x10: u32,
+}
+
 /// Ready-made circuit templates for fast entry on site.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
@@ -139,6 +148,11 @@ pub enum Command {
     SetSection {
         circuit: Id,
         section_x10: u32,
+    },
+    /// Breaker and section of several circuits in one step: the corrections of `View.rating_fixes`. All or nothing;
+    /// refused when empty or when a circuit is named twice.
+    SetRatings {
+        ratings: Vec<Rating>,
     },
     SetThreePhase {
         circuit: Id,
@@ -1067,6 +1081,23 @@ pub fn apply(doc: &mut Document, cmd: &Command) -> Result<(), CoreError> {
             doc.circuit_mut(*circuit)
                 .ok_or(CoreError::UnknownCircuit)?
                 .section_x10 = *section_x10;
+        }
+        Command::SetRatings { ratings } => {
+            let mut seen = std::collections::BTreeSet::new();
+            if ratings.is_empty() || !ratings.iter().all(|r| seen.insert(r.circuit)) {
+                return Err(CoreError::InvalidValue);
+            }
+            for r in ratings {
+                let (circuit, amps, section_x10) = (r.circuit, r.breaker_a, r.section_x10);
+                apply(doc, &Command::SetBreaker { circuit, amps })?;
+                apply(
+                    doc,
+                    &Command::SetSection {
+                        circuit,
+                        section_x10,
+                    },
+                )?;
+            }
         }
         Command::SetThreePhase { circuit, on } => {
             if *on && !doc.network.is_three_phase() {
