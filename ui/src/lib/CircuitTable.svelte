@@ -23,8 +23,11 @@
     onselect: (circuit: number) => void;
     onmore: (circuit: number) => void;
     onschema: () => void;
+    /** Ajoute le premier circuit ; absent s'il n'y a aucun différentiel où le poser. */
+    onfirst: (() => Promise<void>) | null;
+    ontemplate: () => void;
   }
-  let { view, selected, breakers, sections, section, boardName, holderLabel, run, onfix, openSource, onselect, onmore, onschema }: Props = $props();
+  let { view, selected, breakers, sections, section, boardName, holderLabel, run, onfix, openSource, onselect, onmore, onschema, onfirst, ontemplate }: Props = $props();
   let sourceFailed = $state<string | null>(null);
   function followSource(e: MouseEvent, url: string) {
     e.preventDefault();
@@ -60,6 +63,14 @@
   // La ligne choisie (ici, sur le schéma ou depuis la vérification) reste visible.
   $effect(() => { const id = current; if (id !== null && body) tick().then(() => body?.querySelector(`[data-circuit="${id}"]`)?.scrollIntoView({ block: 'nearest' })); });
 
+  /** Le premier circuit s'ajoute sans quitter la liste. Le bouton disparaît avec la liste vide : le clavier passe au
+   * nom du circuit, première case à régler. */
+  async function first() {
+    await onfirst?.();
+    await tick();
+    body?.querySelector<HTMLInputElement>('input[data-r="0"][data-c="0"]')?.focus();
+  }
+
   // Comme dans un tableur : les flèches passent d'une case à l'autre, Entrée ouvre la liste ou valide le nom.
   function onkey(e: KeyboardEvent) {
     const el = e.target as HTMLElement;
@@ -82,9 +93,27 @@
 
 {#if lines.length === 0}
   <div class="none" role="note">
-    <b>{t('list.none.title')}</b>
-    <p>{t('list.none.text')}</p>
-    <button class="primary" onclick={onschema}>{t('list.toSchema')}</button>
+    <!-- Un circuit déjà dessiné, deux à venir : ce que la liste décrira. Décor, le texte dit tout. -->
+    <svg viewBox="0 0 300 150" aria-hidden="true">
+      <path d="M30 30h32M90 30h180M62 30l24-13M110 30v22l-9 18m9 4v36" />
+      <circle class="dot" cx="62" cy="30" r="3" />
+      <circle class="lamp" cx="110" cy="122" r="11" />
+      <path d="M103 115l14 14m0-14l-14 14" />
+      <g class="next">
+        <path d="M180 30v22l-9 18m9 4v36M250 30v22l-9 18m9 4v36" />
+        <circle cx="180" cy="122" r="11" /><circle cx="250" cy="122" r="11" />
+      </g>
+    </svg>
+    <h2>{t('list.none.title')}</h2>
+    <p>{t(onfirst ? 'list.none.text' : 'list.none.schema')}</p>
+    <div class="acts">
+      {#if onfirst}
+        <button class="primary" onclick={first}>{t('add.circuit')}</button>
+      {:else}
+        <button class="primary" onclick={onschema}>{t('list.toSchema')}</button>
+      {/if}
+      <button onclick={ontemplate}>{t('list.none.template')}</button>
+    </div>
   </div>
 {:else}
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
@@ -222,9 +251,16 @@
   .failed { margin: 8px 10px; font-size: 14px; color: var(--warn); }
   .url { user-select: all; word-break: break-all; }
 
-  .none { max-width: 440px; margin: 72px auto 0; padding: 0 24px; text-align: center; }
-  .none b { font-size: 18px; font-weight: 650; }
-  .none p { margin: 8px 0 20px; color: var(--muted); }
+  /* Texte agrandi ou fenêtre basse : le dessin rétrécit, les boutons restent à l'écran. */
+  .none { display: flex; flex-direction: column; justify-content: safe center; align-items: center; gap: 6px; height: 100%; padding: 24px; text-align: center; }
+  .none > * { flex: none; }
+  .none svg { flex: 0 1 150px; width: 300px; min-height: 40px; max-width: 100%; fill: none; stroke: var(--text); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .none .dot { fill: var(--volt); stroke: var(--volt); }
+  .none .lamp { fill: var(--accent-bg); }
+  .none .next { stroke: var(--faint); stroke-dasharray: 4 6; }
+  .none h2 { margin: 14px 0 0; font-size: 18px; font-weight: 650; }
+  .none p { max-width: 360px; margin: 0 0 14px; color: var(--text-2); }
+  .none .acts { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
   /* Fenêtre étroite ou texte agrandi (docs/adr/0051-contraste-eleve-et-texte-a-200.md) : le contenu d'un circuit passe à la ligne au
      lieu d'être coupé ; la liste défile de côté. */
   @container app (max-width: 820px) {

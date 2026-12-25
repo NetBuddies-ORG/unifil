@@ -286,6 +286,13 @@ try {
 
   await click(`(() => { const b = document.querySelectorAll('.viewbar .seg button')[1]; if (!b) return false; b.click(); return true; })()`, 'Circuit list tab');
   await waitFor('!document.querySelector("aside.lib")', 'leaving schema for list');
+  // The empty list adds the first circuit in place, ready to be named; undoing brings the empty list back.
+  await waitFor('document.querySelectorAll(".listwrap .none .acts button").length === 2', 'the empty circuit list and its two actions');
+  await click(`(() => { const b = document.querySelector('.listwrap .none button.primary'); if (!b) return false; b.click(); return true; })()`, 'first circuit from the list');
+  await waitFor('document.querySelectorAll(".listwrap tr.row.on").length === 1 && document.activeElement === document.querySelector(".listwrap tr.row input")', 'the first circuit in the list, its name focused');
+  if (await page.evaluate('location.pathname !== "/installation/liste" || !!document.querySelector("aside.panel, .pop")')) throw new Error('Adding from the empty list left it or opened a panel');
+  await click(`(() => { const b = document.querySelector('button[aria-label="Annuler"]'); if (!b || b.disabled) return false; b.click(); return true; })()`, 'undoing the circuit added from the list');
+  await waitFor('!!document.querySelector(".listwrap .none")', 'the empty circuit list again');
   await click(`(() => { const b = document.querySelectorAll('.viewbar .seg button')[2]; if (!b) return false; b.click(); return true; })()`, 'Board tab');
   await waitFor('!!document.querySelector(".boards")', 'the board view');
   await click(`(() => { const b = document.querySelectorAll('.viewbar .seg button')[0]; if (!b) return false; b.click(); return true; })()`, 'back to Schema tab');

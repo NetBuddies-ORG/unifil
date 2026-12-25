@@ -1416,6 +1416,10 @@
     await tick();
     openAdd({ t: 'circuit', id: c.id }, new DOMRect(vpRect.left, vpRect.top, 40, 40));
   }
+  /** Le premier circuit depuis la liste vide : il y apparaît, choisi, sans quitter la liste. */
+  async function firstCircuitInList() {
+    if (startDiff) await addTo({ t: 'differential', id: startDiff.id }, 'circuit');
+  }
   /** Les repères entre les dérivations d'un circuit : sur le circuit ou l'une de ses dérivations survolés ou choisis
    * (pas sur un élément : ce sont alors ceux de sa dérivation qui s'affichent, le schéma reste lisible). */
   const showInserts = (circuit: number) => !drag?.active && [hover, selected].some((x) => (x?.t === 'circuit' || x?.t === 'branch') && circuitOfTarget(x) === circuit);
@@ -2799,7 +2803,8 @@
             {#if CircuitTableComp}
               <CircuitTableComp {view} {selected} breakers={BREAKERS} sections={SECTIONS} {section} {boardName} {holderLabel} {run}
                 onfix={applyQuickFix} openSource={(url) => bridge!.openSource(url)}
-                onselect={(id) => { selected = { t: 'circuit', id }; }} onmore={(id) => { selected = { t: 'circuit', id }; listMore = true; }} onschema={() => showInstallation('schema')} />
+                onselect={(id) => { selected = { t: 'circuit', id }; }} onmore={(id) => { selected = { t: 'circuit', id }; listMore = true; }} onschema={() => showInstallation('schema')}
+                onfirst={startDiff ? firstCircuitInList : null} ontemplate={() => goHome('templates')} />
             {/if}
           </div>
           {#if message}<p class="msg" role="alert">{message}</p>{/if}
