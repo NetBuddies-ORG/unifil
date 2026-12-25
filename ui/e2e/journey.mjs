@@ -314,20 +314,32 @@ try {
     throw new Error(`Broken schema layout after returning from Board tab: ${JSON.stringify(layout)}`);
   }
 
-  // RGIE findings: each finding shows a solution, a link to the official article page, and a one-click fix when available.
+  // RGIE findings: nothing to open on a new project; then a panel on the right, one finding unfolded at a time, with its
+  // solution, a link to the official article page, and a way to fix it.
+  if (await page.evaluate('!!document.querySelector("footer.status .checks")')) throw new Error('The empty installation already speaks of its verification');
   await click(`(() => { const b = document.querySelector('.first button.primary'); if (!b) return false; b.click(); return true; })()`, 'add circuit for findings check');
   await waitFor('!document.querySelector(".first")', 'circuit for findings check');
-  await click(`(() => { const b = document.querySelector('footer.status .checks'); if (!b) return false; b.click(); return true; })()`, 'open findings drawer');
-  await waitFor('document.querySelectorAll(".drawer .finding").length > 0', 'findings in drawer');
-  const drawerCheck = await page.evaluate(`(() => {
-    const items = [...document.querySelectorAll('.drawer .finding')];
-    const hasSolution = items.every((el) => (el.querySelector('.finding-sol')?.textContent.trim().length ?? 0) > 0);
-    const link = document.querySelector('.drawer .finding a.finding-ref');
-    return { count: items.length, hasSolution, href: link?.getAttribute('href') ?? '' };
+  const openChecks = (name) => click(`(() => { const b = document.querySelector('footer.status button.checks'); if (!b) return false; b.click(); return true; })()`, name);
+  await openChecks('open the verification');
+  await waitFor('document.querySelectorAll("aside.panel .item").length > 1 && !document.querySelector(".pop") && document.activeElement?.matches("aside.panel .head[aria-expanded=true]")', 'the verification alone, its first finding focused');
+  const checkPanel = await page.evaluate(`(() => {
+    return { open: document.querySelectorAll('aside.panel .item .more').length, panels: document.querySelectorAll('aside.panel').length, solution: document.querySelector('aside.panel .more p')?.textContent.trim() ?? '', href: document.querySelector('aside.panel .more a')?.getAttribute('href') ?? '' };
   })()`);
-  if (!drawerCheck.hasSolution || !drawerCheck.href.startsWith('https://economie.fgov.be/') || !drawerCheck.href.includes('#page=')) {
-    throw new Error(`Findings drawer missing solution or RGIE article link: ${JSON.stringify(drawerCheck)}`);
+  if (checkPanel.open !== 1 || checkPanel.panels !== 1 || !checkPanel.solution || !checkPanel.href.startsWith('https://economie.fgov.be/') || !checkPanel.href.includes('#page=')) {
+    throw new Error(`Verification panel: ${JSON.stringify(checkPanel)}`);
   }
+  // The number of the file is typed right there; the next finding unfolds, one undo brings it back.
+  const numberItem = '[...document.querySelectorAll("aside.panel .item")].find((x) => x.textContent.includes("numéro du dossier"))';
+  await click(`(() => { const b = ${numberItem}?.querySelector('.head'); if (!b) return false; b.click(); return true; })()`, 'the missing number');
+  await waitFor('!!document.querySelector("aside.panel .more form input")', 'the number field');
+  await page.evaluate(`(() => { const i = document.querySelector('aside.panel form input'); i.value = 'D-1'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await waitFor('document.querySelector("aside.panel form button").disabled === false', 'the number ready to save');
+  await click(`(() => { document.querySelector('aside.panel form button').click(); return true; })()`, 'saving the number');
+  await waitFor(`!${numberItem} && document.querySelectorAll("aside.panel .item .more").length === 1 && !!document.querySelector(".toast button")`, 'the number fixed, the next finding unfolded');
+  await click(`(() => { document.querySelector('.toast button').click(); return true; })()`, 'undoing the number');
+  await waitFor(`!!${numberItem}`, 'the missing number back');
+  await click(`(() => { document.querySelector('aside.panel .close').click(); return true; })()`, 'closing the verification');
+  await waitFor('!document.querySelector("aside.panel") && document.activeElement?.matches("footer.status .checks")', 'the verification closed, without settings in its place');
 
   // Earth bar direct click: clicking the earthing switch / earth symbol opens the Earth panel directly and updates R.
   await click(`(() => { const h = document.querySelector('svg.screen rect.hit[data-t="earth"]'); if (!h) return false; h.dispatchEvent(new MouseEvent('click', { bubbles: true })); return true; })()`, 'click earth switch on schema');
@@ -340,9 +352,12 @@ try {
   await waitFor('[...document.querySelectorAll("svg.screen text")].some((el) => el.textContent === "R = 42,5 Ω")', 'earth resistance rendered on schema');
   await click(`(() => { const b = document.querySelector('aside.panel .close'); if (!b) return false; b.click(); return true; })()`, 'close Earth panel');
   await waitFor('!document.querySelector("aside.panel")', 'Earth panel closed');
-  await click(`(() => { const b = document.querySelector('footer.status .checks'); if (!b) return false; b.click(); return true; })()`, 'reopen findings drawer for earth finding');
-  await waitFor('[...document.querySelectorAll(".drawer .finding-msg")].some((el) => el.textContent.includes("42,5 Ω"))', 'earth_above_30_ohm finding listed');
-  await click(`(() => { const b = [...document.querySelectorAll('.drawer .finding-go')].find((el) => el.textContent.includes('42,5 Ω')); if (!b) return false; b.click(); return true; })()`, 'click earth finding to select earth');
+  await openChecks('reopen the verification for the earth finding');
+  const earthItem = '[...document.querySelectorAll("aside.panel .item")].find((x) => x.querySelector(".what").textContent.includes("42,5 Ω"))';
+  await waitFor(`!!${earthItem}`, 'earth_above_30_ohm finding listed');
+  await click(`(() => { ${earthItem}.querySelector('.head').click(); return true; })()`, 'unfolding the earth finding');
+  await waitFor(`!!${earthItem}.querySelector('.more .acts button')`, 'the way to the earth settings');
+  await click(`(() => { ${earthItem}.querySelector('.more .acts button').click(); return true; })()`, 'opening the earth settings');
   await waitFor('document.querySelector("aside.panel h2")?.textContent.trim() === "Prise de terre"', 'earth finding selects earth');
   await page.evaluate(`(() => {
     const inp = document.querySelector('aside.panel input');
@@ -363,19 +378,17 @@ try {
     sel.value = '25';
     sel.dispatchEvent(new Event('change', { bubbles: true }));
   })()`);
-  await waitFor('!!document.querySelector("tr.note .note-act") && !!document.querySelector("tr.note a.note-ref")', 'breaker_too_high finding with quick fix and article link');
-  const noteCheck = await page.evaluate(`(() => ({
-    sol: document.querySelector('tr.note .note-sol')?.textContent.trim() ?? '',
-    act: document.querySelector('tr.note .note-act')?.textContent.trim() ?? '',
-    href: document.querySelector('tr.note a.note-ref')?.getAttribute('href') ?? '',
-  }))()`);
-  if (!noteCheck.sol || !noteCheck.act.includes('20 A') || !noteCheck.href.includes('#page=')) {
-    throw new Error(`Circuit table finding missing solution, quick fix or article link: ${JSON.stringify(noteCheck)}`);
-  }
-  await click(`(() => { const b = document.querySelector('tr.note .note-act'); if (!b) return false; b.click(); return true; })()`, 'apply quick fix');
-  await waitFor('!document.querySelector("tr.note") && document.querySelector("table select[data-c=\\"1\\"]")?.value === "20"', 'quick fix resolving breaker_too_high');
+  // The letter carries a mark, the cell at fault is coloured and says why; the mark opens the verification on this circuit.
+  await waitFor('!!document.querySelector("tr.row .flag") && document.querySelector("tr.row .cell.bad")?.title.includes("25 A")', 'breaker_too_high shown on its cell');
+  await click(`(() => { document.querySelector('tr.row .flag').click(); return true; })()`, 'the mark of the circuit');
+  await waitFor('document.querySelector("aside.panel .item.on .change")?.textContent === "25 A → 20 A" && !!document.querySelector("aside.panel .item.on a")', 'the verification on this circuit, with old and new value');
+  await click(`(() => { const b = document.querySelector('aside.panel .item.on .acts .primary'); if (!b || !b.textContent.includes('20 A')) return false; b.click(); return true; })()`, 'apply quick fix');
+  await waitFor('!document.querySelector("tr.row .cell.bad") && document.querySelector("table select[data-c=\\"1\\"]")?.value === "20" && document.activeElement?.matches("aside.panel .head[aria-expanded=true]")', 'quick fix resolving breaker_too_high, the next finding focused');
+  await click(`(() => { document.querySelector('aside.panel .close').click(); return true; })()`, 'closing the verification from the list');
+  await waitFor('!document.querySelector("aside.panel")', 'the list alone again');
   // What the cell shows follows the list laid over it. With the settings open there is less room: the appliances give way, nothing scrolls sideways.
   const listShape = '({ shown: document.querySelector("tr.row .cell .shown").textContent, heads: document.querySelectorAll(".listwrap thead th").length, over: document.querySelector(".listwrap").scrollWidth - document.querySelector(".listwrap").clientWidth })';
+  await waitFor(`${listShape}.heads === 8`, 'all the columns once the panel is closed');
   const listWide = await page.evaluate(listShape);
   if (listWide.shown !== '20 A' || listWide.heads !== 8 || listWide.over > 0) throw new Error(`Circuit list: ${JSON.stringify(listWide)}`);
   await click(`(() => { const b = document.querySelector('tr.row td.more button'); if (!b) return false; b.click(); return true; })()`, 'all the settings of a circuit');

@@ -1,7 +1,7 @@
 // Aide liée aux constats RGIE et de cohérence : lien vers la page de l'article officiel dans le PDF du SPF Économie,
 // clé du conseil de résolution, et commande de correction directe en un clic lorsqu'une action sans ambiguïté existe.
 import type { ProjectStep } from './steps';
-import type { Command, Document, Finding, Reference } from './types';
+import type { Command, Document, Finding, Reference, Target } from './types';
 
 export interface ArticleLink {
   page: number;
@@ -30,6 +30,59 @@ export interface FindingCount { toFix: number; toCheck: number }
 export function countFindings(findings: Finding[]): FindingCount {
   const toFix = findings.filter((f) => f.severity !== 'warning').length;
   return { toFix, toCheck: findings.length - toFix };
+}
+
+export interface KeyedFinding { key: string; finding: Finding }
+
+/** Ce qui bloque d'abord, puis ce qui est à vérifier, dans l'ordre du cœur. La clé suit un constat d'un calcul à l'autre :
+ * le même revient avec la même clé après « Annuler ». */
+export function sortFindings(findings: Finding[]): KeyedFinding[] {
+  const seen = new Map<string, number>();
+  const keyed = findings.map((finding) => {
+    const id = `${finding.code}/${finding.circuit ?? ''}/${finding.differential ?? ''}`, n = seen.get(id) ?? 0;
+    seen.set(id, n + 1);
+    return { key: `${id}/${n}`, finding };
+  });
+  return [...keyed.filter((x) => x.finding.severity !== 'warning'), ...keyed.filter((x) => x.finding.severity === 'warning')];
+}
+
+/** Ce que le constat vise sur le schéma, ou `null` s'il porte sur toute l'installation ou sur une autre étape. */
+export function targetOf(finding: Finding): Target | null {
+  if (finding.circuit !== null) return { t: 'circuit', id: finding.circuit };
+  if (finding.differential !== null) return { t: 'differential', id: finding.differential };
+  if (finding.code.startsWith('earth_') || finding.code.startsWith('common_earth_')) return { t: 'earth', id: 0 };
+  if (finding.code === 'supply_fire_class_fca') return { t: 'meter', id: 0 };
+  return null;
+}
+
+/** La case de la liste des circuits que le constat met en cause. */
+export function fieldOf(finding: Finding): 'breaker' | 'section' | 'laying' | null {
+  switch (finding.code) {
+    case 'breaker_too_high':
+    case 'breaker_above_feed':
+    case 'mixed_breaker_advice': return 'breaker';
+    case 'socket_section_too_small': return 'section';
+    case 'wires_need_conduit': return 'laying';
+    default: return null;
+  }
+}
+
+/** La phrase du constat, sans « Circuit B : » quand la lettre est déjà affichée à côté. */
+export function findingText(finding: Finding, letter: string, t: (key: string, params?: Record<string, string | number>) => string): string {
+  const ohms = finding.code.startsWith('earth_above_') || finding.code === 'common_earth_above_30_ohm';
+  const text = t('finding.' + finding.code, { letter, value: ohms ? String(finding.value / 10).replace('.', ',') : finding.value, limit: finding.limit });
+  const head = letter ? /^\S+ (\S+) ?: /.exec(text) : null;
+  if (!head || head[1] !== letter) return text;
+  const rest = text.slice(head[0].length);
+  return rest.charAt(0).toUpperCase() + rest.slice(1);
+}
+
+/** Ce qu'une correction change, pour l'ampérage et la section : l'ancienne valeur et la nouvelle. */
+export function fixChange(command: Command, doc: Document, section: (x10: number) => string): { from: string; to: string } | null {
+  if (command.type !== 'set_breaker' && command.type !== 'set_section') return null;
+  const circuit = doc.circuits.find((c) => c.id === command.circuit);
+  if (!circuit) return null;
+  return command.type === 'set_breaker' ? { from: `${circuit.breaker_a} A`, to: `${command.amps} A` } : { from: section(circuit.section_x10), to: section(command.section_x10) };
 }
 
 /** Page imprimée et URL officielle (`#page=…`) de l'article cité par le constat, ou `null` hors RGIE. */

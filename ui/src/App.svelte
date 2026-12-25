@@ -43,10 +43,11 @@
   import { clampCamera, fitCamera, minZoom, openCamera, scenePoint, uiZoom, zoomCameraAt, zoomSpeed, ZOOM_MAX, ZOOM_READ, type Camera } from './lib/camera';
   import type { PlanCamera } from './lib/plan-snap';
   import { formatRoute, parseRoute, resolveFloor, sameRoute, type AppRoute, type HomeSection } from './lib/route';
-  import type { AiProposal, Branch, Circuit, Command, Differential, Kind, Part, Placed, Point, Reply, Scene, Target, View, TrikkerNote } from './lib/types';
+  import type { AiProposal, Branch, Circuit, Command, Differential, Kind, Part, Placed, Point, Reply, Scene, Target, View, TrikkerNote, Finding } from './lib/types';
   import { floorsOf } from './lib/cross';
   import { onControl, typing } from './lib/keys';
-  import { articleOf, countFindings, noArticleKey, quickFix, solutionKey, stepOf, type FindingCount } from './lib/findings';
+  import CheckPanel from './lib/CheckPanel.svelte';
+  import { countFindings, sortFindings, stepOf, targetOf, type FindingCount } from './lib/findings';
 
   const BREAKERS = [10, 16, 20, 25, 32, 40, 50, 63, 80, 100];
   const SECTIONS = [15, 25, 40, 60, 100, 160, 250, 350];
@@ -179,19 +180,14 @@
   // réglages ne s'ouvre que sur demande (« Plus de réglages »), pour ne pas couvrir les cases qu'on modifie.
   let instView = $state<InstallationView>(installationView());
   let listMore = $state(false);
+  /** Panneau « Vérification » (CheckPanel.svelte), à la place de la fiche, et le constat qu'il déplie. */
   let findingsOpen = $state(false);
+  let checkKey = $state<string | null>(null);
   /** Tiroir « Assistant IA » de la barre d'état (docs/adr/0038-echange-avec-une-ia.md). */
   let aiOpen = $state(false);
   /** Assistant IA masqué pour l'instant (demande de l'utilisateur, 15 décembre 2026) : le code reste, `true` le remet. */
   const AI_ENABLED = false;
-  let sourceFailed = $state<string | null>(null);
   let helpOpen = $state(false);
-  function followSource(e: MouseEvent, url: string) {
-    e.preventDefault();
-    e.stopPropagation();
-    sourceFailed = null;
-    bridge?.openSource(url).catch(() => (sourceFailed = url));
-  }
   /** Le texte pour l'IA, écrit par le cœur sans les données du cartouche (docs/adr/0038-echange-avec-une-ia.md). */
   async function forAi(goal: string, question: string): Promise<string> {
     const reply = await bridge!.send({ op: 'for_ai', goal, question });
@@ -209,6 +205,47 @@
     return reply.ok ? reply.ai ?? [] : `error.${reply.error?.code ?? 'generic'}`;
   }
 
+  /** Ouvre la vérification, sur le premier constat d'un circuit ou là où on l'avait laissée, et montre ce qu'il vise. */
+  function openChecks(circuit?: number) {
+    const all = sortFindings(view?.findings ?? []);
+    const at = (circuit === undefined ? all.find((x) => x.key === checkKey) : all.find((x) => x.finding.circuit === circuit)) ?? all[0];
+    checkKey = at?.key ?? null;
+    findingsOpen = true;
+    helpOpen = false; aiOpen = false; listMore = false; popover = null;
+    quiet = selected;
+    if (at) showFinding(at.finding);
+  }
+  /** Ferme la vérification ; le clavier revient au bouton qui l'ouvre. */
+  function closeChecks() {
+    findingsOpen = false;
+    document.querySelector<HTMLElement>('[data-checks]')?.focus({ preventScroll: true });
+  }
+  /** Choisit ce que vise un constat sans ouvrir sa fiche : la vue l'amène à l'écran. */
+  function showFinding(f: Finding) {
+    const target = targetOf(f);
+    if (!target) return;
+    picked = [];
+    selected = target;
+    quiet = selected;
+  }
+  /** Mène là où un constat se corrige : son étape, ou la fiche de ce qu'il vise. */
+  function goToFinding(f: Finding) {
+    findingsOpen = false;
+    const to = stepOf(f), target = targetOf(f);
+    if (to !== 'installation') { openStep(to); return; }
+    if (!target) return;
+    listMore = instView === 'list';
+    picked = [];
+    selected = target;
+    quiet = null;
+  }
+  /** Où se trouve ce qu'un constat vise : le nom du circuit, sinon le différentiel, la terre, le compteur ou l'étape. */
+  function placeOf(f: Finding): string {
+    const target = targetOf(f);
+    if (target?.t === 'circuit') return doc?.circuits.find((c) => c.id === target.id)?.name || t('circuit.title', { letter: letterOf(target.id) });
+    if (target?.t === 'differential') { const d = doc?.differentials.find((x) => x.id === target.id); return d ? diffLabel(d) : ''; }
+    return target ? t('target.' + target.t) : t('findings.step', { step: t('step.' + stepOf(f)) });
+  }
   async function applyQuickFix(command: Command, action: string) {
     if (await run(command)) say(t('notice.fixed', { action }));
   }
@@ -896,7 +933,7 @@
   /** L'appareil de tableau choisi : celui de sa dérivation, tant qu'elle en porte un. */
   const selDevice = $derived.by(() => { if (selected?.t !== 'device' || !doc) return null; const f = findBranch(selected.id); return f?.b.device ? f : null; });
   /** Le volet de réglages ne s'ouvre que pour un élément choisi : sinon, tout l'écran va au schéma. */
-  const fiche = $derived(!!selected && selected !== quiet && (instView !== 'list' || listMore) && (selected.t === 'meter' || selected.t === 'earth' || (selected.t === 'surge' && !!doc?.surge) || !!selDiff || !!selBoard || !!selCircuit || !!selBranch || !!selDevice || !!selPoint));
+  const fiche = $derived(!!selected && !findingsOpen && selected !== quiet && (instView !== 'list' || listMore) && (selected.t === 'meter' || selected.t === 'earth' || (selected.t === 'surge' && !!doc?.surge) || !!selDiff || !!selBoard || !!selCircuit || !!selBranch || !!selDevice || !!selPoint));
   /** Le panneau de droite : l'assistant IA quand il est ouvert, sinon la fiche de l'élément choisi. */
   // --- Essai de l'installation (docs/adr/0052-essai-de-l-installation.md). L'état vit dans le cœur, hors du document :
   // ici, seulement les clics, le délai de la minuterie et ce qu'on empêche pendant l'essai (aucune modification).
@@ -983,7 +1020,7 @@
   // L'essai ne vit que sur les vues Schéma et Tableau de l'étape Installation.
   $effect(() => { if (view?.trial && !lighting && (screen !== 'project' || step !== 'installation' || instView === 'list')) untrack(() => stopTrial()); });
 
-  const panelOpen = $derived(aiOpen || fiche || !!trial);
+  const panelOpen = $derived(aiOpen || findingsOpen || fiche || !!trial);
   const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   /** Ce qui s'ajoute comme élément : les genres du catalogue et les raccourcis de prise (« Prise étanche »…). */
   const addable = $derived(view ? [...view.catalog.map((k) => k.key), ...view.presets.map((p) => p.key)] : []);
@@ -1028,15 +1065,15 @@
   const { toFix, toCheck } = $derived(countFindings(view?.findings ?? []));
   /** Le même compte, réparti sur l'étape où chaque constat se corrige. */
   const stepCounts = $derived(Object.fromEntries(STEPS.map((s) => [s, countFindings((view?.findings ?? []).filter((f) => stepOf(f) === s))])) as Record<ProjectStep, FindingCount>);
-  // Projet neuf : tant qu'aucun circuit n'existe, l'onglet ne porte pas de compte et la barre d'état reste neutre.
+  // Projet neuf : tant qu'aucun circuit n'existe, l'onglet ne porte pas de compte et la barre d'état se tait.
   // Les constats ne manquent que de ce qui n'a pas encore été saisi ; ils restent dans la liste et à l'étape Dossier.
   const started = $derived((view?.document.circuits.length ?? 0) > 0);
-  const worst = $derived(!started ? 'idle' : toFix ? 'bad' : toCheck ? 'warn' : 'ok');
+  const worst = $derived(toFix ? 'bad' : toCheck ? 'warn' : 'ok');
   const countText = ({ toFix, toCheck }: FindingCount) => [
     toFix ? t(toFix > 1 ? 'home.toFixN' : 'home.toFix', { n: toFix }) : '',
     toCheck ? t(toFix ? 'status.toCheckShort' : toCheck > 1 ? 'status.toCheckN' : 'status.toCheck', { n: toCheck }) : '',
   ].filter(Boolean).join(' · ');
-  const findingsText = $derived(!started ? t('status.notStarted') : countText({ toFix, toCheck }) || t('findings.none'));
+  const findingsText = $derived(countText({ toFix, toCheck }) || t('findings.none'));
   const focusIn = (node: HTMLElement) => { node.focus({ preventScroll: true }); };
   const kindOf = (key: string): Kind | undefined => view?.catalog.find((k) => k.key === key);
   const letterOf = (id: number | null) => (view && id !== null ? view.labels.circuits[String(id)] ?? '' : '');
@@ -2560,7 +2597,8 @@
       if (ctx) ctx = null;
       else if (pastePick) pastePick = false;
       else if (popover || drag || move) { popover = null; drag = null; move = null; stopEdgeScroll(); }
-      else if (findingsOpen || helpOpen || aiOpen) { findingsOpen = false; helpOpen = false; aiOpen = false; }
+      else if (findingsOpen && !helpOpen && !aiOpen) closeChecks();
+      else if (helpOpen || aiOpen) { helpOpen = false; aiOpen = false; }
       else if (trial && !typing(e)) { if (selected) selected = null; else stopTrial(); }
       else if (screen === 'project' && step === 'installation' && !touring && !typing(e)) { if (instView === 'list' && listMore) listMore = false; else selected = null; }
       return;
@@ -2746,7 +2784,7 @@
       onsplit={(on) => { pdfNotice = ''; run({ type: 'set_dossier_split_lights', on }); }}
       onpictures={(on) => { pdfNotice = ''; run({ type: 'set_dossier_pictures', on }); }} {album}
       picture={async (key) => (await bridge!.send({ op: 'picture', key })).file ?? ''}
-      onfix={() => { openStep('installation'); findingsOpen = true; }}
+      onfix={() => { openStep('installation'); openChecks(); }}
       scrollY={scrollMemory.get('dossier') ?? 0} onscroll={(y) => scrollMemory.set('dossier', y)} />
   {/if}
 {:else}
@@ -2797,7 +2835,7 @@
           </div>
           {#if message}<p class="msg" role="alert">{message}</p>{/if}
           {#if notice}
-            <div class="toast" role="status" style="left: calc(50% - {(panelOpen ? PANEL_W : 0) / 2}px); bottom: 24px" in:pop={{ y: 8, scale: 0.98, duration: 160 }} out:pop={{ y: 6, scale: 0.98, duration: 110, exit: true }}>
+            <div class="toast" role="status" style="left: calc(50% - {(panelOpen ? PANEL_W : 0) / 2}px); max-width: min(560px, calc(100% - {(panelOpen ? PANEL_W : 0) + 24}px)); bottom: 24px" in:pop={{ y: 8, scale: 0.98, duration: 160 }} out:pop={{ y: 6, scale: 0.98, duration: 110, exit: true }}>
               <span>{notice.text}</span>
               {#if view.can_undo}<button onclick={undoNotice}>{t('action.undo')}</button>{/if}
             </div>
@@ -2806,14 +2844,14 @@
           <div class="listwrap" use:keepScroll={'installation:list'} style="right: {panelOpen ? PANEL_W : 0}px">
             {#if CircuitTableComp}
               <CircuitTableComp {view} {selected} breakers={BREAKERS} sections={SECTIONS} {section} {boardName} {holderTitle} {run}
-                onfix={applyQuickFix} openSource={(url) => bridge!.openSource(url)}
-                onselect={(id) => { selected = { t: 'circuit', id }; }} onmore={(id) => { selected = { t: 'circuit', id }; listMore = true; }} onschema={() => showInstallation('schema')}
+                oncheck={openChecks}
+                onselect={(id) => { selected = { t: 'circuit', id }; }} onmore={(id) => { findingsOpen = false; selected = { t: 'circuit', id }; quiet = null; listMore = true; }} onschema={() => showInstallation('schema')}
                 onfirst={startDiff ? firstCircuitInList : null} ontemplate={() => goHome('templates')} />
             {/if}
           </div>
           {#if message}<p class="msg" role="alert">{message}</p>{/if}
           {#if notice}
-            <div class="toast" role="status" style="left: calc(50% - {(panelOpen ? PANEL_W : 0) / 2}px); bottom: 24px" in:pop={{ y: 8, scale: 0.98, duration: 160 }} out:pop={{ y: 6, scale: 0.98, duration: 110, exit: true }}>
+            <div class="toast" role="status" style="left: calc(50% - {(panelOpen ? PANEL_W : 0) / 2}px); max-width: min(560px, calc(100% - {(panelOpen ? PANEL_W : 0) + 24}px)); bottom: 24px" in:pop={{ y: 8, scale: 0.98, duration: 160 }} out:pop={{ y: 6, scale: 0.98, duration: 110, exit: true }}>
               <span>{notice.text}</span>
               {#if view.can_undo}<button onclick={undoNotice}>{t('action.undo')}</button>{/if}
             </div>
@@ -2851,7 +2889,7 @@
               ondownload={saveCopy} onlater={() => { remind = false; remindQuietUntil = Date.now() + REMIND_AFTER_MS; }} />
           {/if}
           {#if notice && !drag?.active && !move?.active}
-            <div class="toast" role="status" style="left: calc(50% - {(panelOpen ? PANEL_W : 0) / 2}px); bottom: 24px" in:pop={{ y: 8, scale: 0.98, duration: 160 }} out:pop={{ y: 6, scale: 0.98, duration: 110, exit: true }}>
+            <div class="toast" role="status" style="left: calc(50% - {(panelOpen ? PANEL_W : 0) / 2}px); max-width: min(560px, calc(100% - {(panelOpen ? PANEL_W : 0) + 24}px)); bottom: 24px" in:pop={{ y: 8, scale: 0.98, duration: 160 }} out:pop={{ y: 6, scale: 0.98, duration: 110, exit: true }}>
               <span>{notice.text}</span>
               {#if view.can_undo}<button onclick={(e) => { e.stopPropagation(); undoNotice(); }}>{t('action.undo')}</button>{/if}
             </div>
@@ -2866,6 +2904,9 @@
         {#if trial}
           <TrialPanel {view} {trial} {selected} diffName={trialDiffName} timerSeconds={TIMER_S} onflip={flip} onreset={startTrial} onstop={stopTrial}
             onselect={(target) => { selected = target; }} />
+        {:else if findingsOpen && !aiOpen}
+          <CheckPanel {view} bind:open={checkKey} {letterOf} {placeOf} {section} onshow={showFinding} ongo={goToFinding} onfix={applyQuickFix}
+            openSource={(url) => bridge!.openSource(url)} onclose={closeChecks} />
         {:else if fiche && !aiOpen && selected}
           <DetailPanel
             {view}
@@ -2888,43 +2929,12 @@
       <!-- Barre d'état : la vérification à gauche, la vue à droite (docs/04-ux.md, « Structure de l'interface »). -->
       <footer class="status">
         <div class="left">
-        <div class="pin">
-          <button class="checks {worst}" aria-expanded={findingsOpen} title={t('status.findings')} onclick={() => { findingsOpen = !findingsOpen; sourceFailed = null; helpOpen = false; }}>
-            <i></i>{findingsText}
-            <svg class="chev" class:open={findingsOpen} viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6" /></svg>
-          </button>
-          {#if findingsOpen}
-            <div class="drawer" role="region" aria-label={t('findings.title')} in:pop={{ y: 8, scale: 0.97, duration: 170 }} out:pop={{ y: 5, scale: 0.98, duration: 110, exit: true }}>
-              <h2>{t('findings.title')}</h2>
-              {#if sourceFailed}<p class="failed" role="alert">{t('rgie.openFailed')} <span class="url">{sourceFailed}</span></p>{/if}
-              {#each view.findings as f}
-                {@const fix = quickFix(f, doc)}
-                {@const art = articleOf(f, view.reference)}
-                {@const val = f.code.startsWith('earth_above_') || f.code === 'common_earth_above_30_ohm' ? (f.value / 10).toString().replace('.', ',') : f.value}
-                <div class="finding" class:warn={f.severity === 'warning'}>
-                  <button class="finding-go" onclick={() => { findingsOpen = false; const to = stepOf(f); if (to !== 'installation') openStep(to); else if ((f.code.startsWith('earth_above_') || f.code.startsWith('common_earth_')) && instView === 'list') listMore = true; selected = f.circuit !== null ? { t: 'circuit', id: f.circuit } : f.differential !== null ? { t: 'differential', id: f.differential } : f.code.startsWith('earth_above_') || f.code.startsWith('common_earth_') ? { t: 'earth', id: 0 } : null; }}>
-                    <span class="finding-msg">{t('finding.' + f.code, { letter: letterOf(f.circuit), value: val, limit: f.limit })}</span>
-                    <span class="finding-sol">{t(solutionKey(f), { value: val, limit: f.limit })}</span>
-                  </button>
-                  <div class="finding-foot">
-                    {#if art}
-                      <a class="finding-ref" href={art.url} target="_blank" rel="noopener noreferrer" onclick={(e) => followSource(e, art.url)}
-                        aria-label={t('rgie.readArticleLabel', { ref: reference(f.reference), page: art.page })}>{t('findings.reference', { ref: reference(f.reference) })} · {t('rgie.readArticle', { page: art.page })} ↗</a>
-                    {:else}
-                      <small>{f.reference ? t('findings.reference', { ref: reference(f.reference) }) : t(noArticleKey(f))}</small>
-                    {/if}
-                    {#if fix}
-                      {@const label = t(fix.labelKey, fix.params)}
-                      <button class="finding-act" onclick={() => applyQuickFix(fix.command, label)}>{label}</button>
-                    {/if}
-                  </div>
-                </div>
-              {:else}
-                <p class="ok">{t('findings.none')}</p>
-              {/each}
-            </div>
-          {/if}
-        </div>
+        <!-- Rien sur un projet neuf ; sans constat, un simple texte : il n'y a rien à ouvrir. -->
+        {#if started && view.findings.length}
+          <button class="checks {worst}" data-checks aria-expanded={findingsOpen} title={t('status.findings')} onclick={() => (findingsOpen ? closeChecks() : openChecks())}><i></i>{findingsText}</button>
+        {:else if started}
+          <span class="checks calm ok"><i></i>{findingsText}</span>
+        {/if}
         {#if AI_ENABLED}
         <button class="checks ai" data-ai-toggle aria-expanded={aiOpen} title={t('ai.openTitle')} onclick={() => { aiOpen = !aiOpen; findingsOpen = false; helpOpen = false; }}>
           <svg class="spark" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z" /></svg>{t('ai.open')}
@@ -3106,17 +3116,12 @@
   .pin { position: relative; }
   .status .left { display: flex; align-items: center; gap: 4px; }
   .checks.ai .spark { width: 16px; height: 16px; fill: var(--accent); }
-  .checks.ai[aria-expanded='true'] { background: var(--hover); }
+  .checks[aria-expanded='true'] { background: var(--hover); }
   .checks { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; min-height: 36px; padding: 0 10px; border-color: transparent; background: transparent; font-size: 14px; font-weight: 500; color: var(--text); }
   .checks i { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); transition: background-color .18s var(--ease); }
   .checks.warn i { background: var(--warn-dot); }
-  .checks.idle { color: var(--text-2); }
-  .checks.idle i { background: var(--idle-dot); }
+  .checks.calm { color: var(--text-2); }
   .checks.bad i { background: var(--err); }
-  .checks .chev { width: 14px; height: 14px; fill: none; stroke: var(--muted); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transition: transform .16s var(--ease); }
-  .checks .chev.open { transform: rotate(180deg); }
-  .drawer { position: absolute; left: -4px; bottom: calc(100% + 10px); z-index: 15; width: min(480px, calc(100vw - 32px)); max-height: min(65vh, 520px); overflow: auto; padding: 12px 20px 8px; border: 0; border-radius: var(--radius-lg); background: rgba(255, 255, 255, .97); box-shadow: var(--glass-shadow); transform-origin: bottom left; }
-  .drawer h2 { margin-bottom: 4px; font-size: 14px; font-weight: 600; letter-spacing: 0; color: var(--text-2); }
   .tools { display: flex; align-items: center; gap: 8px; }
   .zoom { display: flex; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--panel); overflow: hidden; }
   .zoom button { min-height: 32px; padding: 0 10px; white-space: nowrap; border: 0; border-radius: 0; background: transparent; font-size: 14px; font-variant-numeric: tabular-nums; transition: background-color .12s var(--ease); }
@@ -3134,28 +3139,10 @@
   .unfold svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   h2 { margin: 0 0 4px; font-size: 16px; font-weight: 650; letter-spacing: -0.01em; }
   /* Après une suppression, un déplacement ou une copie : une ligne et « Annuler », sans boîte de confirmation. */
-  .toast { position: absolute; z-index: 6; display: flex; align-items: center; gap: 12px; max-width: min(560px, calc(100% - 32px)); padding: 6px 6px 6px 16px; transform: translateX(-50%); border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--panel); color: var(--text); font-size: 14px; }
+  .toast { position: absolute; z-index: 9; display: flex; align-items: center; gap: 12px; width: max-content; padding: 6px 6px 6px 16px; transform: translateX(-50%); border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--panel); color: var(--text); font-size: 14px; }
   .toast button { flex: none; min-height: 32px; padding: 0 12px; font-weight: 600; color: var(--accent); }
   /* Alt + glisser dépose une copie : le curseur le dit, avec le « + » de la carte du glisser. */
   .canvas.copying { cursor: copy; }
-  /* Vérification : une liste, un point de couleur par ligne, pas de bloc coloré. */
-  .finding { position: relative; margin: 0 -20px; padding: 0; border-bottom: 1px solid var(--line); }
-  .finding::before { content: ""; position: absolute; left: 20px; top: 17px; width: 8px; height: 8px; border-radius: 50%; background: var(--err); pointer-events: none; }
-  .finding.warn::before { background: var(--warn-dot); }
-  .finding-go { display: block; width: 100%; height: auto; min-height: 0; padding: 10px 20px 6px 40px; border: 0; border-radius: 0; background: transparent; font-weight: 400; text-align: left; color: var(--text); transition: background-color .12s var(--ease); }
-  .finding-go:hover { background: var(--hover); }
-  .finding-msg { display: block; font-size: 14px; line-height: 1.4; }
-  .finding-sol { display: block; margin-top: 3px; font-size: 14px; line-height: 1.4; color: var(--text-2); }
-  .finding-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding: 2px 20px 10px 40px; }
-  .finding-foot small { font-size: 14px; color: var(--muted); }
-  .finding-ref { font-size: 14px; color: var(--accent); text-decoration: none; }
-  .finding-ref:hover { text-decoration: underline; }
-  .finding-act { min-height: 30px; padding: 0 10px; font-size: 14px; font-weight: 600; color: var(--text); background: var(--panel); border-color: var(--line-strong); white-space: nowrap; }
-  .finding-act:hover { background: var(--hover); }
-  .drawer .failed { margin: 4px 0 8px; font-size: 14px; color: var(--warn); }
-  .drawer .url { user-select: all; word-break: break-all; }
-  p.ok { position: relative; margin: 0; padding: 8px 0 8px 20px; color: var(--text-2); }
-  p.ok::before { content: ""; position: absolute; left: 0; top: 15px; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
   /* Projet vide : une carte en bas du schéma, qui dit quoi faire et offre le bouton pour le faire (docs/04-ux.md). */
   /* Projet neuf : le premier bouton, au bout du fil où se posera le premier circuit. Il couvre le « + » de cet
      endroit. */

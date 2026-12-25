@@ -3,8 +3,8 @@
   // la liste imprimée du dossier), réglables case par case. Chaque changement est une commande du cœur ; rien n'est
   // calculé ici, sauf le regroupement des lignes qui se suivent sous le même tableau et le même différentiel.
   import { tick } from 'svelte';
-  import { reference, t } from './i18n';
-  import { articleOf, noArticleKey, quickFix, solutionKey } from './findings';
+  import { t } from './i18n';
+  import { fieldOf, findingText } from './findings';
   import type { Circuit, Command, Finding, Row, Target, View } from './types';
 
   interface Props {
@@ -18,8 +18,8 @@
     /** Le titre d'un groupe : le différentiel, ou « sur l'arrivée » d'un sous-tableau. */
     holderTitle: (holder: number) => { name: string; detail: string };
     run: (command: Command) => unknown;
-    onfix: (command: Command, action: string) => unknown;
-    openSource: (url: string) => Promise<void>;
+    /** Ouvre la vérification sur le premier constat de ce circuit. */
+    oncheck: (circuit: number) => void;
     onselect: (circuit: number) => void;
     onmore: (circuit: number) => void;
     onschema: () => void;
@@ -27,14 +27,7 @@
     onfirst: (() => Promise<void>) | null;
     ontemplate: () => void;
   }
-  let { view, selected, breakers, sections, section, boardName, holderTitle, run, onfix, openSource, onselect, onmore, onschema, onfirst, ontemplate }: Props = $props();
-  let sourceFailed = $state<string | null>(null);
-  function followSource(e: MouseEvent, url: string) {
-    e.preventDefault();
-    e.stopPropagation();
-    sourceFailed = null;
-    openSource(url).catch(() => (sourceFailed = url));
-  }
+  let { view, selected, breakers, sections, section, boardName, holderTitle, run, oncheck, onselect, onmore, onschema, onfirst, ontemplate }: Props = $props();
 
   /** Largeur de la feuille. Quand la place manque, les appareils s'effacent d'abord, puis le câble et la pose : ils
    * restent dans la fiche du circuit. */
@@ -64,6 +57,8 @@
   /** Ce que le circuit alimente. Les boîtes de dérivation n'y sont pas des appareils : elles restent dans l'infobulle. */
   const content = (row: Row, all = false) => row.feeds ? t('list.feeds', { board: row.feeds })
     : row.content.length ? (all || row.content.every(([key]) => key === 'junction_box') ? row.content : row.content.filter(([key]) => key !== 'junction_box')).map(([key, n]) => (n > 1 ? `${n} × ` : '') + t('kind.' + key)).join(', ') : t('list.empty');
+  /** Le constat qui vise une case ; ce qui bloque passe avant un conseil. */
+  const flagOf = (findings: Finding[], field: string) => findings.filter((f) => fieldOf(f) === field).sort((a, b) => +(a.severity === 'warning') - +(b.severity === 'warning'))[0];
   const cell = (column: string, row: Row) => t('list.cell', { column: t(column), letter: row.letter });
 
   let body = $state<HTMLElement | null>(null);
@@ -123,9 +118,9 @@
     </div>
   </div>
 {:else}
-  {#snippet pick(n: number, col: number, column: string, row: Row, value: string | number, shown: string, options: [string | number, string][], command: (value: string) => Command)}
+  {#snippet pick(n: number, col: number, column: string, row: Row, flag: Finding | undefined, value: string | number, shown: string, options: [string | number, string][], command: (value: string) => Command)}
     <!-- La valeur courte se lit, la liste du navigateur est posée dessus, invisible : clic, clavier et lecteur d'écran passent par elle. -->
-    <span class="cell" title={shown}>
+    <span class="cell" class:bad={flag && flag.severity !== 'warning'} class:soft={flag?.severity === 'warning'} title={flag ? findingText(flag, row.letter, t) : shown}>
       <span class="shown" aria-hidden="true">{shown}</span>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
       <select data-r={n} data-c={col} {value} aria-label={cell(column, row)} onchange={(e) => run(command(e.currentTarget.value))}>
@@ -157,56 +152,40 @@
           <tr class="holder"><th colspan={cols} scope="colgroup">{holder.name}<span>{holder.detail ? holder.detail + ' · ' : ''}{t(holder.count > 1 ? 'list.countN' : 'list.count', { n: holder.count })}</span></th></tr>
         {/if}
         <!-- svelte-ignore a11y_click_events_have_key_events -->
-        <tr class="row" class:on={current === c.id} class:noted={findings.length > 0} data-circuit={c.id} aria-selected={current === c.id}
+        <tr class="row" class:on={current === c.id} data-circuit={c.id} aria-selected={current === c.id}
           onclick={() => onselect(c.id)} onfocusin={() => { if (current !== c.id) onselect(c.id); }}>
-          <th class="letter" scope="row"><span>{row.letter}</span></th>
+          <th class="letter" scope="row">
+            {#if findings.length}
+              {@const warn = findings.every((f) => f.severity === 'warning')}
+              {@const label = t('list.flag', { letter: row.letter, state: t(warn ? 'list.toCheck' : 'list.toFix') })}
+              <!-- Rond ou triangle avec « ! » : la gravité ne tient pas qu'à la couleur. -->
+              <button class="flag" title={label} aria-label={label} onclick={(e) => { e.stopPropagation(); oncheck(c.id); }}>
+                <span class="badge">{row.letter}</span>
+                <svg class:warn viewBox="0 0 24 24" aria-hidden="true">
+                  {#if warn}<path class="shape" d="M12 3 1.5 21h21z" /><path class="mark" d="M12 10v5m0 3v.1" />{:else}<circle class="shape" cx="12" cy="12" r="10.5" /><path class="mark" d="M12 6v7m0 4v.1" />{/if}
+                </svg>
+              </button>
+            {:else}<span class="badge">{row.letter}</span>{/if}
+          </th>
           <td>
             <input data-r={n} data-c="0" value={c.name} maxlength="60" placeholder={t('list.namePlaceholder')} aria-label={cell('list.name', row)} onchange={(e) => run({ type: 'rename_circuit', circuit: c.id, name: e.currentTarget.value })} />
             <!-- Les notes libres du circuit, comme dans la liste imprimée : « A1 : lave-linge ». En texte. -->
             {#if row.notes.length}<div class="usernotes">{#each row.notes as note, i}{i > 0 ? ' · ' : ''}{note.label}{note.label ? ' : ' : ''}{note.note}{/each}</div>{/if}
           </td>
-          <td>{@render pick(n, 1, 'list.breaker', row, c.breaker_a, `${c.breaker_a} A`, breakers.map((x) => [x, `${x} A`]), (v) => ({ type: 'set_breaker', circuit: c.id, amps: +v }))}</td>
-          <td>{@render pick(n, 2, 'list.section', row, c.section_x10, section(c.section_x10), sections.map((x) => [x, section(x)]), (v) => ({ type: 'set_section', circuit: c.id, section_x10: +v }))}</td>
+          <td>{@render pick(n, 1, 'list.breaker', row, flagOf(findings, 'breaker'), c.breaker_a, `${c.breaker_a} A`, breakers.map((x) => [x, `${x} A`]), (v) => ({ type: 'set_breaker', circuit: c.id, amps: +v }))}</td>
+          <td>{@render pick(n, 2, 'list.section', row, flagOf(findings, 'section'), c.section_x10, section(c.section_x10), sections.map((x) => [x, section(x)]), (v) => ({ type: 'set_section', circuit: c.id, section_x10: +v }))}</td>
           {#if mid}
-            <td>{@render pick(n, 3, 'list.cableType', row, c.cable, c.cable, view.cables.map((x) => [x, t('cable.' + x)]), (v) => ({ type: 'set_cable', circuit: c.id, cable: v }))}</td>
-            <td>{@render pick(n, 4, 'list.laying', row, c.laying, t('laying.' + c.laying), view.layings.map((l) => [l.key, t('laying.' + l.key)]), (v) => ({ type: 'set_laying', circuit: c.id, laying: v }))}</td>
+            <td>{@render pick(n, 3, 'list.cableType', row, undefined, c.cable, c.cable, view.cables.map((x) => [x, t('cable.' + x)]), (v) => ({ type: 'set_cable', circuit: c.id, cable: v }))}</td>
+            <td>{@render pick(n, 4, 'list.laying', row, flagOf(findings, 'laying'), c.laying, t('laying.' + c.laying), view.layings.map((l) => [l.key, t('laying.' + l.key)]), (v) => ({ type: 'set_laying', circuit: c.id, laying: v }))}</td>
           {/if}
           {#if wide}<td class="content" title={content(row, true)}>{content(row)}</td>{/if}
           <td class="more"><button class="quiet" title={t('list.moreHelp', { letter: row.letter })} aria-label={t('list.moreHelp', { letter: row.letter })} onclick={(e) => { e.stopPropagation(); onmore(c.id); }}>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg></button></td>
         </tr>
-        {#each findings as f}
-          {@const fix = quickFix(f, view.document)}
-          {@const art = articleOf(f, view.reference)}
-          <tr class="note" class:warn={f.severity === 'warning'} class:on={current === c.id}>
-            <td></td>
-            <td colspan={cols - 1}>
-              <div class="note-msg">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4 2.5 20h19L12 4Zm0 6v5m0 2.5v.5" /></svg>
-                <b>{t(f.severity === 'warning' ? 'list.toCheck' : 'list.toFix')}</b>
-                {t('finding.' + f.code, { letter: row.letter, value: f.value, limit: f.limit })}
-              </div>
-              <div class="note-help">
-                <span class="note-sol">{t(solutionKey(f), { value: f.value, limit: f.limit })}</span>
-                {#if fix}
-                  {@const label = t(fix.labelKey, fix.params)}
-                  <button class="note-act" onclick={(e) => { e.stopPropagation(); onfix(fix.command, label); }}>{label}</button>
-                {/if}
-                {#if art}
-                  <a class="note-ref" href={art.url} target="_blank" rel="noopener noreferrer" onclick={(e) => followSource(e, art.url)}
-                    aria-label={t('rgie.readArticleLabel', { ref: reference(f.reference), page: art.page })}>{t('findings.reference', { ref: reference(f.reference) })} · {t('rgie.readArticle', { page: art.page })} ↗</a>
-                {:else if noArticleKey(f) === 'findings.advice'}
-                  <small class="note-advice">{t('findings.advice')}</small>
-                {/if}
-              </div>
-            </td>
-          </tr>
-        {/each}
       {/each}
     </tbody>
   </table>
   </div>
-  {#if sourceFailed}<p class="failed" role="alert">{t('rgie.openFailed')} <span class="url">{sourceFailed}</span></p>{/if}
 {/if}
 
 <style>
@@ -231,9 +210,15 @@
   tr.row { cursor: default; }
   tr.row th, tr.row td { height: 52px; border-bottom: 1px solid var(--line); }
   tr.row:hover { background: var(--paper); }
-  tr.row.on, tr.note.on { background: var(--accent-bg); }
-  tr.row.noted th, tr.row.noted td { border-bottom-color: transparent; }
-  tr.row th.letter span { display: inline-grid; place-items: center; min-width: 28px; height: 28px; padding: 0 5px; border-radius: 8px; background: var(--fill); font-size: 14px; font-weight: 650; }
+  tr.row.on { background: var(--accent-bg); }
+  .badge { display: inline-grid; place-items: center; min-width: 28px; height: 28px; padding: 0 5px; border-radius: 8px; background: var(--fill); font-size: 14px; font-weight: 650; }
+
+  .flag { position: relative; display: grid; place-items: center; width: 40px; min-height: 40px; margin-left: -6px; padding: 0; border: 0; background: transparent; }
+  .flag:hover .badge { background: var(--hover); }
+  .flag svg { position: absolute; top: 0; right: 0; width: 16px; height: 16px; overflow: visible; stroke-linecap: round; stroke-linejoin: round; }
+  .flag .shape { fill: var(--err); stroke: var(--panel); stroke-width: 3; paint-order: stroke; }
+  .flag .warn .shape { fill: var(--warn); }
+  .flag .mark { fill: none; stroke: #fff; stroke-width: 2.5; }
 
   /* Une case se lit comme du texte ; le fond et la flèche disent au survol qu'elle se règle. */
   .cell, td input { margin: 0 -8px; padding: 0 8px; border-radius: 8px; }
@@ -242,7 +227,9 @@
   .cell svg, td.more svg { flex: none; width: 16px; height: 16px; fill: none; stroke: var(--text-2); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   .cell svg { margin-left: auto; opacity: 0; }
   .cell select { position: absolute; inset: 0; width: 100%; min-height: 0; height: 100%; padding: 0; border: 0; opacity: 0; cursor: pointer; }
-  .cell:hover, td input:hover { background: var(--fill); }
+  .cell.bad { background: var(--err-bg); color: var(--err); font-weight: 600; }
+  .cell.soft { background: #fef6e4; color: var(--warn); font-weight: 600; }
+  .cell:not(.bad, .soft):hover, td input:hover { background: var(--fill); }
   .cell:hover svg, .cell:focus-within svg { opacity: 1; }
   .cell:has(select:focus-visible) { outline: 2px solid var(--accent); box-shadow: 0 0 0 5px var(--volt); }
   td input { display: block; width: calc(100% + 16px); min-height: 40px; border: 0; background: transparent; font-weight: 550; text-overflow: ellipsis; }
@@ -256,22 +243,6 @@
   @media (hover: none) { .cell svg { opacity: 1; } }
   :global(:root[data-contrast="more"]) .cell svg { opacity: 1; }
 
-  tr.note td { padding: 0 12px 12px; border-bottom: 1px solid var(--line); font-size: 14px; line-height: 1.4; color: var(--err); }
-  tr.note:has(+ tr.note) td { border-bottom-color: transparent; }
-  tr.note.warn td { color: var(--warn); }
-  tr.note svg { width: 16px; height: 16px; margin-right: 4px; vertical-align: -3px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-  tr.note b { margin-right: 6px; font-weight: 600; }
-  .note-help { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 4px; padding-left: 20px; color: var(--text-2); }
-  .note-sol { flex: 1 1 280px; }
-  .note-act { min-height: 28px; padding: 0 10px; font-size: 14px; font-weight: 600; color: var(--text); background: var(--panel); border-color: var(--line-strong); white-space: nowrap; }
-  .note-act:hover { background: var(--hover); }
-  .note-ref { font-size: 14px; color: var(--accent); white-space: nowrap; text-decoration: none; }
-  .note-ref:hover { text-decoration: underline; }
-  .note-advice { font-size: 14px; color: var(--muted); }
-  .failed { margin: 8px 10px; font-size: 14px; color: var(--warn); }
-  .url { user-select: all; word-break: break-all; }
-
-  /* Texte agrandi ou fenêtre basse : le dessin rétrécit, les boutons restent à l'écran. */
   .none { display: flex; flex-direction: column; justify-content: safe center; align-items: center; gap: 6px; height: 100%; padding: 24px; text-align: center; }
   .none > * { flex: none; }
   .none svg { flex: 0 1 150px; width: 300px; min-height: 40px; max-width: 100%; fill: none; stroke: var(--text); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
