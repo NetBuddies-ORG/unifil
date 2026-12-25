@@ -4,6 +4,11 @@ export interface Camera {
   k: number;
 }
 
+/** Texte agrandi sur le web : un zoom CSS de toute la page (`bridge.setZoom`) ; 1 sur desktop. Le pointeur, la molette,
+ * `getBoundingClientRect` et `window.innerWidth` sont en pixels de la fenêtre ; une vue (`Camera`) et ce qu'on place en
+ * CSS, en pixels de mise en page, `uiZoom` fois plus petits. */
+export const uiZoom = () => Number(document.documentElement.style.zoom) || 1;
+
 export const ZOOM_MAX = 3;
 const ZOOM_MIN = 0.02;
 /** En dessous, les textes du schéma ne se lisent plus : la vue automatique ne descend pas plus bas (24 décembre 2026). */
@@ -95,14 +100,16 @@ export function clampCamera(
   };
 }
 
+/** Le point du dessin sous le pointeur (pixels de la fenêtre). `ui` : la taille du texte (`uiZoom`). */
 export function scenePoint(
   clientX: number,
   clientY: number,
   viewport: { left: number; top: number },
   camera: Camera,
+  ui = 1,
 ): { x: number; y: number } {
   return {
-    x: (clientX - viewport.left - camera.x) / camera.k,
-    y: (clientY - viewport.top - camera.y) / camera.k,
+    x: ((clientX - viewport.left) / ui - camera.x) / camera.k,
+    y: ((clientY - viewport.top) / ui - camera.y) / camera.k,
   };
 }

@@ -307,7 +307,7 @@
       const o = el.getBoundingClientRect(), z = px();
       cam = bounded(e.ctrlKey || e.metaKey
         ? zoomCameraAt(cam, Math.exp(-e.deltaY * 0.002 * zoomSpeed(cam.k, least())), (e.clientX - o.left) / z, (e.clientY - o.top) / z, least(), ZOOM_MAX)
-        : { ...cam, x: cam.x - (e.shiftKey ? e.deltaY : e.deltaX), y: cam.y - (e.shiftKey ? 0 : e.deltaY) });
+        : { ...cam, x: cam.x - (e.shiftKey ? e.deltaY : e.deltaX) / z, y: cam.y - (e.shiftKey ? 0 : e.deltaY) / z });
     };
     el.addEventListener('wheel', onwheel, { passive: false });
     return () => el.removeEventListener('wheel', onwheel);

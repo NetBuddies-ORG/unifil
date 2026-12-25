@@ -40,7 +40,7 @@
   let TourComp = $state.raw<TourModule['default'] | null>(null);
   let AiPanelComp = $state.raw<AiPanelModule['default'] | null>(null);
   import { STEPS, type ProjectStep } from './lib/steps';
-  import { clampCamera, fitCamera, minZoom, openCamera, scenePoint, zoomCameraAt, zoomSpeed, ZOOM_MAX, ZOOM_READ, type Camera } from './lib/camera';
+  import { clampCamera, fitCamera, minZoom, openCamera, scenePoint, uiZoom, zoomCameraAt, zoomSpeed, ZOOM_MAX, ZOOM_READ, type Camera } from './lib/camera';
   import type { PlanCamera } from './lib/plan-snap';
   import { formatRoute, parseRoute, resolveFloor, sameRoute, type AppRoute, type HomeSection } from './lib/route';
   import type { AiProposal, Branch, Circuit, Command, Differential, Kind, Part, Placed, Point, Reply, Scene, Target, View, TrikkerNote } from './lib/types';
@@ -151,10 +151,8 @@
   let autoFit: 'read' | 'all' | false = 'read';
   let camGoal: { x: number; y: number; k: number } | null = null;
   let camAnim = 0;
+  /** En pixels de la fenêtre, comme le pointeur ; la vue (`cam`) est en pixels de mise en page (`uiZoom`). */
   let vpRect = $state<DOMRect | null>(null);
-  /** Texte agrandi sur le web : un zoom CSS (`bridge.setZoom`). `vpRect` et le pointeur sont en pixels de la fenêtre ;
-   * la vue (`cam`) et ce qu'on pose par-dessus le schéma, en pixels de mise en page, `uiZoom` fois plus petits. */
-  const uiZoom = () => Number(document.documentElement.style.zoom) || 1;
   // Branche survolée : son bouton d'ajout s'ouvre. Un court délai évite qu'il se referme quand on va vers lui.
   let hover = $state<Target | null>(null);
   /** La souris sur le schéma, depuis son coin haut gauche : les boutons d'ajout grandissent quand elle s'en approche. */
@@ -1593,7 +1591,8 @@
     const hit = view?.scene.hits.find((h) => h.target.t === target.t && h.target.id === target.id);
     const c = camGoal ?? cam;
     if (!hit || !c || !vpRect) return null;
-    const box = { x: vpRect.left + c.x + hit.x * c.k, y: vpRect.top + c.y + hit.y * c.k, w: hit.w * c.k, h: hit.h * c.k };
+    const z = uiZoom(), k = c.k * z;
+    const box = { x: vpRect.left + c.x * z + hit.x * k, y: vpRect.top + c.y * z + hit.y * k, w: hit.w * k, h: hit.h * k };
     return insideViewport(box.x + box.w / 2, box.y + box.h / 2) ? box : null;
   }
   /** Fin d'un glisser qui change le projet. Pendant que le cœur répond, la carte reste où on l'a lâchée ; elle rejoint
@@ -1616,7 +1615,8 @@
   let pendingPointer: { x: number; y: number } | null = null;
   function queuePointer(e: PointerEvent) {
     if (!vpRect || e.pointerType === 'touch' || pan || camGesturing || move?.active || drag?.active) return;
-    pendingPointer = { x: e.clientX - vpRect.left, y: e.clientY - vpRect.top };
+    const z = uiZoom();
+    pendingPointer = { x: (e.clientX - vpRect.left) / z, y: (e.clientY - vpRect.top) / z };
     if (!pointerRaf) {
       pointerRaf = requestAnimationFrame(() => {
         pointerRaf = 0;
@@ -1640,7 +1640,7 @@
   function targetAt(x: number, y: number): Target | null {
     if (!view || !cam || !vpRect || !insideViewport(x, y)) return null;
     if (!move?.active) {
-      const lx = x - vpRect.left, ly = y - vpRect.top;
+      const z = uiZoom(), lx = (x - vpRect.left) / z, ly = (y - vpRect.top) / z;
       const plus = view.scene.plus;
       for (let i = plus.length - 1; i >= 0; i--) {
         const p = plus[i];
@@ -1648,7 +1648,7 @@
         if (dx * dx + dy * dy <= 400) return p.target;
       }
     }
-    const s = scenePoint(x, y, vpRect, cam);
+    const s = scenePoint(x, y, vpRect, cam, uiZoom());
     const hits = view.scene.hits;
     for (let i = hits.length - 1; i >= 0; i--) {
       const h = hits[i];
@@ -1736,14 +1736,13 @@
     if (autoFit === 'read' && fitCamera(view.scene, { width: roomW(), height: roomH() }, FIT_MAX, FIT_PAD).k < ZOOM_READ) autoFit = false;
     else refit();
   }
-  function zoomAt(factor: number, cx?: number, cy?: number, animate = false) {
+  /** Zoome autour du milieu de la partie visible. */
+  function zoomAt(factor: number, animate = false) {
     if (!viewport || !cam) return;
     commitLiveCam();
     const base = camGoal ?? cam;
     takeView();
-    const r = vpRect ?? viewport.getBoundingClientRect();
-    const px = (cx ?? r.left + roomW() / 2) - r.left, py = (cy ?? r.top + r.height / 2) - r.top;
-    moveTo(boundedCamera(zoomCameraAt(base, factor, px, py, currentMinZoom(), ZOOM_MAX)), animate);
+    moveTo(boundedCamera(zoomCameraAt(base, factor, roomW() / 2, roomH() / 2, currentMinZoom(), ZOOM_MAX)), animate);
   }
   /** Amène un élément dans la partie visible (hors du volet de réglages), sans changer le zoom. */
   function ensureVisible(target: Target) {
@@ -1807,11 +1806,12 @@
       pendingWheel = null;
       if (!w || !cam) return;
       takeView();
+      const z = uiZoom();
       let next = liveCam ?? cam;
-      if (w.dx || w.dy) next = boundedCamera({ ...next, x: next.x - w.dx, y: next.y - w.dy });
+      if (w.dx || w.dy) next = boundedCamera({ ...next, x: next.x - w.dx / z, y: next.y - w.dy / z });
       if (w.zoomLog) {
         const r = vpRect ?? el.getBoundingClientRect();
-        const px = w.cx - r.left, py = w.cy - r.top;
+        const px = (w.cx - r.left) / z, py = (w.cy - r.top) / z;
         next = boundedCamera(zoomCameraAt(next, Math.exp(w.zoomLog), px, py, currentMinZoom(), ZOOM_MAX));
       }
       applyLiveCam(next);
@@ -1870,7 +1870,7 @@
 
   // --- glisser : où tombe un élément ou une dérivation, où se range un circuit. Seulement le choix du repère le plus
   // proche parmi ceux que le cœur a placés ; aucune position n'est calculée ici.
-  const toScene = (cx: number, cy: number) => (cam && vpRect ? scenePoint(cx, cy, vpRect, cam) : null);
+  const toScene = (cx: number, cy: number) => (cam && vpRect ? scenePoint(cx, cy, vpRect, cam, uiZoom()) : null);
   /** Une place dans les circuits : entre deux éléments d'une dérivation (`item`), ou entre deux dérivations (`line`). */
   type Place = { t: 'item'; branch: number; at: number } | { t: 'line'; circuit: number; at: number };
   /** Le repère le plus proche du pointeur : sur la dérivation survolée (ou celle de l'élément survolé), dans le circuit
@@ -2342,7 +2342,8 @@
     if (!(target.t === 'point' && picked.includes(target.id))) picked = [];
     selected = target;
     popover = null;
-    ctx = { target, x: Math.min(e.clientX, window.innerWidth - 228), y: Math.min(e.clientY, window.innerHeight - 200) };
+    const z = uiZoom();
+    ctx = { target, x: Math.min(e.clientX, window.innerWidth - 228 * z) / z, y: Math.min(e.clientY, window.innerHeight - 256 * z) / z };
   }
   /** Ferme le menu, puis agit sur l'élément qu'il visait (lu avant de fermer : le menu fermé ne le connaît plus). */
   function ctxRun(action: (target: Target) => void) {
@@ -2376,7 +2377,7 @@
       if (Math.abs(dx) + Math.abs(dy) > 3) pan.moved = true;
       if (pan.moved) {
         takeView();
-        applyLiveCam(boundedCamera({ ...(liveCam ?? cam), x: pan.cx + dx, y: pan.cy + dy }));
+        applyLiveCam(boundedCamera({ ...(liveCam ?? cam), x: pan.cx + dx / uiZoom(), y: pan.cy + dy / uiZoom() }));
       }
       return;
     }
@@ -2469,7 +2470,7 @@
       if (pan && cam) {
         const dx = last.x - pan.x, dy = last.y - pan.y;
         if (Math.abs(dx) + Math.abs(dy) > 3) pan.moved = true;
-        if (pan.moved) applyLiveCam(boundedCamera({ ...(liveCam ?? cam), x: pan.cx + dx, y: pan.cy + dy }));
+        if (pan.moved) applyLiveCam(boundedCamera({ ...(liveCam ?? cam), x: pan.cx + dx / uiZoom(), y: pan.cy + dy / uiZoom() }));
       }
     }
     if (pan) {
@@ -2933,9 +2934,9 @@
         {:else if instView === 'schema'}
         <div class="tools">
           <div class="zoom">
-            <button title={t('zoom.out')} aria-label={t('zoom.out')} disabled={!cam} onclick={() => zoomAt(1 / 1.25 ** zoomSpeed(currentZoom(), currentMinZoom()), undefined, undefined, true)}>−</button>
-            <button title={t('zoom.reset')} disabled={!cam} onclick={() => zoomAt(1 / cam!.k, undefined, undefined, true)}>{Math.round((cam?.k ?? 1) * 100)} %</button>
-            <button title={t('zoom.in')} aria-label={t('zoom.in')} disabled={!cam} onclick={() => zoomAt(1.25 ** zoomSpeed(currentZoom(), currentMinZoom()), undefined, undefined, true)}>+</button>
+            <button title={t('zoom.out')} aria-label={t('zoom.out')} disabled={!cam} onclick={() => zoomAt(1 / 1.25 ** zoomSpeed(currentZoom(), currentMinZoom()), true)}>−</button>
+            <button title={t('zoom.reset')} disabled={!cam} onclick={() => zoomAt(1 / cam!.k, true)}>{Math.round((cam?.k ?? 1) * 100)} %</button>
+            <button title={t('zoom.in')} aria-label={t('zoom.in')} disabled={!cam} onclick={() => zoomAt(1.25 ** zoomSpeed(currentZoom(), currentMinZoom()), true)}>+</button>
             <button title={t('zoom.fitTitle')} disabled={!cam} onclick={() => fit()}>{t('zoom.fit')}</button>
           </div>
           <div class="pin">

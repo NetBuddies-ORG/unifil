@@ -12,6 +12,7 @@
   // le lâcher serait accepté. Au lâcher, elle rejoint la place réelle de l'élément, ou retourne d'où elle vient.
   // Seuls `transform` et `opacity` sont animés ; rien ne bouge si le système limite les animations.
   import { onDestroy, untrack } from 'svelte';
+  import { uiZoom } from './camera';
   import { reducedMotion } from './motion';
 
   let { held, ok = false, adds = false }: {
@@ -44,9 +45,11 @@
   /** Sous le pointeur, à droite ; de l'autre côté si elle sortait de la fenêtre. */
   function place() {
     if (!el || flying) return;
-    let left = at.x + OFFSET, top = at.y + OFFSET;
-    if (left + size.w > window.innerWidth - 4) left = at.x - OFFSET - size.w;
-    if (top + size.h > window.innerHeight - 4) top = at.y - OFFSET - size.h;
+    // La carte se place en pixels de mise en page ; le pointeur et la fenêtre sont ramenés à la même mesure.
+    const z = uiZoom(), x = at.x / z, y = at.y / z;
+    let left = x + OFFSET, top = y + OFFSET;
+    if (left + size.w > window.innerWidth / z - 4) left = x - OFFSET - size.w;
+    if (top + size.h > window.innerHeight / z - 4) top = y - OFFSET - size.h;
     el.style.transform = `translate3d(${left}px, ${top}px, 0)`;
   }
   /** La carte s'efface, et ce qui devait suivre son arrivée se fait. */
@@ -88,9 +91,9 @@
     after = then ?? null;
     if (!el || !kept || !to || to.w <= 0 || to.h <= 0 || size.h <= 0 || reducedMotion()) { finish(); return; }
     flying = true;
-    const scale = Math.max(.5, Math.min(1, to.h / size.h));
+    const z = uiZoom(), scale = Math.max(.5, Math.min(1, to.h / z / size.h));
     el.style.transition = `transform ${FLY_MS}ms var(--ease), opacity ${FLY_MS / 2}ms linear ${FLY_MS / 2}ms`;
-    el.style.transform = `translate3d(${to.x + to.w / 2 - size.w / 2}px, ${to.y + to.h / 2 - size.h / 2}px, 0) scale(${scale})`;
+    el.style.transform = `translate3d(${(to.x + to.w / 2) / z - size.w / 2}px, ${(to.y + to.h / 2) / z - size.h / 2}px, 0) scale(${scale})`;
     el.style.opacity = '0';
     timer = setTimeout(finish, FLY_MS + 30);
   }

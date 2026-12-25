@@ -5,6 +5,7 @@ import { extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { launch, newPage } from '../../perf/web/cdp.mjs';
+import { planPointerAtTextSize, pointerAtTextSize } from './large-text.mjs';
 
 if (typeof globalThis.WebSocket === 'undefined') {
   const { spawnSync } = await import('node:child_process');
@@ -808,6 +809,12 @@ try {
     await sleep(300);
     const zoom = await page.evaluate(schemaZoom), seen = await page.evaluate(inCanvas('svg.screen rect.selbox'));
     if (zoom < 75 || !seen) throw new Error(`After circuit ${n}: zoom ${zoom} %, new circuit ${seen ? '' : 'not '}on screen`);
+  }
+
+  // With enlarged text, the mouse still aims at what is under it: diagram, board and plan.
+  for (const size of [100, 200]) for (const check of [pointerAtTextSize, planPointerAtTextSize]) {
+    const wrong = await check({ page, waitFor, click, url: `http://127.0.0.1:${port}/`, size });
+    if (wrong.length) throw new Error(`The pointer is off:\n${wrong.join('\n')}`);
   }
 
   if (consoleErrors.length) throw new Error(`Browser console errors:\n${consoleErrors.join('\n')}`);

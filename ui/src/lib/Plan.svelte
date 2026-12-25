@@ -56,6 +56,7 @@
   import PlanMinimap from './PlanMinimap.svelte';
   import LampChoice from './LampChoice.svelte';
   import { isLamp } from './lighting';
+  import { uiZoom } from './camera';
   import DragCard, { type Box } from './DragCard.svelte';
   import { LABEL_REACH_CM, MAX_NOTE_CHARS } from './types';
   import type { Branch, Circuit, Command, FurnitureChoice, ItemView, Kind, Mount, OpeningKind, Part, Placed, PlanOpening, Point, Row, SocketOption, StairShape, Stroke, SymbolSize, Target, ToPlace, View, WallKind } from './types';
@@ -907,8 +908,8 @@
   function itemBox(item: ItemView): Box | null {
     const r = stageRect ?? stage?.getBoundingClientRect(), c = camGoal ?? liveCam ?? cam;
     if (!r || !c) return null;
-    const side = size * c.k;
-    return { x: r.left + (item.x + item.at[0] - c.x) * c.k - side / 2, y: r.top + (item.y + item.at[1] - c.y) * c.k - side / 2, w: side, h: side };
+    const k = c.k * uiZoom(), side = size * k;
+    return { x: r.left + (item.x + item.at[0] - c.x) * k - side / 2, y: r.top + (item.y + item.at[1] - c.y) * k - side / 2, w: side, h: side };
   }
 
   const selItem = $derived(sel?.t === 'item' ? plan?.items.find((i) => i.id === sel!.id) : undefined);
@@ -1265,8 +1266,8 @@
   };
   function at(e: { clientX: number; clientY: number }): P {
     const r = stageRect ?? stage!.getBoundingClientRect();
-    const c = liveCam ?? cam!;
-    return { x: c.x + (e.clientX - r.left) / c.k, y: c.y + (e.clientY - r.top) / c.k };
+    const c = liveCam ?? cam!, k = c.k * uiZoom();
+    return { x: c.x + (e.clientX - r.left) / k, y: c.y + (e.clientY - r.top) / k };
   }
 
   const corners = $derived.by(() => {
@@ -1350,11 +1351,12 @@
       const pw = pendingWheel;
       pendingWheel = null;
       if (!pw || !cam) return;
+      const z = uiZoom();
       let next = liveCam ?? cam;
-      if (pw.dx || pw.dy) next = boundedCam({ ...next, x: next.x + pw.dx / next.k, y: next.y + pw.dy / next.k });
+      if (pw.dx || pw.dy) next = boundedCam({ ...next, x: next.x + pw.dx / z / next.k, y: next.y + pw.dy / z / next.k });
       if (pw.zoomLog) {
         const r = stageRect ?? node.getBoundingClientRect();
-        const cx = pw.cx - r.left, cy = pw.cy - r.top;
+        const cx = (pw.cx - r.left) / z, cy = (pw.cy - r.top) / z;
         const minK = currentMinZoom();
         const k = Math.max(minK, Math.min(4, next.k * Math.exp(pw.zoomLog)));
         next = boundedCam({ k, x: next.x + cx / next.k - cx / k, y: next.y + cy / next.k - cy / k });
@@ -1559,8 +1561,9 @@
     barMenu = null; helpOpen = false;
     sel = { t: kind, id };
     share(kind === 'item' ? id : null);
-    const x = Math.min(e.clientX, window.innerWidth - 232);
-    const y = Math.min(e.clientY, window.innerHeight - 200);
+    const z = uiZoom();
+    const x = Math.min(e.clientX / z, window.innerWidth / z - 232);
+    const y = Math.min(e.clientY / z, window.innerHeight / z - 200);
     ctx = { sel: { t: kind, id }, x: Math.max(8, x), y: Math.max(8, y) };
   }
 
@@ -1569,8 +1572,8 @@
     const pt = pendingPan;
     pendingPan = null;
     if (!pt || drag?.t !== 'pan' || !cam) return;
-    const base = liveCam ?? cam;
-    applyLiveCam(boundedCam({ ...base, x: drag.cx - (pt.x - drag.x0) / base.k, y: drag.cy - (pt.y - drag.y0) / base.k }));
+    const base = liveCam ?? cam, k = base.k * uiZoom();
+    applyLiveCam(boundedCam({ ...base, x: drag.cx - (pt.x - drag.x0) / k, y: drag.cy - (pt.y - drag.y0) / k }));
   }
 
   function move(e: PointerEvent) {
@@ -1688,8 +1691,8 @@
         const pt = pendingPan;
         pendingPan = null;
         if (cam) {
-          const base = liveCam ?? cam;
-          applyLiveCam(boundedCam({ ...base, x: d.cx - (pt.x - d.x0) / base.k, y: d.cy - (pt.y - d.y0) / base.k }));
+          const base = liveCam ?? cam, k = base.k * uiZoom();
+          applyLiveCam(boundedCam({ ...base, x: d.cx - (pt.x - d.x0) / k, y: d.cy - (pt.y - d.y0) / k }));
         }
       }
       if (d.pointerId !== undefined) { try { stage?.releasePointerCapture(d.pointerId); } catch {} }
