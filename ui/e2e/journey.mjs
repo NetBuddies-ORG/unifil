@@ -5,6 +5,7 @@ import { extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { launch, newPage } from '../../perf/web/cdp.mjs';
+import { trashJourney } from './home.mjs';
 import { overlaysAtTextSize, planPointerAtTextSize, pointerAtTextSize } from './large-text.mjs';
 
 if (typeof globalThis.WebSocket === 'undefined') {
@@ -882,6 +883,8 @@ try {
     const zoom = await page.evaluate(schemaZoom), seen = await page.evaluate(inCanvas('svg.screen rect.selbox'));
     if (zoom < 75 || !seen) throw new Error(`After circuit ${n}: zoom ${zoom} %, new circuit ${seen ? '' : 'not '}on screen`);
   }
+
+  await trashJourney({ page, waitFor, click, url: `http://127.0.0.1:${port}/` });
 
   // With enlarged text, the mouse still aims at what is under it (diagram, board, plan), and what opens over the page
   // (project menu, guided tour) stays in its place.

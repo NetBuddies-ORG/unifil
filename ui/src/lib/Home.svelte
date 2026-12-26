@@ -144,7 +144,7 @@
             {#if section === 'templates'}
               <Templates {bridge} {message} {actions} />
             {:else if section === 'trash'}
-              <Trash {bridge} {actions} />
+              <Trash {bridge} {actions} onprojects={() => go('projects')} />
             {:else if section === 'learn'}
               <Learn {view} bind:tab={learnTab} />
             {:else if section === 'rgie'}
