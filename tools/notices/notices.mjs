@@ -143,6 +143,7 @@ const unifil = () => ({ name: 'Unifil', version: '', elected: ['MIT OR Apache-2.
 const others = () => [
   { name: 'Rust standard library', version: '', licence: 'MIT OR Apache-2.0', elected: ['MIT'], source: 'https://github.com/rust-lang/rust', texts: [template('MIT.txt').replace('{holders}', 'The Rust Project Contributors')] },
   { name: 'Microsoft Edge WebView2 Loader (Windows)', version: '', licence: 'BSD-3-Clause', elected: ['BSD-3-Clause'], source: 'https://www.nuget.org/packages/Microsoft.Web.WebView2', texts: [template('WebView2.txt')] },
+  { name: 'GeoNames, Belgian postal codes', version: '', licence: 'CC-BY-4.0', elected: ['CC-BY-4.0'], source: 'https://www.geonames.org', texts: [template('GeoNames.txt')] },
 ];
 
 const title = (p) => `${p.name}${p.version ? ` ${p.version}` : ''}`;

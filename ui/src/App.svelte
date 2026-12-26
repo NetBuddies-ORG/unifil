@@ -2777,7 +2777,7 @@
 {:else if screen === 'home'}
   <Home {bridge} {view} {recents} {message} {unclean} {recovery} bind:section={homeSection} actions={homeActions} />
 {:else if step === 'project'}
-  <Project meta={doc.meta} address={view?.address ?? ""} {run} missing={stepCounts.project.toFix} getProfile={() => bridge!.getProfile()} bind:fileOpen={projectFile} onnext={() => (step = 'installation')} target={bridge.target} {fileName} {message} {demo} onsavecopy={saveCopy} ondownload={saveNow} onsavetemplate={saveTemplate}
+  <Project meta={doc.meta} address={view?.address ?? ""} {run} missing={stepCounts.project.toFix} {recents} getProfile={() => bridge!.getProfile()} bind:fileOpen={projectFile} onnext={() => (step = 'installation')} target={bridge.target} {fileName} {message} {demo} onsavecopy={saveCopy} ondownload={saveNow} onsavetemplate={saveTemplate}
     onlogo={async (data) => { await send({ op: 'logo', data }); }}
     picture={async (key) => (await bridge!.send({ op: 'picture', key })).file ?? ''}
     scrollY={scrollMemory.get('project') ?? 0} onscroll={(y) => scrollMemory.set('project', y)} />

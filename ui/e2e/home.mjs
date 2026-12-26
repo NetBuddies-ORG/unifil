@@ -141,6 +141,37 @@ export async function projectJourney({ page, waitFor, click, shot = async () => 
   await undo();
   await waitFor(`JSON.stringify([...document.querySelectorAll(".form input.value")].map((i) => i.value)) === ${JSON.stringify(JSON.stringify(empty))}`, 'the project as it was');
 
+  // Suggestions: a locality is found by its name in the other language, Enter takes it; Escape keeps what is written.
+  const third = 'document.querySelectorAll(".form input.value")[2]';
+  const options = `[...${third}.parentElement.querySelectorAll("[role=option]")]`;
+  const key = async (name, code) => { for (const kind of ['keyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type: kind, key: name, code: name, windowsVirtualKeyCode: code }); };
+  await page.evaluate(`${third}.focus()`);
+  await type('anvers');
+  await waitFor(`${options}[0]?.getAttribute("aria-selected") === "true" && ${third}.getAttribute("aria-expanded") === "true"`, 'the localities offered');
+  await shot('localities');
+  await enter();
+  await waitFor(`${third}.value === "2000 Antwerpen"`, 'the locality taken');
+  await undo();
+  await waitFor(`${third}.value === ""`, 'the suggestion undone at once');
+  await page.evaluate(`${third}.focus()`);
+  await type('namu');
+  await waitFor(`${options}.length > 0`, 'the localities offered again');
+  await key('Escape', 27);
+  await waitFor(`${options}.length === 0`, 'the suggestions closed');
+  await enter();
+  await waitFor(`${third}.value === "namu" && !!document.querySelector(".end .state")`, 'what was written, kept');
+  await undo();
+  await waitFor(`${third}.value === ""`, 'the locality empty again');
+  // With the mouse: a click takes the second one.
+  await page.evaluate(`${third}.focus()`);
+  await type('5000');
+  await waitFor(`${options}.length === 2 && !${options}.some((o) => o.getAttribute("aria-selected") === "true")`, 'two localities for one code, none chosen');
+  const spot = JSON.parse(await page.evaluate(`(() => { const b = ${options}[0].getBoundingClientRect(); return JSON.stringify({ x: b.x + b.width / 2, y: b.y + b.height / 2 }); })()`));
+  for (const kind of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type: kind, ...spot, button: 'left', clickCount: 1 });
+  await waitFor(`${third}.value === "5000 Namur" && ${options}.length === 0`, 'the locality taken with the mouse');
+  await undo();
+  await waitFor(`JSON.stringify([...document.querySelectorAll(".form input.value")].map((i) => i.value)) === ${JSON.stringify(JSON.stringify(empty))}`, 'the project empty again');
+
   // The name of the project in the bar opens the file and template sheet; Escape closes it.
   await click('(() => { document.querySelector("[data-project-file]").click(); return true; })()', 'the name of the project');
   await waitFor('!!document.querySelector("#project-file form") && document.activeElement?.id === "project-file"', 'the file and template sheet');

@@ -4,18 +4,23 @@
   // dans un volet, au pied de la page.
   import { onDestroy, onMount, tick } from 'svelte';
   import { t } from './i18n';
-  import { FileError } from './bridge';
+  import { FileError, type Recent } from './bridge';
   import { shrink } from './picture';
+  import { locale } from './locale.svelte';
   import { placeLine, readPlace } from './place';
+  import Suggest from './Suggest.svelte';
+  import { NOTHING, nextNumber, offerKnown, offerPlace, streetOf, type Localities, type Offer } from './suggest';
   import type { Command, Meta, Profile } from './types';
 
-  let { meta, address, run, missing, getProfile, fileOpen = $bindable(false), onnext, target, fileName, message, demo = false, onsavecopy, ondownload, onsavetemplate, onlogo, picture, scrollY = 0, onscroll }: {
+  let { meta, address, run, missing, recents, getProfile, fileOpen = $bindable(false), onnext, target, fileName, message, demo = false, onsavecopy, ondownload, onsavetemplate, onlogo, picture, scrollY = 0, onscroll }: {
     meta: Meta;
     /** L'adresse sur une ligne, composée par le cœur (`View.address`). */
     address: string;
     run: (command: Command) => void;
     /** Les mentions obligatoires qui manquent, comptées par la vérification (une adresse incomplète compte une fois). */
     missing: number;
+    /** Les projets de l'accueil : leurs rues, leurs clients et le dernier numéro sont proposés à la frappe. */
+    recents: Recent[];
     /** « Mes informations », gardées sur l'appareil. */
     getProfile: () => Promise<Profile>;
     /** Le volet « Fichier et modèle » est ouvert ; le nom du projet, dans la barre du haut, l'ouvre aussi. */
@@ -104,16 +109,34 @@
   };
   const placeOf = (p: Prefix) => placeLine({ postcode: meta[`${p}postcode`], city: meta[`${p}city`] });
   /** Une case, deux champs : une seule étape à annuler. */
-  const setPlace = (p: Prefix) => (e: Event) => {
-    const input = e.currentTarget as HTMLInputElement;
-    const { postcode, city } = readPlace(input.value);
-    input.value = placeLine({ postcode, city });
+  const setPlace = (p: Prefix) => (text: string) => {
+    const { postcode, city } = readPlace(text);
     run({ type: 'set_meta_fields', values: [{ field: `${p}postcode`, value: postcode }, { field: `${p}city`, value: city }] });
+    return placeLine({ postcode, city });
   };
 
-  /** « Mes informations » : proposées quand elles existent et que le responsable écrit ici est différent. */
+  /** « Mes informations », lues à l'ouverture de l'étape. */
   let profile = $state.raw<Profile | null>(null);
   onMount(async () => { profile = await getProfile().catch(() => null); });
+
+  // Les suggestions (docs/adr/0056-localites-belges.md) : proposées, jamais écrites d'office.
+  let localities = $state.raw<Localities>({});
+  onMount(async () => { localities = (await import('./localities.gen.json')).default as Localities; });
+  const newest = $derived([...recents].sort((a, b) => (b.modified ?? 0) - (a.modified ?? 0)));
+  const streets = $derived([profile?.street ?? '', ...newest.map((r) => streetOf(r.address))]);
+  const next = $derived(nextNumber(newest.find((r) => r.number)?.number ?? ''));
+  /** Ce que propose une case ; `null` : une case ordinaire. */
+  function offerFor(name: Field): ((typed: string) => Offer) | null {
+    if (name.endsWith('street')) return (typed) => offerKnown(streets, typed);
+    if (name.endsWith('country')) return (typed) => offerKnown([t('meta.belgium')], typed, true);
+    if (name === 'client') return (typed) => offerKnown(newest.map((r) => r.client), typed);
+    if (name === 'responsible') return (typed) => offerKnown([profile?.responsible ?? ''], typed, true);
+    if (name === 'quality') return (typed) => offerKnown([profile?.quality ?? ''], typed, true);
+    if (name === 'number') return (typed) => (typed ? NOTHING : offerKnown([next], '', true));
+    return null;
+  }
+
+  /** « Reprendre mes informations » : proposé quand elles existent et que le responsable écrit ici est différent. */
   const mine = $derived.by(() => {
     if (!profile) return [];
     const p = profile;
@@ -162,7 +185,12 @@
 {#snippet field(name: Field, required = false, type = 'text', text: string = name)}
   <label class="cell">
     {@render label(t('meta.' + text), required, !meta[name])}
-    <input class="value" class:need={required && !meta[name]} {type} value={meta[name]} maxlength="120" autocomplete="off" aria-required={required || undefined} placeholder={t(required ? 'project.toFill' : 'project.add')} onchange={set(name)} />
+    {#if offerFor(name)}
+      <Suggest value={meta[name] ?? ''} label={t('meta.' + text)} need={required && !meta[name]} {required} placeholder={t(required ? 'project.toFill' : 'project.add')} offer={(typed) => offerFor(name)!(typed)}
+        onvalue={(value) => { run({ type: 'set_meta', field: name, value }); return value.trim(); }} />
+    {:else}
+      <input class="value" class:need={required && !meta[name]} {type} value={meta[name]} maxlength="120" autocomplete="off" aria-required={required || undefined} placeholder={t(required ? 'project.toFill' : 'project.add')} onchange={set(name)} />
+    {/if}
   </label>
 {/snippet}
 <!-- Une adresse sur deux lignes : rue et numéro, puis localité et pays. -->
@@ -175,7 +203,8 @@
   <div class="two">
     <label class="cell">
       {@render label(t('meta.place'), required, empty)}
-      <input class="value" class:need={required && empty} type="text" value={placeOf(p)} maxlength="120" autocomplete="off" aria-required={required || undefined} placeholder={t(required ? 'project.toFill' : 'project.add')} onchange={setPlace(p)} />
+      <Suggest value={placeOf(p)} label={t('meta.place')} need={required && empty} {required} placeholder={t(required ? 'project.toFill' : 'project.add')}
+        offer={(typed) => offerPlace(localities, typed, locale.code, meta[`${p}country`])} onvalue={setPlace(p)} />
     </label>
     {@render field(`${p}country`, false, 'text', 'country')}
   </div>
@@ -296,12 +325,12 @@
   .cell + .cell { grid-template-columns: 132px minmax(0, 1fr); }
   .name i, .state i { display: inline-block; width: 7px; height: 7px; margin-left: 7px; border-radius: 50%; background: var(--err); vertical-align: 1px; }
   /* Une valeur se lit comme du texte sur un fond gris léger, qui dit qu'elle se modifie ; blanche quand on l'écrit. */
-  .value { width: 100%; min-width: 0; padding: 0 10px; border-color: transparent; background: var(--hover); color: var(--text); font-weight: 500; }
-  .value:hover { border-color: var(--line-strong); }
-  .value:focus { background: var(--panel); border-color: var(--accent); }
-  .value::placeholder { color: var(--muted); font-weight: 400; opacity: 1; }
-  .value.need::placeholder { color: var(--err); }
-  :global([data-contrast="more"]) .value { border-color: var(--line-strong); }
+  .form :global(.value) { width: 100%; min-width: 0; padding: 0 10px; border-color: transparent; background: var(--hover); color: var(--text); font-weight: 500; }
+  .form :global(.value):hover { border-color: var(--line-strong); }
+  .form :global(.value):focus { background: var(--panel); border-color: var(--accent); }
+  .form :global(.value)::placeholder { color: var(--muted); font-weight: 400; opacity: 1; }
+  .form :global(.value.need)::placeholder { color: var(--err); }
+  :global([data-contrast="more"]) .form :global(.value) { border-color: var(--line-strong); }
   .check { display: flex; align-items: center; gap: 10px; min-height: 40px; margin-left: 188px; }
   .check input { width: 18px; height: 18px; min-height: 0; margin: 0; accent-color: var(--accent); }
   @container app (max-width: 1080px) {

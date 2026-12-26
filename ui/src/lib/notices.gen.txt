@@ -20,6 +20,8 @@ Rust standard library — MIT
   https://github.com/rust-lang/rust
 Microsoft Edge WebView2 Loader (Windows) — BSD-3-Clause
   https://www.nuget.org/packages/Microsoft.Web.WebView2
+GeoNames, Belgian postal codes — CC-BY-4.0
+  https://www.geonames.org
 adler2 2.0.1 — MIT
   https://github.com/oyvindln/adler2
 aho-corasick 1.1.5 — MIT
@@ -1611,6 +1613,21 @@ DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
 THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+================================================================================
+GeoNames, Belgian postal codes
+================================================================================
+
+Belgian postal codes and localities: data from GeoNames (https://www.geonames.org),
+licensed under the Creative Commons Attribution 4.0 International License
+(https://creativecommons.org/licenses/by/4.0/).
+
+Changes made for Unifil: only the postal codes and names of Belgium are kept; some
+names were corrected to the language of their region; names in the other national
+languages were added; duplicates were removed.
+
+The data is provided "as is", without warranty of any kind. GeoNames does not
+endorse Unifil.
 
 ================================================================================
 adler2 2.0.1

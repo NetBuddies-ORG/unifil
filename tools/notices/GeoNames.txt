@@ -1,0 +1,10 @@
+Belgian postal codes and localities: data from GeoNames (https://www.geonames.org),
+licensed under the Creative Commons Attribution 4.0 International License
+(https://creativecommons.org/licenses/by/4.0/).
+
+Changes made for Unifil: only the postal codes and names of Belgium are kept; some
+names were corrected to the language of their region; names in the other national
+languages were added; duplicates were removed.
+
+The data is provided "as is", without warranty of any kind. GeoNames does not
+endorse Unifil.
