@@ -8,7 +8,7 @@
   import { reducedMotion } from '../motion';
   import type { Preview, PreviewStop } from '../types';
 
-  let { preview, title, sub, action, onopen, visit = false, lit = false, hovered = $bindable(false), status, tools }: {
+  let { preview, title, sub, action, onopen, visit = false, status, extra, tools }: {
     /** Les dessins du projet montré et les arrêts de sa visite ; `null` tant que le cœur n'a pas répondu. */
     preview: Preview | null;
     title: string;
@@ -18,12 +18,10 @@
     onopen: () => void;
     /** Joue la visite : l'exemple seulement. */
     visit?: boolean;
-    /** La ligne de la liste qui ouvre la même chose est survolée : la planche s'encadre, comme si on la survolait. */
-    lit?: boolean;
-    /** La souris est sur la planche : la ligne de la liste s'encadre à son tour. */
-    hovered?: boolean;
     /** L'état du projet, sous le sous-titre. */
     status?: Snippet;
+    /** Un second bouton dans la barre, à côté de celui qui ouvre. */
+    extra?: Snippet;
     /** D'autres boutons, dans le coin de la planche (le menu « ⋯ »). */
     tools?: Snippet;
   } = $props();
@@ -37,10 +35,12 @@
   /** Le plus fort zoom d'un arrêt, en pixels par unité du dessin : l'image est posée à cette taille, puis seulement
    * déplacée et réduite par `transform`. */
   const MAX_ZOOM: Record<Layer, number> = { diagram: 1.5, plan: 2.5 };
-  /** La place que la barre de verre prend en bas de la planche, et la marge autour d'un arrêt. */
-  const BAR = 96, PAD = 12;
+  /** La marge autour d'un arrêt, et sous la barre de verre. */
+  const PAD = 12;
 
   const uid = $props.id();
+  let hovered = $state(false);
+  let bar = $state<HTMLElement | null>(null);
   let stage = $state<HTMLElement | null>(null);
   let layers = $state<Record<Layer, HTMLImageElement | null>>({ diagram: null, plan: null });
   let shown = $state<Layer>('diagram');
@@ -65,12 +65,14 @@
    * compteur, barre, premiers circuits), calée à gauche ; le schéma entier serait trop petit. */
   function frame(stop: PreviewStop | null) {
     if (!stage || !preview) return null;
-    const w = stage.clientWidth, h = stage.clientHeight, free = h - BAR;
+    const w = stage.clientWidth, h = stage.clientHeight;
+    // Au-dessus de la barre, qui prend deux lignes dans une planche étroite.
+    const free = h - (bar?.offsetHeight ?? 72) - 2 * PAD;
     if (!stop) {
       const d = preview.diagram;
       if (!d.width || !d.height) return null;
-      const k = Math.min(MAX_ZOOM.diagram, (w - 24) / Math.min(d.width, d.height * 1.9), (h - 112) / d.height);
-      return { layer: 'diagram' as Layer, k, x: 16, y: 16 + (h - 112 - d.height * k) / 2 };
+      const k = Math.min(MAX_ZOOM.diagram, (w - 24) / Math.min(d.width, d.height * 1.9), (free - 16) / d.height);
+      return { layer: 'diagram' as Layer, k, x: 16, y: 16 + (free - 16 - d.height * k) / 2 };
     }
     const k = Math.min(MAX_ZOOM[stop.on], (w - 2 * PAD) / stop.w, (free - 2 * PAD) / stop.h);
     return { layer: stop.on, k, x: w / 2 - (stop.x + stop.w / 2) * k, y: free / 2 - (stop.y + stop.h / 2) * k };
@@ -160,9 +162,9 @@
       playing = alone = byHover = paused = false;
     };
   });
-  // Au survol de la planche ou de sa ligne, une fois les tours finis : un tour, qui s'arrête quand la souris s'en va.
+  // Au survol de la planche, une fois les tours finis : un tour, qui s'arrête quand la souris s'en va.
   $effect(() => {
-    const over = hovered || lit;
+    const over = hovered;
     untrack(() => {
       clearTimeout(dwell);
       if (!over) {
@@ -200,7 +202,7 @@
 <!-- Le survol n'est qu'un écho à l'écran (l'encadrement, un tour de la visite) : l'action est sur le bouton de la
      planche, qui s'atteint au clavier. -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="board" class:lit onpointerenter={hover(true)} onpointerleave={hover(false)}>
+<div class="board" onpointerenter={hover(true)} onpointerleave={hover(false)}>
   <!-- Les dessins sont des images sans texte saisi, venues du cœur ; la barre de verre dit ce qu'ils montrent. -->
   <div class="stage" class:back bind:this={stage} aria-hidden="true">
     {#if preview}
@@ -212,7 +214,7 @@
       {/if}
     {/if}
   </div>
-  <div class="floating glass">
+  <div class="floating glass" bind:this={bar}>
     <span class="who">
       <span class="title" id="{uid}-title">{title}</span>
       <!-- La légende d'un arrêt prend, le temps de la visite, la place du sous-titre : rien ne s'ajoute à l'écran.
@@ -223,9 +225,12 @@
       </span>
       {#if status}<span class="status" id="{uid}-status">{@render status()}</span>{/if}
     </span>
-    <!-- Le seul bouton de la planche, nommé par son texte et décrit par ceux de la barre ; il s'étend à toute la
-         planche (`::after`). -->
-    <button class="go" onclick={onopen} aria-describedby="{uid}-title {uid}-sub{status ? ` ${uid}-status` : ''}">{action}</button>
+    <span class="acts">
+      {#if extra}<span class="extra">{@render extra()}</span>{/if}
+      <!-- Le bouton de la planche, nommé par son texte et décrit par ceux de la barre ; il s'étend à toute la
+           planche (`::after`). -->
+      <button class="go" onclick={onopen} aria-describedby="{uid}-title {uid}-sub{status ? ` ${uid}-status` : ''}">{action}</button>
+    </span>
   </div>
   <!-- Le coin de la planche, après son bouton dans l'ordre du clavier. Ce qui bouge seul plus de cinq secondes
        se met en pause d'un clic (WCAG 2.2.2) : un petit bouton rond, sans texte, qui devient « reprendre ». -->
@@ -246,14 +251,14 @@
   .board { position: relative; isolation: isolate; display: flex; align-items: flex-end; height: 100%; min-height: 320px; padding: 12px; overflow: hidden;
     border: 1px solid var(--line); border-radius: var(--radius-lg);
     background-color: var(--panel); background-image: radial-gradient(var(--line-strong) 1px, transparent 1px); background-size: 16px 16px; transition: border-color .16s var(--ease); }
-  .board:hover, .board.lit, .board:has(.go:focus-visible) { border-color: var(--text-2); }
+  .board:hover, .board:has(.go:focus-visible) { border-color: var(--text-2); }
   .stage { position: absolute; inset: 0; z-index: -1; overflow: hidden; }
   /* Un dessin : posé à la taille de son plus fort zoom, puis déplacé et réduit par `transform` seul. */
   .layer { position: absolute; left: 0; top: 0; max-width: none; transform-origin: 0 0; opacity: 0; transition: transform 1.1s var(--ease), opacity .4s var(--ease); }
   .layer.on { opacity: 1; }
   .stage.back .layer { transition: transform .4s var(--ease), opacity .3s var(--ease); }
-  .floating { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 12px 14px; }
-  .who { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  .floating { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 12px; padding: 12px 14px; }
+  .who { flex: 1 1 200px; display: flex; flex-direction: column; min-width: 0; }
   .title { font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* La description passe à la ligne plutôt que d’être coupée (texte agrandi). */
   .sub { font-size: 14px; color: var(--muted); }
@@ -265,9 +270,13 @@
   .cap span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .swap.touring .still { opacity: 0; }
   .swap.touring .cap { opacity: 1; }
-  .go { flex: none; min-height: 36px; font-size: 14px; transition: border-color .16s var(--ease); }
+  .go { flex: none; min-height: 40px; font-size: 14px; transition: border-color .16s var(--ease); }
   .go::after { content: ""; position: absolute; inset: 0; }
-  .board:hover .go, .board.lit .go { border-color: var(--text-2); }
+  /* Au-dessus de la zone du bouton de la planche. */
+  .acts { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 12px; max-width: 100%; }
+  .extra { position: relative; z-index: 1; flex: none; }
+  .extra :global(button) { min-height: 40px; font-size: 14px; }
+  .board:hover .go { border-color: var(--text-2); }
   .status { display: flex; margin-top: 2px; }
   /* Au-dessus de la zone du bouton de la planche, pour rester cliquable. */
   .corner { position: absolute; z-index: 1; right: 12px; top: 12px; display: flex; align-items: center; gap: 8px; }

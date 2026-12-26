@@ -51,6 +51,14 @@ Le cœur ne savait dessiner qu'une miniature du schéma (`thumbnail::svg`). Il n
 - Une image ne contient aucun texte saisi (noms de pièces, nom du tableau, titre) : seulement les repères calculés. Elle s'affiche dans un `<img>`, jamais comme HTML (`AGENTS.md`, « Sécurité »).
 - Passerelle : `examplePreview()` donne la démonstration sur le web (second moteur, aussitôt libéré) et le modèle `example` sur desktop. Avant ce changement, la planche du desktop restait sans dessin : elle cherchait sa miniature dans la liste des modèles, où l'exemple ne figure pas (lu dans le code et confirmé en interrogeant le cœur, pas vu à l'écran).
 
+## Modification du 26 décembre 2026 : la planche en grand
+
+Maquette du lot 2, validée par l'utilisateur le 24 décembre 2026. Elle montrait un défilement sans fin ; il a choisi de garder les trois tours puis l'arrêt, avec le bouton de pause (26 décembre 2026).
+
+- La planche prend toute la hauteur, à droite des trois façons de commencer. Sa barre porte « Visite guidée » à côté de « Ouvrir l'exemple ».
+- La ligne « Ouvrir l'exemple » de la liste n'existe plus : le survol ne joue un tour que sur la planche.
+- Pas vérifié : le desktop à l'écran, Firefox et Safari.
+
 ## Alternatives écartées
 
 - **En boucle** : animation permanente, hors budget « processeur au repos ».

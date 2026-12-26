@@ -123,7 +123,10 @@ try {
 
   const navigation = await page.send('Page.navigate', { url: `http://127.0.0.1:${port}/` });
   if (navigation.errorText || navigation.isDownload) throw new Error(`Could not load the web app: ${JSON.stringify(navigation)}`);
-  await waitFor('!!document.querySelector(".projects .topbar")', 'the Projects home');
+  await waitFor('document.querySelectorAll(".projects .hello .ways > button").length === 3 && !document.querySelector(".projects .topbar")', 'the first visit, with three ways to start');
+  await click(`(() => { document.querySelector('.hello [data-starts]').click(); return true; })()`, 'opening or importing a file');
+  await waitFor('document.querySelectorAll(".menu [role=menuitem]").length === 2', 'a Unifil file, or another software');
+  await click(`(() => { document.querySelector('.scrim').click(); return true; })()`, 'closing it');
 
   // Home board: the example's visit starts by itself; its small pause button freezes it in place, then resumes it.
   const visitStop = 'document.querySelector(".board .cap")?.textContent ?? ""';

@@ -72,13 +72,6 @@
     if (!start || example) return;
     bridge.examplePreview().then((p) => (example = p)).catch(() => {});
   });
-  /** La ligne de la liste et la planche qui ouvrent la même chose se répondent : survoler l'une encadre l'autre. */
-  let rowHover = $state(false);
-  let boardHover = $state(false);
-  const overRow = (on: boolean) => (e: PointerEvent) => {
-    if (e.pointerType === 'mouse') rowHover = on;
-  };
-
   /** « Mes informations » sont vides : l'accueil dit à quoi elles servent, tant qu'elles le restent. */
   let profileEmpty = $state(false);
   onMount(async () => {
@@ -292,20 +285,16 @@
 
 <div class="projects">
   <section class="main">
-    <header class="topbar">
-      <h1>{t('home.projects')}</h1>
-      <!-- Une seule action pleine par écran : sans projet, c'est la première ligne de « Que voulez-vous faire ? ». Un
-           fichier d'un autre logiciel devient un nouveau projet : Trikker seulement (docs/adr/0030-import-trikker.md). -->
-      {#if start}
-        <button class="quiet" onclick={actions.open}>{t('file.open')}</button>
-        <button class="quiet" title={t('home.importDesc')} onclick={actions.importFile}>{t('file.import')}</button>
-      {:else}
+    <!-- Sans aucun projet, l'écran entier est la première visite : son titre et ses actions sont plus bas. -->
+    {#if !start}
+      <header class="topbar">
+        <h1>{t('home.projects')}</h1>
         <div class="split">
           <button class="primary" onclick={() => actions.create(null)}>{t('file.new')}</button>
           <button class="primary" data-starts title={t('home.otherStarts')} aria-label={t('home.otherStarts')} aria-haspopup="menu" aria-expanded={!!starts} onclick={(e) => (starts = placeMenu(e, 200))}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5" /></svg></button>
         </div>
-      {/if}
-    </header>
+      </header>
+    {/if}
 
     {#if recents.length >= SEARCH_FROM}
       <div class="tools">
@@ -332,7 +321,7 @@
       </div>
     {/if}
 
-    <div class="scroll">
+    <div class="scroll" class:first={start}>
       {#if message || localError}<p class="msg" role="alert">{localError || message}</p>{/if}
       {#if undo}
         <div class="banner undo" role="status">
@@ -359,59 +348,21 @@
       {/if}
 
       {#if start}
-        <!-- Aucun projet encore : un salut, les façons de commencer en liste et, à côté, une planche avec le dessin de
-             l'exemple (docs/04-ux.md, « Vide » ; maquette A, docs/propositions/2026-12-15-accueil.html). -->
-        <div class="start">
-          <div class="hello">
-            <h2>{t('home.hello')}</h2>
-            <p>{t('home.helloSub')}</p>
+        <!-- Aucun projet encore (maquette retenue du lot 2, 24 décembre 2026) : à gauche trois façons de commencer, à
+             droite le vrai schéma de l'exemple en grand, sur une planche à points comme à l'étape Installation. Toute la
+             planche l'ouvre, et elle joue sa visite (docs/adr/0047-visite-de-l-exemple.md). -->
+        <div class="hello">
+          <div class="ways">
+            <h1>{t('home.hello')}</h1>
+            <button class="primary" onclick={() => actions.create(null)}>{t('file.new')}<span class="chev" aria-hidden="true">›</span></button>
+            <button onclick={ontemplates}>{t('home.firstTemplate')}<span class="chev" aria-hidden="true">›</span></button>
+            <button data-starts aria-haspopup="menu" aria-expanded={!!starts} onclick={(e) => (starts = placeMenu(e, 150))}>{t('home.openOrImport')}<span class="chev down" aria-hidden="true">›</span></button>
+            <!-- Un lien de texte, pas un bouton : l'écran garde une seule action pleine. -->
+            {#if profileEmpty}<p class="hint">{t('home.profileHint')} <button class="link" onclick={onprofile}>{t('home.profileFill')}</button></p>{/if}
           </div>
-          <div class="startcols">
-            <ul class="choices">
-              <li>
-                <button class="choice lead" onclick={() => actions.create(null)}>
-                  <span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></span>
-                  <span class="who"><span class="title">{t('file.new')}</span><span class="sub">{t('home.firstBlankDesc')}</span></span>
-                  <span class="chev" aria-hidden="true">›</span>
-                </button>
-              </li>
-              <li>
-                <button class="choice" class:linked={boardHover} onpointerenter={overRow(true)} onpointerleave={overRow(false)} onclick={openExample}>
-                  <span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5h8L18 8v12.5H6z" /><path d="M9.5 13h5M9.5 16h5" /></svg></span>
-                  <span class="who"><span class="title">{t('home.openExample')}</span><span class="sub">{t('home.exampleDesc')}</span></span>
-                  <span class="chev" aria-hidden="true">›</span>
-                </button>
-              </li>
-              <li>
-                <button class="choice" onclick={actions.tour}>
-                  <span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" /><path d="M10.5 9.2 15 12l-4.5 2.8z" /></svg></span>
-                  <span class="who"><span class="title">{t('home.tour')}</span><span class="sub">{t('home.tourDesc')}</span></span>
-                  <span class="chev" aria-hidden="true">›</span>
-                </button>
-              </li>
-              <!-- Le secondaire, après un filet épais : plus petit, sans sous-titre. -->
-              <li class="split">
-                <button class="choice soft" onclick={ontemplates}>
-                  <span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="1.5" /><rect x="13" y="4" width="7" height="7" rx="1.5" /><rect x="4" y="13" width="7" height="7" rx="1.5" /><rect x="13" y="13" width="7" height="7" rx="1.5" /></svg></span>
-                  <span class="who"><span class="title">{t('home.firstTemplate')}</span></span>
-                  <span class="chev" aria-hidden="true">›</span>
-                </button>
-              </li>
-              <li>
-                <button class="choice soft" title={t('home.importDesc')} onclick={actions.importFile}>
-                  <span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19h14" /></svg></span>
-                  <span class="who"><span class="title">{t('home.import')}</span></span>
-                  <span class="chev" aria-hidden="true">›</span>
-                </button>
-              </li>
-            </ul>
-            <!-- Le vrai schéma de l'exemple, posé sur une planche à points comme à l'étape Installation (variante 2 de
-                 docs/propositions/2026-12-15-accueil-v3.html). Toute la planche l'ouvre, et elle joue sa visite
-                 (docs/adr/0047-visite-de-l-exemple.md). -->
-            <Board preview={example} title={t('demo.title')} sub={t('demo.short')} action={t('home.openExample')} onopen={openExample} visit lit={rowHover} bind:hovered={boardHover} />
-          </div>
-          <!-- Un lien de texte, pas un bouton : l'écran garde une seule action pleine. -->
-          {#if profileEmpty}<p class="note">{t('home.profileHint')} <button class="link" onclick={onprofile}>{t('home.profileFill')}</button></p>{/if}
+          <Board preview={example} title={t('demo.title')} sub={t('demo.short')} action={t('home.openExample')} onopen={openExample} visit>
+            {#snippet extra()}<button class="quiet" onclick={actions.tour}>{t('home.tour')}</button>{/snippet}
+          </Board>
         </div>
       {:else}
         <div class="collection" class:cards={layout === 'grid'} bind:this={list}>
@@ -575,8 +526,11 @@
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div class="scrim" onclick={() => (starts = null)}></div>
   <div class="menu" class:up={starts.up} role="menu" aria-label={t('home.otherStarts')} use:menuKeys={{ close: () => (starts = null), opener: starts.opener, keyboard: starts.keyboard }} style="left: {starts.x}px; top: {starts.y}px; max-height: {starts.room}px" in:pop={{ y: -4, duration: 140 }} out:pop={{ y: -2, scale: 0.98, duration: 90, exit: true }}>
-    <button role="menuitem" onclick={() => choose(ontemplates)}>{t('home.firstTemplate')}</button>
-    <hr />
+    <!-- À la première visite, « Partir d'un modèle » a son propre bouton. -->
+    {#if !start}
+      <button role="menuitem" onclick={() => choose(ontemplates)}>{t('home.firstTemplate')}</button>
+      <hr />
+    {/if}
     <button role="menuitem" onclick={() => choose(actions.open)}>{t('home.openFile')}<small>{t('home.openFileDesc')}</small></button>
     <button role="menuitem" onclick={() => choose(actions.importFile)}>{t('home.import')}<small>{t('home.importDesc')}</small></button>
   </div>
@@ -706,34 +660,20 @@
   /* Sans survol (écran tactile), le menu reste visible. */
   @media (hover: none) { .more { opacity: 1; } }
 
-  /* Premier lancement */
-  /* Centré dans la page, un peu au-dessus du milieu : c'est là qu'on regarde. */
-  /* Premier lancement (variante 2 de docs/propositions/2026-12-15-accueil-v3.html) */
-  .start { max-width: 1040px; padding-top: 8px; }
-  .hello { margin: 0 0 24px; }
-  .hello h2 { margin: 0 0 4px; font-size: 24px; font-weight: 650; letter-spacing: -0.025em; }
-  .hello p { margin: 0; max-width: 560px; color: var(--muted); }
-  .startcols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 1fr); gap: 16px; align-items: stretch; }
-  @container (max-width: 720px) { .startcols { grid-template-columns: minmax(0, 1fr); } }
-  .choices { align-self: start; margin: 0; padding: 0; list-style: none; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-lg); overflow: hidden; }
-  .choices li + li { border-top: 1px solid var(--line); }
-  .choice { width: 100%; height: auto; min-height: 64px; display: flex; align-items: center; gap: 12px; padding: 12px 16px; border: 0; border-radius: 0; background: transparent; text-align: left; font-weight: 400; transition: background-color .14s var(--ease); }
-  /* `.linked` : la planche qui ouvre la même chose est survolée ; la ligne répond comme si on la survolait. */
-  .choice:hover:not(:disabled), .choice.linked { background: var(--hover); }
-  .choice .ic { width: 36px; height: 36px; flex: none; display: grid; place-items: center; border-radius: 8px; background: var(--hover); transition: background-color .14s var(--ease); }
-  .choice:hover:not(:disabled) .ic, .choice.linked .ic { background: var(--panel); }
-  .choice .ic svg { width: 18px; height: 18px; fill: none; stroke: var(--text); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
-  .choice.lead .ic, .choice.lead:hover:not(:disabled) .ic { background: var(--accent); }
-  .choice.lead .ic svg { stroke: #fff; }
-  .choice .who { flex: 1; }
-  .chev { color: var(--line-strong); font-size: 20px; line-height: 1; transition: transform .16s var(--ease), color .16s var(--ease); }
-  .choice:hover:not(:disabled) .chev, .choice.linked .chev { transform: translateX(3px); color: var(--text-2); }
-  .choices li.split { border-top: 0; }
-  .choices li.split::before { content: ""; display: block; height: 8px; background: var(--paper); border-block: 1px solid var(--line); }
-  .choice.soft { min-height: 48px; padding: 8px 16px; }
-  .choice.soft .ic { width: 30px; height: 30px; background: transparent; box-shadow: inset 0 0 0 1px var(--line); }
-  .choice.soft .ic svg { width: 16px; height: 16px; stroke: var(--text-2); }
-  .choice.soft .title { font-weight: 500; }
+  /* Première visite : toute la page, deux colonnes ; l'une sous l'autre quand la place manque. */
+  .scroll.first { display: flex; flex-direction: column; padding: 32px; }
+  .hello { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(280px, 34%) minmax(0, 1fr); gap: clamp(24px, 3.4cqw, 40px); }
+  .ways { display: flex; flex-direction: column; gap: 12px; padding: clamp(0px, 6cqw, 64px) 0 0; }
+  .ways h1 { margin: 0 0 20px; font-size: clamp(28px, 3.4cqw, 40px); font-weight: 680; line-height: 1.1; letter-spacing: -.035em; text-wrap: balance; }
+  .ways > button { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; height: auto; min-height: 56px; padding: 8px 18px; font-size: 16px; font-weight: 600; text-align: left; }
+  .chev { flex: none; font-size: 20px; line-height: 1; transition: transform .16s var(--ease); }
+  .ways > button:hover .chev:not(.down) { transform: translateX(3px); }
+  .chev.down { transform: rotate(90deg); }
+  .hint { margin: 12px 0 0; color: var(--muted); font-size: 14px; }
+  @container (max-width: 720px) {
+    .hello { flex: none; grid-template-columns: minmax(0, 1fr); gap: 28px; }
+    .ways { padding: 0; }
+  }
   /* Un lien de texte, pas un bouton : l'écran ne garde qu'une action principale. Souligné, pour ne pas se
      reconnaître à la couleur seule ; 24 px de haut au moins (WCAG 2.5.8). */
   .link { min-height: 24px; height: auto; padding: 0; border: 0; background: transparent; color: var(--accent); font-weight: 500; text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px; }
