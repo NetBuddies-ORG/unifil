@@ -1077,6 +1077,8 @@
   // le contrôle ; ce qui est seulement à vérifier se dit à part.
   const { toFix, toCheck } = $derived(countFindings(view?.findings ?? []));
   /** Le même compte, réparti sur l'étape où chaque constat se corrige. */
+  /** Le volet « Fichier et modèle » de l'étape Projet, ouvert aussi par le nom du projet dans la barre. */
+  let projectFile = $state(false);
   const stepCounts = $derived(Object.fromEntries(STEPS.map((s) => [s, countFindings((view?.findings ?? []).filter((f) => stepOf(f) === s))])) as Record<ProjectStep, FindingCount>);
   // Projet neuf : tant qu'aucun circuit n'existe, l'onglet ne porte pas de compte et la barre d'état se tait.
   // Les constats ne manquent que de ce qui n'a pas encore été saisi ; ils restent dans la liste et à l'étape Dossier.
@@ -2728,7 +2730,7 @@
     counts={stepCounts}
     countText={countText}
     onhome={() => goHome()}
-    onfile={async () => { step = 'project'; await tick(); document.getElementById('project-file')?.scrollIntoView({ block: 'start' }); }}
+    onfile={() => { step = 'project'; projectFile = true; }}
     onstep={openStep}
     onundo={() => send({ op: 'undo' })}
     onredo={() => send({ op: 'redo' })}
@@ -2775,7 +2777,7 @@
 {:else if screen === 'home'}
   <Home {bridge} {view} {recents} {message} {unclean} {recovery} bind:section={homeSection} actions={homeActions} />
 {:else if step === 'project'}
-  <Project meta={doc.meta} address={view?.address ?? ""} {run} onnext={() => (step = 'installation')} target={bridge.target} {fileName} {message} {demo} onsavecopy={saveCopy} onsavetemplate={saveTemplate}
+  <Project meta={doc.meta} address={view?.address ?? ""} {run} missing={stepCounts.project.toFix} getProfile={() => bridge!.getProfile()} bind:fileOpen={projectFile} onnext={() => (step = 'installation')} target={bridge.target} {fileName} {message} {demo} onsavecopy={saveCopy} ondownload={saveNow} onsavetemplate={saveTemplate}
     onlogo={async (data) => { await send({ op: 'logo', data }); }}
     picture={async (key) => (await bridge!.send({ op: 'picture', key })).file ?? ''}
     scrollY={scrollMemory.get('project') ?? 0} onscroll={(y) => scrollMemory.set('project', y)} />

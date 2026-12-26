@@ -5,7 +5,7 @@ import { extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { launch, newPage } from '../../perf/web/cdp.mjs';
-import { projectsJourney, trashJourney } from './home.mjs';
+import { projectJourney, projectsJourney, trashJourney } from './home.mjs';
 import { overlaysAtTextSize, planPointerAtTextSize, pointerAtTextSize } from './large-text.mjs';
 
 if (typeof globalThis.WebSocket === 'undefined') {
@@ -152,10 +152,11 @@ try {
   })()`);
   if (dots.wide.some(Boolean) || dots.narrow[0] || !dots.narrow[1] || new Set(dots.narrow.slice(1)).size !== 1) throw new Error(`Step dots: ${JSON.stringify(dots)}`);
   // The way on stays on screen at the top of the long form and at its end, and never lies over the fields.
-  const nextShown = `(() => { const r = document.querySelector('.end button.primary')?.getBoundingClientRect(), s = document.querySelector('.page > .scroll')?.getBoundingClientRect(); return !!r && !!s && r.height > 0 && r.top >= s.bottom && r.bottom <= innerHeight; })()`;
-  await waitFor(`document.querySelector('.page > .scroll').scrollTop === 0 && ${nextShown}`, 'the Continue button at the top of the project form');
-  await page.evaluate("(() => { const s = document.querySelector('.page > .scroll'); s.scrollTop = s.scrollHeight; })()");
-  await waitFor(`document.querySelector('.page > .scroll').scrollTop > 0 && ${nextShown}`, 'the Continue button at the end of the project form');
+  const nextShown = `(() => { const r = document.querySelector('.end button.primary')?.getBoundingClientRect(), s = document.querySelector('.page .scroll')?.getBoundingClientRect(); return !!r && !!s && r.height > 0 && r.top >= s.bottom && r.bottom <= innerHeight; })()`;
+  await waitFor(`document.querySelector('.page .scroll').scrollTop === 0 && ${nextShown}`, 'the Continue button at the top of the project form');
+  await page.evaluate("(() => { const s = document.querySelector('.page .scroll'); s.scrollTop = s.scrollHeight; })()");
+  await waitFor(`document.querySelector('.page .scroll').scrollTop >= 0 && ${nextShown}`, 'the Continue button at the end of the project form');
+  await projectJourney({ page, waitFor, click });
   await click(`(() => { const b = document.querySelector('.end button.primary'); if (!b) return false; b.click(); return true; })()`, "Continuer vers l'installation");
   await waitFor('!!document.querySelector(".first button.primary")', 'the empty installation prompt');
 

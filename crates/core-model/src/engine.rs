@@ -1730,6 +1730,38 @@ mod tests {
     }
 
     #[test]
+    fn several_title_block_fields_change_in_one_step() {
+        let mut e = engine();
+        let before = e.document().clone();
+        let value = |field: &str, value: &str| crate::command::MetaValue {
+            field: field.into(),
+            value: value.into(),
+        };
+        let place = vec![value("postcode", "5000"), value("city", " Namur ")];
+        // All or nothing: an unknown field, a field named twice, nothing at all.
+        for values in [
+            vec![value("postcode", "5000"), value("nope", "x")],
+            vec![value("city", "Namur"), value("city", "Liège")],
+            Vec::new(),
+        ] {
+            let command = Command::SetMetaFields { values };
+            assert!(e.handle(Request::Apply { command }).is_err());
+            assert_eq!(e.document(), &before);
+        }
+        e.handle(Request::Apply {
+            command: Command::SetMetaFields { values: place },
+        })
+        .unwrap();
+        let meta = &e.document().meta;
+        assert_eq!(
+            (meta.postcode.as_str(), meta.city.as_str()),
+            ("5000", "Namur")
+        );
+        e.handle(Request::Undo).unwrap();
+        assert_eq!(e.document(), &before);
+    }
+
+    #[test]
     fn the_title_block_fields_are_required_and_set_by_command() {
         let mut e = engine();
         assert!(e

@@ -1,15 +1,25 @@
 <script lang="ts">
-  // Étape « Projet » : les mentions du cadre imprimé en bas de chaque feuille (RGIE 3.1.2.1 a).
+  // Étape « Projet » : les mentions du cadre imprimé en bas de chaque feuille (RGIE 3.1.2.1 a), sur une seule page.
+  // Chaque valeur se modifie sur place (maquette retenue du lot 2, 24 décembre 2026) ; le fichier et le modèle sont
+  // dans un volet, au pied de la page.
+  import { onDestroy, onMount, tick } from 'svelte';
   import { t } from './i18n';
   import { FileError } from './bridge';
   import { shrink } from './picture';
-  import type { Command, Meta } from './types';
+  import { placeLine, readPlace } from './place';
+  import type { Command, Meta, Profile } from './types';
 
-  let { meta, address, run, onnext, target, fileName, message, demo = false, onsavecopy, onsavetemplate, onlogo, picture, scrollY = 0, onscroll }: {
+  let { meta, address, run, missing, getProfile, fileOpen = $bindable(false), onnext, target, fileName, message, demo = false, onsavecopy, ondownload, onsavetemplate, onlogo, picture, scrollY = 0, onscroll }: {
     meta: Meta;
     /** L'adresse sur une ligne, composée par le cœur (`View.address`). */
     address: string;
     run: (command: Command) => void;
+    /** Les mentions obligatoires qui manquent, comptées par la vérification (une adresse incomplète compte une fois). */
+    missing: number;
+    /** « Mes informations », gardées sur l'appareil. */
+    getProfile: () => Promise<Profile>;
+    /** Le volet « Fichier et modèle » est ouvert ; le nom du projet, dans la barre du haut, l'ouvre aussi. */
+    fileOpen?: boolean;
     onnext: () => void;
     target: 'desktop' | 'web';
     fileName: string | null;
@@ -17,6 +27,8 @@
     /** Projet de démonstration (web) : ni fichier ni modèle. */
     demo?: boolean;
     onsavecopy: () => void;
+    /** Web : télécharge le fichier du projet. */
+    ondownload: () => void;
     /** Garde l'installation comme modèle personnel ; `text` : le refus traduit, vide si tout va bien. */
     onsavetemplate: (name: string) => Promise<{ ok: boolean; text: string }>;
     /** Définit ou retire le logo d'entreprise du cartouche (JPEG base64, ou `null` pour retirer). */
@@ -85,178 +97,245 @@
     clientOpened = (e.currentTarget as HTMLInputElement).checked;
     if (!clientOpened && clientFilled) run({ type: 'clear_client_address' });
   }
-  const set = (field: Field) => (e: Event) => run({ type: 'set_meta', field, value: (e.currentTarget as HTMLInputElement).value });
+  type Prefix = '' | 'client_' | 'responsible_';
+  const set = (field: Field) => (e: Event) => {
+    const input = e.currentTarget as HTMLInputElement;
+    run({ type: 'set_meta', field, value: input.value });
+  };
+  const placeOf = (p: Prefix) => placeLine({ postcode: meta[`${p}postcode`], city: meta[`${p}city`] });
+  /** Une case, deux champs : une seule étape à annuler. */
+  const setPlace = (p: Prefix) => (e: Event) => {
+    const input = e.currentTarget as HTMLInputElement;
+    const { postcode, city } = readPlace(input.value);
+    input.value = placeLine({ postcode, city });
+    run({ type: 'set_meta_fields', values: [{ field: `${p}postcode`, value: postcode }, { field: `${p}city`, value: city }] });
+  };
+
+  /** « Mes informations » : proposées quand elles existent et que le responsable écrit ici est différent. */
+  let profile = $state.raw<Profile | null>(null);
+  onMount(async () => { profile = await getProfile().catch(() => null); });
+  const mine = $derived.by(() => {
+    if (!profile) return [];
+    const p = profile;
+    const of = (field: Field, value: string) => ({ field, value: value ?? '' });
+    return [of('responsible', p.responsible), of('quality', p.quality), of('vat', p.vat), of('responsible_street', p.street), of('responsible_house', p.house),
+      of('responsible_postcode', p.postcode), of('responsible_city', p.city), of('responsible_country', p.country)];
+  });
+  const offerMine = $derived(mine.some((v) => v.value.trim()) && mine.some((v) => v.value.trim() !== meta[v.field]));
+
+  /** Entrée valide la valeur et passe à la suivante ; après la dernière, à « Continuer ». */
+  function onenter(e: KeyboardEvent) {
+    const from = e.target as HTMLInputElement;
+    if (e.key !== 'Enter' || e.isComposing || !from.matches('input.value')) return;
+    e.preventDefault();
+    const inputs = [...(e.currentTarget as HTMLElement).querySelectorAll<HTMLInputElement>('input.value')];
+    (inputs[inputs.indexOf(from) + 1] ?? nextButton)?.focus();
+  }
+  let nextButton = $state<HTMLButtonElement>();
+
+  const heading = $derived([meta.street, meta.house].filter(Boolean).join(' ') || t('file.new'));
+
+  // Le volet « Fichier et modèle » : Échap ou un clic à côté le ferme.
+  let sheet = $state<HTMLElement>();
+  let fileButton = $state<HTMLButtonElement>();
+  $effect(() => { if (fileOpen) tick().then(() => sheet?.focus()); });
+  onDestroy(() => { fileOpen = false; });
+  function closeFile() { fileOpen = false; fileButton?.focus(); }
+  function outside(e: PointerEvent) {
+    const at = e.target as Element;
+    if (fileOpen && !sheet?.contains(at) && !fileButton?.contains(at) && !at.closest?.('[data-project-file]')) fileOpen = false;
+  }
+  function onkey(e: KeyboardEvent) {
+    if (e.key !== 'Escape' || !fileOpen) return;
+    e.stopPropagation();
+    closeFile();
+  }
 </script>
 
-{#snippet field(name: Field, required = false, type = 'text', cls = '', label: string = name)}
-  <label class="f {cls}">
-    <span>{t('meta.' + label)}{#if required}<em> ({t('meta.required')})</em>{/if}</span>
-    <input {type} value={meta[name]} maxlength="120" autocomplete="off" onchange={set(name)} />
+<svelte:window onpointerdown={outside} />
+
+<!-- Une valeur : son nom à gauche, sa case à droite. Ce qui est obligatoire et vide porte un point, « À compléter » dans
+     la case, et « obligatoire » pour le lecteur d'écran. -->
+{#snippet label(text: string, required: boolean, empty: boolean)}
+  <span class="name">{text}{#if required}<span class="hidden"> ({t('meta.required')})</span>{#if empty}<i></i>{/if}{/if}</span>
+{/snippet}
+{#snippet field(name: Field, required = false, type = 'text', text: string = name)}
+  <label class="cell">
+    {@render label(t('meta.' + text), required, !meta[name])}
+    <input class="value" class:need={required && !meta[name]} {type} value={meta[name]} maxlength="120" autocomplete="off" aria-required={required || undefined} placeholder={t(required ? 'project.toFill' : 'project.add')} onchange={set(name)} />
   </label>
 {/snippet}
-
-<!-- Une adresse comme sur une enveloppe ; `prefix` : '' (installation), 'client_' ou 'responsible_'. -->
-{#snippet addressFields(prefix: '' | 'client_' | 'responsible_', legend: string, required = false)}
-  <fieldset class="address">
-    <legend>{t(legend)}</legend>
-    {@render field(`${prefix}street`, required, 'text', '', 'street')}
-    {@render field(`${prefix}house`, false, 'text', '', 'house')}
-    {@render field(`${prefix}postcode`, required, 'text', '', 'postcode')}
-    {@render field(`${prefix}city`, required, 'text', '', 'city')}
-    {@render field(`${prefix}country`, false, 'text', '', 'country')}
-  </fieldset>
+<!-- Une adresse sur deux lignes : rue et numéro, puis localité et pays. -->
+{#snippet addressRows(p: Prefix, required = false)}
+  {@const empty = !meta[`${p}postcode`] || !meta[`${p}city`]}
+  <div class="two">
+    {@render field(`${p}street`, required, 'text', 'street')}
+    {@render field(`${p}house`, false, 'text', 'house')}
+  </div>
+  <div class="two">
+    <label class="cell">
+      {@render label(t('meta.place'), required, empty)}
+      <input class="value" class:need={required && empty} type="text" value={placeOf(p)} maxlength="120" autocomplete="off" aria-required={required || undefined} placeholder={t(required ? 'project.toFill' : 'project.add')} onchange={setPlace(p)} />
+    </label>
+    {@render field(`${p}country`, false, 'text', 'country')}
+  </div>
 {/snippet}
 
-<!-- Une section par bloc du cadre : son titre à gauche, ses cases à droite (15 décembre 2026). Sur un écran étroit,
-     le titre repasse au-dessus des cases. -->
 <div class="page">
+<div class="mid">
 <div class="scroll" use:rememberScroll>
-  <div class="form">
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div class="form" onkeydown={onenter}>
     <header class="top">
-      <h1>{t('project.title')}</h1>
+      <h1>{heading}</h1>
       <p class="sub">{t('project.sub')}</p>
       {#if message}<p class="msg" role="alert">{message}</p>{/if}
     </header>
 
     <section class="sec">
-      <h2>{t('project.installation')}</h2>
-      <div class="body">
-        {@render addressFields('', 'meta.address', true)}
-        {@render field('client')}
+      <div class="side"><h2>{t('project.installation')}</h2></div>
+      <div class="rows">
+        {@render addressRows('', true)}
+        <div class="two">{@render field('client')}</div>
         <label class="check"><input type="checkbox" checked={clientOther} onchange={toggleClient} /> {t('meta.clientOther')}</label>
-        {#if clientOther}{@render addressFields('client_', 'meta.clientAddress')}{/if}
+        {#if clientOther}<div class="rows" role="group" aria-label={t('meta.clientAddress')}>{@render addressRows('client_')}</div>{/if}
       </div>
     </section>
 
     <section class="sec">
-      <h2>{t('project.responsible')}</h2>
-      <div class="body">
-        <div class="grid">
-          {@render field('responsible', true)}
-          {@render field('quality', true)}
-          {@render field('vat')}
-        </div>
-        {@render addressFields('responsible_', 'meta.responsibleAddress')}
-        <div class="logo-row">
-          <span class="logo-lbl">{t('meta.logo')}</span>
-          <div class="logo-acts">
-            {#if logoUrl}<img class="logo-prev" src={logoUrl} alt="" />{/if}
-            <input class="hidden-file" type="file" accept="image/jpeg,image/png" bind:this={logoInput} onchange={pickLogo} />
-            <button type="button" disabled={logoBusy} onclick={() => logoInput?.click()}>{t('meta.logoChoose')}</button>
-            {#if meta.logo}<button type="button" disabled={logoBusy} onclick={() => onlogo(null)}>{t('meta.logoRemove')}</button>{/if}
-          </div>
-          <p class="hint">{t('meta.logoHint')}</p>
-          {#if logoError}<p class="msg" role="alert">{logoError}</p>{/if}
-        </div>
+      <div class="side">
+        <h2>{t('project.responsible')}</h2>
+        {#if offerMine}<button class="quiet" data-mine onclick={() => run({ type: 'set_meta_fields', values: mine })}>{t('project.useMine')}</button>{/if}
+        <input class="hidden-file" type="file" accept="image/jpeg,image/png" tabindex="-1" aria-hidden="true" bind:this={logoInput} onchange={pickLogo} />
+        {#if logoUrl}<img class="logo" src={logoUrl} alt={t('meta.logo')} />{/if}
+        <button class="quiet" title={t('meta.logoHint')} disabled={logoBusy} onclick={() => logoInput?.click()}>{t(meta.logo ? 'meta.logoChange' : 'meta.logoChoose')}</button>
+        {#if meta.logo}<button class="quiet" disabled={logoBusy} onclick={() => onlogo(null)}>{t('meta.logoRemove')}</button>{/if}
+        {#if logoError}<p class="msg" role="alert">{logoError}</p>{/if}
+      </div>
+      <div class="rows">
+        <div class="two">{@render field('responsible', true)}</div>
+        <div class="two">{@render field('quality', true)}{@render field('vat')}</div>
+        {@render addressRows('responsible_')}
       </div>
     </section>
 
     <section class="sec">
-      <h2>{t('project.document')}</h2>
-      <div class="body">
-        <div class="grid">
-          {@render field('number', true)}
-          {@render field('version', true)}
-          {@render field('date', true, 'date')}
-          {@render field('organism')}
-        </div>
+      <div class="side"><h2>{t('project.document')}</h2></div>
+      <div class="rows">
+        <div class="two">{@render field('number', true)}{@render field('version', true)}</div>
+        <div class="two">{@render field('organism')}{@render field('date', true, 'date')}</div>
       </div>
     </section>
+  </div>
+</div>
 
-    <!-- Après ce qu'on vient remplir : le fichier, puis le modèle (13 novembre 2026). Sur le web, le bouton
-         « Télécharger le fichier » est celui de la barre du projet ; il n'est pas répété ici. -->
-    <section class="sec">
-      <h2 id="project-file">{t('project.file')}</h2>
-      <div class="body">
-        {#if demo}
-          <p class="where">{t('demo.where')}</p>
-        {:else if target === 'web'}
-          <p class="where">{t('file.where.web')}</p>
-        {:else}
-          {#if fileName}<p class="where">{t('file.where.desktop', { name: fileName })}</p>{/if}
-          <div class="actions">
-            <button onclick={onsavecopy}>{t('file.saveAs')}</button>
-          </div>
-        {/if}
-      </div>
+{#if fileOpen}
+  <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+  <div class="sheet" id="project-file" role="dialog" aria-label={t('project.fileAndTemplate')} tabindex="-1" bind:this={sheet} onkeydown={onkey}>
+    <section>
+      <h2>{t('project.file')}</h2>
+      {#if demo}
+        <p>{t('demo.where')}</p>
+      {:else if target === 'web'}
+        <p>{t('file.where.web')}</p>
+        <button onclick={ondownload}>{t('file.download')}</button>
+      {:else}
+        {#if fileName}<p>{t('file.where.desktop', { name: fileName })}</p>{/if}
+        <button onclick={onsavecopy}>{t('file.saveAs')}</button>
+      {/if}
     </section>
-
     {#if !demo}
-    <section class="sec">
-      <h2>{t('project.template')}</h2>
-      <div class="body">
-        <p class="where">{t('project.templateSub')}</p>
-        <form class="tpl" onsubmit={saveTemplate}>
-          <label class="f">
-            <span>{t('project.templateName')}</span>
+      <section>
+        <h2>{t('project.template')}</h2>
+        <p>{t('project.templateSub')}</p>
+        <form onsubmit={saveTemplate}>
+          <label>{t('project.templateName')}
             <input bind:value={templateName} placeholder={suggested} maxlength="60" oninput={() => { templateDone = ''; templateError = ''; }} />
           </label>
           <button type="submit" disabled={templateBusy}>{t('project.templateSave')}</button>
         </form>
         {#if templateDone}<p class="done" role="status">{templateDone}</p>{/if}
         {#if templateError}<p class="msg" role="alert">{templateError}</p>{/if}
-      </div>
-    </section>
+      </section>
     {/if}
   </div>
+{/if}
 </div>
 <!-- Hors de la zone qui défile : toujours visible, sans jamais couvrir une case (24 décembre 2026). -->
 <footer class="end">
-  <div><button class="primary" onclick={onnext}>{t('project.next')}</button></div>
+  <span class="state" class:need={missing > 0} role="status"><i></i>{missing ? t('project.missing', { n: missing }) : t('project.complete')}</span>
+  <button class="quiet" aria-haspopup="dialog" aria-expanded={fileOpen} bind:this={fileButton} onclick={() => (fileOpen = !fileOpen)}>{t('project.fileAndTemplate')}</button>
+  <button class="primary" bind:this={nextButton} onclick={onnext}>{t('project.next')}</button>
 </footer>
 </div>
 
 <style>
-  /* Une page blanche, des sections séparées par des filets, pas de carte. Le formulaire est au milieu de la page
-     (13 novembre 2026) ; sur un grand écran, le titre de chaque section est à gauche de ses cases, comme une page de
-     réglages, pour que la page ne soit plus une longue colonne de cases (15 décembre 2026). */
+  /* Une page blanche, des sections séparées par des filets, pas de carte : le titre de chaque section à gauche, ses
+     valeurs à droite, les courtes deux par deux. Tout tient sans défiler dans une fenêtre de bureau. */
   /* `relative` : sans lui, le champ de fichier caché du logo (absolu) sort de la zone et allonge toute la page. */
   .page { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; background: var(--panel); border-radius: var(--radius-lg); box-shadow: 0 0 0 1px var(--line); }
-  .scroll { position: relative; flex: 1; min-height: 0; overflow: auto; scrollbar-gutter: stable; }
-  .form { max-width: 920px; margin: 0 auto; padding: 32px 32px 48px; }
-  .top { padding-bottom: 24px; }
-  h1 { margin: 0 0 4px; font-size: 20px; font-weight: 650; letter-spacing: -0.015em; }
+  .mid { position: relative; flex: 1; display: flex; flex-direction: column; min-height: 0; }
+  .scroll { position: relative; flex: 1; min-height: 0; overflow: auto; }
+  .form { max-width: 1080px; margin: 0 auto; padding: 24px 32px; }
+  .top { padding-bottom: 16px; }
+  h1 { margin: 0 0 2px; font-size: 26px; font-weight: 680; line-height: 1.2; letter-spacing: -0.03em; overflow-wrap: anywhere; }
   .sub { margin: 0; color: var(--muted); }
-  .sec { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 0 40px; padding: 24px 0; border-top: 1px solid var(--line); }
-  h2 { scroll-margin-top: 8px; margin: 0; padding-top: 2px; font-size: 15px; font-weight: 600; letter-spacing: -0.005em; color: var(--text); }
-  .body { min-width: 0; }
-  .body > :first-child, .body > .grid:first-child > :first-child, .body > .grid:first-child > :nth-child(2) { margin-top: 0; }
-  @container app (max-width: 860px) {
-    .sec { grid-template-columns: minmax(0, 1fr); }
-    h2 { margin-bottom: 12px; }
-  }
-  .grid { display: grid; grid-template-columns: 1fr 1fr; align-items: end; gap: 0 16px; }
-  .f { display: block; margin: 12px 0; font-size: 14px; font-weight: 500; color: var(--muted); }
-  .f em { margin-left: 4px; font-style: normal; font-weight: 400; color: var(--err); }
-  .f input { display: block; width: 100%; min-height: 36px; margin-top: 4px; font-size: 15px; font-weight: 400; color: var(--text); }
-  /* L'adresse comme sur une enveloppe : rue et numéro, puis code postal, localité et pays, sur deux lignes. */
-  .address { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); align-items: end; gap: 0 16px; min-width: 0; margin: 20px 0 0; padding: 0; border: 0; }
-  .body > .address:first-child { margin-top: 0; }
-  .address legend { padding: 0; margin-bottom: 4px; font-size: var(--label); font-weight: 600; color: var(--text-2); text-transform: uppercase; letter-spacing: 0.04em; }
-  .address .f { min-width: 0; margin: 8px 0; }
-  .address .f { grid-column: span 2; }
-  .address .f:nth-of-type(1) { grid-column: span 4; }
-  @container app (max-width: 520px) { .address, .grid { grid-template-columns: 1fr; } .address .f:nth-of-type(n) { grid-column: auto; } }
-  .check { display: flex; align-items: center; gap: 8px; margin: 4px 0 0; font-size: 14px; color: var(--text); }
-  .where { margin: 0 0 12px; color: var(--text-2); }
-  .body > .where:last-child { margin-bottom: 0; }
-  .hint { margin: 8px 0 0; font-size: 14px; color: var(--muted); }
-  .actions { display: flex; flex-wrap: wrap; gap: 8px; }
-  .actions button { min-height: 32px; padding: 0 12px; font-size: 14px; }
-  .tpl { display: flex; align-items: flex-end; gap: 8px; }
-  .tpl .f { flex: 1; margin: 0; }
-  .tpl button { min-height: 36px; padding: 0 12px; font-size: 14px; white-space: nowrap; }
-  .done { margin: 12px 0 0; color: var(--text-2); }
-  .done::before { content: ''; display: inline-block; width: 6px; height: 6px; margin-right: 8px; border-radius: 50%; background: var(--ok); vertical-align: middle; }
-  .msg { margin: 12px 0 0; padding: 10px 12px; border-radius: var(--radius); background: var(--err-bg); color: var(--err); }
-  .logo-row { margin: 20px 0 0; }
-  .logo-lbl { display: block; margin-bottom: 8px; font-size: 14px; font-weight: 500; color: var(--muted); }
-  .logo-acts { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .logo-acts button { min-height: 32px; padding: 0 12px; font-size: 14px; }
-  .logo-prev { max-height: 44px; max-width: 120px; border: 1px solid var(--line); border-radius: 6px; padding: 2px; background: #fff; }
+  .sec { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 0 24px; padding: 14px 0; border-top: 1px solid var(--line); }
+  h2 { margin: 0; font-size: 16px; font-weight: 650; letter-spacing: -0.01em; color: var(--text); }
+  .side { display: flex; flex-direction: column; align-items: flex-start; }
+  .side h2 { padding: 9px 0; }
+  .side .quiet { min-height: 40px; margin-left: -10px; padding: 0 10px; font-size: 14px; text-align: left; }
+  .logo { max-width: 140px; max-height: 44px; margin: 4px 0; padding: 2px; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
   .hidden-file { position: absolute; width: 0; height: 0; opacity: 0; pointer-events: none; }
-  /* La même gouttière que la zone qui défile : le bouton reste aligné sur les cases. */
-  .end { flex: none; overflow: hidden; scrollbar-gutter: stable; border-top: 1px solid var(--line); }
-  .end > div { display: flex; justify-content: flex-end; max-width: 920px; margin: 0 auto; padding: 12px 32px; }
-  button.primary { min-height: 36px; padding: 0 16px; }
+  .hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+  .rows { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .two { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 4px 24px; }
+  .two > :global(:only-child) { grid-column: 1 / -1; }
+  .cell { position: relative; display: grid; grid-template-columns: 180px minmax(0, 1fr); align-items: center; gap: 0 8px; min-height: 40px; color: var(--muted); }
+  .cell + .cell { grid-template-columns: 132px minmax(0, 1fr); }
+  .name i, .state i { display: inline-block; width: 7px; height: 7px; margin-left: 7px; border-radius: 50%; background: var(--err); vertical-align: 1px; }
+  /* Une valeur se lit comme du texte sur un fond gris léger, qui dit qu'elle se modifie ; blanche quand on l'écrit. */
+  .value { width: 100%; min-width: 0; padding: 0 10px; border-color: transparent; background: var(--hover); color: var(--text); font-weight: 500; }
+  .value:hover { border-color: var(--line-strong); }
+  .value:focus { background: var(--panel); border-color: var(--accent); }
+  .value::placeholder { color: var(--muted); font-weight: 400; opacity: 1; }
+  .value.need::placeholder { color: var(--err); }
+  :global([data-contrast="more"]) .value { border-color: var(--line-strong); }
+  .check { display: flex; align-items: center; gap: 10px; min-height: 40px; margin-left: 188px; }
+  .check input { width: 18px; height: 18px; min-height: 0; margin: 0; accent-color: var(--accent); }
+  @container app (max-width: 1080px) {
+    .sec { grid-template-columns: minmax(0, 1fr); }
+    .side { flex-flow: row wrap; align-items: center; gap: 0 12px; }
+    .side h2 { flex: 1 1 auto; }
+    .side .quiet { margin-left: 0; }
+  }
+  @container app (max-width: 840px) {
+    .two { grid-template-columns: minmax(0, 1fr); }
+    .cell + .cell { grid-template-columns: 180px minmax(0, 1fr); }
+  }
+  @container app (max-width: 520px) {
+    .form { padding: 20px 16px; }
+    .cell, .cell + .cell { grid-template-columns: minmax(0, 1fr); padding-top: 4px; }
+    .check { margin-left: 0; }
+  }
+
+  .msg { margin: 12px 0 0; padding: 10px 12px; border-radius: var(--radius); background: var(--err-bg); color: var(--err); }
+
+  /* Le volet du fichier et du modèle, posé au-dessus du pied de page. */
+  .sheet { position: absolute; right: 16px; bottom: 8px; z-index: 5; width: min(420px, calc(100% - 32px)); max-height: calc(100% - 16px); overflow: auto; padding: 4px 20px; border-radius: var(--radius-lg); background: var(--panel); box-shadow: 0 0 0 1px var(--line), 0 16px 40px -10px rgba(20, 22, 40, .35); }
+  .sheet:focus { outline: none; }
+  .sheet section { padding: 16px 0; }
+  .sheet section + section { border-top: 1px solid var(--line); }
+  .sheet p { margin: 4px 0 12px; color: var(--text-2); }
+  .sheet label { display: block; margin-bottom: 8px; font-size: 14px; color: var(--muted); }
+  .sheet label input { display: block; width: 100%; margin-top: 4px; font-size: 15px; color: var(--text); }
+  .sheet .done { margin: 12px 0 0; }
+  .sheet .msg { margin: 12px 0 0; color: var(--err); }
+
+  .end { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 12px; padding: 10px 16px 10px 24px; border-top: 1px solid var(--line); }
+  .state { flex: 1 1 auto; font-size: 14px; color: var(--text-2); }
+  .state i { margin: 0 8px 0 0; background: var(--ok); }
+  .state.need i { background: var(--err); }
+  .end button { min-height: 40px; }
 </style>

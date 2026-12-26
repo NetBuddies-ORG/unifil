@@ -113,3 +113,38 @@ export async function projectsJourney({ page, waitFor, click, url, shot = async 
   await click(`(() => { document.querySelector('.scrim').click(); return true; })()`, 'closing it');
   await waitFor('!document.querySelector(".menu")', 'the second menu closed');
 }
+
+/** The project step (docs/04-ux.md): every value is changed in place. Starts on a new project, and leaves it empty. */
+export async function projectJourney({ page, waitFor, click, shot = async () => {} }) {
+  const values = () => page.evaluate('JSON.stringify([...document.querySelectorAll(".form input.value")].map((i) => i.value))').then(JSON.parse);
+  const state = 'document.querySelector(".end .state")?.textContent';
+  const missing = async () => Number(/^\d+/.exec(await page.evaluate(state))?.[0] ?? 0);
+  const type = async (text) => { await page.send('Input.insertText', { text }); };
+  const enter = async () => { for (const kind of ['keyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type: kind, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 }); };
+  const empty = await values();
+  const before = await missing();
+  await shot('empty');
+
+  // Street, number, locality, in a row: Enter keeps a value and goes on to the next one.
+  await page.evaluate('document.querySelector(".form input.value").focus()');
+  for (const text of ['Rue Fictive', '12 bte 3', '5000 Namur']) { await type(text); await enter(); }
+  await waitFor('document.querySelector("h1")?.textContent === "Rue Fictive 12 bte 3"', 'the address as the title');
+  await waitFor(`Number(/^\\d+/.exec(${state})?.[0] ?? 0) === ${before - 1}`, 'the address complete, counted once');
+  if (!(await page.evaluate('document.activeElement === document.querySelectorAll(".form input.value")[3]'))) throw new Error('Enter did not go on to the next value');
+  await shot('address');
+
+  // The locality is one value and one step: a single undo empties both of its fields.
+  const undo = () => page.evaluate('[...document.querySelectorAll("header button")].find((b) => b.getAttribute("aria-label")?.startsWith("Annuler")).click()');
+  await undo();
+  await waitFor('document.querySelectorAll(".form input.value")[2].value === ""', 'the locality undone at once');
+  await undo();
+  await undo();
+  await waitFor(`JSON.stringify([...document.querySelectorAll(".form input.value")].map((i) => i.value)) === ${JSON.stringify(JSON.stringify(empty))}`, 'the project as it was');
+
+  // The name of the project in the bar opens the file and template sheet; Escape closes it.
+  await click('(() => { document.querySelector("[data-project-file]").click(); return true; })()', 'the name of the project');
+  await waitFor('!!document.querySelector("#project-file form") && document.activeElement?.id === "project-file"', 'the file and template sheet');
+  await shot('file');
+  for (const kind of ['keyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type: kind, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  await waitFor('!document.querySelector("#project-file") && document.activeElement?.getAttribute("aria-haspopup") === "dialog"', 'the sheet closed, focus on its button');
+}

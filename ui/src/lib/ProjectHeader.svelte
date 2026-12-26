@@ -81,7 +81,7 @@
   <div class="left">
     <button class="quiet back" title={t('home.back')} aria-label={t('home.back')} onclick={onhome}><svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" /><path d="M16 4.6V10.3M20.6 16H26.2M9.4 10.3L16 21.6V27.5" /><circle cx="9.4" cy="10.3" r="2.6" /></svg><span class="lbl">{t('home.back')}</span></button>
     <span class="sepv" aria-hidden="true"></span>
-    <button class="quiet file" class:alert={saveFailed || notKept} title="{fileName ?? (address || t('home.untitled'))} · {fileStatus} — {t('file.show')}" onclick={onfile}>
+    <button data-project-file class="quiet file" class:alert={saveFailed || notKept} title="{fileName ?? (address || t('home.untitled'))} · {fileStatus} — {t('file.show')}" onclick={onfile}>
       <span class="fname">{fileName ?? (address || t('home.untitled'))}</span>
       <span class="fstate" class:failed={saveFailed || notKept} class:busy={!saveFailed && !notKept && (web || saving || dirty)} class:saving={!saveFailed && !notKept && saving}><i></i><span>{fileStatus}</span></span>
     </button>

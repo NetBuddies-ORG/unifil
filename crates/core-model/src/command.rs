@@ -32,6 +32,14 @@ pub struct Rating {
     pub section_x10: u32,
 }
 
+/// A field of the title block and what it becomes. `field` is one of `META_FIELDS`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct MetaValue {
+    pub field: String,
+    pub value: String,
+}
+
 /// Ready-made circuit templates for fast entry on site.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
@@ -425,6 +433,11 @@ pub enum Command {
     SetMeta {
         field: String,
         value: String,
+    },
+    /// Several fields of the title block in one step: a locality with its postcode, or "Mes informations". All or
+    /// nothing; refused when empty or when a field is named twice.
+    SetMetaFields {
+        values: Vec<MetaValue>,
     },
     /// The client lives where the installation is: its own address is emptied, in one step.
     ClearClientAddress,
@@ -1607,6 +1620,15 @@ pub fn apply(doc: &mut Document, cmd: &Command) -> Result<(), CoreError> {
         Command::SetMeta { field, value } => {
             let slot = doc.meta.field_mut(field).ok_or(CoreError::InvalidValue)?;
             *slot = value.trim().chars().take(120).collect();
+        }
+        Command::SetMetaFields { values } => {
+            let mut seen = std::collections::BTreeSet::new();
+            if values.is_empty() || !values.iter().all(|v| seen.insert(v.field.as_str())) {
+                return Err(CoreError::InvalidValue);
+            }
+            for MetaValue { field, value } in values.iter().cloned() {
+                apply(doc, &Command::SetMeta { field, value })?;
+            }
         }
         Command::ClearClientAddress => {
             for field in crate::model::CLIENT_ADDRESS_FIELDS {
