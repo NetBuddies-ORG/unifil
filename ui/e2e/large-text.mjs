@@ -31,6 +31,7 @@ export async function pointerAtTextSize({ page, waitFor, click, url, size }) {
   await waitFor(`!!document.querySelector('.home') && !document.querySelector('.splash') && (Number(document.documentElement.style.zoom) || 1) === ${size / 100}`, `the home page at ${size} %`);
   await click(`(() => { const b = [...document.querySelectorAll('.home nav button, .home aside button')].find((x) => x.textContent.trim() === 'Modèles'); if (!b) return false; b.click(); return true; })()`, 'Templates section');
   await click(`(() => { const b = [...document.querySelectorAll('button, [role=button]')].find((x) => x.textContent.includes("Projet d'exemple")); if (!b) return false; b.click(); return true; })()`, 'the example project');
+  await click(`(() => { const b = document.querySelector('[data-use]'); if (!b) return false; b.click(); return true; })()`, 'opening the example');
   // The view left last time (list, board) is remembered.
   const schema = `[...document.querySelectorAll('main .work button[aria-pressed]')].find((x) => x.textContent.trim() === 'Schéma')`;
   await waitFor(`!!${schema}`, 'the installation step');
@@ -179,6 +180,7 @@ export async function planPointerAtTextSize({ page, waitFor, click, url, size })
   await waitFor(`!!document.querySelector('.home') && !document.querySelector('.splash') && (Number(document.documentElement.style.zoom) || 1) === ${size / 100}`, `the home page at ${size} %`);
   await press('Modèles');
   await click(`(() => { const b = [...document.querySelectorAll('button, [role=button]')].find((x) => x.textContent.includes("Projet d'exemple")); if (!b) return false; b.click(); return true; })()`, 'the example project');
+  await click(`(() => { const b = document.querySelector('[data-use]'); if (!b) return false; b.click(); return true; })()`, 'opening the example');
   // The view left last time (list, board) is remembered.
   const schema = `[...document.querySelectorAll('main .work button[aria-pressed]')].find((x) => x.textContent.trim() === 'Schéma')`;
   await waitFor(`!!${schema}`, 'the installation step');

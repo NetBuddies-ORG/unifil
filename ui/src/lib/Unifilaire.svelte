@@ -24,8 +24,10 @@
   import { t } from './i18n';
   import type { Scene, Target } from './types';
 
-  let { scene, selected = null, interactive = true, box = null, over = null, ghost = null, moved = null, lit = null, also = null, flash = null, trial = null, onselect = () => {}, onhover = () => {} }: {
+  let { scene, selected = null, interactive = true, box = null, over = null, ghost = null, moved = null, lit = null, also = null, flash = null, trial = null, symbols = null, onselect = () => {}, onhover = () => {} }: {
     scene: Scene;
+    /** Les dessins d'un autre document que celui de la vue (un modèle), venus du cœur avec sa scène. */
+    symbols?: Record<string, string> | null;
     selected?: Target | null;
     /** Faux pour une feuille imprimée : ni sélection ni survol. */
     interactive?: boolean;
@@ -119,7 +121,7 @@
       const key = sceneSymbolName(s.kind, s.inline, s.per_box, s.opts);
       if (seen.has(key)) continue;
       seen.add(key);
-      list.push({ id: idForKey(key), svg: symbolMarkup(key) });
+      list.push({ id: idForKey(key), svg: symbols?.[key] ?? symbolMarkup(key) });
     }
     return list;
   });

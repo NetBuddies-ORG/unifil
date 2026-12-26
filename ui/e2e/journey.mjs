@@ -5,7 +5,7 @@ import { extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { launch, newPage } from '../../perf/web/cdp.mjs';
-import { projectJourney, projectsJourney, trashJourney } from './home.mjs';
+import { projectJourney, projectsJourney, templatesJourney, trashJourney } from './home.mjs';
 import { overlaysAtTextSize, planPointerAtTextSize, pointerAtTextSize } from './large-text.mjs';
 
 if (typeof globalThis.WebSocket === 'undefined') {
@@ -765,6 +765,7 @@ try {
   // marked and listed, dragging one takes both in one step, one undo puts them back, Delete removes both.
   await click(`(() => { const b = [...document.querySelectorAll('.home nav button, .home aside button')].find((x) => x.textContent.trim() === 'Modèles'); if (!b) return false; b.click(); return true; })()`, 'Templates section');
   await click(`(() => { const b = [...document.querySelectorAll('button, [role=button]')].find((x) => x.textContent.includes("Projet d'exemple")); if (!b) return false; b.click(); return true; })()`, 'the example project');
+  await click(`(() => { const b = document.querySelector('[data-use]'); if (!b) return false; b.click(); return true; })()`, 'opening the example');
   await waitFor('location.pathname === "/installation" && document.querySelectorAll("svg.screen rect.hit[data-t=point]").length > 10', 'the example diagram');
   // A large diagram opens at a readable size on the meter; "Tout voir" shows it to its last circuit.
   const schemaZoom = 'Number(document.querySelector("footer.status .zoom button:nth-child(2)")?.textContent.replace(/\\D/g, ""))';
@@ -892,6 +893,7 @@ try {
 
   await projectsJourney({ page, waitFor, click, url: `http://127.0.0.1:${port}/` });
   await trashJourney({ page, waitFor, click, url: `http://127.0.0.1:${port}/` });
+  await templatesJourney({ page, waitFor, click, url: `http://127.0.0.1:${port}/` });
 
   // With enlarged text, the mouse still aims at what is under it (diagram, board, plan), and what opens over the page
   // (project menu, guided tour) stays in its place.

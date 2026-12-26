@@ -79,6 +79,8 @@ Contraintes :
 - Chaque modèle personnel : la carte crée le projet ; « Renommer » (champ en place, Entrée ou Échap) et « Supprimer » (confirmation en place, qui rappelle que les projets déjà commencés ne changent pas).
 - Le nom est un texte saisi : affiché comme texte, jamais comme HTML ; la miniature reste une image (`<img>`) sans aucun texte saisi.
 
+> **Précisé le 26 décembre 2026** (maquette retenue du lot 2) : l'accueil montre un modèle avant de s'en servir. La requête `view_template { template | template_file }` rend sa scène, ses symboles, son plan et ses lignes de circuits (`templates::Content`) sans changer le projet ouvert ; sur desktop, la commande `view_template { id }` relit le modèle personnel par son identifiant, avec la même limite de taille. `templates` ne rend plus de miniature : la liste n'en montre plus.
+
 ## Alternatives écartées
 
 - **Garder le cadre (client, adresse)** : un modèle sert à d'autres clients ; garder leurs données les ferait circuler d'un projet à l'autre (vie privée), et il faudrait de toute façon les effacer.

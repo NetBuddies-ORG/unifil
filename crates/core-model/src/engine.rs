@@ -141,6 +141,17 @@ pub enum Request {
         #[serde(default)]
         template: Option<String>,
     },
+    /// Answer in `Reply::template` what a template holds, for the screen where one is chosen: `template`, a key of
+    /// `templates::TEMPLATES` or `templates::EXAMPLE`, or `template_file`, a personal one kept by the shell; never
+    /// both. Changes nothing.
+    ViewTemplate {
+        #[cfg_attr(test, ts(optional = nullable))]
+        #[serde(default)]
+        template: Option<String>,
+        #[cfg_attr(test, ts(optional = nullable))]
+        #[serde(default)]
+        template_file: Option<String>,
+    },
     /// Switch to the project read from a `.unifil` file. Clears the history: undoing must never bring
     /// back the content of another file into this one.
     Open {
@@ -298,7 +309,7 @@ pub struct Reply {
     pub ok: bool,
     pub error: Option<CoreError>,
     /// Omitted on requests that only answer a file, picture or template list (`Save`, `Thumbnail`, `Preview`,
-    /// `Picture`, `Pdf`, `AlbumPlans`, `ForAi`, `Trikker`, `Templates`, `SaveTemplate`, `RenameTemplate`).
+    /// `ViewTemplate`, `Picture`, `Pdf`, `AlbumPlans`, `ForAi`, `Trikker`, `Templates`, `SaveTemplate`, `RenameTemplate`).
     #[cfg_attr(test, ts(optional))]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub view: Option<View>,
@@ -322,6 +333,10 @@ pub struct Reply {
     #[cfg_attr(test, ts(optional))]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub preview: Option<thumbnail::Preview>,
+    /// Only in the reply to `ViewTemplate`.
+    #[cfg_attr(test, ts(optional))]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub template: Option<templates::Content>,
     /// Only in the reply to `AlbumPlans`.
     #[cfg_attr(test, ts(optional))]
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -336,6 +351,7 @@ fn needs_view(request: &Request) -> bool {
         Request::Save
             | Request::Thumbnail
             | Request::Preview { .. }
+            | Request::ViewTemplate { .. }
             | Request::Picture { .. }
             | Request::Pdf
             | Request::AlbumPlans
@@ -374,6 +390,8 @@ pub struct Engine {
     pub(crate) ai: Option<Vec<crate::ai::Proposal>>,
     /// What the last `Preview` request drew, handed to its reply.
     preview: Option<thumbnail::Preview>,
+    /// What the last `ViewTemplate` request read, handed to its reply.
+    template: Option<templates::Content>,
     /// The trial under way, beside the document: never saved, never undone (`docs/adr/0052-essai-de-l-installation.md`).
     trial: Option<crate::trial::State>,
     /// The pictures of the 3D view printed at the end of the dossier, beside the document like the trial.
@@ -402,6 +420,7 @@ impl Engine {
             report: None,
             ai: None,
             preview: None,
+            template: None,
             trial: None,
             album: Album::default(),
             plans: None,
@@ -673,6 +692,22 @@ impl Engine {
                     None => thumbnail::preview(&self.doc),
                 });
             }
+            Request::ViewTemplate {
+                template,
+                template_file,
+            } => {
+                let doc = match (template, template_file) {
+                    // Built apart, in the language of the interface: the open document stays as it is.
+                    (Some(key), None) => {
+                        let mut doc = Document::new();
+                        templates::build(&mut doc, &key, &self.texts)?;
+                        doc
+                    }
+                    (None, Some(file)) => file::read_template(&file)?.1,
+                    _ => return Err(CoreError::InvalidValue),
+                };
+                self.template = Some(templates::content(&doc));
+            }
             Request::Templates { .. } => return Ok(None),
             Request::SaveTemplate { name } => {
                 return file::write_template(&self.doc, &name).map(Some)
@@ -888,6 +923,7 @@ impl Engine {
         let report = self.report.take();
         let ai = self.ai.take();
         let preview = self.preview.take();
+        let template = self.template.take();
         let plans = self.plans.take();
         let reply = Reply {
             ok: error.is_none(),
@@ -898,6 +934,7 @@ impl Engine {
             report,
             ai,
             preview,
+            template,
             plans,
         };
         serde_json::to_string(&reply).unwrap_or_else(|_| String::from("{\"ok\":false}"))
@@ -2366,7 +2403,50 @@ mod tests {
     }
 
     #[test]
-    fn a_personal_template_is_renamed_and_listed_with_its_thumbnail() {
+    fn a_template_shows_its_diagram_plan_and_circuits_and_changes_nothing() {
+        let mut e = engine();
+        let file = saved_template(&mut e, "Maison type");
+        let before = (e.document().clone(), e.view().dirty, e.view().can_undo);
+        e.handle(Request::Texts {
+            texts: Texts::from([(
+                String::from("template.circuit.sockets_kitchen"),
+                String::from("Stopcontacten keuken"),
+            )]),
+        })
+        .unwrap();
+        let mut ask = |request: serde_json::Value| -> serde_json::Value {
+            serde_json::from_str(&e.dispatch(&request.to_string())).unwrap()
+        };
+        let own = ask(serde_json::json!({ "op": "view_template", "template": "house" }));
+        let shown = &own["template"];
+        assert_eq!(own["ok"], true);
+        let rows = shown["rows"].as_array().unwrap();
+        assert!(rows.iter().any(|r| r["name"] == "Stopcontacten keuken"));
+        let written = shown["scene"]["texts"].as_array().unwrap();
+        assert!(!written.is_empty(), "a real diagram, with its texts");
+        assert!(!shown["symbols"].as_object().unwrap().is_empty());
+        assert!(shown["plan"]["svg"].as_str().unwrap().starts_with("<svg"));
+        // A personal template keeps no position plan.
+        let mine = ask(serde_json::json!({ "op": "view_template", "template_file": file }));
+        assert!(!mine["template"]["rows"].as_array().unwrap().is_empty());
+        assert!(mine["template"]["plan"].is_null());
+        for bad in [
+            serde_json::json!({ "op": "view_template" }),
+            serde_json::json!({ "op": "view_template", "template": "castle" }),
+            serde_json::json!({ "op": "view_template", "template_file": "{}" }),
+            serde_json::json!({ "op": "view_template", "template": "house", "template_file": file }),
+        ] {
+            let reply = ask(bad);
+            assert!(reply["ok"] == false && reply.get("template").is_none());
+        }
+        assert_eq!(
+            (e.document().clone(), e.view().dirty, e.view().can_undo),
+            before
+        );
+    }
+
+    #[test]
+    fn a_personal_template_is_renamed_and_listed() {
         let mut e = engine();
         let template = saved_template(&mut e, "Maison type");
         let renamed = e
@@ -2388,7 +2468,7 @@ mod tests {
             .unwrap()
             .clone();
         assert_eq!(mine["personal"]["name"], "Maison 4 façades");
-        assert!(mine["thumbnail"].as_str().unwrap().starts_with("<svg"));
+        assert!(mine["circuits"].as_u64().unwrap() > 0);
         let err = e
             .handle(Request::RenameTemplate {
                 file: String::from("{}"),
@@ -3139,6 +3219,7 @@ mod tests {
             r#"{"op":"thumbnail"}"#,
             r#"{"op":"preview"}"#,
             r#"{"op":"preview","template":"example"}"#,
+            r#"{"op":"view_template","template":"house"}"#,
             r#"{"op":"pdf"}"#,
             r#"{"op":"templates","personal":[]}"#,
             r#"{"op":"save_template","name":"Mon modèle"}"#,

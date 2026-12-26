@@ -179,3 +179,57 @@ export async function projectJourney({ page, waitFor, click, shot = async () => 
   for (const kind of ['keyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type: kind, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
   await waitFor('!document.querySelector("#project-file") && document.activeElement?.getAttribute("aria-haspopup") === "dialog"', 'the sheet closed, focus on its button');
 }
+
+/** The templates (docs/04-ux.md): what one holds is seen before it is used; a personal one is renamed and deleted. */
+export async function templatesJourney({ page, waitFor, click, url, shot = async () => {} }) {
+  const press = (selector, what) => click(`(() => { const b = document.querySelector(${JSON.stringify(selector)}); if (!b || b.disabled) return false; b.click(); return true; })()`, what);
+  const nav = (n) => press(`.rail nav button:nth-of-type(${n})`, 'a section of the home page');
+  const items = (id) => `[...document.querySelectorAll('[aria-labelledby="${id}"] .item')]`;
+  const title = 'document.querySelector(".panel .title h2")?.textContent';
+  const choose = (i) => click(`(() => { const b = ${items('tpl-builtin')}[${i}]; if (!b) return false; b.click(); return true; })()`, 'a template');
+  await page.send('Page.navigate', { url });
+  await waitFor('!!document.querySelector(".rail nav button") && !document.querySelector(".splash")', 'the home page');
+  await nav(2);
+
+  // The example first, then a house: its real diagram with its texts, its plan, its circuits.
+  await waitFor(`${items('tpl-builtin')}.length === 7 && !!document.querySelector(".view svg text")`, 'the templates, the first one drawn');
+  await choose(1);
+  await waitFor(`${title} === ${items('tpl-builtin')}[1].querySelector("b").textContent && document.querySelectorAll(".view svg use").length > 10`, 'the house drawn');
+  await shot('diagram');
+  await press('#tpl-tab-plan', 'its plan');
+  await waitFor('document.querySelector(".view img")?.naturalWidth > 0', 'the plan drawn');
+  await shot('plan');
+  await press('#tpl-tab-circuits', 'its circuits');
+  await waitFor('document.querySelectorAll(".view tbody tr").length > 5 && [...document.querySelectorAll(".view tbody td")].every((d) => d.textContent.trim())', 'the circuits listed');
+  await shot('circuits');
+  // The view stays when another template is chosen; the one to verify says so.
+  await choose(6);
+  await waitFor('!!document.querySelector(".band .state.warn") && !!document.querySelector(".view tbody tr")', 'the solar template, to verify');
+  await choose(1);
+  await waitFor('document.querySelectorAll(".view tbody tr").length > 5', 'the house again');
+
+  // Used, then kept as a personal template.
+  await press('[data-use]', 'using the template');
+  await waitFor('!!document.querySelector("[data-project-file]") && !!document.querySelector("svg.screen")', 'the new project, on its installation');
+  await press('[data-project-file]', 'the file and template sheet');
+  await waitFor('!!document.querySelector("#project-file form")', 'the sheet');
+  await page.evaluate('document.querySelector("#project-file form input").focus()');
+  await page.send('Input.insertText', { text: 'Ma maison <b>type</b>' });
+  await press('#project-file form button', 'saving the template');
+  await waitFor('!!document.querySelector("#project-file .done")', 'the template saved');
+  await page.send('Page.navigate', { url });
+  await waitFor('!!document.querySelector(".rail nav button") && !document.querySelector(".splash")', 'the home page again');
+  await nav(2);
+  await waitFor(`${title} === "Ma maison <b>type</b>" && !!document.querySelector(".view svg text") && document.querySelectorAll("[role=tab]").length === 2`, 'the personal template, without a plan');
+  await shot('mine');
+  await press('[data-rename]', 'renaming');
+  await waitFor('document.activeElement?.matches(".rename input")', 'the name selected');
+  await page.send('Input.insertText', { text: 'Villa' });
+  await press('.rename button[type=submit]', 'the new name');
+  await waitFor(`${title} === "Villa" && ${items('tpl-mine')}[0]?.querySelector("b").textContent === "Villa" && document.activeElement?.matches("[data-rename]")`, 'renamed');
+  await press('[data-delete]', 'deleting');
+  await waitFor('document.activeElement?.matches(".band .cancel")', 'the question, on the harmless answer');
+  await shot('delete');
+  await press('.band .danger', 'the deletion');
+  await waitFor(`${items('tpl-mine')}.length === 0 && !!document.querySelector('[aria-labelledby="tpl-mine"] .sub') && document.activeElement?.matches(".item")`, 'the template deleted');
+}

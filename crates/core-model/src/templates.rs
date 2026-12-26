@@ -60,12 +60,34 @@ pub struct Info {
     pub to_verify: bool,
     pub circuits: usize,
     pub points: u32,
-    /// `thumbnail::svg` of the template; empty for a personal template that cannot be read.
-    pub thumbnail: String,
     /// Only for a personal template.
     #[cfg_attr(test, ts(optional))]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub personal: Option<Personal>,
+}
+
+/// What a template holds, drawn as in a project (`Request::ViewTemplate`).
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(rename = "TemplateContent"))]
+#[derive(Clone, Debug, Serialize)]
+pub struct Content {
+    /// The single-line diagram, texts included.
+    pub scene: crate::layout::Scene,
+    /// The symbol drawings it needs, by name (`symbols::for_document`).
+    pub symbols: std::collections::BTreeMap<String, String>,
+    /// The first level that has something placed; `null` when none has, as in a personal template.
+    pub plan: Option<crate::thumbnail::Drawing>,
+    pub rows: Vec<crate::listing::Row>,
+}
+
+pub fn content(doc: &Document) -> Content {
+    let labels = crate::labels::compute(doc);
+    Content {
+        scene: crate::layout::unifilaire(doc, &labels),
+        symbols: crate::symbols::for_document(doc),
+        plan: crate::thumbnail::plan(doc),
+        rows: crate::listing::rows(doc, &labels),
+    }
 }
 
 /// A personal template as the shell keeps it: its id (file name, storage key) and its content.
@@ -525,7 +547,6 @@ pub fn infos(personal: &[Stored]) -> Vec<Info> {
             to_verify,
             circuits: doc.circuits.len(),
             points: points(&doc),
-            thumbnail: crate::thumbnail::svg(&doc),
             personal: None,
         }
     });
@@ -548,7 +569,6 @@ pub fn infos(personal: &[Stored]) -> Vec<Info> {
                         to_verify: false,
                         circuits: doc.circuits.len(),
                         points: points(&doc),
-                        thumbnail: crate::thumbnail::svg(&doc),
                         personal: Some(Personal {
                             name,
                             errors,
@@ -562,7 +582,6 @@ pub fn infos(personal: &[Stored]) -> Vec<Info> {
                     to_verify: false,
                     circuits: 0,
                     points: 0,
-                    thumbnail: String::new(),
                     personal: Some(Personal {
                         name: String::new(),
                         errors: 0,
@@ -856,12 +875,11 @@ mod tests {
             (a.key.as_str(), pa.name.as_str(), pa.errors, a.circuits),
             ("a", "Cuisine Dupont", 0, doc.circuits.len())
         );
-        assert!(a.thumbnail.starts_with("<svg"));
         assert!(b.personal.as_ref().unwrap().errors > 0);
         let pc = c.personal.as_ref().unwrap();
         assert_eq!(
-            (pc.error.clone(), c.thumbnail.as_str()),
-            (Some(CoreError::NotAProject), "")
+            (pc.error.clone(), c.circuits),
+            (Some(CoreError::NotAProject), 0)
         );
     }
 }

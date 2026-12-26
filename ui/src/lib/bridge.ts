@@ -4,7 +4,7 @@
 
 import { emptyProfile } from './types';
 import { AUTHOR_SITE } from './about';
-import type { Document, Preview, Profile, Reply, Request, StoredTemplate, TemplateInfo, TrikkerNote, View } from './types';
+import type { Document, Preview, Profile, Reply, Request, StoredTemplate, TemplateContent, TemplateInfo, TrikkerNote, View } from './types';
 
 /** Le projet ouvert : la réponse du cœur et le nom de son fichier (`null` sur le web). */
 export interface Project { reply: Reply; name: string | null }
@@ -123,6 +123,8 @@ export interface CoreBridge {
   setProfile(profile: Profile): Promise<void>;
   /** Les modèles de départ, avec leur miniature : les intégrés, puis les modèles personnels (les plus récents d'abord). */
   templates(): Promise<TemplateInfo[]>;
+  /** Ce que contient un modèle : schéma, plan et circuits. `personal` : `key` est l'identifiant d'un modèle personnel. */
+  viewTemplate(key: string, personal: boolean): Promise<TemplateContent | null>;
   /** Garde l'installation du projet ouvert comme modèle personnel, sans son cartouche (docs/adr/0007-modeles-personnels.md).
    * Renvoie la réponse du cœur : un refus (`empty_template`, `template_too_large`) n'écrit rien. */
   saveTemplate(name: string): Promise<Reply>;
@@ -322,6 +324,7 @@ async function desktop(): Promise<CoreBridge> {
     getProfile: () => call<Profile>('get_profile'),
     setProfile: (profile) => call<void>('set_profile', { profile }),
     templates: async () => (JSON.parse(await call<string>('list_templates')) as Reply).templates ?? [],
+    viewTemplate: async (key, personal) => (personal ? JSON.parse(await call<string>('view_template', { id: key })) as Reply : await send({ op: 'view_template', template: key })).template ?? null,
     saveTemplate: async (name) => JSON.parse(await call<string>('save_template', { name })) as Reply,
     renameTemplate: async (id, name) => JSON.parse(await call<string>('rename_template', { id, name })) as Reply,
     deleteTemplate: (id) => call<void>('delete_template', { id }),
@@ -785,6 +788,11 @@ async function web(): Promise<CoreBridge> {
       }
     },
     templates: async () => call({ op: 'templates', personal: storedTemplates() }).templates ?? [],
+    viewTemplate: async (key, personal) => {
+      const file = personal ? storedTemplates().find((x) => x.id === key)?.file : null;
+      if (file === undefined) throw new FileError('template_read_failed');
+      return call(personal ? { op: 'view_template', template_file: file } : { op: 'view_template', template: key }).template ?? null;
+    },
     saveTemplate: async (name) => {
       const list = storedTemplates();
       const reply = call({ op: 'save_template', name });

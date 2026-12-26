@@ -948,6 +948,24 @@ async fn save_template(
     Ok(reply)
 }
 
+/// What a personal template holds, for the screen where one is chosen. Answers the core's reply.
+#[tauri::command]
+async fn view_template(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<String, String> {
+    let path = template_path(&app, &id)?;
+    let size = fs::metadata(&path).map_or(u64::MAX, |m| m.len());
+    if size > MAX_TEMPLATE_BYTES as u64 {
+        return Err(String::from("template_read_failed"));
+    }
+    let file = read_file(&path).map_err(|_| String::from("template_read_failed"))?;
+    Ok(lock(&state)?
+        .engine
+        .dispatch(&json!({ "op": "view_template", "template_file": file }).to_string()))
+}
+
 /// Gives a personal template another name: the core rewrites its content, the file keeps its id.
 #[tauri::command]
 async fn rename_template(
@@ -1670,6 +1688,7 @@ fn main() {
             export_trikker,
             list_templates,
             save_template,
+            view_template,
             rename_template,
             delete_template,
             open_author_site,

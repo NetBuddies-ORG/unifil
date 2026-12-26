@@ -557,10 +557,6 @@ export type Info = {
  */
 key: string, to_verify: boolean, circuits: number, points: number, 
 /**
- * `thumbnail::svg` of the template; empty for a personal template that cannot be read.
- */
-thumbnail: string, 
-/**
  * Only for a personal template.
  */
 personal?: Personal, };
@@ -1303,7 +1299,7 @@ changes: Array<Change>, };
 export type Reply = { ok: boolean, error: CoreError | null, 
 /**
  * Omitted on requests that only answer a file, picture or template list (`Save`, `Thumbnail`, `Preview`,
- * `Picture`, `Pdf`, `AlbumPlans`, `ForAi`, `Trikker`, `Templates`, `SaveTemplate`, `RenameTemplate`).
+ * `ViewTemplate`, `Picture`, `Pdf`, `AlbumPlans`, `ForAi`, `Trikker`, `Templates`, `SaveTemplate`, `RenameTemplate`).
  */
 view?: View, 
 /**
@@ -1327,6 +1323,10 @@ ai?: Array<AiProposal>,
  */
 preview?: Preview, 
 /**
+ * Only in the reply to `ViewTemplate`.
+ */
+template?: TemplateContent, 
+/**
  * Only in the reply to `AlbumPlans`.
  */
 plans?: Array<PlanScene>, };
@@ -1336,7 +1336,7 @@ export type Request = { "op": "get" } | { "op": "apply", command: Command, } | {
 /**
  * Kept as written, of any readable format: brought to the current one like a file (`file::from_value`).
  */
-document: unknown, pictures: { [key in string]: string }, } | { "op": "background", floor: number, data: string, } | { "op": "image", floor: number, data: string, x: number, y: number, } | { "op": "logo", data?: string | null, } | { "op": "picture", key: string, } | { "op": "new", date: string, template?: string | null, template_file?: string | null, profile?: Profile | null, } | { "op": "duplicate", file: string, mode: 'version' | 'client', date: string, } | { "op": "thumbnail" } | { "op": "preview", template?: string | null, } | { "op": "open", file: string, } | { "op": "import", file: string, } | { "op": "open_trikker", file: string, date: string, } | { "op": "save" } | { "op": "saved" } | { "op": "texts", texts: { [key in string]: string }, } | { "op": "show", screen: Screen, floor?: number, } | { "op": "pdf" } | { "op": "album_plans" } | { "op": "set_album", shots: Array<AlbumShot>, } | { "op": "for_ai", goal: string, question: string, } | { "op": "read_ai", text: string, } | { "op": "apply_ai", text: string, accepted: Array<number>, } | { "op": "trikker", date: string, lang: string, } | { "op": "templates", personal: Array<Stored>, } | { "op": "save_template", name: string, } | { "op": "rename_template", file: string, name: string, } | { "op": "trial_start" } | { "op": "trial_end" } | { "op": "trial_flip", part: Part, };
+document: unknown, pictures: { [key in string]: string }, } | { "op": "background", floor: number, data: string, } | { "op": "image", floor: number, data: string, x: number, y: number, } | { "op": "logo", data?: string | null, } | { "op": "picture", key: string, } | { "op": "new", date: string, template?: string | null, template_file?: string | null, profile?: Profile | null, } | { "op": "duplicate", file: string, mode: 'version' | 'client', date: string, } | { "op": "thumbnail" } | { "op": "preview", template?: string | null, } | { "op": "view_template", template?: string | null, template_file?: string | null, } | { "op": "open", file: string, } | { "op": "import", file: string, } | { "op": "open_trikker", file: string, date: string, } | { "op": "save" } | { "op": "saved" } | { "op": "texts", texts: { [key in string]: string }, } | { "op": "show", screen: Screen, floor?: number, } | { "op": "pdf" } | { "op": "album_plans" } | { "op": "set_album", shots: Array<AlbumShot>, } | { "op": "for_ai", goal: string, question: string, } | { "op": "read_ai", text: string, } | { "op": "apply_ai", text: string, accepted: Array<number>, } | { "op": "trikker", date: string, lang: string, } | { "op": "templates", personal: Array<Stored>, } | { "op": "save_template", name: string, } | { "op": "rename_template", file: string, name: string, } | { "op": "trial_start" } | { "op": "trial_end" } | { "op": "trial_flip", part: Part, };
 
 
 /**
@@ -1738,6 +1738,24 @@ export type Target = {
  * of the branch `id` (teleswitch, timer…) and its push-buttons, chosen apart from the branch.
  */
 t: 'meter' | 'earth' | 'board' | 'differential' | 'circuit' | 'branch' | 'point' | 'surge' | 'device', id: number, };
+
+
+/**
+ * What a template holds, drawn as in a project (`Request::ViewTemplate`).
+ */
+export type TemplateContent = { 
+/**
+ * The single-line diagram, texts included.
+ */
+scene: Scene, 
+/**
+ * The symbol drawings it needs, by name (`symbols::for_document`).
+ */
+symbols: { [key in string]: string }, 
+/**
+ * The first level that has something placed; `null` when none has, as in a personal template.
+ */
+plan: PreviewDrawing | null, rows: Array<Row>, };
 
 
 export type Text = { x: number, y: number, text: string, 
