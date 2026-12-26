@@ -2,6 +2,7 @@
   // Visite guidée de l'écran « Installation », en quatre étapes (docs/04-ux.md, « Aide intégrée ») :
   // une zone mise en évidence et une bulle à côté. On peut la passer à tout moment.
   import { onMount } from 'svelte';
+  import { uiZoom } from './camera';
   import { t } from './i18n';
   import { onControl } from './keys';
 
@@ -14,23 +15,31 @@
     { key: 'tour.4', target: '.status' },
   ];
   let i = $state(0);
-  let rect = $state<DOMRect | null>(null);
+  /** La zone montrée et la fenêtre, en pixels de mise en page (`uiZoom` : texte agrandi du web). */
+  let rect = $state.raw<DOMRect | null>(null);
+  let win = $state.raw({ w: 0, h: 0 });
   let card = $state<HTMLElement | null>(null);
+  let cardH = $state(0);
 
   function measure() {
-    rect = document.querySelector(STEPS[i].target)?.getBoundingClientRect() ?? null;
+    const z = uiZoom(), r = document.querySelector(STEPS[i].target)?.getBoundingClientRect();
+    rect = r ? new DOMRect(r.x / z, r.y / z, r.width / z, r.height / z) : null;
+    win = { w: window.innerWidth / z, h: window.innerHeight / z };
   }
   onMount(measure);
   $effect(() => { void i; measure(); card?.focus(); });
 
-  // La bulle se place à droite de la zone, sinon à gauche, sinon dessous ; toujours dans la fenêtre.
+  // La bulle se place à droite de la zone, sinon à gauche, sinon dessous, sinon dessus ; au milieu d'une grande zone.
+  // Toujours dans la fenêtre.
   const pos = $derived.by(() => {
     if (!rect) return { left: 24, top: 24 };
-    const w = 360, gap = 16, vw = window.innerWidth, vh = window.innerHeight;
+    const w = 360, gap = 16, vw = win.w, vh = win.h;
+    const lowest = Math.max(8, vh - cardH - 8);
+    const beside = rect.right + gap <= vw - w || rect.left - gap - w >= 8;
     let left = rect.right + gap <= vw - w ? rect.right + gap : rect.left - gap - w >= 8 ? rect.left - gap - w : Math.min(vw - w - 8, Math.max(8, rect.left));
-    let top = rect.right + gap <= vw - w || rect.left - gap - w >= 8 ? Math.max(8, rect.top + 8) : Math.min(vh - 220, rect.bottom + gap);
-    if (rect.width > vw * 0.4 && rect.height > vh * 0.5) { left = rect.left + rect.width / 2 - w / 2; top = rect.top + rect.height / 2 - 90; }
-    return { left, top: Math.min(top, vh - 220) };
+    let top = beside ? rect.top + 8 : rect.bottom + gap <= lowest ? rect.bottom + gap : rect.top - gap - cardH;
+    if (!beside && rect.width > vw * 0.4 && rect.height > vh * 0.5) { left = rect.left + rect.width / 2 - w / 2; top = rect.top + rect.height / 2 - cardH / 2; }
+    return { left: Math.max(8, Math.min(left, vw - w - 8)), top: Math.max(8, Math.min(top, lowest)) };
   });
 
   function next() {
@@ -48,7 +57,7 @@
 <div class="veil" aria-hidden="true">
   {#if rect}<div class="spot" style="left: {rect.left - 6}px; top: {rect.top - 6}px; width: {rect.width + 12}px; height: {rect.height + 12}px"></div>{/if}
 </div>
-<div class="card" role="dialog" aria-modal="true" aria-labelledby="tour-title" tabindex="-1" bind:this={card} style="left: {pos.left}px; top: {pos.top}px">
+<div class="card" role="dialog" aria-modal="true" aria-labelledby="tour-title" tabindex="-1" bind:this={card} bind:offsetHeight={cardH} style="left: {pos.left}px; top: {pos.top}px">
   {#key i}
     <div class="stepbody">
       <p class="count">{t('tour.counter', { n: i + 1, total: STEPS.length })}</p>

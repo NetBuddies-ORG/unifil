@@ -225,3 +225,42 @@ export async function planPointerAtTextSize({ page, waitFor, click, url, size })
   await page.send('Emulation.clearDeviceMetricsOverride');
   return wrong;
 }
+
+/** What opens over the page: the menu of a project on the home page, then the guided tour. Needs a kept project. */
+export async function overlaysAtTextSize({ page, waitFor, click, url, size }) {
+  const wrong = [];
+  const box = (selector) => page.evaluate(`(() => { const r = document.querySelector(${JSON.stringify(selector)})?.getBoundingClientRect(); return r ? { l: r.left, t: r.top, r: r.right, b: r.bottom } : null; })()`);
+  const W = 1440, H = 900;
+  const inside = (name, b) => { if (!b || b.l < 0 || b.t < 0 || b.r > W + 1 || b.b > H + 1) wrong.push(`${size} %: ${name} leaves the window ${JSON.stringify(b)}`); };
+  await page.send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 1, mobile: false });
+  await page.evaluate(`localStorage.setItem('unifil-text-size', '${size}')`);
+  await page.send('Page.navigate', { url });
+  await waitFor(`!!document.querySelector('.home button.more') && !document.querySelector('.splash') && (Number(document.documentElement.style.zoom) || 1) === ${size / 100}`, `the projects at ${size} %`);
+  await page.evaluate(`document.querySelector('.home button.more').scrollIntoView({ block: 'center' })`);
+  await click(`(() => { document.querySelector('.home button.more').click(); return true; })()`, 'the menu of a project');
+  await waitFor('!!document.querySelector(".menu[role=menu]")', 'the menu open');
+  await sleep(400);
+  const opener = await box('.home button.more'), menu = await box('.menu[role=menu]');
+  inside('the menu of a project', menu);
+  if (Math.abs(menu.r - opener.r) > 9 || Math.min(Math.abs(menu.t - opener.b), Math.abs(menu.b - opener.t)) > 9) wrong.push(`${size} %: the menu of a project is away from its button ${JSON.stringify({ menu, opener })}`);
+  await click(`(() => { document.querySelector('.scrim').click(); return true; })()`, 'closing the menu');
+
+  await click(`(() => { const b = [...document.querySelectorAll('.home nav button, .home aside button')].find((x) => x.textContent.trim() === 'Apprendre'); if (!b) return false; b.click(); return true; })()`, 'the learning section');
+  await click(`(() => { const b = [...document.querySelectorAll('.home button')].find((x) => x.textContent.trim() === 'Visite guidée'); if (!b) return false; b.click(); return true; })()`, 'the guided tour');
+  const targets = ['.steps', 'aside.lib', '.canvas', '.status'];
+  for (const [i, target] of targets.entries()) {
+    await waitFor(`document.querySelector('.card .count')?.textContent.includes('${i + 1}')`, `step ${i + 1} of the tour`);
+    await sleep(700);
+    const spot = await box('.spot'), aim = await box(target), z = size / 100;
+    const off = Math.max(...['l', 't'].map((k) => Math.abs(spot[k] + 6 * z - aim[k])), ...['r', 'b'].map((k) => Math.abs(spot[k] - 6 * z - aim[k])));
+    if (off > 4) wrong.push(`${size} %: step ${i + 1} of the tour lights a place ${Math.round(off)} px off`);
+    const card = await box('.card[role=dialog]');
+    inside(`the card of step ${i + 1} of the tour`, card);
+    // The diagram alone is large enough to carry the card.
+    if (target !== '.canvas' && card.l < aim.r && card.r > aim.l && card.t < aim.b && card.b > aim.t) wrong.push(`${size} %: the card of step ${i + 1} of the tour covers what it shows`);
+    await click(`(() => { document.querySelector('.card .primary').click(); return true; })()`, 'the next step of the tour');
+  }
+  await page.evaluate(`localStorage.removeItem('unifil-text-size')`);
+  await page.send('Emulation.clearDeviceMetricsOverride');
+  return wrong;
+}

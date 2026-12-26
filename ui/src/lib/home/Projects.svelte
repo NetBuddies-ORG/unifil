@@ -3,6 +3,7 @@
   // Desktop : les projets récents ; web : les projets gardés par le navigateur. Regroupés par période, menu par
   // projet, clavier. Sans aucun projet : un salut et les façons de commencer. Mise en page : docs/adr/0005-accueil.md.
   import { onMount, tick } from 'svelte';
+  import { uiZoom } from '../camera';
   import { t } from '../i18n';
   import { pop } from '../motion';
   import { menuKeys } from '../menu';
@@ -33,7 +34,7 @@
   let list = $state<HTMLElement | null>(null);
   // `up` : le menu s'ouvre au-dessus du bouton quand la place manque en dessous. `opener` et `keyboard` : le bouton
   // qui l'a ouvert, et s'il l'a été au clavier, pour lui rendre le focus (`menuKeys`).
-  type MenuAt = { x: number; y: number; up: boolean; opener: HTMLElement; keyboard: boolean };
+  type MenuAt = { x: number; y: number; up: boolean; room: number; opener: HTMLElement; keyboard: boolean };
   let menu = $state<({ r: Recent } & MenuAt) | null>(null);
   let renaming = $state<{ path: string; value: string } | null>(null);
   let localError = $state('');
@@ -119,9 +120,11 @@
 
   function placeMenu(e: MouseEvent, height = 360): MenuAt {
     const opener = e.currentTarget as HTMLElement;
-    const b = opener.getBoundingClientRect();
-    const up = b.bottom + height > window.innerHeight && b.top > height;
-    return { x: Math.min(b.right, window.innerWidth - 8), y: up ? b.top - 4 : b.bottom + 4, up, opener, keyboard: e.detail === 0 };
+    // Pixels de mise en page : le texte agrandi du web est un zoom (`uiZoom`).
+    const z = uiZoom(), b = opener.getBoundingClientRect(), top = b.top / z, bottom = b.bottom / z, h = window.innerHeight / z;
+    // Vers le haut quand il ne tient pas dessous et qu'il y a plus de place au-dessus ; il défile s'il manque encore.
+    const up = bottom + height > h && top > h - bottom;
+    return { x: Math.min(b.right, window.innerWidth - 8 * z) / z, y: up ? top - 4 : bottom + 4, up, room: (up ? top : h - bottom) - 12, opener, keyboard: e.detail === 0 };
   }
   function openMenu(r: Recent, e: MouseEvent) {
     menu = { r, ...placeMenu(e) };
@@ -451,7 +454,7 @@
   {@const r = menu.r}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div class="scrim" onclick={() => (menu = null)}></div>
-  <div class="menu" class:up={menu.up} role="menu" aria-label={t('menu.label')} use:menuKeys={{ close: () => (menu = null), opener: menu.opener, keyboard: menu.keyboard }} style="left: {menu.x}px; top: {menu.y}px" in:pop={{ y: menu.up ? 4 : -4, duration: 140 }} out:pop={{ y: menu?.up ? 2 : -2, scale: 0.98, duration: 90, exit: true }}>
+  <div class="menu" class:up={menu.up} role="menu" aria-label={t('menu.label')} use:menuKeys={{ close: () => (menu = null), opener: menu.opener, keyboard: menu.keyboard }} style="left: {menu.x}px; top: {menu.y}px; max-height: {menu.room}px" in:pop={{ y: menu.up ? 4 : -4, duration: 140 }} out:pop={{ y: menu?.up ? 2 : -2, scale: 0.98, duration: 90, exit: true }}>
     {#if web}
       <!-- Web : pas de nom de fichier (le titre est l'adresse) ni de dossier ; retirer de la liste serait la corbeille. -->
       <button role="menuitem" onclick={() => act(() => actions.openRecent(r.path))}>{t('menu.open')}</button>
@@ -623,7 +626,7 @@
 
   /* Menu d'un projet */
   .scrim { position: fixed; inset: 0; z-index: 40; }
-  .menu { position: fixed; z-index: 41; transform: translateX(-100%); transform-origin: top right; min-width: 264px; padding: 4px; border: 0; border-radius: var(--radius-lg); background: rgba(255, 255, 255, .96); box-shadow: var(--glass-shadow); }
+  .menu { position: fixed; z-index: 41; overflow-y: auto; transform: translateX(-100%); transform-origin: top right; min-width: 264px; padding: 4px; border: 0; border-radius: var(--radius-lg); background: rgba(255, 255, 255, .96); box-shadow: var(--glass-shadow); }
   .menu.up { transform: translate(-100%, -100%); transform-origin: bottom right; }
   .menu button { display: block; width: 100%; min-height: 36px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; font-weight: 400; text-align: left; transition: background-color .1s var(--ease); }
   .menu button:hover, .menu button:focus-visible { background: var(--hover); }

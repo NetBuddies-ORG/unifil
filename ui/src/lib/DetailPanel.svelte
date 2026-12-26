@@ -4,6 +4,7 @@
   // purement informatif avec un lien › pour aller l'ouvrir, et les réglages rares sont repliés
   // dans « Plus de détails ».
   import { tick } from 'svelte';
+  import { uiZoom } from './camera';
   import { t } from './i18n';
   import { layingIcon, symbolSvg } from './symbols.svelte';
   import { floorsOf } from './cross';
@@ -154,7 +155,7 @@
     if (!pop) return;
     const rRect = rowEl.getBoundingClientRect();
     const pRect = (bodyEl ?? panelEl)?.getBoundingClientRect();
-    const popH = pop.offsetHeight;
+    const popH = pop.offsetHeight * uiZoom();
     const spaceBelow = Math.min(window.innerHeight - rRect.bottom, (pRect?.bottom ?? window.innerHeight) - rRect.bottom);
     const spaceAbove = Math.min(rRect.top, rRect.top - (pRect?.top ?? 0));
     popUp = popH + 8 > spaceBelow && spaceAbove > spaceBelow;
