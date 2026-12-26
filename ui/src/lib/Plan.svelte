@@ -1030,6 +1030,13 @@
   let houseFailed = $state(false);
   /** L'attente est à l'écran, la vue 3D peut se préparer dessous ; puis sa première image est prête. */
   let houseStarted = $state(false), houseReady = $state(false);
+  let warmed = false;
+  /** La souris ou le clavier arrive sur « 3D » : son code et ses images se préparent avant le clic. */
+  async function prepareHouse() {
+    if (warmed) return;
+    warmed = true;
+    try { const m = await import('./House3d.svelte'); HouseComp ??= m.default; await m.warm(); } catch { warmed = false; }
+  }
   async function toggleHouse() {
     barMenu = null; helpOpen = false; ctx = null;
     if (inHouse) { inHouse = false; return; }
@@ -2679,7 +2686,7 @@
         {#if inHouse || plan?.walls.length}
           <div class="seg modeseg" role="group" aria-label={t('plan.mode.label')} use:slidingPill>
             <button class:on={!inHouse} aria-pressed={!inHouse} title={t('house.back')} onclick={() => { if (inHouse) void toggleHouse(); }}>{t('plan.mode.flat')}</button>
-            <button class:on={inHouse} aria-pressed={inHouse} title={t('house.tip')} onclick={() => { if (!inHouse) void toggleHouse(); }}>{t('plan.mode.volume')}</button>
+            <button class:on={inHouse} aria-pressed={inHouse} title={t('house.tip')} onpointerenter={prepareHouse} onfocus={prepareHouse} onclick={() => { if (!inHouse) void toggleHouse(); }}>{t('plan.mode.volume')}</button>
           </div>
         {/if}
       </div>

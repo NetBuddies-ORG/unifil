@@ -36,11 +36,13 @@
   .leaf, .tread { fill: #d5bb99; }
   .front { fill: #5a4032; }
   .rise { animation: rise .36s var(--ease) both; }
-  .note { position: absolute; left: 50%; bottom: 24px; display: grid; gap: 8px; padding: 12px 16px; transform: translateX(-50%); white-space: nowrap; }
+  .note { position: absolute; left: 50%; bottom: 24px; display: grid; gap: 8px; padding: 12px 16px; transform: translateX(-50%); white-space: nowrap; animation: late .2s var(--ease) .3s both; }
   .note p { margin: 0; font-size: 14px; font-weight: 560; color: var(--text); }
   .track { height: 3px; overflow: hidden; border-radius: 999px; background: var(--line); }
   .track span { display: block; width: 40%; height: 100%; border-radius: 999px; background: var(--accent); animation: flow 1.2s var(--ease) infinite; will-change: transform; }
   @keyframes rise { from { opacity: 0; transform: translateY(12px); } }
+  /* Si la vue est vite prête, le message n'a pas le temps de clignoter. */
+  @keyframes late { from { opacity: 0; } }
   @keyframes flow { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
   @media (prefers-reduced-motion: reduce) {
     .rise, .track span { animation: none; }

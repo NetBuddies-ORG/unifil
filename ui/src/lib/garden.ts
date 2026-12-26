@@ -14,14 +14,19 @@ type Three = [number, number, number];
 
 /** Un tirage toujours pareil : le même jardin à chaque ouverture. */
 function dice(seed: number) { return () => (seed = (seed * 16807) % 2147483647) / 2147483647; }
-function sheet(size: number, draw: (g: CanvasRenderingContext2D, any: () => number) => void): HTMLCanvasElement {
+/** Chaque image ne se dessine qu'une fois (l'herbe seule prend plus de 100 ms) : la vue suivante la reprend. */
+const sheets = new Map<string, HTMLCanvasElement>();
+function sheet(name: string, size: number, draw: (g: CanvasRenderingContext2D, any: () => number) => void): HTMLCanvasElement {
+  const known = sheets.get(name);
+  if (known) return known;
   const c = document.createElement('canvas'), g = c.getContext('2d', { willReadFrequently: true });
   c.width = c.height = size;
   if (g) draw(g, dice(11));
+  sheets.set(name, c);
   return c;
 }
-function tiled(size: number, draw: (g: CanvasRenderingContext2D, any: () => number) => void): CanvasTexture {
-  const map = new CanvasTexture(sheet(size, draw));
+function tiled(name: string, size: number, draw: (g: CanvasRenderingContext2D, any: () => number) => void): CanvasTexture {
+  const map = new CanvasTexture(sheet(name, size, draw));
   map.wrapS = map.wrapT = RepeatWrapping; map.colorSpace = SRGBColorSpace; map.anisotropy = 8;
   return map;
 }
@@ -32,7 +37,7 @@ function wrapped(size: number, x: number, y: number, r: number, draw: (x: number
 const rgb = (r: number, g: number, b: number, k: number, a = 1) => `rgba(${Math.min(255, r * k) | 0}, ${Math.min(255, g * k) | 0}, ${Math.min(255, b * k) | 0}, ${a})`;
 
 /** De l'herbe tondue : des brins fins, et des bandes à peine plus claires. Une image couvre 2,40 m. */
-const grassMap = () => tiled(1024, (g, any) => {
+const grassMap = () => tiled('grass', 1024, (g, any) => {
   g.fillStyle = '#b3c69a'; g.fillRect(0, 0, 1024, 1024);
   g.lineCap = 'round';
   for (let i = 0; i < 26000; i++) {
@@ -42,7 +47,7 @@ const grassMap = () => tiled(1024, (g, any) => {
   }
   g.fillStyle = 'rgba(236, 244, 214, .13)'; g.fillRect(0, 0, 512, 1024);
 });
-const gravelMap = () => tiled(512, (g, any) => {
+const gravelMap = () => tiled('gravel', 512, (g, any) => {
   g.fillStyle = '#bdb7aa'; g.fillRect(0, 0, 512, 512);
   for (let i = 0; i < 5200; i++) {
     const x = any() * 512, y = any() * 512, r = 3 + any() * 4.5, a = any() * 3, k = 0.86 + any() * 0.2;
@@ -50,7 +55,7 @@ const gravelMap = () => tiled(512, (g, any) => {
   }
 });
 /** De grandes dalles de 60 cm, posées en quinconce ; chacune a sa nuance. L'image couvre 1,20 m. */
-const slabMap = () => tiled(512, (g, any) => {
+const slabMap = () => tiled('slab', 512, (g, any) => {
   for (const [x, y, w] of [[0, 0, 256], [256, 0, 256], [-128, 256, 256], [128, 256, 256], [384, 256, 256]]) { g.fillStyle = rgb(206, 202, 194, x === 384 || x === -128 ? 1.015 : 0.97 + any() * 0.06); g.fillRect(x, y, w, 256); }
   const px = g.getImageData(0, 0, 512, 512);
   for (let k = 0; k < px.data.length; k += 4) { const grain = (any() - 0.5) * 11; for (let j = 0; j < 3; j++) px.data[k + j] += grain; }
@@ -60,7 +65,7 @@ const slabMap = () => tiled(512, (g, any) => {
   for (const x of [0, 256]) g.fillRect(x, 0, 4, 256);
   for (const x of [128, 384]) g.fillRect(x, 256, 4, 256);
 });
-const soilMap = () => tiled(256, (g, any) => {
+const soilMap = () => tiled('soil', 256, (g, any) => {
   g.fillStyle = '#85786a'; g.fillRect(0, 0, 256, 256);
   for (let i = 0; i < 1500; i++) { const x = any() * 256, y = any() * 256, r = 1.5 + any() * 4, a = any() * 3; g.fillStyle = rgb(136, 122, 106, 0.7 + any() * 0.55); wrapped(256, x, y, 7, (u, v) => { g.beginPath(); g.ellipse(u, v, r, r * 0.45, a, 0, 7); g.fill(); }); }
 });
@@ -79,17 +84,21 @@ function leaf(g: CanvasRenderingContext2D, x: number, y: number, a: number, l: n
   g.strokeStyle = rgb(196, 214, 164, k, 0.5); g.lineWidth = 1.2; g.beginPath(); g.moveTo(-l, 0); g.lineTo(l * 0.8, 0); g.stroke();
   g.restore();
 }
-const leafMap = () => cutout(sheet(256, (g, any) => {
+const leafMap = () => cutout(sheet('leaf', 256, (g, any) => {
   for (let i = 0; i < 64; i++) { const a = any() * 6.3, far = Math.sqrt(any()) * 104; leaf(g, 128 + Math.cos(a) * far, 128 + Math.sin(a) * far, a + (any() - 0.5) * 2, 15 + any() * 9, 0.84 + (i / 64) * 0.22 + any() * 0.06); }
 }), 142, 168, 112);
 /** Des fleurs à cinq pétales, blanches : chaque touffe leur donne sa couleur. */
-const bloomMap = () => cutout(sheet(128, (g, any) => {
+const bloomMap = () => cutout(sheet('bloom', 128, (g, any) => {
   for (let i = 0; i < 9; i++) {
     const a = i * 2.4, far = Math.sqrt((i + 0.3) / 9) * 46, x = 64 + Math.cos(a) * far, y = 64 + Math.sin(a) * far, r = 6 + any() * 3;
     for (let p = 0; p < 5; p++) { const t = p * 1.257 + i; g.fillStyle = rgb(255, 255, 255, 0.88 + any() * 0.12); g.beginPath(); g.arc(x + Math.cos(t) * r * 0.85, y + Math.sin(t) * r * 0.85, r * 0.68, 0, 7); g.fill(); }
     g.fillStyle = '#f0dc9a'; g.beginPath(); g.arc(x, y, r * 0.42, 0, 7); g.fill();
   }
 }), 250, 248, 244);
+/** Dessine d'avance les images du jardin, une par une, en rendant la main entre deux. */
+export async function warm() {
+  for (const map of [grassMap, gravelMap, slabMap, soilMap, leafMap, bloomMap]) { await new Promise((done) => setTimeout(done)); map(); }
+}
 
 export function looks(paint: (color: string, extra?: object) => MeshLambertMaterial): Record<Look, MeshLambertMaterial> {
   const grass = grassMap();
@@ -273,7 +282,7 @@ export function garden(o: Outdoors, look: Record<Look, MeshLambertMaterial>, inH
     const dome = new SphereGeometry(180, 32, 24), p = dome.getAttribute('position'), c: number[] = [], low = [0.8, 0.87, 0.89], high = [0.42, 0.62, 0.84];
     for (let i = 0; i < p.count; i++) { const k = Math.min(1, Math.max(0, p.getY(i) / 180)) ** 0.6; c.push(...low.map((v, j) => v + (high[j] - v) * k)); }
     dome.setAttribute('color', new Float32BufferAttribute(c, 3));
-    const far = tiled(1024, (g, any) => {
+    const far = tiled('far', 1024, (g, any) => {
       g.clearRect(0, 0, 1024, 1024);
       for (const [color, base, size] of [['#c3d3cf', 560, 120], ['#aec3b4', 700, 110]] as const) {
         g.fillStyle = color; g.fillRect(0, base + 60, 1024, 1024);

@@ -1,3 +1,7 @@
+<script module lang="ts">
+  export { warm } from './garden';
+</script>
+
 <script lang="ts">
   // Vue 3D d'un niveau (docs/adr/0053-vue-3d.md), prototype : une autre façon de regarder le plan, jamais une donnée de
   // plus. Chargée à la demande par `Plan.svelte`, avec Three.js. Rien ne tourne en boucle : une image n'est dessinée
@@ -38,6 +42,8 @@
   let canvas = $state<HTMLCanvasElement>();
   let w = $state(0), h = $state(0);
   let failed = $state(false), ready = false;
+  /** Où en sont les matières de la première image. */
+  let compiled: 'no' | 'busy' | 'yes' = 'no';
   $effect(() => { if (failed) untrack(onready); });
   let tags = $state<HTMLButtonElement[]>([]);
   let names = $state<HTMLButtonElement[]>([]);
@@ -471,6 +477,16 @@
     camera.updateMatrixWorld();
     if (within) { placeMenu(); shine(); }
     cutWalls();
+    if (compiled !== 'yes') {
+      // La carte graphique prépare les matières de son côté ; demandées au moment de dessiner, elles figeraient la page.
+      if (compiled === 'no') {
+        compiled = 'busy';
+        const go = () => { if (compiled === 'busy') { compiled = 'yes'; draw(); } };
+        renderer.compileAsync(scene, camera).then(go, go);
+        setTimeout(go, 8000);
+      }
+      return;
+    }
     renderer.render(scene, camera);
     if (!ready) { ready = true; requestAnimationFrame(() => onready()); }
     // Les repères sont du texte ordinaire, posé sur l'image : nets, traduits et lus par un lecteur d'écran.
