@@ -39,10 +39,10 @@ export const setContrastPref = (v: ContrastPref) => write('contrast', v);
 /** Le thème à contraste élevé s'applique-t-il, d'après le réglage et la demande du système (`prefers-contrast: more`) ? */
 export const highContrast = (pref: ContrastPref, systemMore: boolean) => pref === 'more' || (pref === 'auto' && systemMore);
 
-/** Accueil, section Projets : des cartes (`grid`, par défaut) ou une liste (docs/adr/0046-plusieurs-projets-sur-le-web.md). */
+/** Accueil, section Projets : une liste (par défaut) ou des cartes, `grid` (docs/adr/0046-plusieurs-projets-sur-le-web.md). */
 export type ListView = 'list' | 'grid';
 // Nouvelle clé : l'ancienne (`list-view`), sans effet depuis le retrait de la grille, ne doit pas cacher les cartes.
-export const listView = (): ListView => (read('projects-view') === 'list' ? 'list' : 'grid');
+export const listView = (): ListView => (read('projects-view') === 'grid' ? 'grid' : 'list');
 export const setListView = (v: ListView) => write('projects-view', v);
 
 export type Sort = 'date' | 'address' | 'client';

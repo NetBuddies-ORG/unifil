@@ -113,6 +113,7 @@
         onclick={() => go(key, key === 'rgie' && unseen ? 'news' : undefined)}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d={ICON[key]} /></svg>
         <span class="label">{t('home.nav.' + key)}</span>
+        {#if key === 'projects' && recents.length}<span class="n" aria-hidden="true">{recents.length}</span>{/if}
         {#if key === 'rgie' && unseen}<span class="dot" title={t('news.unseen')} aria-label={t('news.unseen')}></span>{/if}
       </button>
     {/snippet}
@@ -175,6 +176,7 @@
   .grow { flex: 1; }
   .nav { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 0 10px; border: 0; border-radius: var(--radius); background: transparent; color: var(--muted); font-weight: 540; text-align: left; transition: background-color .14s var(--ease), color .14s var(--ease); }
   .nav .label { min-width: 0; overflow-wrap: anywhere; }
+  .nav .n { margin-left: auto; color: var(--muted); font-size: 14px; font-weight: 500; font-variant-numeric: tabular-nums; }
   .nav svg { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
   .nav:hover { background: rgba(12, 13, 16, .03); color: var(--text); }
   .nav.on { background: rgba(12, 13, 16, .06); color: var(--text); font-weight: 600; }

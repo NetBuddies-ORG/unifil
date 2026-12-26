@@ -11,10 +11,10 @@
   <span class="text" role={question ? undefined : 'status'}>{question || label}</span>
   <div class="acts">
     {@render children()}
-    {#if !question}
-      <button class="clear" title={t('bulk.clear')} aria-label={t('bulk.clear')} onclick={onclear}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg></button>
-    {/if}
   </div>
+  {#if !question}
+    <button class="clear" title={t('bulk.clear')} aria-label={t('bulk.clear')} onclick={onclear}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg></button>
+  {/if}
 </div>
 
 <style>
@@ -23,11 +23,18 @@
   @media (prefers-reduced-motion: reduce) { .bulk { animation: none; } }
   .text { flex: 1 1 auto; font-weight: 600; }
   .acts { display: flex; flex-wrap: wrap; gap: 4px; }
-  .acts :global(button) { border-color: transparent; background: transparent; color: #fff; }
-  .acts :global(button:hover) { background: rgba(255, 255, 255, .16); }
-  .acts :global(button:focus-visible) { outline: 2px solid #fff; outline-offset: -3px; box-shadow: none; }
-  .acts :global(button.danger) { background: #fff; color: var(--err); }
-  .acts :global(button.danger:hover) { background: var(--err-bg); }
+  .bulk :global(button) { border-color: transparent; background: transparent; color: #fff; }
+  .bulk :global(button:hover) { background: rgba(255, 255, 255, .16); }
+  .bulk :global(button:focus-visible) { outline: 2px solid #fff; outline-offset: -3px; box-shadow: none; }
+  .bulk :global(button.danger) { background: #fff; color: var(--err); }
+  .bulk :global(button.danger:hover) { background: var(--err-bg); }
   .clear { display: grid; place-items: center; width: 40px; padding: 0; }
+  /* Page étroite ou texte agrandi : le compte et la croix sur une ligne, les actions dessous. */
+  @container (max-width: 620px) {
+    .bulk { width: auto; padding: 6px; gap: 0; }
+    .text { padding-left: 10px; }
+    .acts { order: 1; flex: 1 0 100%; }
+    .bulk :global(button) { padding: 0 10px; }
+  }
   .clear svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 </style>

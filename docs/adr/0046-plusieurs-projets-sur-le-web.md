@@ -29,11 +29,23 @@ Jusqu'ici le web n'avait qu'une place : la clé `current` du magasin `document`.
 - **Menu « ⋯ » du web** : Ouvrir, Télécharger le fichier, Dupliquer en nouvelle version, Dupliquer pour un autre client, Épingler, Mettre à la corbeille. Pas de Renommer ni d'Afficher le fichier (pas de nom de fichier sur le web), pas de Retirer de la liste (ce serait la corbeille). Une carte du web dit « Pas encore téléchargé » tant que le projet n'a pas été téléchargé depuis sa dernière modification.
 - La visite guidée du web se fait sur la démonstration, comme celle du desktop sur un projet d'exemple : aucun projet de la liste ne change.
 
+## Modification du 26 décembre 2026 : la liste par défaut
+
+Maquette du lot 2, validée par l'utilisateur le 24 décembre 2026. Elle remplace les cartes par défaut, le menu « ⋯ » du web et le contenu des cartes décrits plus haut.
+
+- **Liste par défaut** ; un choix « Cartes » déjà enregistré est respecté. Colonnes : adresse, client, dossier, circuits, état, modifié. Dans une page étroite ou avec un texte agrandi, le client et le dossier passent sous l'adresse.
+- **Adresse** : la rue en titre, la localité dessous. L'adresse du résumé est coupée à l'affichage devant le code postal ; les données ne changent pas. « Pas encore téléchargé » reste à côté de la localité.
+- **Tri** par date, adresse ou client, retenu par l'appareil. Hors tri par date, il n'y a plus de périodes, ni d'épinglés à part.
+- **Choix multiple**, dans la liste seulement : télécharger (web), épingler, mettre à la corbeille. Un seul « Annuler » ramène tout le lot. Un projet que la recherche cache n'est jamais touché ; un projet introuvable ne se coche pas.
+- **Menu « ⋯ »** : télécharger (web), dupliquer (les deux façons s'ouvrent au même endroit), épingler, mettre à la corbeille. Le desktop garde sous un trait enregistrer le PDF, renommer, afficher le fichier et retirer de la liste (choix de l'utilisateur, 26 décembre 2026). « Ouvrir » est retiré : la ligne entière ouvre le projet.
+- **Cartes** : miniature, adresse et état ; le client et la date n'y sont plus.
+- Pas vérifié : le desktop à l'écran, Firefox et Safari, le téléchargement réel de plusieurs fichiers (un navigateur peut demander l'accord).
+
 ## Alternatives écartées
 
 - Un seul document gardé avec des « onglets » dans le moteur : le cœur aurait dû tenir plusieurs documents, et la cible WebAssembly grossir.
 - Relire chaque document pour la liste : trop lent avec beaucoup de projets et de fonds de plan.
-- Garder la liste par défaut et les cartes en option : l'utilisateur a choisi les cartes par défaut.
+- Garder la liste par défaut et les cartes en option : l'utilisateur avait choisi les cartes par défaut ; il est revenu à la liste (modification du 26 décembre 2026).
 
 ## Vérification
 

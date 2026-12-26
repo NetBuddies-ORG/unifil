@@ -5,7 +5,7 @@ import { extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { launch, newPage } from '../../perf/web/cdp.mjs';
-import { trashJourney } from './home.mjs';
+import { projectsJourney, trashJourney } from './home.mjs';
 import { overlaysAtTextSize, planPointerAtTextSize, pointerAtTextSize } from './large-text.mjs';
 
 if (typeof globalThis.WebSocket === 'undefined') {
@@ -731,10 +731,11 @@ try {
   await page.evaluate(`history.pushState(null, '', '/inconnu/../../etc/passwd'); dispatchEvent(new PopStateEvent('popstate'))`);
   await waitFor('location.pathname === "/" && !!document.querySelector(".home")', 'forged path redirects cleanly to Home');
 
-  // Several projects on the web (docs/adr/0046-plusieurs-projets-sur-le-web.md): the first one is a card; a second
-  // one starts without replacing it, and both are still there after a reload. Cards or list, the choice is kept.
+  // Several projects on the web (docs/adr/0046-plusieurs-projets-sur-le-web.md): the first one is a row; a second
+  // one starts without replacing it, and both are still there after a reload. List or cards, the choice is kept.
   const cards = 'document.querySelectorAll(".projects .collection.cards .card").length';
-  await waitFor(`${cards} === 1`, 'the first project as a card');
+  const projectRows = 'document.querySelectorAll(".projects .collection:not(.cards) .row").length';
+  await waitFor(`${projectRows} === 1`, 'the first project as a row');
   await click(`(() => { const b = document.querySelector('.projects .topbar button.primary'); if (!b) return false; b.click(); return true; })()`, 'second new project');
   await click(`(() => { const b = document.querySelector('button[aria-label="Installation"]'); if (!b || b.disabled) return false; b.click(); return true; })()`, 'Installation of the second project');
   await waitFor('!!document.querySelector(".viewbar .seg button")', 'the second project Installation');
@@ -749,11 +750,12 @@ try {
   await waitFor('!document.querySelector(".first")', 'the second project circuit');
   await sleep(900); // the browser keeps a change 400 ms after it
   await page.send('Page.navigate', { url: `http://127.0.0.1:${port}/` });
-  await waitFor(`${cards} === 2 && !document.querySelector(".splash")`, 'both projects kept after a reload');
-  await click(`(() => { const b = document.querySelectorAll('.projects .layout button')[1]; if (!b) return false; b.click(); return true; })()`, 'list layout');
-  await waitFor('document.querySelectorAll(".projects .collection:not(.cards) .row").length === 2', 'both projects as rows');
+  await waitFor(`${projectRows} === 2 && !document.querySelector(".splash")`, 'both projects kept after a reload');
+  await click(`(() => { const b = document.querySelectorAll('.projects .layout button')[1]; if (!b) return false; b.click(); return true; })()`, 'cards layout');
+  await waitFor(`${cards} === 2`, 'both projects as cards');
   await page.send('Page.reload');
-  await waitFor('document.querySelectorAll(".projects .collection:not(.cards) .row").length === 2 && !document.querySelector(".splash")', 'the list layout kept after a reload');
+  await waitFor(`${cards} === 2 && !document.querySelector(".splash")`, 'the cards layout kept after a reload');
+  await click(`(() => { const b = document.querySelectorAll('.projects .layout button')[0]; if (!b) return false; b.click(); return true; })()`, 'back to the list');
 
   // Several elements chosen together (Ctrl + click, Cmd + click on macOS), on the example project (never kept): both are
   // marked and listed, dragging one takes both in one step, one undo puts them back, Delete removes both.
@@ -884,6 +886,7 @@ try {
     if (zoom < 75 || !seen) throw new Error(`After circuit ${n}: zoom ${zoom} %, new circuit ${seen ? '' : 'not '}on screen`);
   }
 
+  await projectsJourney({ page, waitFor, click, url: `http://127.0.0.1:${port}/` });
   await trashJourney({ page, waitFor, click, url: `http://127.0.0.1:${port}/` });
 
   // With enlarged text, the mouse still aims at what is under it (diagram, board, plan), and what opens over the page
