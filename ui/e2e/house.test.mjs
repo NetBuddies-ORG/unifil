@@ -676,3 +676,32 @@ test('the demonstration has a garden on its ground floor', () => {
   assert.deepEqual([onGround(ground.name, 2), onGround(upstairs.name, 2)], [true, false]);
   assert.ok(o && o.paving.length >= 3 && o.plants.length);
 });
+
+const waitingJs = ts.transpileModule(read('../src/lib/waiting.ts'), { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
+const { FOV, waiting, WHOLE } = await import(module(waitingJs.replace("'./house'", `'${houseUrl}'`)));
+
+test('while the 3D view loads, the level is drawn exactly where its camera will show it', async () => {
+  const { PerspectiveCamera, Spherical, Vector3 } = await import(module(read('../node_modules/three/build/three.core.js')));
+  const walls = [wall(1, 0, 0, 1000, 0), wall(2, 1000, 0, 1000, 600), wall(3, 1000, 600, 0, 600), wall(4, 0, 600, 0, 0)];
+  const plan = level({ floor: 1, walls, rooms: [{ id: 9, name: 'Salon', x: 500, y: 300 }] });
+  const { box, floors: [{ rects: [[x0, y0, x1, y1]] }] } = house(plan);
+  for (const [w, h] of [[1200, 700], [500, 900]]) {
+    // Les gestes de `frameBox` (House3d.svelte), en mètres.
+    const camera = new PerspectiveCamera(FOV, w / h), half = (FOV * Math.PI) / 360, target = new Vector3((box.x0 + box.x1) / 200, 1, (box.y0 + box.y1) / 200);
+    const radius = Math.hypot(box.x1 - box.x0, box.y1 - box.y0, CEILING) / 200, wide = Math.atan(Math.tan(half) * camera.aspect);
+    camera.position.copy(target).add(new Vector3().setFromSpherical(new Spherical((radius / Math.sin(Math.min(half, wide))) * WHOLE.near, WHOLE.phi, WHOLE.theta)));
+    camera.lookAt(target);
+    camera.updateMatrixWorld();
+    const { ground, volumes } = waiting(plan, [], w, h), drawn = ground[0].points.split(' ').map((p) => p.split(',').map(Number));
+    [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].forEach(([x, y], i) => {
+      const p = new Vector3(x / 100, 0, y / 100).project(camera);
+      assert.ok(Math.hypot(drawn[i][0] - ((p.x + 1) / 2) * w, drawn[i][1] - ((1 - p.y) / 2) * h) < 0.2, `corner ${i} in ${w} x ${h}`);
+    });
+    assert.ok(volumes.some((f) => f.matter === 'top'));
+  }
+});
+
+test('an empty level, or a screen without a size yet, draws nothing while loading', () => {
+  assert.deepEqual(waiting(level({ floor: 1 }), [], 800, 600), { ground: [], volumes: [] });
+  assert.deepEqual(waiting(level({ floor: 1, walls: [wall(1, 0, 0, 400, 0)] }), [], 0, 0), { ground: [], volumes: [] });
+});

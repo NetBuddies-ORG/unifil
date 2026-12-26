@@ -21,12 +21,13 @@
   import { unpack, type Part } from './models3d';
   import models from './models3d.gen.json';
   import type { Command, Part as Act, PlanScene, Point, Power, View } from './types';
+  import { FOV, WHOLE } from './waiting';
   import { climb, CROSS, entering, EYE, heading, nearSpot, stride, visit, type Climb, type Way } from './visit';
 
   // `highlight` : les symboles du circuit suivi ; `links` : ce que commande l'élément choisi, ou ce qui le commande. Les
   // deux sont calculés par le plan, qui montre la même chose à plat.
   // `enter` : la pièce où commencer la visite, quand on l'a demandée depuis sa fiche sur le plan.
-  let { plan, items, highlight, links, selected, enter = null, doc, trial, onlight, onact, onrun, onselect, onvisit, onfloor = () => {}, onclose }: { /** On passe à un autre niveau par l'escalier. */ onfloor?: (floor: number) => void; onvisit?: (within: boolean) => void; plan: PlanScene; items: PlanScene['items']; highlight: Set<number> | null; links: { from: number; to: number }[]; selected: number | null; enter?: number | null; doc: View['document']; /** Ce qui est allumé (`View.trial`), demandé au cœur tant que dure la visite. */ trial: Power | null; onlight: (on: boolean) => void; onact: (part: Act) => Promise<void>; /** Un réglage gardé dans le projet : teinte et force d'une lampe. */ onrun: (command: Command) => unknown; onselect: (item: number | null) => void; onclose: () => void } = $props();
+  let { plan, items, highlight, links, selected, enter = null, doc, trial, onlight, onact, onrun, onselect, onvisit, onfloor = () => {}, onready = () => {}, onclose }: { /** La première image est à l'écran, ou la vue ne s'affichera pas. */ onready?: () => void; /** On passe à un autre niveau par l'escalier. */ onfloor?: (floor: number) => void; onvisit?: (within: boolean) => void; plan: PlanScene; items: PlanScene['items']; highlight: Set<number> | null; links: { from: number; to: number }[]; selected: number | null; enter?: number | null; doc: View['document']; /** Ce qui est allumé (`View.trial`), demandé au cœur tant que dure la visite. */ trial: Power | null; onlight: (on: boolean) => void; onact: (part: Act) => Promise<void>; /** Un réglage gardé dans le projet : teinte et force d'une lampe. */ onrun: (command: Command) => unknown; onselect: (item: number | null) => void; onclose: () => void } = $props();
 
   const MODELS = unpack(models);
   /** Un objet de 8 cm se perd dans une maison de 10 m : ceux du mur sont dessinés un peu plus grands que nature. */
@@ -36,7 +37,8 @@
 
   let canvas = $state<HTMLCanvasElement>();
   let w = $state(0), h = $state(0);
-  let failed = $state(false);
+  let failed = $state(false), ready = false;
+  $effect(() => { if (failed) untrack(onready); });
   let tags = $state<HTMLButtonElement[]>([]);
   let names = $state<HTMLButtonElement[]>([]);
   let arcs = $state<SVGPathElement[]>([]);
@@ -243,7 +245,7 @@
   const faint = paint('#c3c8cf', { transparent: true, opacity: 0.25, depthWrite: false });
 
   const scene = new Scene();
-  const FOV = 38, FOV_IN = 66;
+  const FOV_IN = 66;
   const camera = new PerspectiveCamera(FOV, 1, 0.1, 400);
   /** Le regard, dedans : `yaw` comme `Spot.look`, `pitch` vers le haut. */
   let yaw = 0, pitch = 0;
@@ -470,6 +472,7 @@
     if (within) { placeMenu(); shine(); }
     cutWalls();
     renderer.render(scene, camera);
+    if (!ready) { ready = true; requestAnimationFrame(() => onready()); }
     // Les repères sont du texte ordinaire, posé sur l'image : nets, traduits et lus par un lecteur d'écran.
     const spot = (at: Vector3) => {
       const p = at.clone().project(camera);
@@ -962,7 +965,7 @@
 
   /** Tout le niveau dans la vue, d'en haut et de biais. */
   function fit() {
-    frameBox(built.box, 0.72, 0.45);
+    frameBox(built.box, WHOLE.phi, WHOLE.theta, WHOLE.near);
     room = '';
   }
   /** Une pièce dans la vue, sans changer le côté d'où on regarde ; les murs qui la cachent s'effacent. */

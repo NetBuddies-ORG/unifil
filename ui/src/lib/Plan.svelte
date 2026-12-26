@@ -54,6 +54,7 @@
     type WallSnap,
   } from './plan-snap';
   import PlanMinimap from './PlanMinimap.svelte';
+  import HouseWait from './HouseWait.svelte';
   import LampChoice from './LampChoice.svelte';
   import { isLamp } from './lighting';
   import { uiZoom } from './camera';
@@ -1027,13 +1028,17 @@
   let visiting = $state(false);
   let HouseComp = $state<typeof import('./House3d.svelte').default | null>(null);
   let houseFailed = $state(false);
+  /** L'attente est à l'écran, la vue 3D peut se préparer dessous ; puis sa première image est prête. */
+  let houseStarted = $state(false), houseReady = $state(false);
   async function toggleHouse() {
     barMenu = null; helpOpen = false; ctx = null;
     if (inHouse) { inHouse = false; return; }
     choose('select');
-    houseFailed = false;
+    houseFailed = houseStarted = houseReady = false;
     inHouse = true;
-    try { HouseComp ??= (await import('./House3d.svelte')).default; } catch { houseFailed = true; }
+    try { HouseComp ??= (await import('./House3d.svelte')).default; } catch { houseFailed = true; return; }
+    // Préparer la vue bloque la page : on laisse d'abord l'attente se dessiner.
+    requestAnimationFrame(() => requestAnimationFrame(() => (houseStarted = true)));
   }
   $effect(() => { if (tool !== 'select' || armed) inHouse = false; });
   /** Le niveau que montre la 3D : le précédent, tant que le cœur n'a pas envoyé celui qu'on vient de choisir. */
@@ -2722,11 +2727,14 @@
       <!-- À part du plan : elle reste ouverte pendant que le cœur prépare un autre niveau. -->
       {#if inHouse && housePlan}
         <div class="houseview" style="padding-right: {cardOpen ? CARD_W : 0}px">
-          {#if HouseComp}
-            <HouseComp bind:this={houseView} onvisit={(v: boolean) => (visiting = v)} plan={housePlan} items={family ? housePlan.items.filter((i) => !filteredOut(i.what)) : housePlan.items} highlight={highlightedItemIds} links={controlArcs} selected={sel?.t === 'item' ? sel.id : null} enter={houseRoom} doc={view.document} trial={view.trial} {onlight} {onact} onrun={exec} onfloor={climbTo} onclose={() => (inHouse = false)}
+          {#if houseFailed}
+            <p role="status">{t('house.failed')}</p>
+          {:else if HouseComp && houseStarted}
+            <HouseComp onready={() => (houseReady = true)} bind:this={houseView} onvisit={(v: boolean) => (visiting = v)} plan={housePlan} items={family ? housePlan.items.filter((i) => !filteredOut(i.what)) : housePlan.items} highlight={highlightedItemIds} links={controlArcs} selected={sel?.t === 'item' ? sel.id : null} enter={houseRoom} doc={view.document} trial={view.trial} {onlight} {onact} onrun={exec} onfloor={climbTo} onclose={() => (inHouse = false)}
               onselect={(id) => { sel = id === null ? null : { t: 'item', id }; share(id); }} />
-          {:else}
-            <p role="status">{t(houseFailed ? 'house.failed' : 'house.loading')}</p>
+          {/if}
+          {#if !houseReady && !houseFailed}
+            <div class="housewait" style="right: {cardOpen ? CARD_W : 0}px"><HouseWait plan={housePlan} levels={view.document.floors} drawn={houseRoom === null} /></div>
           {/if}
         </div>
       {/if}
@@ -3981,6 +3989,7 @@
   .housebtn { display: inline-flex; align-items: center; gap: 6px; }
   /* Au-dessus de la vue 3D : c'est aussi là qu'on arrête de suivre un circuit. */
   .modepill.hlpill { z-index: 10; }
+  .housewait { position: absolute; inset: 0; pointer-events: none; }
   .houseview > p { margin: 0; padding: 24px; }
   .modepill { position: absolute; top: 12px; z-index: 8; display: inline-flex; align-items: center; gap: 10px; max-width: calc(100% - 24px); padding: 4px 6px 4px 12px; transform: translateX(-50%); background: rgba(255, 255, 255, .92); font-size: 14px; font-weight: 560; color: var(--text); }
   .modepill span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
