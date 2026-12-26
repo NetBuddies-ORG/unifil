@@ -316,10 +316,10 @@ try {
 
   // RGIE findings: nothing to open on a new project; then a panel on the right, one finding unfolded at a time, with its
   // solution, a link to the official article page, and a way to fix it.
-  if (await page.evaluate('!!document.querySelector("footer.status .checks")')) throw new Error('The empty installation already speaks of its verification');
+  if (await page.evaluate('!!document.querySelector("footer.status .checks:not(.ai)")')) throw new Error('The empty installation already speaks of its verification');
   await click(`(() => { const b = document.querySelector('.first button.primary'); if (!b) return false; b.click(); return true; })()`, 'add circuit for findings check');
   await waitFor('!document.querySelector(".first")', 'circuit for findings check');
-  const openChecks = (name) => click(`(() => { const b = document.querySelector('footer.status button.checks'); if (!b) return false; b.click(); return true; })()`, name);
+  const openChecks = (name) => click(`(() => { const b = document.querySelector('footer.status button[data-checks]'); if (!b) return false; b.click(); return true; })()`, name);
   await openChecks('open the verification');
   await waitFor('document.querySelectorAll("aside.panel .item").length > 1 && !document.querySelector(".pop") && document.activeElement?.matches("aside.panel .head[aria-expanded=true]")', 'the verification alone, its first finding focused');
   const checkPanel = await page.evaluate(`(() => {
@@ -339,7 +339,7 @@ try {
   await click(`(() => { document.querySelector('.toast button').click(); return true; })()`, 'undoing the number');
   await waitFor(`!!${numberItem}`, 'the missing number back');
   await click(`(() => { document.querySelector('aside.panel .close').click(); return true; })()`, 'closing the verification');
-  await waitFor('!document.querySelector("aside.panel") && document.activeElement?.matches("footer.status .checks")', 'the verification closed, without settings in its place');
+  await waitFor('!document.querySelector("aside.panel") && document.activeElement?.matches("footer.status [data-checks]")', 'the verification closed, without settings in its place');
 
   // Earth bar direct click: clicking the earthing switch / earth symbol opens the Earth panel directly and updates R.
   await click(`(() => { const h = document.querySelector('svg.screen rect.hit[data-t="earth"]'); if (!h) return false; h.dispatchEvent(new MouseEvent('click', { bubbles: true })); return true; })()`, 'click earth switch on schema');
@@ -739,6 +739,11 @@ try {
   await waitFor('!!document.querySelector(".viewbar .seg button")', 'the second project Installation');
   await click(`(() => { const b = document.querySelectorAll('.viewbar .seg button')[0]; if (!b) return false; b.click(); return true; })()`, 'Schema view of the second project');
   await waitFor('!!document.querySelector(".first button.primary")', 'the second project starting empty');
+  // The assistant is there from the start, alone: nothing to verify yet, so no tabs.
+  await click(`(() => { const b = document.querySelector('[data-ai-toggle]'); if (!b) return false; b.click(); return true; })()`, 'the assistant on an empty project');
+  await waitFor('!!document.querySelector("aside.panel #ai-question") && !document.querySelector("aside.panel .tabs")', 'the assistant without tabs');
+  await click(`(() => { document.querySelector('aside.panel .close').click(); return true; })()`, 'closing the assistant');
+  await waitFor('!document.querySelector("aside.panel") && !!document.activeElement?.matches("[data-ai-toggle]")', 'the assistant closed, focus on its button');
   await click(`(() => { const b = document.querySelector('.first button.primary'); if (!b) return false; b.click(); return true; })()`, 'add a circuit to the second project');
   await waitFor('!document.querySelector(".first")', 'the second project circuit');
   await sleep(900); // the browser keeps a change 400 ms after it
@@ -823,6 +828,25 @@ try {
   await waitFor('!document.querySelector("tr.row .cell.bad") && !document.querySelector("aside.panel .all") && !!document.querySelector(".toast button")', 'everything corrected at once');
   await click(`(() => { document.querySelector('.toast button').click(); return true; })()`, 'undoing the grouped correction');
   await waitFor(`${ratings} === ${JSON.stringify(wrong)}`, 'one undo putting every rating back');
+
+  // From a finding to the user's AI and back: the question is ready, the answer is read, ticked and applied in one step.
+  await waitFor('!!document.querySelector("aside.panel .item.on")', 'the findings back after the undo');
+  await click(`(() => { const b = [...document.querySelectorAll('aside.panel .item.on .acts button')].find((x) => x.textContent.trim() === 'Demander à mon IA'); if (!b) return false; b.click(); return true; })()`, 'asking the AI about a finding');
+  await waitFor('/^Circuit [BC] : /.test(document.querySelector("#ai-question")?.value ?? "") && document.querySelectorAll("aside.panel").length === 1 && !!document.activeElement?.matches(".tabs [aria-pressed=true]")', 'the question about this circuit, focus on the tab');
+  const aiAnswer = 'Voici.\n```unifil\n{"unifil": 1, "changes": [{"why": "Des prises.", "before": {"section_x10": 15}, "command": {"type": "set_section", "circuit": 10, "section_x10": 25}}]}\n```';
+  await page.evaluate(`(() => { const a = document.querySelector('#ai-answer'); a.value = ${JSON.stringify(aiAnswer)}; a.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  const aiButton = (label) => `(() => { const b = [...document.querySelectorAll('aside.panel button')].find((x) => x.textContent.trim() === '${label}'); if (!b || b.disabled) return false; b.click(); return true; })()`;
+  await waitFor(aiButton('Lire la réponse'), 'reading the answer');
+  await waitFor('document.querySelectorAll("aside.panel .changes input:checked").length === 1', 'one change ready and ticked');
+  if (await page.evaluate(`${ratings} !== ${JSON.stringify(wrong)}`)) throw new Error('Reading the answer changed the project');
+  await click(aiButton('Vérification'), 'back to the verification');
+  await waitFor('!!document.querySelector("aside.panel .item.on")', 'the verification tab');
+  await click(aiButton('Assistant IA'), 'the assistant tab again');
+  await waitFor('document.querySelectorAll("aside.panel .changes input:checked").length === 1', 'the review kept between the tabs');
+  await click(aiButton('Appliquer 1 changement(s)'), 'applying the change');
+  await waitFor('!!document.querySelector("aside.panel .done") && document.querySelectorAll("tr.row .cell.bad").length === 1', 'the oven corrected, the boiler still at fault');
+  await click(`(() => { document.querySelector('aside.panel .close').click(); return true; })()`, 'closing the assistant');
+  await waitFor('!document.querySelector("aside.panel")', 'no settings opened in its place');
   // The view is remembered: back to the diagram for what follows.
   await click(`(() => { const b = document.querySelectorAll('.viewbar .seg button')[0]; if (!b) return false; b.click(); return true; })()`, 'back to the diagram');
   await waitFor('location.pathname === "/installation"', 'the diagram remembered');

@@ -2,6 +2,7 @@
   // Panneau « Vérification » : les constats du cœur, « À corriger » puis « À vérifier », un seul déplié à la fois. Il prend la
   // place de la fiche, à droite. Rien n'est jugé ici : les textes viennent d'i18n, les corrections de `findings.ts`.
   import { tick } from 'svelte';
+  import PanelTabs from './PanelTabs.svelte';
   import { reference, t } from './i18n';
   import { articleOf, findingText, fixChange, groupChanges, noArticleKey, quickFix, solutionKey, sortFindings, stepOf, targetOf } from './findings';
   import type { Command, Finding, View } from './types';
@@ -20,9 +21,11 @@
     ongo: (finding: Finding) => void;
     onfix: (command: Command, action: string) => Promise<unknown>;
     openSource: (url: string) => Promise<void>;
+    /** Passe à l'assistant IA, avec une question sur un constat ou sans. */
+    onask: (question?: string) => void;
     onclose: () => void;
   }
-  let { view, open = $bindable(), letterOf, placeOf, section, onshow, ongo, onfix, openSource, onclose }: Props = $props();
+  let { view, open = $bindable(), letterOf, placeOf, section, onshow, ongo, onfix, openSource, onask, onclose }: Props = $props();
 
   const items = $derived(sortFindings(view.findings));
   /** Rang du dernier constat ouvert : une fois corrigé, c'est le suivant qui se déplie. */
@@ -74,12 +77,7 @@
 {/snippet}
 
 <aside class="panel" aria-label={t('findings.title')} bind:this={panel}>
-  <header>
-    <h2>{t('findings.title')}</h2>
-    <button class="quiet close" title={t('findings.close')} aria-label={t('findings.close')} onclick={onclose}>
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
-    </button>
-  </header>
+  <PanelTabs on="checks" onswitch={() => onask()} closeLabel={t('findings.close')} {onclose} />
   <div class="body">
     {#each groups as g (g.key)}
       <h3>{@render sign(g.warn)}{t(g.key)} ({g.list.length})</h3>
@@ -117,6 +115,10 @@
                   {:else if targetOf(f)}
                     <button onclick={() => ongo(f)}>{t('findings.openSettings')}</button>
                   {/if}
+                  {#if step === 'installation'}
+                    {@const text = findingText(f, letter, t)}
+                    <button class="quiet" onclick={() => onask(letter ? t('ai.askCircuit', { letter, text }) : t('ai.askFinding', { text }))}>{t('ai.ask')}</button>
+                  {/if}
                 </div>
               {/if}
               <p class="ref">
@@ -149,11 +151,7 @@
   aside.panel { position: absolute; top: var(--gap); right: var(--gap); bottom: var(--gap); z-index: 10; width: 352px; display: flex; flex-direction: column; border-radius: var(--radius-lg); overflow: hidden; background: var(--panel); box-shadow: var(--glass-shadow); animation: slidein .2s var(--ease); }
   @keyframes slidein { from { transform: translateX(20px); opacity: 0; } }
   @media (prefers-reduced-motion: reduce) { aside.panel { animation: none; } }
-  header { flex: none; display: flex; align-items: center; min-height: 52px; padding: 6px 6px 6px 16px; }
-  h2 { flex: 1; margin: 0; font-size: 17px; font-weight: 650; }
-  .close { display: grid; place-items: center; width: 40px; min-height: 40px; padding: 0; }
   svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-  .close svg { width: 16px; height: 16px; }
   .body { flex: 1; min-height: 0; overflow: auto; padding: 0 16px 16px; }
 
   h3 { display: flex; align-items: center; gap: 8px; margin: 0; padding: 10px 0 6px; font-size: 14px; font-weight: 600; color: var(--text-2); }

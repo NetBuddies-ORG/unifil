@@ -1,32 +1,43 @@
 <script lang="ts">
-  // L'assistant IA (docs/adr/0038-echange-avec-une-ia.md), un panneau à droite qui prend la place de la fiche et laisse
-  // le schéma visible. Deux gestes, rien sur le réseau :
+  // L'assistant IA (docs/adr/0038-echange-avec-une-ia.md), l'onglet voisin de « Vérification » dans le panneau de droite.
+  // Deux gestes, rien sur le réseau :
   // 1. copier un texte que l'utilisateur colle chez l'IA de son choix (le cœur l'écrit sans aucune donnée du cartouche) ;
   // 2. coller la réponse de l'IA : le cœur dit ce que ferait chaque changement et ce qu'il change à la vérification ;
   //    l'utilisateur coche, « Appliquer » fait les changements cochés en une seule étape annulable.
   // Un changement qui crée une erreur de la vérification n'est pas coché d'office. Cliquer un changement choisit son
   // élément sur le schéma. L'explication de l'IA s'affiche comme texte, jamais en HTML. Le composant reste monté quand
-  // le panneau est fermé : la réponse collée et la relecture ne se perdent pas.
+  // le panneau est fermé : la question, la réponse collée et la relecture ne se perdent pas.
+  import { untrack } from 'svelte';
+  import PanelTabs from './PanelTabs.svelte';
   import { reference, t } from './i18n';
   import type { AiProposal, Target } from './types';
 
-  let { open, prepare, read, apply, onclose, onselect }: {
+  let { open, request, prepare, read, apply, onchecks, onclose, onselect }: {
     open: boolean;
+    /** La dernière question posée depuis un constat de la vérification. */
+    request: { text: string } | null;
     /** Le texte pour l'IA, écrit par le cœur (`for_ai`), avec ce que l'utilisateur cherche. */
     prepare: (goal: string, question: string) => Promise<string>;
     /** Ce que ferait chaque changement de la réponse (`read_ai`), ou la clé du message d'erreur. */
     read: (text: string) => Promise<AiProposal[] | string>;
     /** Applique les changements cochés (`apply_ai`) et rend ce qu'il est advenu de chacun, ou la clé d'erreur. */
     apply: (text: string, accepted: number[]) => Promise<AiProposal[] | string>;
+    /** Montre la vérification ; absent quand il n'y a rien à vérifier (projet neuf). */
+    onchecks?: () => void;
     onclose: () => void;
     /** Choisit l'élément d'un changement sur le schéma. */
     onselect: (target: Target) => void;
   } = $props();
 
-  /** Ce que l'on peut demander en priorité : les mêmes clés que `ai::GOALS` dans le cœur, la première par défaut. */
-  const GOALS = ['review', 'control', 'simplify', 'extend'] as const;
-  let goal = $state<string>(GOALS[0]);
-  let question = $state('');
+  /** `null` tant que l'utilisateur n'a rien écrit : la question proposée suit alors la langue. */
+  let written = $state<string | null>(null);
+  const question = $derived(written ?? t('ai.askDefault'));
+  // Une question venue d'un constat : elle remplace la précédente et revient à la première étape. La réponse collée reste.
+  $effect(() => {
+    if (!request) return;
+    written = request.text;
+    untrack(() => { if (applied) answer = ''; proposals = null; applied = false; answerError = ''; status = 'idle'; });
+  });
 
   let status = $state<'idle' | 'busy' | 'copied' | 'failed'>('idle');
   /** Gardé quand la copie automatique échoue, pour que l'utilisateur le copie lui-même. */
@@ -60,14 +71,15 @@
   const SHOW_KIND = new Set(['not_allowed', 'unreadable', 'missing_ref', 'refused']);
   const bringsError = (p: AiProposal) => p.effects.some((e) => e.added && e.severity === 'error');
 
-  /** Un clic hors du panneau le ferme, sauf sur le bouton qui l'ouvre et, pendant une relecture, sur le schéma : on y
+  /** Un clic hors du panneau le ferme, sauf sur le bouton qui l'ouvre et, pendant une relecture, sur le schéma ou la liste : on y
    * regarde l'élément d'un changement. */
   let panel = $state<HTMLElement | null>(null);
+  $effect(() => { if (panel) (panel.querySelector<HTMLElement>('.tabs [aria-pressed="true"]') ?? panel.querySelector<HTMLElement>('.close'))?.focus({ preventScroll: true }); });
   function outside(e: PointerEvent) {
     if (!open || !panel) return;
     const el = e.target as Element;
     if (panel.contains(el) || el.closest?.('[data-ai-toggle]')) return;
-    if (proposals && el.closest?.('[data-t]')) return;
+    if (proposals && el.closest?.('[data-t], tr.row')) return;
     onclose();
   }
 
@@ -75,7 +87,8 @@
     status = 'busy';
     let text = '';
     try {
-      text = await prepare(goal, question);
+      // La question proposée est celle du but « préparer le contrôle », que le cœur écrit lui-même.
+      text = await (written === null ? prepare('control', '') : prepare('review', written));
       await navigator.clipboard.writeText(text);
       status = 'copied';
       fallback = '';
@@ -125,7 +138,7 @@
       queueMicrotask(() => { nudgeArea?.focus(); nudgeArea?.select(); });
     }
   }
-  /** Un nouveau texte à copier après un changement du but ou de la question. */
+  /** Un nouveau texte à copier après un changement de la question. */
   function asked() { if (status === 'copied') status = 'idle'; }
 
   function restart() {
@@ -155,47 +168,26 @@
 
 {#if open}
   <aside class="panel" bind:this={panel} aria-label={t('ai.panelTitle')}>
-    <button class="quiet close" title={t('panel.close')} aria-label={t('panel.close')} onclick={onclose}>
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
-    </button>
+    <PanelTabs on="ai" onswitch={onchecks} closeLabel={t('ai.close')} {onclose} />
     <div class="pbody">
-      <h2>{t('ai.panelTitle')}</h2>
       {#if proposals === null}
         <p class="small">{t('ai.panelIntro')}</p>
-        <ol class="steps">
-          <li class:copied={status === 'copied'}>
-            <h3><span class="n" aria-hidden="true">1</span>{t('ai.step1')}</h3>
-            <div class="goals" role="radiogroup" aria-label={t('ai.step1')}>
-              {#each GOALS as g (g)}
-                <label class="goal"><input type="radio" name="ai-goal" value={g} bind:group={goal} onchange={asked} />{t('ai.goal.' + g)}</label>
-              {/each}
-            </div>
-            <label class="f">{t('ai.questionLabel')}
-              <textarea bind:value={question} oninput={asked} rows="2" maxlength="1000" placeholder={t('ai.questionPlaceholder')}></textarea>
-            </label>
-            <p class="small">{t('ai.questionHelp')} {t('ai.panelPrivacy')}</p>
-            <button class="primary" disabled={status === 'busy'} onclick={copy}>{t('ai.copy')}</button>
-            {#if status === 'copied'}
-              <p class="done" role="status">{t('ai.copied')}</p>
-            {:else if status === 'failed'}
-              <p class="failed" role="alert">{t('ai.copyFailed')}</p>
-              {#if fallback}<textarea bind:this={area} readonly rows="6" value={fallback}></textarea>{/if}
-            {/if}
-          </li>
-          <li>
-            <h3><span class="n" aria-hidden="true">2</span>{t('ai.step2')}</h3>
-            <p class="small">{t('ai.step2Help')}</p>
-          </li>
-          <li>
-            <h3><span class="n" aria-hidden="true">3</span>{t('ai.step3')}</h3>
-            <p class="small">{t('ai.pasteHelp')}</p>
-            <textarea bind:value={answer} rows="6" placeholder={t('ai.pastePlaceholder')} aria-label={t('ai.paste')}></textarea>
-            <!-- Sans bloc lisible, la relance dit déjà ce qui manque et quoi faire : pas de second message. -->
-            {#if answerError === 'error.ai_answer_unreadable'}{@render nudge(t('ai.nudgeHelp'))}
-            {:else if answerError}<p class="failed" role="alert">{t(answerError)}</p>{/if}
-            <button disabled={!answer.trim() || working} onclick={review}>{t('ai.read')}</button>
-          </li>
-        </ol>
+        <label class="f" for="ai-question">{t('ai.step1')}</label>
+        <textarea id="ai-question" value={question} oninput={(e) => { written = e.currentTarget.value; asked(); }} rows="4" maxlength="1000" aria-describedby="ai-question-help"></textarea>
+        <p class="small" id="ai-question-help">{t('ai.questionHelp')} {t('ai.panelPrivacy')}</p>
+        <button class="primary" disabled={status === 'busy'} onclick={copy}>{t('ai.copy')}</button>
+        {#if status === 'copied'}
+          <p class="done" role="status">{t('ai.copied')}</p>
+        {:else if status === 'failed'}
+          <p class="failed" role="alert">{t('ai.copyFailed')}</p>
+          {#if fallback}<textarea bind:this={area} readonly rows="6" value={fallback}></textarea>{/if}
+        {/if}
+        <label class="f" for="ai-answer">{t('ai.step2')}</label>
+        <textarea id="ai-answer" bind:value={answer} rows="6" placeholder={t('ai.pastePlaceholder')}></textarea>
+        <!-- Sans bloc lisible, la relance dit déjà ce qui manque et quoi faire : pas de second message. -->
+        {#if answerError === 'error.ai_answer_unreadable'}{@render nudge(t('ai.nudgeHelp'))}
+        {:else if answerError}<p class="failed" role="alert">{t(answerError)}</p>{/if}
+        <button disabled={!answer.trim() || working} onclick={review}>{t('ai.read')}</button>
       {:else}
         {#if proposals.length === 0}
           <p>{t('ai.readNone')}</p>
@@ -260,16 +252,12 @@
 {/if}
 
 <style>
-  /* Comme la fiche (App.svelte) : un panneau de verre posé sur la droite du schéma, de la même largeur (PANEL_W). */
+  /* Comme CheckPanel.svelte, l'autre onglet : même place, même largeur (PANEL_W). */
   aside.panel { position: absolute; top: var(--gap); right: var(--gap); bottom: var(--gap); z-index: 10; width: 352px; display: flex; flex-direction: column; border-radius: var(--radius-lg); overflow: hidden;
-    background: rgba(255, 255, 255, .97); box-shadow: var(--glass-shadow); animation: slidein .22s var(--ease); }
-  @keyframes slidein { from { transform: translateX(24px); opacity: 0; } }
+    background: var(--panel); box-shadow: var(--glass-shadow); animation: slidein .2s var(--ease); }
+  @keyframes slidein { from { transform: translateX(20px); opacity: 0; } }
   @media (prefers-reduced-motion: reduce) { aside.panel { animation: none; } }
-  .close { position: absolute; z-index: 1; top: 6px; right: 6px; display: grid; place-items: center; width: 40px; min-height: 40px; padding: 0; background: var(--panel); }
-  .close:hover { background: var(--hover); }
-  .close svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
-  .pbody { flex: 1; overflow: auto; padding: 16px 16px 12px; }
-  h2 { margin: 4px 44px 8px 0; font-size: 16px; font-weight: 600; }
+  .pbody { flex: 1; min-height: 0; overflow: auto; padding: 4px 16px 16px; }
   h3 { margin: 20px 0 4px; font-size: 14px; font-weight: 600; }
   p { margin: 4px 0 8px; font-size: 14px; line-height: 1.45; color: var(--text); }
   .small { font-size: 14px; color: var(--text-2); }
@@ -277,12 +265,12 @@
   .done { color: var(--ok); }
   .failed { color: var(--warn); }
   .warn { margin-top: 12px; }
-  textarea { display: block; width: 100%; margin-bottom: 8px; font: 14px/1.4 var(--mono, ui-monospace, monospace); }
+  textarea { display: block; width: 100%; margin-bottom: 8px; padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--panel); color: var(--text); font: 14px/1.4 var(--font); resize: vertical; }
   .changes { list-style: none; margin: 4px 0 12px; padding: 0; }
   .changes li { display: grid; gap: 4px; padding: 10px 0; border-bottom: 1px solid var(--line); }
   .head { display: flex; align-items: flex-start; gap: 8px; }
   .head input { margin-top: 4px; }
-  .what { flex: 1; min-height: 0; padding: 0; border: 0; background: transparent; font-size: 14px; font-weight: 500; line-height: 1.4; text-align: left; color: var(--text); }
+  .what { flex: 1; min-height: 0; padding: 0; border: 0; background: transparent; font-size: 14px; font-weight: 500; line-height: 1.4; text-wrap: pretty; text-align: left; color: var(--text); }
   button.what:hover { text-decoration: underline; }
   li.off .what { color: var(--text-2); }
   .why, .effect, .state { padding-left: 24px; font-size: 14px; line-height: 1.4; color: var(--text-2); }
@@ -291,21 +279,13 @@
   .effect.good { color: var(--ok); }
   .state { color: var(--warn); }
   .state.ok { color: var(--ok); }
-  .row { display: flex; gap: 8px; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; }
+  .row button { white-space: nowrap; }
   .group h3 { margin: 12px 0 0; font-size: 14px; color: var(--text-2); }
   .group .changes { margin-top: 0; }
   .link { min-height: 32px; padding: 0; border: 0; background: transparent; font-size: 14px; color: var(--accent); text-decoration: underline; }
   .kind { padding-left: 24px; font: 14px/1.4 var(--mono, ui-monospace, monospace); color: var(--text-2); overflow-wrap: anywhere; }
-  /* Trois étapes numérotées, dans l'ordre où on les fait ; la première se marque faite après la copie. */
-  .steps { list-style: none; margin: 8px 0 0; padding: 0; }
-  .steps > li { padding: 12px 0; border-top: 1px solid var(--line); }
-  .steps h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; }
-  .n { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--line); font-size: var(--label); font-weight: 600; }
-  .steps > li.copied .n { background: var(--accent); border-color: var(--accent); color: #fff; }
-  .goals { display: grid; gap: 2px; margin-bottom: 8px; }
-  .goal { display: flex; align-items: center; gap: 8px; min-height: 32px; font-size: 14px; }
-  .f { display: grid; gap: 4px; font-size: 14px; color: var(--text-2); }
-  .f textarea { margin-bottom: 0; font-family: var(--font); font-size: 14px; color: var(--text); }
+  .f { display: block; margin: 20px 0 6px; font-weight: 600; color: var(--text); }
   .nudge { margin: 4px 0 8px; padding: 8px 12px; border-radius: var(--radius); background: var(--hover); }
   .nudge p { margin-top: 0; }
 </style>

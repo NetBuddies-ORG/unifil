@@ -183,10 +183,10 @@
   /** Panneau « Vérification » (CheckPanel.svelte), à la place de la fiche, et le constat qu'il déplie. */
   let findingsOpen = $state(false);
   let checkKey = $state<string | null>(null);
-  /** Tiroir « Assistant IA » de la barre d'état (docs/adr/0038-echange-avec-une-ia.md). */
+  /** Onglet « Assistant IA » du panneau de vérification, ouvert aussi par la barre d'état (docs/adr/0038-echange-avec-une-ia.md). */
   let aiOpen = $state(false);
-  /** Assistant IA masqué pour l'instant (demande de l'utilisateur, 15 décembre 2026) : le code reste, `true` le remet. */
-  const AI_ENABLED = false;
+  /** La question posée depuis un constat (« Demander à mon IA »). */
+  let aiRequest = $state.raw<{ text: string } | null>(null);
   let helpOpen = $state(false);
   /** Le texte pour l'IA, écrit par le cœur sans les données du cartouche (docs/adr/0038-echange-avec-une-ia.md). */
   async function forAi(goal: string, question: string): Promise<string> {
@@ -219,6 +219,19 @@
   function closeChecks() {
     findingsOpen = false;
     document.querySelector<HTMLElement>('[data-checks]')?.focus({ preventScroll: true });
+  }
+  /** Ouvre l'assistant IA à la place de la vérification ou de la fiche, avec une question sur un constat ou sans. */
+  function openAi(question?: string) {
+    if (question) aiRequest = { text: question };
+    aiOpen = true;
+    findingsOpen = false; helpOpen = false; listMore = false; popover = null;
+    quiet = selected;
+  }
+  /** Un autre projet : la question et la réponse du précédent n'ont plus de sens. */
+  function forgetAi() { aiOpen = false; aiRequest = null; AiPanelComp = null; }
+  function closeAi() {
+    aiOpen = false;
+    document.querySelector<HTMLElement>('[data-ai-toggle]')?.focus({ preventScroll: true });
   }
   /** Choisit ce que vise un constat sans ouvrir sa fiche : la vue l'amène à l'écran. */
   function showFinding(f: Finding) {
@@ -298,7 +311,7 @@
     if (touring && !TourComp) {
       import('./lib/Tour.svelte').then((m) => (TourComp = m.default));
     }
-    if (AI_ENABLED && screen === 'project' && step === 'installation' && !AiPanelComp) {
+    if (aiOpen && !AiPanelComp) {
       import('./lib/AiPanel.svelte').then((m) => (AiPanelComp = m.default));
     }
   });
@@ -444,7 +457,7 @@
       popover = null;
       drag = null;
       move = null;
-      findingsOpen = false;
+      findingsOpen = false; forgetAi();
       message = '';
       pdfNotice = '';
       trikkerReport = null;
@@ -659,7 +672,7 @@
     planPlace = null;
     popover = null;
     resetViewMemory();
-    findingsOpen = false;
+    findingsOpen = false; forgetAi();
     unclean = null;
     then?.();
   }
@@ -1360,7 +1373,7 @@
     if (popover && popover.target.t === target.t && popover.target.id === target.id && popover.at === at) { popover = null; return; }
     selected = target;
     quiet = selected;
-    findingsOpen = false;
+    findingsOpen = false; aiOpen = false;
     helpOpen = false;
     popQuery = '';
     popAll = false;
@@ -2598,7 +2611,8 @@
       else if (pastePick) pastePick = false;
       else if (popover || drag || move) { popover = null; drag = null; move = null; stopEdgeScroll(); }
       else if (findingsOpen && !helpOpen && !aiOpen) closeChecks();
-      else if (helpOpen || aiOpen) { helpOpen = false; aiOpen = false; }
+      else if (aiOpen && !helpOpen) closeAi();
+      else if (helpOpen) helpOpen = false;
       else if (trial && !typing(e)) { if (selected) selected = null; else stopTrial(); }
       else if (screen === 'project' && step === 'installation' && !touring && !typing(e)) { if (instView === 'list' && listMore) listMore = false; else selected = null; }
       return;
@@ -2845,7 +2859,7 @@
             {#if CircuitTableComp}
               <CircuitTableComp {view} {selected} breakers={BREAKERS} sections={SECTIONS} {section} {boardName} {holderTitle} {run}
                 oncheck={openChecks}
-                onselect={(id) => { selected = { t: 'circuit', id }; }} onmore={(id) => { findingsOpen = false; selected = { t: 'circuit', id }; quiet = null; listMore = true; }} onschema={() => showInstallation('schema')}
+                onselect={(id) => { selected = { t: 'circuit', id }; }} onmore={(id) => { findingsOpen = false; aiOpen = false; selected = { t: 'circuit', id }; quiet = null; listMore = true; }} onschema={() => showInstallation('schema')}
                 onfirst={startDiff ? firstCircuitInList : null} ontemplate={() => goHome('templates')} />
             {/if}
           </div>
@@ -2897,16 +2911,17 @@
         </section>
         {/if}
 
-        <!-- L'assistant IA prend la place de la fiche ; il reste monté pour garder la réponse collée quand on le ferme. -->
-        {#if AI_ENABLED && AiPanelComp}
-        <AiPanelComp open={aiOpen} prepare={forAi} read={readAi} apply={applyAi} onclose={() => (aiOpen = false)} onselect={(target) => (selected = target)} />
+        <!-- L'assistant IA, l'autre onglet de la vérification ; il reste monté pour garder la réponse collée quand on le ferme. -->
+        {#if AiPanelComp}
+        <AiPanelComp open={aiOpen} request={aiRequest} prepare={forAi} read={readAi} apply={applyAi} onchecks={started ? () => openChecks() : undefined} onclose={closeAi}
+          onselect={(target) => { picked = []; selected = target; quiet = selected; }} />
         {/if}
         {#if trial}
           <TrialPanel {view} {trial} {selected} diffName={trialDiffName} timerSeconds={TIMER_S} onflip={flip} onreset={startTrial} onstop={stopTrial}
             onselect={(target) => { selected = target; }} />
         {:else if findingsOpen && !aiOpen}
           <CheckPanel {view} bind:open={checkKey} {letterOf} {placeOf} {section} onshow={showFinding} ongo={goToFinding} onfix={applyQuickFix}
-            openSource={(url) => bridge!.openSource(url)} onclose={closeChecks} />
+            openSource={(url) => bridge!.openSource(url)} onask={openAi} onclose={closeChecks} />
         {:else if fiche && !aiOpen && selected}
           <DetailPanel
             {view}
@@ -2935,8 +2950,8 @@
         {:else if started}
           <span class="checks calm ok"><i></i>{findingsText}</span>
         {/if}
-        {#if AI_ENABLED}
-        <button class="checks ai" data-ai-toggle aria-expanded={aiOpen} title={t('ai.openTitle')} onclick={() => { aiOpen = !aiOpen; findingsOpen = false; helpOpen = false; }}>
+        {#if !trial}
+        <button class="checks ai" data-ai-toggle aria-expanded={aiOpen} title={t('ai.openTitle')} onclick={() => (aiOpen ? closeAi() : openAi())}>
           <svg class="spark" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z" /></svg>{t('ai.open')}
         </button>
         {/if}
