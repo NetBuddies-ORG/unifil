@@ -71,6 +71,26 @@ pub struct Off {
     pub cause: Cause,
 }
 
+impl Cause {
+    /// The protection it names, if it is one: a differential, or the circuit of a breaker.
+    fn protection(self) -> Option<Id> {
+        match self {
+            Cause::Differential { id } | Cause::Tested { id } => Some(id),
+            Cause::Breaker { circuit } => Some(circuit),
+            Cause::Device { .. } | Cause::Control { .. } => None,
+        }
+    }
+}
+
+/// A differential or a circuit (`id`) with no power behind it, and the first protection that cuts it, from the meter
+/// down: itself, or one above it.
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct Cut {
+    pub id: Id,
+    pub cause: Cause,
+}
+
 /// The contacts of a control: `true` when flipped away from rest (`ways`).
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -103,6 +123,8 @@ pub struct Power {
     pub open: Vec<Id>,
     /// Those of `open` that tripped through their test button.
     pub tested: Vec<Id>,
+    /// Every differential, then every circuit, with no power behind it.
+    pub cut: Vec<Cut>,
     /// Boards that get power.
     pub boards: Vec<Id>,
     /// Circuits that get power.
@@ -161,8 +183,8 @@ impl State {
                 if !testable(doc, id) {
                     return Err(CoreError::InvalidValue);
                 }
-                // Pressing the test button of a device that is already off does nothing.
-                if self.open.insert(id) {
+                // Pressing the test button of a device that is already off, or that gets no power, does nothing.
+                if self.above(doc, id).is_none() && self.open.insert(id) {
                     self.tested.insert(id);
                 }
             }
@@ -237,11 +259,35 @@ impl State {
     /// Why a circuit gets no power, if it gets none: the feed of its board first, then its differentials from the
     /// head down, then its own breaker. `depth` bounds the climb through the boards of a damaged document.
     fn circuit_cause(&self, doc: &Document, c: &Circuit, depth: usize) -> Option<Cause> {
+        self.holder_cause(doc, doc.board_of(c), c.differential, depth)
+            .or_else(|| self.own_cause(doc, c.id))
+    }
+
+    /// What cuts a protection itself, whatever is above it.
+    fn own_cause(&self, doc: &Document, id: Id) -> Option<Cause> {
+        self.open.contains(&id).then(|| {
+            if self.tested.contains(&id) {
+                Cause::Tested { id }
+            } else if doc.circuit(id).is_some() {
+                Cause::Breaker { circuit: id }
+            } else {
+                Cause::Differential { id }
+            }
+        })
+    }
+
+    /// Why nothing comes out of `holder`, a differential of `board` or the board itself.
+    fn holder_cause(
+        &self,
+        doc: &Document,
+        board: Option<Id>,
+        holder: Id,
+        depth: usize,
+    ) -> Option<Cause> {
         if depth > doc.boards.len() + 1 {
             return None;
         }
-        let feed = doc
-            .board_of(c)
+        let feed = board
             .and_then(|b| doc.board(b))
             .and_then(|b| b.feed)
             .and_then(|f| doc.circuit(f));
@@ -249,7 +295,7 @@ impl State {
             return Some(cause);
         }
         let mut chain = Vec::new();
-        let mut at = doc.differential(c.differential);
+        let mut at = doc.differential(holder);
         while let Some(d) = at {
             if chain.len() > doc.differentials.len() {
                 break;
@@ -257,22 +303,20 @@ impl State {
             chain.push(d.id);
             at = d.parent.and_then(|p| doc.differential(p));
         }
-        for id in chain.into_iter().rev() {
-            if self.open.contains(&id) {
-                return Some(if self.tested.contains(&id) {
-                    Cause::Tested { id }
-                } else {
-                    Cause::Differential { id }
-                });
-            }
-        }
-        self.open.contains(&c.id).then(|| {
-            if self.tested.contains(&c.id) {
-                Cause::Tested { id: c.id }
-            } else {
-                Cause::Breaker { circuit: c.id }
-            }
-        })
+        chain
+            .into_iter()
+            .rev()
+            .find_map(|id| self.own_cause(doc, id))
+    }
+
+    /// What cuts a protection from above, its own lever left out.
+    fn above(&self, doc: &Document, id: Id) -> Option<Cause> {
+        let cause = match (doc.differential(id), doc.circuit(id)) {
+            (Some(d), _) => self.holder_cause(doc, Some(d.board), d.parent.unwrap_or(d.board), 0),
+            (_, Some(c)) => self.holder_cause(doc, doc.board_of(c), c.differential, 0),
+            _ => None,
+        };
+        cause.filter(|c| c.protection() != Some(id))
     }
 
     /// Why each element of a branch (controls left out) gets no power, in order, given that of its circuit.
@@ -328,6 +372,9 @@ impl State {
 pub fn power(doc: &Document, state: &State) -> Power {
     let mut out = Power::default();
     for d in &doc.differentials {
+        if let Some(cause) = state.holder_cause(doc, Some(d.board), d.id, 0) {
+            out.cut.push(Cut { id: d.id, cause });
+        }
         if state.open.contains(&d.id) {
             out.open.push(d.id);
             if state.tested.contains(&d.id) {
@@ -356,8 +403,9 @@ pub fn power(doc: &Document, state: &State) -> Power {
     }
     for c in doc.ordered_circuits() {
         let cause = state.circuit_cause(doc, c, 0);
-        if cause.is_none() {
-            out.circuits.push(c.id);
+        match cause {
+            None => out.circuits.push(c.id),
+            Some(cause) => out.cut.push(Cut { id: c.id, cause }),
         }
         for b in &c.branches {
             for (point, why) in state.branch_causes(b, cause) {
@@ -625,6 +673,52 @@ mod tests {
             }),
             "the differential above the feed"
         );
+    }
+
+    #[test]
+    fn every_protection_without_power_says_what_cuts_it_and_its_test_button_is_dead() {
+        let (mut doc, _) = one_branch(&["socket"]);
+        let (head, under) = (doc.differentials[0].id, doc.differentials[1].id);
+        let (feed, board) = (doc.fresh_id(), doc.fresh_id());
+        doc.circuits.push(Circuit::new(feed, head));
+        doc.boards.push(Board {
+            id: board,
+            name: String::new(),
+            feed: Some(feed),
+            row_modules: 13,
+        });
+        let mut inner = doc.differentials[1].clone();
+        inner.id = doc.fresh_id();
+        inner.board = board;
+        inner.parent = None;
+        let inner_id = inner.id;
+        doc.differentials.push(inner);
+        let socket = doc.circuits[0].id;
+        let mut s = State::default();
+        assert!(power(&doc, &s).cut.is_empty());
+
+        s.flip(&doc, Part::Protection { id: feed }).unwrap();
+        let cause = Cause::Breaker { circuit: feed };
+        let cut = |id| Cut { id, cause };
+        assert_eq!(power(&doc, &s).cut, vec![cut(inner_id), cut(feed)]);
+        s.flip(&doc, Part::Test { id: inner_id }).unwrap();
+        assert!(power(&doc, &s).tested.is_empty(), "no power, no test");
+
+        s.flip(&doc, Part::Protection { id: feed }).unwrap();
+        s.flip(&doc, Part::Protection { id: socket }).unwrap();
+        s.flip(&doc, Part::Test { id: head }).unwrap();
+        let cause = Cause::Tested { id: head };
+        let ids: Vec<Id> = power(&doc, &s).cut.iter().map(|c| c.id).collect();
+        assert_eq!(ids.len(), 5);
+        assert!([head, under, inner_id, socket, feed]
+            .iter()
+            .all(|id| ids.contains(id)));
+        assert!(
+            power(&doc, &s).cut.iter().all(|c| c.cause == cause),
+            "the first cut from the meter down, even for a breaker that is off itself"
+        );
+        s.flip(&doc, Part::Test { id: under }).unwrap();
+        assert_eq!(power(&doc, &s).tested, vec![head]);
     }
 
     #[test]

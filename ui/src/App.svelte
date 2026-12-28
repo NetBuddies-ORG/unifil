@@ -959,8 +959,9 @@
   // --- Essai de l'installation (docs/adr/0052-essai-de-l-installation.md). L'état vit dans le cœur, hors du document :
   // ici, seulement les clics, le délai de la minuterie et ce qu'on empêche pendant l'essai (aucune modification).
   const trial = $derived(step === 'installation' ? view?.trial ?? null : null);
-  /** Bouton « Essayer l'installation » caché pour le moment (demande de l'utilisateur, 23 décembre 2026) ; `true` le remet. */
-  const TRIAL_SHOWN: boolean = false;
+  /** Bouton « Mettre sous tension » caché tant que l'essai n'est pas fini (demande de l'utilisateur, 23 et 27 décembre 2026).
+   * Une construction de contrôle le montre : `VITE_TRIAL=1`. */
+  const TRIAL_SHOWN: boolean = import.meta.env.VITE_TRIAL === '1';
   /** Secondes avant que la minuterie s'éteigne seule : le cœur n'a pas d'horloge. */
   const TIMER_S = 5;
   const timerOff = new Map<number, ReturnType<typeof setTimeout>>();
@@ -1016,9 +1017,12 @@
       if (c && c.flipped.length === 1) flip({ t: 'way', point: target.id, way: 0 });
     }
   }
+  /** Sur le tableau, un clic sur un appareil le montre dans le panneau, et son levier l'actionne (`trialClick`). Le coffret
+   * nomme un appareil de dérivation par sa dérivation, l'essai par l'appareil lui-même. */
+  const onBoard = (target: Target | null): Target | null => (target?.t === 'branch' ? { t: 'device', id: target.id } : target);
   const trialDiffName = (id: number) => {
     const d = doc?.differentials.find((x) => x.id === id);
-    return d ? t('trial.differentialName', { n: boardDiffs(d.board).findIndex((x) => x.id === d.id) + 1, ma: d.sensitivity_ma }) : '';
+    return d ? t('trial.differentialName', { n: boardDiffs(d.board).findIndex((x) => x.id === d.id) + 1, ma: d.sensitivity_ma }) + (doc!.boards.length > 1 ? `, ${boardName(d.board)}` : '') : '';
   };
   /** Ce que le schéma dessine de l'essai, en ensembles. */
   const trialMarks = $derived.by((): TrialMarks | null => {
@@ -2849,12 +2853,6 @@
           <button class:on={instView === 'list'} aria-pressed={instView === 'list'} onclick={() => showInstallation('list')}>{t('installation.list')}</button>
           <button class:on={instView === 'board'} aria-pressed={instView === 'board'} onclick={() => showInstallation('board')}>{t('installation.board')}</button>
         </div>
-        {#if TRIAL_SHOWN && instView !== 'list' && view.document.circuits.length}
-          <button class="trialbtn" class:on={!!trial} aria-pressed={!!trial} onclick={() => (trial ? stopTrial() : startTrial())}>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.6.5 1.1 1.3 1.1 2.2h5c0-.9.5-1.7 1.1-2.2A6 6 0 0 0 12 3z" /></svg>
-            {trial ? t('trial.stop') : t('trial.start')}
-          </button>
-        {/if}
         {#if instView === 'board' && boardFace}
           {@const face = boardFace}
           <div class="boardtools">
@@ -2871,6 +2869,12 @@
             <button data-cover onclick={() => (boardOpen = !boardOpen)}>{t(boardOpen ? 'boardview.close' : 'boardview.open')}</button>
           </div>
         {/if}
+        {#if TRIAL_SHOWN && instView !== 'list' && view.document.circuits.length}
+          <button class="trialbtn" class:primary={!trial} data-trial onclick={() => (trial ? stopTrial() : startTrial())}>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.6.5 1.1 1.3 1.1 2.2h5c0-.9.5-1.7 1.1-2.2A6 6 0 0 0 12 3z" /></svg>
+            {trial ? t('trial.stop') : t('trial.start')}
+          </button>
+        {/if}
         {#if instView === 'list' && view.rows.length}
           <span class="count">{t(view.rows.length > 1 ? 'list.countN' : 'list.count', { n: view.rows.length })}</span>
           <span class="hint">{t('list.hint')}</span>
@@ -2881,7 +2885,8 @@
           <div class="listwrap boardwrap">
             {#if BoardViewComp}
               <BoardViewComp bind:this={boardRef} bind:zoom={boardZoom} memory={boardMemory} covered={panelOpen ? PANEL_W : 0} bind:picked={boardPicked} open={boardOpen} onadd={addOnBoard} {view} {selected} {boardName} {trial} ontest={(id) => { selected = { t: doc?.differentials.some((d) => d.id === id) ? 'differential' : 'circuit', id }; flip({ t: 'test', id }); }}
-                onselect={(target) => { if (trial) { trialClick(target); return; } selected = target; popover = null; findingsOpen = false; helpOpen = false; }} />
+                onflip={(target) => trialClick(onBoard(target))}
+                onselect={(target) => { if (trial) { selected = onBoard(target); return; } selected = target; popover = null; findingsOpen = false; helpOpen = false; }} />
             {/if}
           </div>
           {#if message}<p class="msg" role="alert">{message}</p>{/if}
@@ -2954,7 +2959,7 @@
           onselect={(target) => { picked = []; selected = target; quiet = selected; }} />
         {/if}
         {#if trial}
-          <TrialPanel {view} {trial} {selected} diffName={trialDiffName} timerSeconds={TIMER_S} onflip={flip} onreset={startTrial} onstop={stopTrial}
+          <TrialPanel {view} {trial} {selected} diffName={trialDiffName} board={instView === 'board'} timerSeconds={TIMER_S} onflip={flip} onreset={startTrial}
             onselect={(target) => { selected = target; }} />
         {:else if findingsOpen && !aiOpen}
           <CheckPanel {view} bind:open={checkKey} {letterOf} {placeOf} {section} onshow={showFinding} ongo={goToFinding} onfix={applyQuickFix}
@@ -2982,7 +2987,9 @@
       <footer class="status">
         <div class="left">
         <!-- Rien sur un projet neuf ; sans constat, un simple texte : il n'y a rien à ouvrir. -->
-        {#if started && view.findings.length}
+        {#if trial}
+          <span class="checks calm" class:warn={trial.open.length > 0} data-trial-state><i></i>{t(trial.open.length > 1 ? 'trial.statusN' : trial.open.length ? 'trial.status' : 'trial.statusOk', { n: trial.open.length })}</span>
+        {:else if started && view.findings.length}
           <button class="checks {worst}" data-checks aria-expanded={findingsOpen} title={t('status.findings')} onclick={() => (findingsOpen ? closeChecks() : openChecks())}><i></i>{findingsText}</button>
         {:else if started}
           <span class="checks calm ok"><i></i>{findingsText}</span>
@@ -2996,7 +3003,7 @@
         {#if instView === 'board'}
         {#if boardFace}
           <div class="room">
-            <span data-room>{t(boardFace.free > 1 ? 'boardview.roomN' : 'boardview.room', { n: boardFace.free, all: boardFace.rows * boardFace.row_modules })}</span>
+            {#if !trial}<span data-room>{t(boardFace.free > 1 ? 'boardview.roomN' : 'boardview.room', { n: boardFace.free, all: boardFace.rows * boardFace.row_modules })}</span>{/if}
             <details class="about"><summary>{t('boardview.about')}</summary><p>{t('boardview.hint')}</p></details>
           </div>
         {/if}
@@ -3154,9 +3161,9 @@
   .seg button:hover { background: transparent; color: var(--text); }
   .seg button.on { background: #fff; color: var(--text); font-weight: 620; box-shadow: 0 0 0 1px var(--line), 0 2px 6px -2px rgba(12, 13, 16, .25); }
   /* L'essai de l'installation : une commande comme les autres, poussée à droite ; en cours, elle passe à l'encre. */
-  .trialbtn { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 32px; margin-left: auto; padding: 0 12px; font-size: 14px; font-weight: 560; }
+  .trialbtn { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 36px; margin-left: auto; padding: 0 12px; white-space: nowrap; font-size: 14px; font-weight: 560; }
   .trialbtn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-  .trialbtn.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .boardtools + .trialbtn { margin-left: 0; }
   .boardtools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-left: auto; font-size: 14px; }
   .boardtools label { display: flex; align-items: center; gap: 8px; color: var(--text-2); }
   .boardtools select { min-height: 36px; font-size: 14px; }

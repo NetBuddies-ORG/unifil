@@ -13,6 +13,18 @@
 
 La visite de l'intérieur en 3D se sert du même état pour allumer les lampes ([ADR 0053](0053-vue-3d.md)), sans le panneau d'essai ni ses interdits : on peut encore modifier le projet. `Part::Level` règle un variateur de 1 à 100 % et l'allume ; `Power.dimmers` et `Power.dimmed` disent le niveau de chaque variateur et de chaque lampe qu'il baisse. Éteindre un variateur garde son niveau.
 
+## Modification du 28 décembre 2026
+
+Premier temps de l'essai de la maquette du lot 3 (`docs/propositions/2026-12-24-lot3-tableau.html`), toujours caché : à la demande de l'utilisateur, le bouton, qui s'appelle maintenant « Mettre sous tension », ne reviendra que quand tout sera fini (charges, phases, mesures, défauts et situations). Une construction faite avec `VITE_TRIAL=1` le montre, pour le contrôle ; `ui/e2e/trial.mjs` y joue le parcours, et rejoindra `journey.mjs` quand le bouton sera visible.
+
+- **Sur le tableau**, un clic sur le levier l'actionne, un clic ailleurs sur l'appareil le montre dans le panneau. Au clavier, Espace actionne et Entrée montre. Un appareil de dérivation (télérupteur, minuterie, horloge…) n'a qu'une manœuvre : tout son devant l'actionne. Corrigé : avant, ces appareils ne répondaient pas depuis le tableau. Sur le schéma, rien ne change.
+- **`Power.cut`** : chaque différentiel et chaque circuit sans tension derrière lui, avec la première protection qui le coupe en partant du compteur. Le panneau en tire « coupé plus haut, par… » et la liste « Ce qui est coupé ».
+- **Le bouton test ne fait rien sans tension** : un différentiel coupé plus haut ne déclenche pas.
+- **Le panneau** : une vue d'ensemble (ce qui est coupé, comment faire, « Recommencer l'essai ») ou l'élément choisi. « Essai simplifié, sans valeur de contrôle » reste toujours visible. Arrêter se fait par le bouton de la barre des vues, ou Échap.
+- **Le dessin** : levier en bas et « 0 », étiquette « Coupé » ou « Déclenché » (rouge), appareils coupés plus haut voilés ; capot retiré, le chemin du courant devient gris et fixe quand il est coupé.
+
+Vérifié sur le web (Chrome), projet d'exemple : 1440 × 900, 1024 × 768 en contraste élevé, texte à 200 % en néerlandais. À vérifier avant de montrer le bouton : desktop, Firefox, Safari, écran tactile, sous-tableaux à l'écran, temps d'un clic sur le projet de référence.
+
 ## Contexte
 
 Demande de l'utilisateur du 17 décembre 2026 : « tester le tableau ». Il veut pouvoir armer le différentiel, voir comment les circuits sont alimentés, voir si les lampes s'allument et si les interrupteurs et le va-et-vient fonctionnent. Le côté « jeu » doit rester léger et facultatif : l'outil reste un outil pro, mais il doit offrir une marche d'entrée aux électriciens débutants.

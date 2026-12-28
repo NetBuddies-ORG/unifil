@@ -24,6 +24,8 @@
      * hors tension voilés, bouton « T » qui fait déclencher. */
     trial?: Power | null;
     ontest?: (id: number) => void;
+    /** Pendant l'essai : actionne l'appareil (son levier, ou Espace). Choisir ne fait que le montrer dans le panneau. */
+    onflip?: (target: Target) => void;
     /** Largeur cachée à droite par le volet de réglages, qui flotte sur la vue. */
     covered?: number;
     /** La vue telle qu'on l'a laissée, tant que le projet est ouvert. */
@@ -35,20 +37,26 @@
     /** Le tableau dont la barre parle : celui de l'appareil choisi, sinon le dernier choisi, sinon le principal. */
     picked?: number | null;
   }
-  let { view, selected, boardName, onselect, onadd, trial = null, ontest = () => {}, covered = 0, memory, zoom = $bindable(1), open = false, picked = $bindable(null) }: Props = $props();
+  let { view, selected, boardName, onselect, onadd, trial = null, ontest = () => {}, onflip = () => {}, covered = 0, memory, zoom = $bindable(1), open = false, picked = $bindable(null) }: Props = $props();
 
   /** Le levier d'un appareil pendant l'essai : en bas quand il est coupé. Hors essai, toujours en haut. */
   const isOpen = (s: BoardSlot) => !!trial && (s.target.t === 'differential' || s.target.t === 'circuit') && trial.open.includes(s.target.id);
   /** Un appareil de dérivation fermé, ou rien hors essai. */
   const deviceOn = (s: BoardSlot) => (trial && s.kind === 'device' ? trial.devices.find((d) => d.branch === s.target.id)?.on ?? false : null);
-  /** Un disjoncteur sous tension en amont mais rien derrière lui : coupé plus haut. */
-  const isDead = (s: BoardSlot) => !!trial && s.target.t === 'circuit' && !trial.circuits.includes(s.target.id) && !trial.open.includes(s.target.id);
+  /** Le circuit d'un appareil de dérivation. */
+  const circuitOfBranch = (branch: number) => doc.circuits.find((c) => c.branches.some((b) => b.id === branch))?.id;
+  /** Les protections sans tension derrière elles : les différentiels et les circuits. */
+  const cut = $derived(new Set(trial?.cut.map((c) => c.id)));
+  const isCut = (s: BoardSlot) => cut.has(s.target.t === 'branch' ? circuitOfBranch(s.target.id) ?? -1 : s.target.id);
+  /** Coupé plus haut : son propre levier est en haut, mais rien n'arrive. */
+  const isDead = (s: BoardSlot) => isCut(s) && !isOpen(s);
+  const isTripped = (s: BoardSlot) => !!trial?.tested.includes(s.target.id);
   const stateText = (s: BoardSlot) => {
     if (!trial) return '';
     const d = deviceOn(s);
-    if (d !== null) return d ? t('trial.deviceOn') : t('trial.deviceOff');
-    if (s.target.t === 'differential' || s.target.t === 'circuit') return trial.tested.includes(s.target.id) ? t('trial.tripped') : isOpen(s) ? t('trial.open') : t('trial.armed');
-    return '';
+    const own = d !== null ? t(d ? 'trial.deviceOn' : 'trial.deviceOff')
+      : s.target.t === 'differential' || s.target.t === 'circuit' ? t(isTripped(s) ? 'trial.tripped' : isOpen(s) ? 'trial.open' : 'trial.armed') : '';
+    return isDead(s) ? `${own}, ${t('trial.dead').toLocaleLowerCase()}` : own;
   };
 
   const doc = $derived(view.document);
@@ -57,13 +65,15 @@
     const s = selected;
     if (!s) return null;
     if (s.t === 'circuit') return s.id;
-    if (s.t === 'branch') return doc.circuits.find((c) => c.branches.some((b) => b.id === s.id))?.id ?? null;
+    if (s.t === 'branch' || s.t === 'device') return doc.circuits.find((c) => c.branches.some((b) => b.id === s.id))?.id ?? null;
     if (s.t === 'point') return doc.circuits.find((c) => c.branches.some((b) => b.items.some((p) => p.id === s.id)))?.id ?? null;
     return null;
   });
   function chosen(s: BoardSlot): boolean {
     if (!selected) return false;
     if (s.target.t === selected.t && s.target.id === selected.id) return true;
+    // L'essai et le schéma nomment l'appareil lui-même (`device`), le tableau sa dérivation.
+    if (selected.t === 'device') return s.kind === 'device' && s.target.id === selected.id;
     // Un disjoncteur s'allume avec son circuit, même quand on a choisi un de ses éléments.
     return s.target.t === 'circuit' && s.target.id === current && selected.t !== 'branch';
   }
@@ -129,7 +139,15 @@
       + (s.name ? ' · ' + s.name : '') + (s.cable ? ' · ' + s.cable : '');
   }
   function press(e: KeyboardEvent, s: BoardSlot) {
-    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onselect(s.target); }
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    e.preventDefault();
+    if (trial && e.key === ' ' && s.kind !== 'surge') { if (!e.repeat) onflip(s.target); } else onselect(s.target);
+  }
+  /** Pendant l'essai, un clic sur le levier l'actionne ; ailleurs sur l'appareil, il le montre. Un appareil de dérivation
+   * n'a qu'une manœuvre : tout son devant l'actionne. */
+  function hit(e: MouseEvent, s: BoardSlot) {
+    if (trial && (s.kind === 'device' || (e.target as Element).closest('.lever'))) onflip(s.target);
+    else onselect(s.target);
   }
 
   /** Le circuit qui vient d'être ajouté : son disjoncteur s'enclenche sur le rail, et un lecteur d'écran l'entend. */
@@ -357,14 +375,14 @@
           {/if}
           {#if open && through.length}
             {@const d = route(f, through)}
-            <g class="route" data-route><path {d} class="under" />{#key d}<path {d} class="way" />{/key}</g>
+            <g class="route" class:no={through.some((s) => isCut(s))} data-route><path {d} class="under" />{#key d}<path {d} class="way" />{/key}</g>
           {/if}
           {#each f.slots as s (key(s))}
             {@const sw = s.modules * M}
             {@const on = chosen(s)}
             <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
             <g class="slot {s.kind}" class:on class:off={isOpen(s)} class:dead={isDead(s)} class:snap={added !== null && isBreaker(s) && s.target.id === added} data-slot data-on={on} role="button" tabindex="0" aria-pressed={on} aria-label={trial ? `${label(s)}, ${stateText(s)}` : label(s)}
-              transform="translate({slotX(s)} {rowY(s.row)})" onclick={() => onselect(s.target)} onkeydown={(e) => press(e, s)}>
+              transform="translate({slotX(s)} {rowY(s.row)})" onclick={(e) => hit(e, s)} onkeydown={(e) => press(e, s)}>
               <title>{trial ? `${label(s)}, ${stateText(s)}` : label(s)}</title>
               <rect x=".7" width={sw - 1.4} height={H} rx="3" fill="url(#bv-body)" class="shell" />
               {#if open}{#each terminals(s) as tx (tx)}<use href="#bv-screw" x={tx} y="20" /><use href="#bv-screw" x={tx} y={H - 20} />{/each}{/if}
@@ -402,12 +420,12 @@
               {#if s.kind === 'differential' || isBreaker(s)}
                 {@const sw = s.modules * M}
                 {@const head = s.kind === 'differential'}
-                <g class="tag" class:head class:narrow={head && s.modules < 4} class:on={chosen(s)} class:dead={isDead(s)} data-slot transform="translate({slotX(s)} {rowY(s.row) + NOSE + NH + 6})" onclick={() => onselect(s.target)}>
+                <g class="tag" class:head class:narrow={head && s.modules < 4} class:on={chosen(s)} class:dead={isCut(s)} class:trip={isTripped(s)} data-slot transform="translate({slotX(s)} {rowY(s.row) + NOSE + NH + 6})" onclick={() => onselect(s.target)}>
                   <title>{label(s)}</title>
                   <g class="slide">
                     <rect class="card" x="2" width={sw - 4} height="48" rx="3" />
                     <text class="mid letter" x={sw / 2} y="19">{head ? t('boardview.differentialShort', { n: s.number }) : s.letter}</text>
-                    {#each wrap(title(s), sw - 12, 2) as line, k (k)}<text class="mid name" x={sw / 2} y={31 + k * 11}>{line}</text>{/each}
+                    {#each wrap(isTripped(s) ? t('trial.trippedShort') : isOpen(s) ? t('trial.cutShort') : title(s), sw - 12, 2) as line, k (k)}<text class="mid name" x={sw / 2} y={31 + k * 11}>{line}</text>{/each}
                   </g>
                 </g>
               {/if}
@@ -447,11 +465,13 @@
 {/snippet}
 
 {#snippet lever(x: number, y: number, w: number, off: boolean)}
-  <rect {x} {y} width={w} height="42" rx="3.5" fill="#1d1f22" />
-  <g class="arm">
-    <rect x={x + 2} y={y + 2} width={w - 4} height="21" rx="3" fill="url(#bv-lever)" />
-    <path d="M{x + 6} {y + 18.5}H{x + w - 6}M{x + 6} {y + 15.5}H{x + w - 6}" class="grip" />
-    <text x={x + w / 2} y={y + 12.5} class="mid onoff">{off ? '0' : 'I'}</text>
+  <g class="lever">
+    <rect {x} {y} width={w} height="42" rx="3.5" fill="#1d1f22" class="well" />
+    <g class="arm">
+      <rect x={x + 2} y={y + 2} width={w - 4} height="21" rx="3" fill="url(#bv-lever)" />
+      <path d="M{x + 6} {y + 18.5}H{x + w - 6}M{x + 6} {y + 15.5}H{x + w - 6}" class="grip" />
+      <text x={x + w / 2} y={y + 12.5} class="mid onoff">{off ? '0' : 'I'}</text>
+    </g>
   </g>
 {/snippet}
 
@@ -614,6 +634,10 @@
   .slot.off .arm { transform: translateY(17px); }
   .slot.dead { opacity: .55; }
   .tag.dead .card { fill: #e2e3e0; }
+  .tag.trip .card { fill: var(--err-bg); stroke: var(--err); stroke-width: 2; }
+  .tag.trip text { fill: var(--err); }
+  .trial .lever:hover .well { stroke: var(--volt); stroke-width: 3; }
+  .route.no .way { stroke: var(--muted); animation: none; }
   .trial .testbtn:hover .test { fill: #f7c331; }
   @media (prefers-reduced-motion: reduce) { .cover, .slide, .arm, .card { transition: none; } .way, .snap { animation: none; } }
 

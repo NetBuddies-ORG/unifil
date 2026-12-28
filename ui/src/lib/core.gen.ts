@@ -364,6 +364,13 @@ export type Curve = "B" | "C" | "D";
 
 
 /**
+ * A differential or a circuit (`id`) with no power behind it, and the first protection that cuts it, from the meter
+ * down: itself, or one above it.
+ */
+export type Cut = { id: number, cause: Cause, };
+
+
+/**
  * Device sitting in the board, drawn on the feed of the point it drives.
  */
 export type Device = { key: string, official: string | null, 
@@ -1144,6 +1151,10 @@ open: Array<number>,
  * Those of `open` that tripped through their test button.
  */
 tested: Array<number>, 
+/**
+ * Every differential, then every circuit, with no power behind it.
+ */
+cut: Array<Cut>, 
 /**
  * Boards that get power.
  */
