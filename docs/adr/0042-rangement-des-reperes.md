@@ -43,6 +43,12 @@ Demandé par l'utilisateur : un nom de pièce ne doit plus être barré par un s
 
 Tests : `room_names_step_aside_from_the_symbols_and_stay_in_their_room`, `the_demonstration_room_names_are_clear`.
 
+### L'écran range aussi (28 décembre 2026)
+
+À l'écran, symboles et repères n'ont plus la taille de la feuille ([ADR 0040](0040-plan-a-l-echelle-du-papier.md), « Zones serrées »). `ui/src/lib/plan-marks.ts` part de la place du cœur, la garde si elle est libre et du bon côté du mur, sinon cherche autour, puis un peu plus loin avec un trait fin. Un repère n'est donc plus toujours au même endroit à l'écran et sur la feuille. La feuille garde le rangement du cœur, et la couleur d'avertissement (`label_crowded`) parle toujours d'elle. Un repère déplacé à la main reste où il est, des deux côtés.
+
+Le calcul se refait quand la vue s'arrête ou que le plan change, pas à chaque image. Tests : `ui/e2e/plan-marks.test.mjs`.
+
 ## Alternatives écartées
 
 - Un bouton « Ranger les repères » qui enregistre les places : les repères ne suivraient plus les changements, et le fichier porterait des centaines de décalages.

@@ -972,10 +972,11 @@ pub struct Meta {
     #[cfg_attr(test, ts(optional = nullable))]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub logo: Option<Logo>,
-    /// Include DIN board front sheets in the printed dossier (format 22).
+    /// The front of the boards, asked for apart from the labels before 28 December 2026: read from older files, never
+    /// set again. Read by `board_sheets`.
     #[serde(default, skip_serializing_if = "is_false")]
     pub dossier_boards: bool,
-    /// Include 1:1 DIN rail label strips in the printed dossier (format 22).
+    /// Print the front of each board as labels at their true size (format 22). Read by `board_sheets`.
     #[serde(default, skip_serializing_if = "is_false")]
     pub dossier_labels: bool,
     /// Print the position plan of each level on two sheets, lighting and the rest (format 24,
@@ -1082,6 +1083,11 @@ pub fn one_line(street: &str, house: &str, postcode: &str, city: &str, country: 
 }
 
 impl Meta {
+    /// Whether the dossier prints the front of the boards as labels to cut out: either of the two former choices.
+    pub fn board_sheets(&self) -> bool {
+        self.dossier_boards || self.dossier_labels
+    }
+
     /// First line of the address as written on an envelope: "Rue de l'Exemple 12".
     pub fn street_line(&self) -> String {
         join(&[self.street.as_str(), self.house.as_str()], " ")

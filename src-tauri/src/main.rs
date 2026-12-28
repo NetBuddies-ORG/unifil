@@ -1197,17 +1197,23 @@ async fn save_project_as(
     Ok(Some(answer(&app, &project, reply)))
 }
 
-/// Writes the dossier as a PDF where the user chooses (by default next to the project). Answers the
-/// name of the file written, or `None` if the user cancelled.
+/// Writes the dossier, or the labels of its boards alone, as a PDF where the user chooses (by default next to the
+/// project). Answers the name of the file written, or `None` if the user cancelled.
 #[tauri::command]
 async fn export_pdf(
     app: AppHandle,
     state: State<'_, AppState>,
     stem: String,
+    labels: bool,
 ) -> Result<Option<String>, String> {
+    let request = if labels {
+        r#"{"op":"pdf_labels"}"#
+    } else {
+        r#"{"op":"pdf"}"#
+    };
     let (pdf, dir) = {
         let mut project = lock(&state)?;
-        let reply: Value = serde_json::from_str(&project.engine.dispatch(r#"{"op":"pdf"}"#))
+        let reply: Value = serde_json::from_str(&project.engine.dispatch(request))
             .map_err(|_| String::from("pdf_write_failed"))?;
         let pdf = reply["file"]
             .as_str()

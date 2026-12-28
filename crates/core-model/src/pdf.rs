@@ -1139,6 +1139,7 @@ mod tests {
     fn dashed_opening_strokes_emit_pdf_dash_pattern() {
         let mut c = Canvas::default();
         let s = Sheet {
+            part: dossier::SheetPart::Plan,
             width: dossier::W,
             height: dossier::H,
             diagram: None,

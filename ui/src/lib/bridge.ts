@@ -4,7 +4,7 @@
 
 import { emptyProfile } from './types';
 import { AUTHOR_SITE } from './about';
-import type { Document, Preview, Profile, Reply, Request, StoredTemplate, TemplateContent, TemplateInfo, TrikkerNote, View } from './types';
+import type { Document, Lesson, Preview, Profile, Reply, Request, StoredTemplate, TemplateContent, TemplateInfo, TrikkerNote, View } from './types';
 
 /** Le projet ouvert : la réponse du cœur et le nom de son fichier (`null` sur le web). */
 export interface Project { reply: Reply; name: string | null }
@@ -93,6 +93,8 @@ export interface CoreBridge {
    * un second moteur aussitôt libéré. Desktop : le modèle `example`. Le document ouvert ne change pas. `null` si le
    * cœur ne répond pas. */
   examplePreview(): Promise<Preview | null>;
+  /** Les feuilles du projet d'exemple montrées dans « Apprendre », dans la langue de l'écran. Le projet ouvert ne change pas. */
+  lesson(): Promise<Lesson | null>;
   /** Projets récents, épinglés d'abord, puis du plus récent au plus ancien. Web : les projets gardés par le navigateur. */
   recent(): Promise<Recent[]>;
   openRecent?(path: string): Promise<Project>;
@@ -148,9 +150,9 @@ export interface CoreBridge {
   save(): Promise<Project>;
   /** Desktop : enregistre une copie ailleurs, qui devient le projet ouvert. Web : télécharge le fichier. `null` si annulé. */
   saveAs(stem: string): Promise<Project | null>;
-  /** Produit le PDF du dossier. Desktop : l'enregistre où l'utilisateur choisit et renvoie le nom du fichier
+  /** Produit le PDF du dossier, ou des seules étiquettes des tableaux (`labels`). Desktop : l'enregistre où l'utilisateur choisit et renvoie le nom du fichier
    * (`null` s'il annule). Web : le télécharge et renvoie `null`. */
-  exportPdf(stem: string): Promise<string | null>;
+  exportPdf(stem: string, labels?: boolean): Promise<string | null>;
   /** Enregistre une image PNG de la vue 3D ; répond le nom du fichier (desktop), ou `null`. */
   saveImage(stem: string, image: Blob): Promise<string | null>;
   /** Produit le fichier Trikker (`.trik`) du projet. Desktop : l'enregistre où l'utilisateur choisit ; `null` s'il annule.
@@ -342,11 +344,12 @@ async function desktop(): Promise<CoreBridge> {
       const o = await call<Opened | null>('save_project_as', { stem });
       return o && project(o);
     },
-    exportPdf: (stem) => call<string | null>('export_pdf', { stem }),
+    exportPdf: (stem, labels = false) => call<string | null>('export_pdf', { stem, labels }),
     saveImage: async (stem, image) => call<string | null>('save_image', { stem, png: await base64(image) }),
     exportTrikker: (stem, date, lang) => call<{ name: string | null; report: TrikkerNote[] } | null>('export_trikker', { stem, date, lang }),
     examplePreview: async () => (await send({ op: 'preview', template: 'example' })).preview ?? null,
     preview: async () => (await send({ op: 'preview' })).preview ?? null,
+    lesson: async () => (await send({ op: 'lesson' })).lesson ?? null,
     setZoom: (scale) => call<void>('set_zoom', { scale }),
     openSource: (url) => call<void>('open_source', { url }),
     openAuthorSite: () => call<void>('open_author_site'),
@@ -666,6 +669,7 @@ async function web(): Promise<CoreBridge> {
       const file = (await import('./demo/demo.unifil?raw')).default;
       return aside((d) => (d({ op: 'open', file }).ok ? d({ op: 'preview' }).preview ?? null : null));
     },
+    lesson: async () => call({ op: 'lesson' }).lesson ?? null,
     openDemo: async () => {
       // Ce qui attend d'être écrit l'est d'abord : le projet ouvert est à jour avant que le moteur change.
       await drainDocument();
@@ -834,8 +838,8 @@ async function web(): Promise<CoreBridge> {
       if (!demo) await markDownloaded(current).catch(() => undefined);
       return { reply, name: null };
     },
-    exportPdf: async (stem) => {
-      const pdf = call({ op: 'pdf' }).file;
+    exportPdf: async (stem, labels = false) => {
+      const pdf = call({ op: labels ? 'pdf_labels' : 'pdf' }).file;
       if (pdf === undefined) throw new FileError('pdf_write_failed');
       download(pdf, stem + '.pdf', 'application/pdf');
       return null;

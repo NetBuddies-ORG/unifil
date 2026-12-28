@@ -25,6 +25,17 @@ Le 14 décembre 2026, l'utilisateur demande que l'ancien « Petits » (5 mm) dev
 - Un fichier de format 23 s'ouvre tel quel. S'il porte déjà un repère déplacé, il est endommagé. Un fichier dont un repère dépasse la portée est refusé (`plan::valid`).
 - Retirés : le plancher de 22 px des symboles et ceux des textes, les bornes `PLAN_SYMBOL` de la feuille, l'estimation de l'échelle côté interface (`estimatePrintScale`), les notes et mentions écrites sur le plan, et le réglage « Notes » essayé le même jour (jamais publié, il n'entre pas dans le format 24).
 
+### Zones serrées, à l'écran seulement (28 décembre 2026)
+
+Maquette du lot 4, validée par le porteur. Sa réponse : l'écran change, le dossier non. L'écran ne montre donc plus exactement la feuille ; le cadre, l'échelle et les proportions des murs restent.
+
+- **Taille** : en approchant, symboles, repères et noms de pièces grandissent moins vite que le plan (`scales`, `ui/src/lib/plan-marks.ts`). À « Tout voir », un symbole fait 86 % de sa taille imprimée. Un symbole au mur le touche toujours.
+- **Repères regroupés**, sous 190 % : au moins trois symboles semblables et voisins n'en ont qu'un (« P3 ×4 »). Deux symboles qui se touchent et portent le même repère, comme un appareil et sa prise, n'en ont qu'un aussi, sans nombre. Jamais à travers un mur, jamais à plus de 100 pixels, jamais un repère déplacé à la main.
+- **Clic sur un repère regroupé** : la vue s'approche jusqu'à ce que chaque symbole ait le sien. On ne déplace pas un repère regroupé.
+- **Clic sur un nom de pièce** : la vue s'approche et la fiche s'ouvre ; un second clic, sans avoir bougé, montre tout le niveau. Glisser le nom le déplace, comme avant.
+- **Escaliers** en gris clair à l'écran, comme les meubles.
+- Rien n'est enregistré ; ni le cœur, ni le fichier, ni le PDF ne changent.
+
 ## Alternatives écartées
 
 - Symboles à leur taille en cm, sans lien avec la feuille : de loin, ils deviennent minuscules, et l'écran diffère toujours du dossier.

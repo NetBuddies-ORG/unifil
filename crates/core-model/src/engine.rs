@@ -141,6 +141,9 @@ pub enum Request {
         #[serde(default)]
         template: Option<String>,
     },
+    /// Answer in `Reply::lesson` the sheets of the example project that the section "Apprendre" shows, and where each
+    /// step and word is on them (`lesson::lesson`), in the language of the interface. Changes nothing.
+    Lesson,
     /// Answer in `Reply::template` what a template holds, for the screen where one is chosen: `template`, a key of
     /// `templates::TEMPLATES` or `templates::EXAMPLE`, or `template_file`, a personal one kept by the shell; never
     /// both. Changes nothing.
@@ -187,6 +190,8 @@ pub enum Request {
     },
     /// Answer the dossier as a PDF file (ASCII text) in `Reply::file`. Changes nothing.
     Pdf,
+    /// The labels of the boards alone, as `Pdf`, whether the dossier has them or not.
+    PdfLabels,
     /// Answer in `Reply::plans` every level to picture for the end of the dossier (`album`): the interface draws them
     /// and hands the pictures back with `SetAlbum`. Not part of the document.
     AlbumPlans,
@@ -309,7 +314,7 @@ pub struct Reply {
     pub ok: bool,
     pub error: Option<CoreError>,
     /// Omitted on requests that only answer a file, picture or template list (`Save`, `Thumbnail`, `Preview`,
-    /// `ViewTemplate`, `Picture`, `Pdf`, `AlbumPlans`, `ForAi`, `Trikker`, `Templates`, `SaveTemplate`, `RenameTemplate`).
+    /// `Lesson`, `ViewTemplate`, `Picture`, `Pdf`, `AlbumPlans`, `ForAi`, `Trikker`, `Templates`, `SaveTemplate`, `RenameTemplate`).
     #[cfg_attr(test, ts(optional))]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub view: Option<View>,
@@ -333,6 +338,10 @@ pub struct Reply {
     #[cfg_attr(test, ts(optional))]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub preview: Option<thumbnail::Preview>,
+    /// Only in the reply to `Lesson`.
+    #[cfg_attr(test, ts(optional))]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lesson: Option<crate::lesson::Lesson>,
     /// Only in the reply to `ViewTemplate`.
     #[cfg_attr(test, ts(optional))]
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -351,9 +360,11 @@ fn needs_view(request: &Request) -> bool {
         Request::Save
             | Request::Thumbnail
             | Request::Preview { .. }
+            | Request::Lesson
             | Request::ViewTemplate { .. }
             | Request::Picture { .. }
             | Request::Pdf
+            | Request::PdfLabels
             | Request::AlbumPlans
             | Request::ForAi { .. }
             | Request::ReadAi { .. }
@@ -390,6 +401,8 @@ pub struct Engine {
     pub(crate) ai: Option<Vec<crate::ai::Proposal>>,
     /// What the last `Preview` request drew, handed to its reply.
     preview: Option<thumbnail::Preview>,
+    /// What the last `Lesson` request composed, handed to its reply.
+    lesson: Option<crate::lesson::Lesson>,
     /// What the last `ViewTemplate` request read, handed to its reply.
     template: Option<templates::Content>,
     /// The trial under way, beside the document: never saved, never undone (`docs/adr/0052-essai-de-l-installation.md`).
@@ -420,6 +433,7 @@ impl Engine {
             report: None,
             ai: None,
             preview: None,
+            lesson: None,
             template: None,
             trial: None,
             album: Album::default(),
@@ -692,6 +706,7 @@ impl Engine {
                     None => thumbnail::preview(&self.doc),
                 });
             }
+            Request::Lesson => self.lesson = Some(crate::lesson::lesson(&self.texts)?),
             Request::ViewTemplate {
                 template,
                 template_file,
@@ -779,6 +794,16 @@ impl Engine {
                     self.doc.meta.a3,
                     &self.doc.meta.address_line(),
                     &pictures,
+                )));
+            }
+            Request::PdfLabels => {
+                return Ok(Some(pdf::document(
+                    &dossier::label_sheets(&self.doc, &self.texts),
+                    &[],
+                    &self.texts,
+                    self.doc.meta.a3,
+                    &self.doc.meta.address_line(),
+                    &self.pictures,
                 )));
             }
             Request::AlbumPlans => {
@@ -923,6 +948,7 @@ impl Engine {
         let report = self.report.take();
         let ai = self.ai.take();
         let preview = self.preview.take();
+        let lesson = self.lesson.take();
         let template = self.template.take();
         let plans = self.plans.take();
         let reply = Reply {
@@ -934,6 +960,7 @@ impl Engine {
             report,
             ai,
             preview,
+            lesson,
             template,
             plans,
         };
@@ -3219,6 +3246,7 @@ mod tests {
             r#"{"op":"thumbnail"}"#,
             r#"{"op":"preview"}"#,
             r#"{"op":"preview","template":"example"}"#,
+            r#"{"op":"lesson"}"#,
             r#"{"op":"view_template","template":"house"}"#,
             r#"{"op":"pdf"}"#,
             r#"{"op":"templates","personal":[]}"#,

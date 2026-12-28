@@ -17,6 +17,7 @@ pub mod fault;
 pub mod file;
 pub mod labels;
 pub mod layout;
+pub mod lesson;
 pub mod listing;
 pub mod load;
 mod metrics;

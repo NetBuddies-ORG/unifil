@@ -1,7 +1,7 @@
 // Vérifie que chaque langue a exactement les clés du français, avec les mêmes paramètres `{…}`.
 // Lancé avant chaque construction (`pnpm build:web`) : une fonction ajoutée en français seulement fait échouer la
 // construction au lieu d'afficher du français au milieu du néerlandais. Sans dépendance : lecture du texte source.
-import { readFileSync } from 'node:fs';
+import { globSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const lib = new URL('../src/lib/', import.meta.url);
@@ -35,6 +35,14 @@ for (const [lang, dict] of Object.entries(langs)) {
     problems += keys.length;
     console.error(`${lang} : ${keys.length} clé(s) ${label} :\n  ${keys.slice(0, 40).join('\n  ')}${keys.length > 40 ? '\n  …' : ''}`);
   }
+}
+// Une clé écrite en toutes lettres dans l'interface, `t('clé')`, doit exister : sinon l'écran montre la clé.
+const src = new URL('../src/', import.meta.url);
+for (const file of globSync('**/*.{svelte,ts}', { cwd: fileURLToPath(src) })) {
+  const unknown = new Set([...readFileSync(new URL(file.replaceAll('\\', '/'), src), 'utf8').matchAll(/\bt\('([^'`$]+)'\s*[,)]/g)].map((m) => m[1]).filter((k) => !fr.has(k)));
+  if (!unknown.size) continue;
+  problems += unknown.size;
+  console.error(`${file} : clé(s) inconnue(s) : ${[...unknown].join(', ')}`);
 }
 if (problems) {
   console.error(`\nTraductions incomplètes (${problems}). Chaque texte ajouté en français doit l'être aussi dans ui/src/lib/i18n-nl.ts.`);

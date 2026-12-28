@@ -27,7 +27,7 @@ Jusqu'ici le web n'avait qu'une place : la clé `current` du magasin `document`.
   - les cartes sont l'affichage par défaut ; le choix est retenu par l'appareil (`projects-view`, `prefs.ts`). L'ancienne clé `list-view` n'est plus lue, pour ne pas cacher les cartes ;
   - cartes et lignes sont groupées de la même façon (Épinglés, Aujourd'hui, Cette semaine, Plus anciens) ; une carte montre la miniature sur la planche à points, l'adresse, le client, l'état (un point et un texte) et la date.
 - **Menu « ⋯ » du web** : Ouvrir, Télécharger le fichier, Dupliquer en nouvelle version, Dupliquer pour un autre client, Épingler, Mettre à la corbeille. Pas de Renommer ni d'Afficher le fichier (pas de nom de fichier sur le web), pas de Retirer de la liste (ce serait la corbeille). Une carte du web dit « Pas encore téléchargé » tant que le projet n'a pas été téléchargé depuis sa dernière modification.
-- La visite guidée du web se fait sur la démonstration, comme celle du desktop sur un projet d'exemple : aucun projet de la liste ne change.
+- La visite guidée du web se fait sur la démonstration, comme celle du desktop sur un projet d'exemple : aucun projet de la liste ne change. Remplacé le 28 décembre 2026 : la visite est faite d'images et n'ouvre aucun projet ([ADR 0058](0058-visite-guidee-en-images.md)).
 
 ## Modification du 26 décembre 2026 : la liste par défaut
 

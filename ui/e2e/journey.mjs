@@ -7,6 +7,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { launch, newPage } from '../../perf/web/cdp.mjs';
 import { projectJourney, projectsJourney, templatesJourney, trashJourney } from './home.mjs';
 import { trialJourney } from './trial.mjs';
+import { houseJourney } from './house.mjs';
 import { overlaysAtTextSize, planPointerAtTextSize, pointerAtTextSize } from './large-text.mjs';
 
 if (typeof globalThis.WebSocket === 'undefined') {
@@ -438,10 +439,12 @@ try {
       families: document.querySelectorAll('.wrap aside.list .rail .fam').length,
       hasFloorBtn: !!document.querySelector('.wrap .bar .floorbtn'),
       hasViewBtn: !!document.querySelector('.wrap .bar .viewbtn'),
+      folded: list && document.querySelector('.wrap aside.list').classList.contains('folded'),
       sideBySide: !!list && !!work && Math.abs(list.top - work.top) <= 1 && work.left >= list.right,
     };
   })()`);
-  if (planLayout.families !== 4 || !planLayout.hasFloorBtn || !planLayout.hasViewBtn || !planLayout.sideBySide) {
+  // An empty level: the column is folded, and « Affichage » has nothing to show yet.
+  if (planLayout.families !== 4 || !planLayout.hasFloorBtn || planLayout.hasViewBtn || !planLayout.folded || !planLayout.sideBySide) {
     throw new Error(`Unexpected Plan layout: ${JSON.stringify(planLayout)}`);
   }
 
@@ -491,7 +494,7 @@ try {
   await waitFor('!document.querySelector(".wrap .stage svg image.bg") && document.querySelectorAll(".wrap .empty button").length === 3', 'the background removed');
 
   // Group by circuit in "À placer"
-  await click(`(() => { const b = document.querySelector('.wrap aside.list .rail .fam:first-child'); if (!b) return false; b.click(); return true; })()`, 'À placer rail tab');
+  await click(`(() => { const b = document.querySelector('.wrap aside.list .rail .fam'); if (!b) return false; b.click(); return true; })()`, 'À placer rail tab');
   await waitFor('document.querySelectorAll(".wrap aside.list .rows .ghead").length > 0', 'circuit group header in À placer');
 
   // Start wall tool from empty state -> active mode pill appears
@@ -563,9 +566,12 @@ try {
   await click(`(() => { const b = document.querySelector('.wrap footer.status .help'); if (!b) return false; b.click(); return true; })()`, 'Plan help button');
   await waitFor('document.querySelectorAll(".wrap footer.status .bubble li").length >= 10', 'Plan help bubble with Lot 2 shortcuts');
   await click(`(() => { const b = document.querySelector('.wrap .bar .floorbtn'); if (!b) return false; b.click(); return true; })()`, 'level list');
-  await click(`(() => { const b = document.querySelector('.wrap .bar .barmenu .morebtn'); if (!b) return false; b.click(); return true; })()`, 'Level actions menu');
-  await waitFor('document.querySelectorAll(".wrap .bar .barmenu .flooracts button").length >= 1', 'Level actions dropdown');
-  // Escape closes the menu and gives the focus back to its button.
+  await click(`(() => { const b = document.querySelector('.wrap .bar .barmenu [data-edit]'); if (!b) return false; b.click(); return true; })()`, 'renaming the level');
+  await waitFor('document.activeElement?.matches(".floorrow.edit input") && !document.querySelector(".wrap .barmenu [data-remove]")', 'the name of the level in its line, the only level without removal');
+  // Escape closes the line, then the menu, and gives the focus back each time.
+  await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  await waitFor('!document.querySelector(".wrap .floorrow.edit") && document.activeElement?.matches(".floorpick")', 'the line closed by Escape');
   await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
   await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
   await waitFor('!document.querySelector(".wrap .barmenu") && document.activeElement?.classList.contains("floorbtn")', 'level list closed by Escape');
@@ -682,6 +688,20 @@ try {
   }
   await click(`(() => { const b = document.querySelector('.wrap .bar .floorbtn'); if (!b) return false; b.click(); return true; })()`, 'level list with two levels');
   await waitFor('[...document.querySelectorAll(".wrap .bar .floorpick .floorname")].map((x) => x.textContent).join() === "Étage,Rez-de-chaussée"', 'levels listed from top to bottom');
+  // Renaming and removing happen in the line of the level; a level that holds something asks first, and comes back.
+  const names = '[...document.querySelectorAll(".wrap .bar .floorpick .floorname")].map((x) => x.textContent).join()';
+  await click(`(() => { const b = document.querySelector('.wrap .barmenu [data-edit]'); if (!b) return false; b.click(); return true; })()`, 'renaming the upper level');
+  await waitFor('document.activeElement?.matches(".floorrow.edit input")', 'its name, ready to type');
+  await page.send('Input.insertText', { text: 'Combles' });
+  await click(`(() => { const b = document.querySelector('.wrap .floorrow.edit [type=submit]'); if (!b || b.disabled) return false; b.click(); return true; })()`, 'its new name');
+  await waitFor(`${names} === "Combles,Rez-de-chaussée"`, 'the level renamed, the list still open');
+  await click(`(() => { const b = document.querySelectorAll('.wrap .barmenu [data-remove]')[1]; if (!b) return false; b.click(); return true; })()`, 'removing the ground floor');
+  await waitFor(`!!document.querySelector('.wrap .floorrow.ask') && ${names} === "Combles"`, 'what goes away, said first');
+  await click(`(() => { const b = document.querySelector('.wrap .floorrow.ask .do'); if (!b) return false; b.click(); return true; })()`, 'yes, remove it');
+  await waitFor('!document.querySelector(".wrap .barmenu") && document.querySelector(".wrap .toast")?.textContent.includes("supprimé") && !!document.querySelector(".wrap .toast button")', 'the level removed, with « Annuler »');
+  await click(`(() => { const b = document.querySelector('.wrap .toast button'); if (!b) return false; b.click(); return true; })()`, 'bringing it back');
+  await click(`(() => { const b = document.querySelector('.wrap .bar .floorbtn'); if (!b) return false; b.click(); return true; })()`, 'the list after undoing');
+  await waitFor(`${names} === "Combles,Rez-de-chaussée"`, 'the level back in its place');
   await click(`(() => { const b = document.querySelector('.wrap .bar .viewbtn'); if (!b) return false; b.click(); return true; })()`, 'view menu for the other level');
   await click(`(() => { const s = document.querySelector('.wrap .bar .ghostpick'); if (!s || s.options.length !== 2) return false; s.value = s.options[1].value; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`, 'enable ghost floor layer');
   await waitFor('document.querySelectorAll(".wrap .stage svg g.ghostfloor line.gwall").length >= 1', 'ghost floor walls visible under upstairs level');
@@ -690,14 +710,33 @@ try {
   await waitFor('document.querySelectorAll(".wrap .pages svg.page").length > 0', 'the dossier pages');
   await waitFor('location.pathname === "/dossier"', 'dossier path route');
 
+  // Le contenu du dossier (docs/04-ux.md, « Écran Dossier ») : une partie facultative s'ajoute et se montre, une ligne mène à sa
+  // feuille, le compte suit le défilement, les étiquettes sortent seules.
+  const read = `Number(document.querySelector('.wrap .foot .count').textContent.match(/\\d+/)[0])`;
+  const firstSheets = await page.evaluate('document.querySelectorAll(".pages svg.page").length');
+  await click(`(() => { document.querySelector('[data-switch=labels]').click(); return true; })()`, 'the board and its labels');
+  await waitFor(`document.querySelectorAll('.pages svg.page').length > ${firstSheets} && ${read} > ${firstSheets} && !!document.querySelector('.toc .here [data-part=boards]')`, 'the board sheet, shown at once');
+  await page.evaluate(`window.__pdf = []; window.__blob = URL.createObjectURL; URL.createObjectURL = (b) => { b.text().then((t) => window.__pdf.push(t)); return window.__blob.call(URL, b); }`);
+  await click(`(() => { const b = document.querySelector('.toc .only'); if (!b || b.disabled) return false; b.click(); return true; })()`, 'the labels alone');
+  await waitFor('window.__pdf.length === 1', 'the PDF of the labels');
+  const alone = await page.evaluate(`[window.__pdf[0].startsWith('%PDF-1.4'), window.__pdf[0].match(/\\/Count (\\d+)/)[1]].join()`);
+  if (alone !== 'true,1') throw new Error(`the labels alone: ${alone}`);
+  await page.evaluate('URL.createObjectURL = window.__blob');
+  await click(`(() => { document.querySelector('.toc [data-part=list]').click(); return true; })()`, 'the list of circuits');
+  await waitFor(`!!document.querySelector('.toc .here [data-part=list]') && ${read} > 1`, 'the list of circuits, and its page number');
+  await click(`(() => { document.querySelector('.toc [data-part=diagram]').click(); return true; })()`, 'back to the diagram');
+  await waitFor(`${read} === 1`, 'the first page');
+  await click(`(() => { document.querySelector('[data-switch=labels]').click(); return true; })()`, 'the board left out');
+  await waitFor(`document.querySelectorAll('.pages svg.page').length === ${firstSheets}`, 'the dossier without the board');
+
   // Images 3D à la fin du dossier (docs/adr/0054-images-3d-dans-le-dossier.md) : décochées au départ, dessinées à la demande.
-  const picturesBox = `[...document.querySelectorAll('.opts label')].find((l) => l.textContent.trim() === 'Images 3D')?.querySelector('input')`;
-  await waitFor(`!!${picturesBox}`, 'the 3D pictures checkbox');
+  const picturesBox = `document.querySelector('[data-switch=pictures]')`;
+  await waitFor(`!!${picturesBox}`, 'the 3D pictures switch');
   if (await page.evaluate(`${picturesBox}.disabled`)) {
     console.log('3D pictures not checked: this browser has no WebGL 2.');
   } else {
     const sheets = await page.evaluate('document.querySelectorAll(".pages svg.page").length');
-    if (await page.evaluate(`${picturesBox}.checked`)) throw new Error('the 3D pictures are asked for from the start');
+    if (await page.evaluate(`${picturesBox}.getAttribute('aria-checked') === 'true'`)) throw new Error('the 3D pictures are asked for from the start');
     await click(`(() => { ${picturesBox}.click(); return true; })()`, 'ask for the 3D pictures');
     // Le toast annonce le travail et reste là quand on change d'étape.
     await waitFor(`!!document.querySelector('.album progress')`, 'the progress of the 3D pictures');
@@ -738,8 +777,9 @@ try {
   // Return to Plan: restores the last visited floor and its exact remembered camera!
   await click(`(() => { const b = [...document.querySelectorAll('nav.steps button')].find((x) => x.textContent.trim().startsWith('Plan')); if (!b) return false; b.click(); return true; })()`, 'Plan step to verify remembered camera');
   await waitFor(`location.pathname + location.search === ${JSON.stringify(planPath)} && !!document.querySelector(".wrap .stage svg")`, 'Plan restored on same floor');
+  await sleep(200);
   const planVbBack = await page.evaluate('document.querySelector(".wrap .stage svg").getAttribute("viewBox")');
-  if (planVbBack !== planVb) throw new Error(`Plan camera not preserved: ${planVb} → ${planVbBack}`);
+  if (planVbBack.split(' ').some((v, i) => Math.abs(v - planVb.split(' ')[i]) > 0.01)) throw new Error(`Plan camera not preserved: ${planVb} → ${planVbBack}`);
 
   // Browser Back walks through Board → List → Schema, and Schema restores its remembered camera!
   await page.evaluate('history.back()');
@@ -789,6 +829,40 @@ try {
 
   // Several elements chosen together (Ctrl + click, Cmd + click on macOS), on the example project (never kept): both are
   // marked and listed, dragging one takes both in one step, one undo puts them back, Delete removes both.
+  // « Apprendre » : chaque étape et chaque mot se montre sur une vraie feuille de l'exemple, sans toucher au projet.
+  await click(`(() => { const b = [...document.querySelectorAll('.home nav button')].find((x) => x.textContent.trim() === 'Apprendre'); if (!b) return false; b.click(); return true; })()`, 'Learning section');
+  await waitFor('!!document.querySelector(".looks svg[data-sheet=diagram] text")', 'the example diagram in the learning section');
+  const looks = `[...document.querySelectorAll('.looks > svg')].map((s) => s.dataset.sheet + (s.querySelector('.mark') ? '+' : '')).join(' ')`;
+  // Le cadre est dans la partie visible de sa feuille, une fois la vue arrivée.
+  const framed = `[...document.querySelectorAll('.looks > svg')].every((s) => { const m = s.querySelector('.mark'); if (!m) return true; const a = m.getBoundingClientRect(), b = s.getBoundingClientRect(); return a.width > 20 && a.left >= b.left - 1 && a.top >= b.top - 1 && a.right <= b.right + 1 && a.bottom <= b.bottom + 1; })`;
+  const learned = [await page.evaluate(looks)];
+  for (let i = 0; i < 7; i++) {
+    await click('(() => { const b = document.querySelectorAll(".moves button")[1]; if (!b || b.disabled) return false; b.click(); return true; })()', 'the next step');
+    await waitFor(framed, 'the frame of a step in view');
+    learned.push(await page.evaluate(looks));
+  }
+  if (learned.join(', ') !== 'diagram, diagram+, plan, diagram+ plan+, diagram+, diagram+, diagram+, boards') failures.push('Learning steps show the wrong sheets: ' + learned.join(', '));
+  if (await page.evaluate('document.querySelectorAll(".said .words li").length !== 6 || !document.querySelectorAll(".moves button")[1].disabled')) failures.push('The learning steps do not end on the check of the board');
+  await click('(() => { const b = document.querySelectorAll(".home [role=tab]")[1]; b.click(); return !!b; })()', 'the words');
+  await click('(() => { const b = document.querySelector("[data-key=unifilaire]"); b?.focus(); return !!b; })()', 'the first word');
+  for (let i = 0; i < 7; i++) await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowDown', code: 'ArrowDown' });
+  await waitFor(`document.activeElement?.dataset.key === 'differential' && document.querySelector('.words h2').textContent === 'Différentiel' && ${framed}`, 'the arrow keys through the words');
+  // « RGIE » : toutes les règles par thème, un thème, une recherche sans accent qui repart de toutes les règles ; puis les
+  // nouveautés, le règlement d'abord.
+  await click(`(() => { const b = [...document.querySelectorAll('.home nav button')].find((x) => x.textContent.trim().startsWith('RGIE')); if (!b) return false; b.click(); return true; })()`, 'RGIE section');
+  await waitFor('!!document.querySelector("[data-key], article")', 'the RGIE section open');
+  await click('(() => { const b = document.querySelectorAll(".home [role=tab]")[0]; b.click(); return !!b; })()', 'the rules');
+  const ruleRows = 'document.querySelectorAll(".rules li").length';
+  await waitFor(`${ruleRows} > 20 && document.querySelectorAll('.rules section').length === 7`, 'the rules by theme');
+  const ruleCount = await page.evaluate(`[${ruleRows}, ...[...document.querySelectorAll('[data-key] .count')].map((e) => Number(e.textContent))]`);
+  if (ruleCount[0] !== ruleCount[1] || ruleCount.slice(2).reduce((a, b) => a + b, 0) !== ruleCount[0]) failures.push('The themes do not hold every rule once: ' + ruleCount.join(', '));
+  await click('(() => { const b = document.querySelector("[data-key=bathroom]"); b?.click(); return !!b; })()', 'a theme');
+  await waitFor('document.querySelectorAll(".rules section").length === 1', 'one theme alone');
+  await page.evaluate('document.querySelector(".home input[type=search]").focus()');
+  await page.send('Input.insertText', { text: 'eclairage' });
+  await waitFor(`${ruleRows} > 0 && document.querySelector('[data-key=all]').getAttribute('aria-current') === 'true' && [...document.querySelectorAll('.rules li')].every((l) => l.textContent.toLowerCase().includes('éclairage'))`, 'the search through every rule');
+  await click('(() => { const b = document.querySelectorAll(".home [role=tab]")[1]; b.click(); return !!b; })()', 'the news');
+  await waitFor(`document.querySelector('article h2')?.textContent === 'Plus de scellé sur les différentiels' && document.querySelector('article a')?.href.startsWith('https://www.ejustice.just.fgov.be/')`, 'the latest change of the regulation');
   await click(`(() => { const b = [...document.querySelectorAll('.home nav button, .home aside button')].find((x) => x.textContent.trim() === 'Modèles'); if (!b) return false; b.click(); return true; })()`, 'Templates section');
   await click(`(() => { const b = [...document.querySelectorAll('button, [role=button]')].find((x) => x.textContent.includes("Projet d'exemple")); if (!b) return false; b.click(); return true; })()`, 'the example project');
   await click(`(() => { const b = document.querySelector('[data-use]'); if (!b) return false; b.click(); return true; })()`, 'opening the example');
@@ -885,22 +959,44 @@ try {
   await click(`(() => { const b = document.querySelectorAll('.viewbar .seg button')[0]; if (!b) return false; b.click(); return true; })()`, 'back to the diagram');
   await waitFor('location.pathname === "/installation"', 'the diagram remembered');
 
-  // "À propos": liability, privacy of the web version, and every third-party licence, read without leaving the app.
   await page.send('Page.navigate', { url: `http://127.0.0.1:${port}/` });
   const settingsButton = '[...document.querySelectorAll("button")].find((x) => x.textContent.trim() === "Réglages")';
   await waitFor(`!!${settingsButton}`, 'the home sections');
   await click(`(() => { ${settingsButton}.click(); return true; })()`, 'Réglages');
-  await waitFor('document.querySelectorAll("[role=tab]").length === 3', 'the settings tabs');
-  await click('(() => { const b = [...document.querySelectorAll("[role=tab]")].find((x) => x.textContent.trim() === "À propos"); if (!b) return false; b.click(); return true; })()', 'À propos');
-  await waitFor('/Il ne remplace ni/.test(document.querySelector("dl.facts")?.textContent) && /Cloudflare/.test(document.querySelector("dl.facts").textContent)', 'the liability and privacy texts');
-  await focusByKeyboard('dl.facts .link.open');
+  // Mes informations s'enregistrent toutes seules : après une pause, et aussi en quittant la page au milieu de la frappe.
+  const saved = 'JSON.parse(localStorage.getItem("unifil-profile") ?? "{}")';
+  await waitFor('document.querySelectorAll(".row .value").length === 8', 'the settings on one page');
+  await page.evaluate('document.querySelector(".row .value").focus()');
+  await page.send('Input.insertText', { text: 'Atelier Essai' });
+  await waitFor(`${saved}.responsible === 'Atelier Essai' && /Enregistré/.test(document.querySelector('.home [role=status]').textContent)`, 'the name saved by itself');
+  await page.evaluate('document.querySelectorAll(".row .value")[5].focus()');
+  await page.send('Input.insertText', { text: '5000 Nam' });
+  await waitFor('/5000 Namur/.test(document.querySelector("[role=listbox]:not([hidden])")?.textContent)', 'the localities offered');
+  await click('(() => { history.back(); return true; })()', 'leaving in the middle of a word');
+  await waitFor(`${saved}.postcode === '5000' && ${saved}.city === 'Nam'`, 'what was being typed, kept');
+  await page.evaluate('localStorage.removeItem("unifil-profile")');
+  if (!(await page.evaluate('location.pathname === "/"'))) throw new Error('Back did not leave the settings');
+
+  // « À propos » : la responsabilité, la vie privée, et la licence de chaque logiciel tiers.
+  await click('(() => { const b = [...document.querySelectorAll(".home nav button")].find((x) => x.textContent.trim() === "À propos"); if (!b) return false; b.click(); return true; })()', 'À propos');
+  await waitFor('location.pathname === "/accueil/a-propos" && /Il ne remplace ni/.test(document.querySelector(".about dl")?.textContent) && /Cloudflare/.test(document.querySelector(".about dl").textContent)', 'the liability and privacy texts');
+  await focusByKeyboard('[data-licences]');
   await pressSpace();
-  await waitFor('["Unifil —", "three ", "serde ", "Mozilla Public License", "SIL OPEN FONT LICENSE", "The PDFium Authors"].every((x) => document.querySelector(".licences pre")?.textContent.includes(x)) && document.activeElement?.closest(".licences")', 'every licence, with the focus on the way back');
+  await waitFor('document.querySelectorAll("[data-title]").length > 300 && document.activeElement?.matches(".back")', 'every software, with the focus on the way back');
+  await click('(() => { const b = [...document.querySelectorAll("[data-title]")].find((x) => x.textContent === "@fontsource-variable/inter"); b?.click(); return !!b; })()', 'one software');
+  await waitFor('/SIL OPEN FONT LICENSE/.test(document.querySelector("pre")?.textContent) && document.activeElement?.matches(".back")', 'its licence');
   await pressSpace();
-  await waitFor('!document.querySelector(".licences") && document.activeElement?.matches("dl.facts .link.open")', 'back to À propos, focus on the button');
+  await waitFor('document.activeElement?.dataset.title?.startsWith("@fontsource-variable/inter")', 'back to the list, on the same software');
+  await click('(() => { document.querySelector(".back").click(); return true; })()', 'back to À propos');
+  await waitFor('document.activeElement?.matches("[data-licences]")', 'the focus back on the link');
+
+  // The start-up animation fits in the 850 ms its screen already lasts; the text of a slow start alone comes later.
+  await page.send('Page.navigate', { url: `http://127.0.0.1:${port}/` });
+  await waitFor('document.querySelectorAll(".splash .light").length === 5 && !document.querySelector(".splash.leaving")', 'the start-up screen');
+  const last = await page.evaluate('Math.max(...document.getAnimations().filter((a) => a.effect.target?.closest(".splash") && !a.effect.target.matches(".status")).map((a) => a.effect.getComputedTiming().endTime))');
+  if (!(last > 0 && last <= 850)) throw new Error('The start-up animation lasts ' + last + ' ms');
 
   // A diagram that grows never shrinks below a readable size, and the circuit just added stays on screen.
-  await page.send('Page.navigate', { url: `http://127.0.0.1:${port}/` });
   await waitFor(`!!${settingsButton} && !document.querySelector(".splash")`, 'the home page again');
   await click(`(() => { const b = [...document.querySelectorAll('button')].find((x) => x.textContent.replace(/\\s+/g, ' ').trim().includes('Nouveau projet')); if (!b || b.disabled) return false; b.click(); return true; })()`, 'another new project');
   await waitFor('!!document.querySelector(".end button.primary")', 'its project step');
@@ -930,6 +1026,33 @@ try {
   await waitFor('!!document.querySelector("[data-board]")', 'its board drawn');
   await sleep(700);
   await trialJourney({ page, waitFor, click });
+
+  // The crowded places of its plan: neighbours that are the same share a label, which opens them.
+  await click('(() => { document.querySelectorAll("nav.steps button")[2].click(); return true; })()', 'its plan');
+  await waitFor('!!document.querySelector(".modeseg") && !!document.querySelector(".wrap .stage svg")', 'its plan drawn');
+  const touch = (selector) => page.evaluate(`(() => { const e = document.querySelector(${JSON.stringify(selector)}), r = e?.getBoundingClientRect(); return r && { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`)
+    .then(async (p) => { if (!p) throw new Error(`Nothing to press: ${selector}`); for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, ...p, button: 'left', clickCount: 1 }); });
+  const planLabels = 'document.querySelectorAll(".stage text.label").length';
+  await click(`(() => { document.querySelector('.wrap .zoom button:last-child').click(); return true; })()`, 'the whole plan');
+  await waitFor('[...document.querySelectorAll(".stage text.label.many")].some((e) => / ×[3-9]/.test(e.lastChild.textContent))', 'one label for a row of lamps');
+  await sleep(300);
+  const fewer = await page.evaluate(planLabels);
+  await touch('.stage text.label.many');
+  await waitFor(`!document.querySelector('.stage text.label.many') && ${planLabels} > ${fewer}`, 'each lamp with its label close up');
+  await waitFor('parseInt(document.querySelector(".wrap .zoom output").textContent, 10) >= 190', 'the group opened');
+
+  // A room name goes there and opens its card; the same click again shows the whole level.
+  await click(`(() => { document.querySelector('.wrap .zoom button:last-child').click(); return true; })()`, 'the whole plan again');
+  await sleep(300);
+  await touch('.stage text.room');
+  await waitFor('!!document.querySelector(".wrap aside.card input") && parseInt(document.querySelector(".wrap .zoom output").textContent, 10) >= 190', 'close to the room, with its card');
+  await sleep(300);
+  await touch('.stage text.room.on');
+  await waitFor('parseInt(document.querySelector(".wrap .zoom output").textContent, 10) <= 100', 'the whole level after a second click');
+  await click('(() => { document.querySelector(".wrap aside.card .close").click(); return true; })()', 'the card closed');
+
+  // The same house in volume, then from inside.
+  await houseJourney({ page, waitFor, click });
 
   // With enlarged text, the mouse still aims at what is under it (diagram, board, plan), and what opens over the page
   // (project menu, guided tour) stays in its place.

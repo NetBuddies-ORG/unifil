@@ -18,6 +18,7 @@
     "perf:ui": "node --experimental-websocket perf/web/bench-ui.mjs",
     "test": "cargo test -p core-model",
     "tauri": "tauri",
+    "tour:shots": "node tools/tour/shots.mjs",
     "icons": "node src-tauri/icons/source/build-icons.mjs",
     "site:build": "node site/build.mjs --app http://localhost:5173/",
     "site:shots": "node site/tools/capture.mjs",
