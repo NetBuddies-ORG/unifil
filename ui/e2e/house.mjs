@@ -32,10 +32,41 @@ export async function houseJourney({ page, waitFor, click, shot = async () => {}
   await sleep(600);
   await shot('above');
   const tags = '[...document.querySelectorAll(".house .tag")].filter((e) => getComputedStyle(e).visibility === "visible").length';
+  await waitFor(`${tags} === 0 && !document.querySelector('.wrap > .list')?.offsetWidth`, 'a bare picture, without the column');
+  await go('[data-look=labels]', 'labels on');
   await waitFor(`${tags} > 5`, 'labels on the devices');
   await go('[data-look=labels]', 'labels off');
   await waitFor(`${tags} === 0`, 'no label left');
-  await go('[data-look=labels]', 'labels back');
+  await go('.viewbtn', 'the menu closed');
+
+  // Pointing at a device names it, and a click there opens its card.
+  const area = await page.evaluate('(() => { const r = document.querySelector(".house canvas").getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; })()');
+  let found = null;
+  for (let i = 0; i < 120 && !found; i += 1) {
+    const x = area.x + area.w * (0.3 + 0.04 * (i % 12)), y = area.y + area.h * (0.25 + 0.05 * Math.floor(i / 12));
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+    await sleep(40);
+    if (await page.evaluate('!!document.querySelector(".house .tip")')) found = { x, y };
+  }
+  if (!found) throw new Error('No device was named under the pointer');
+  await shot('tip');
+  for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, ...found, button: 'left', clickCount: 1 });
+  await waitFor('!!document.querySelector(".wrap aside.card") && !document.querySelector(".house .tip") && !document.querySelector(".house .pill")', 'its card, and the first advice gone');
+  // What it controls, or what controls it, is named with it.
+  await waitFor('getComputedStyle(document.querySelector(".house .tag.on") ?? document.body).position === "absolute" && getComputedStyle(document.querySelector(".house .tag.on")).visibility === "visible"', 'the chosen device with its label');
+  await escape();
+
+  // The small plan turns with the house, and leads into its rooms, with the keyboard too.
+  const turned = 'document.querySelector(".mini .map g").getAttribute("transform")', before = await page.evaluate(turned);
+  await go('.mini .turns button', 'turn left');
+  await waitFor(`${turned} !== ${JSON.stringify(before)}`, 'the small plan turned');
+  await page.evaluate('document.querySelector(".mini [data-room]").focus()');
+  await waitFor('document.activeElement.getAttribute("aria-label").includes(document.querySelector(".mini .name").textContent)', 'the name of the room');
+  await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+  await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+  await waitFor(`!!document.querySelector('.house.within') && ${on(3)}`, 'inside the room of the small plan');
+  await mode(2, '3D again');
+  await waitFor(`!document.querySelector('.house.within')`, 'above again');
 
   // Back inside; Escape goes from the visit to the level, then to the plan.
   await mode(3, 'Visite from the 3D view');

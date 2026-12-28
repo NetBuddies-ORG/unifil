@@ -1060,7 +1060,7 @@
     else { houseRoom = null; while (houseView?.leave() && visiting) {} }
   }
   /** Ce que montre la vue 3D ; gardé tant qu'on reste sur l'étape. `yard` : ce niveau a un jardin à montrer. */
-  let look = $state<HouseLook>({ labels: true, marks: false, grounds: true, through: false, night: false, listed: false }), yard = $state(false);
+  let look = $state<HouseLook>({ labels: false, marks: false, grounds: true, through: false, night: false, listed: false }), yard = $state(false);
   async function openHouse() {
     barMenu = null; helpOpen = false; ctx = null;
     choose('select');
@@ -1080,7 +1080,7 @@
     history.replaceState(null, '', formatRoute({ screen: 'project', step: 'plan', floor: id }));
     show(id);
   }
-  let houseView = $state<{ image: () => Promise<Blob | null>; leave: () => boolean; enterHere: () => boolean; enterRoom: (id?: number) => boolean }>();
+  let houseView = $state<{ image: () => Promise<Blob | null>; leave: () => boolean; enterHere: () => boolean; enterRoom: (id?: number) => boolean; zoom: (k: number) => void; whole: () => void }>();
   function visitRoom(id: number) {
     sel = null;
     if (inHouse) { houseView?.enterRoom(id); return; }
@@ -1191,7 +1191,7 @@
   const px = (n: number) => n / (cam?.k ?? 1);
   /** Épaisseur de trait des symboles, posée une seule fois sur `<svg>` via `--sy-sw` (jamais sur chaque symbole). */
   const symbolStrokeWidth = $derived(Math.max(1.6, (1.4 * 40) / (size * (cam?.k ?? 1))));
-  const hint = $derived(inHouse ? imageNotice || t(visiting ? 'house.hintInside' : 'house.hint') : armedEntry ? t('plan.hint.place', { name: [armedEntry.label, t(armedEntry.name)].filter(Boolean).join(' ') }) + (armedEntry.mount ? ' ' + t('plan.hint.stick') : '')
+  const hint = $derived(inHouse ? imageNotice || (visiting ? t('house.hintInside') : '') : armedEntry ? t('plan.hint.place', { name: [armedEntry.label, t(armedEntry.name)].filter(Boolean).join(' ') }) + (armedEntry.mount ? ' ' + t('plan.hint.stick') : '')
     : isWall(tool) ? t(wallFrom ? 'plan.hint.wallNext' : 'plan.hint.wall') : tool === 'room' ? t('plan.hint.room')
     : isOpening(tool) ? t(
       canFlipHinge(tool) && canFlipSide(tool) ? 'plan.hint.openingFlip'
@@ -2493,7 +2493,7 @@
 <!-- Mise en page alignée sur l'étape Installation (« Le fil », docs/adr/0023-le-fil.md) :
      colonne à rail sur sa propre feuille à gauche (repliable), zone de travail à droite. -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="wrap" bind:clientWidth={wrapW} ondragover={onWrapDragOver} ondragleave={onWrapDragLeave} ondrop={onWrapDrop}>
+<div class="wrap" class:inhouse={inHouse} bind:clientWidth={wrapW} ondragover={onWrapDragOver} ondragleave={onWrapDragLeave} ondrop={onWrapDrop}>
   <!-- Repliée, la colonne garde son rail nommé : un clic sur une famille la rouvre. -->
     <aside class="list" class:folded={!listShown}>
       <div class="shell">
@@ -3772,6 +3772,11 @@
           <output aria-label={t('zoom.level')}>{zoomPercent} %</output>
           <button title={t('zoom.in')} aria-label={t('zoom.in')} disabled={!cam} onclick={() => zoom(1.25)}>+</button>
           <button title={t('plan.help.fit')} disabled={!cam} onclick={() => fit(true)}>{t('zoom.fit')}</button>
+        </div>
+        {:else if mode === 'volume'}<div class="zoom">
+          <button title={t('zoom.out')} aria-label={t('zoom.out')} onclick={() => houseView?.zoom(1.25)}>−</button>
+          <button title={t('zoom.in')} aria-label={t('zoom.in')} onclick={() => houseView?.zoom(0.8)}>+</button>
+          <button onclick={() => houseView?.whole()}>{t('zoom.fit')}</button>
         </div>{/if}
         <div class="helppin">
           <button class="help" aria-expanded={helpOpen} title={t('plan.help.label')} aria-label={t('plan.help.label')}
@@ -3780,6 +3785,11 @@
             <div class="bubble" role="note" in:pop={{ y: 6, scale: 0.96, duration: 150 }} out:pop={{ y: 4, scale: 0.98, duration: 100, exit: true }}>
               <b>{t('plan.help.label')}</b>
               <ul>
+                {#if inHouse}
+                <li>{t(visiting ? 'house.hintInside' : 'house.hint')}</li>
+                <li>{t(visiting ? 'house.walk' : 'house.enterHelp')}</li>
+                <li>{t('house.notice')}</li>
+                {:else}
                 <li>{t('plan.help.select')}</li>
                 <li>{t('plan.help.wheel')}</li>
                 <li>{t('plan.help.zoom')}</li>
@@ -3793,6 +3803,7 @@
                 <li>{t('plan.help.delete')}</li>
                 <li>{t('plan.help.context')}</li>
                 <li>{t('plan.help.drop')}</li>
+                {/if}
               </ul>
             </div>
           {/if}
@@ -3866,6 +3877,9 @@
   .wrap { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--gap); min-width: 0; min-height: 0; }
 
   /* Colonne « Éléments du plan » : rail nommé (72 px) + liste ; repliée, il reste le rail. */
+  /* En 3D, on regarde : la colonne revient avec le plan. */
+  .wrap.inhouse { grid-template-columns: minmax(0, 1fr); }
+  .wrap.inhouse > .list { display: none; }
   .list { width: 308px; min-height: 0; display: flex; flex-direction: column; border-radius: var(--radius-lg); background: var(--panel); box-shadow: 0 0 0 1px var(--line); overflow: hidden; }
   .list.folded { width: 72px; }
   .list.folded .shell { grid-template-columns: 72px; }

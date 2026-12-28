@@ -3,7 +3,7 @@
   /** Ce qu'on montre, choisi dans le menu « Affichage » du plan : jamais gardé dans le projet. `labels` : les repères vus
    *  d'en haut ; `marks` : les mêmes pendant la visite ; `listed` : les commandes d'éclairage de la pièce. */
   export type HouseLook = { labels: boolean; marks: boolean; grounds: boolean; through: boolean; night: boolean; listed: boolean };
-  export const LOOK: HouseLook = { labels: true, marks: false, grounds: true, through: false, night: false, listed: false };
+  export const LOOK: HouseLook = { labels: false, marks: false, grounds: true, through: false, night: false, listed: false };
 </script>
 
 <script lang="ts">
@@ -29,6 +29,7 @@
   import { unpack, type Part } from './models3d';
   import models from './models3d.gen.json';
   import type { Command, Part as Act, PlanScene, Point, Power, View } from './types';
+  import HousePlan from './HousePlan.svelte';
   import { FOV, WHOLE } from './waiting';
   import { climb, CROSS, entering, EYE, heading, nearSpot, stride, visit, type Climb, type Way } from './visit';
 
@@ -448,6 +449,10 @@
   }
   /** Les commandes posées sur l'image : ni repère, ni flèche de passage ne va dessous. `bare` : l'image enregistrée n'en a pas. */
   let hud = $state<HTMLElement>();
+  /** Le conseil du haut s'efface au premier geste. */
+  let begun = $state(false);
+  /** D'où l'on regarde, pour le petit plan. */
+  let facing = $state(WHOLE.theta);
   let panes: { x0: number; y0: number; x1: number; y1: number }[] = [], bare = false;
   const covered = (p: { x: number; y: number }, half: number) => !bare && panes.some((o) => p.x + half > o.x0 && p.x - half < o.x1 && p.y > o.y0 && p.y - 21 < o.y1);
   /** La hauteur libre entre les commandes du haut et celles du bas, pour ce qui va de `x0` à `x1`. */
@@ -457,7 +462,7 @@
     return { top, bottom };
   }
   $effect(() => {
-    void within; void highlight; void wish.listed;
+    void within; void begun; void wish.listed;
     const el = hud;
     if (!el) return;
     const all = [...el.querySelectorAll('.pane')];
@@ -477,6 +482,10 @@
     if (within) camera.lookAt(camera.position.x + Math.cos(yaw) * Math.cos(pitch), camera.position.y + Math.sin(pitch), camera.position.z + Math.sin(yaw) * Math.cos(pitch));
     camera.updateMatrixWorld();
     if (within) { placeMenu(); shine(); }
+    else if (controls) {
+      const from = controls.getAzimuthalAngle();
+      if (Math.abs(from - facing) > 0.003) facing = from;
+    }
     cutWalls();
     if (compiled !== 'yes') {
       // La carte graphique prépare les matières de son côté ; demandées au moment de dessiner, elles figeraient la page.
@@ -528,7 +537,8 @@
       places.set(l.id, l);
       const level = rank(l.id), faded = !!highlight && !highlight.has(l.id) && !level;
       // Dedans, on regarde une pièce, pas un schéma : les repères se demandent, et rien ne se montre à travers un mur.
-      const wanted = (inside ? wish.marks : wish.labels) || l.id === selected;
+      // D'en haut, sans les repères, restent ce qu'on suit, l'élément choisi et les alertes.
+      const wanted = (inside ? wish.marks : wish.labels || level > 0) || l.id === selected;
       const free = wanted && !l.out && !covered(l, l.half) && !faded && (l.id === selected || !taken.some((o) => Math.abs(o.x - l.x) < o.half + l.half && Math.abs(o.y - l.y) < 21));
       const seen = free && (level > 0 ? !inside || !hidden(l.at, l.far, true) : !hidden(l.at, l.far));
       if (inside && !seen) places.delete(l.id);
@@ -536,8 +546,25 @@
       show(tags[l.i], seen ? l : null);
     }
     if (!named) nameRooms();
+    unnamed = inside ? [] : tagged.filter((l) => !l.out && !shown.some((s) => s.x === l.x && s.y === l.y));
     links.forEach((l, i) => { const a = places.get(l.from), b = places.get(l.to); arcs[i]?.setAttribute('d', a && b && !a.out && !b.out ? controlArcPath(a, b) : ''); });
   }
+
+  /** Les appareils dont l'image ne montre pas le repère : le survol le donne. */
+  let unnamed: { i: number; id: number; at: Vector3; x: number; y: number; far: number }[] = [];
+  let tip = $state<{ id: number; x: number; y: number; label: string; name: string } | null>(null);
+  let pointing = 0;
+  function point(e: PointerEvent) {
+    if (within || e.buttons || e.pointerType === 'touch' || !canvas) { tip = null; return; }
+    const r = canvas.getBoundingClientRect(), k = w / Math.max(1, r.width), x = (e.clientX - r.left) * k, y = (e.clientY - r.top) * k;
+    cancelAnimationFrame(pointing);
+    pointing = requestAnimationFrame(() => {
+      const near = unnamed.map((l) => ({ l, d: Math.hypot(l.x - x, l.y - y) })).filter((o) => o.d < 30).sort((a, b) => a.d - b.d).find((o) => !hidden(o.l.at, o.l.far))?.l;
+      const what = near && built.things.find((o) => o.id === near.id);
+      tip = near && what ? { id: near.id, x: Math.min(w - 90, Math.max(90, near.x)), y: Math.max(48, near.y), label: what.label, name: t(what.name) } : null;
+    });
+  }
+  $effect(() => { void within; void built; tip = null; return () => cancelAnimationFrame(pointing); });
 
   /** Les passages : à la porte, à hauteur de poignée ; dans la même pièce, au sol. Ceux qu'on ne voit pas attendent au bord,
    *  du côté où tourner, une fois par pièce : il y a toujours par où aller. */
@@ -984,6 +1011,9 @@
     }
   }
 
+  /** Les boutons de la barre d'état, à la même place que sur le plan. */
+  export const zoom = (k: number) => orbit(0, 0, k);
+  export const whole = () => fit();
   /** Tout le niveau dans la vue, d'en haut et de biais. */
   function fit() {
     frameBox(built.box, WHOLE.phi, WHOLE.theta, WHOLE.near);
@@ -1021,6 +1051,8 @@
   let downAt = { x: 0, y: 0 };
   function click(e: MouseEvent) {
     if (!canvas || Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 4) return;
+    // Le survol nomme un petit appareil : le clic choisit celui-là, même un peu à côté.
+    if (tip) { const { id } = tip; tip = null; touch(id); return; }
     const r = canvas.getBoundingClientRect();
     ray.far = Infinity;
     ray.setFromCamera(new Vector2(((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2), camera);
@@ -1489,59 +1521,45 @@
     <div class="failed" role="alert"><p>{t('house.failed')}</p><button class="primary" onclick={onclose}>{t('house.back')}</button></div>
   {:else}
     <!-- svelte-ignore a11y_click_events_have_key_events -->
-    <canvas bind:this={canvas} aria-label={t('house.label')} onpointerdown={(e) => { downAt = { x: e.clientX, y: e.clientY }; if (within && (e.button === 0 || e.button === 2)) held = downAt; }}
-      onwheel={(e) => { if (within) { e.preventDefault(); lens(e.deltaY > 0 ? 1.08 : 0.93); } }} onclick={click}></canvas>
+    <canvas bind:this={canvas} aria-label={t('house.label')} class:pointed={!!tip} onpointermove={point} onpointerleave={() => (tip = null)} onpointerdown={(e) => { begun = true; downAt = { x: e.clientX, y: e.clientY }; if (within && (e.button === 0 || e.button === 2)) held = downAt; }}
+      onwheel={(e) => { begun = true; tip = null; if (within) { e.preventDefault(); lens(e.deltaY > 0 ? 1.08 : 0.93); } }} onclick={click}></canvas>
     <div class="veil" class:on={veiled} class:dark={night}></div>
     <!-- Une place par usage : où l'on est en haut à gauche, bouger la vue en bas à droite ; ce qu'on affiche est dans « Affichage ».
          Les mêmes places dedans et dehors. Avant les repères : au clavier, on y arrive sans les parcourir tous. -->
     <div class="hud" bind:this={hud}>
       <div class="row">
-        <div class="place">
+        {#if within}<div class="place">
           <div class="pane glass" role="group" aria-label={t('house.rooms')}>
-            {#if within}
               <select aria-label={t('house.rooms')} title={t('house.rooms')} value={String(standing?.room ?? '')} onchange={(e) => { const to = e.currentTarget.value; e.currentTarget.blur(); if (to) enterRoom(Number(to)); else { menu = null; leave(); } }}>
                 {#if standing && standing.room < 0}<option value={String(standing.room)} hidden>{t('house.passage')}</option>{/if}
                 <option value="">{t('house.allRooms')}</option>
                 {#each plan.rooms as r (r.id)}<option value={String(r.id)}>{r.name}</option>{/each}
               </select>
-            {:else}
-              <select aria-label={t('house.rooms')} title={t('house.rooms')} value={room} onchange={(e) => frameRoom(e.currentTarget.value)}>
-                <option value="free" hidden>{t('house.free')}</option>
-                <option value="">{t('house.allRooms')}</option>
-                {#each plan.rooms as r (r.id)}<option value={String(r.id)}>{r.name}</option>{/each}
-              </select>
-            {/if}
           </div>
-          {#if within && wish.listed}
+          {#if wish.listed}
             <div class="pane glass lamps" role="group" aria-label={t('light.title')}>
               <b>{t('light.room', { name: roomName(standing?.room ?? 0) })}</b>
               {#each roomRows as r (r.key)}{@render command(r, true)}{:else}<p>{t(roomLamps.length ? 'light.always' : 'light.none')}</p>{/each}
               {#if roomRows.length > 1}<div class="both"><button disabled={busy} onclick={() => all(true)}>{t('light.allOn')}</button><button disabled={busy} onclick={() => all(false)}>{t('light.allOff')}</button></div>{/if}
             </div>
           {/if}
-        </div>
+        </div>{/if}
         {#if standing}<div class="notice pane glass"><span role="status">{t('house.here', { name: roomName(standing.room) })}</span><small role="status">{said || t(night || lit.length ? 'light.notice' : 'house.walk')}</small></div>
-        {:else if !highlight}<p class="notice pane glass">{t('house.notice')}</p>{/if}
+        {:else if !within && !begun}<p class="notice pane glass pill">{t('house.begin')}</p>{/if}
       </div>
       <div class="row end">
+        {#if within}
         <div class="moves pane glass" role="group" aria-label={t('house.label')}>
-          {#if within}
             <button title={t('house.lookLeft')} aria-label={t('house.lookLeft')} onclick={() => look(-0.5)}>{@render icon(TURN_LEFT)}</button>
             <button title={t('house.lookRight')} aria-label={t('house.lookRight')} onclick={() => look(0.5)}>{@render icon(TURN_RIGHT)}</button>
             <button title={t('house.ahead')} aria-label={t('house.ahead')} onpointerdown={() => press((button = 'ahead'))} onclick={(e) => step(e, 1)}>{@render icon(UP)}</button>
             <button title={t('house.back1')} aria-label={t('house.back1')} onpointerdown={() => press((button = 'back'))} onclick={(e) => step(e, -1)}>{@render icon(DOWN)}</button>
             <button class="wide" title={t('zoom.out')} aria-label={t('zoom.out')} onclick={() => lens(1.15)}>{@render icon('M6 12h12')}</button>
             <button class="wide" title={t('zoom.in')} aria-label={t('zoom.in')} onclick={() => lens(0.87)}>{@render icon('M6 12h12M12 6v12')}</button>
-          {:else}
-            <button title={t('house.left')} aria-label={t('house.left')} onclick={() => orbit(-0.4, 0)}>{@render icon(TURN_LEFT)}</button>
-            <button title={t('house.right')} aria-label={t('house.right')} onclick={() => orbit(0.4, 0)}>{@render icon(TURN_RIGHT)}</button>
-            <button title={t('house.up')} aria-label={t('house.up')} onclick={() => orbit(0, -0.2)}>{@render icon(UP)}</button>
-            <button title={t('house.down')} aria-label={t('house.down')} onclick={() => orbit(0, 0.2)}>{@render icon(DOWN)}</button>
-            <button title={t('zoom.out')} aria-label={t('zoom.out')} onclick={() => orbit(0, 0, 1.25)}>{@render icon('M6 12h12')}</button>
-            <button title={t('zoom.in')} aria-label={t('zoom.in')} onclick={() => orbit(0, 0, 0.8)}>{@render icon('M6 12h12M12 6v12')}</button>
-            <button class="wide" onclick={fit}>{t('zoom.fit')}</button>
-          {/if}
         </div>
+        {:else}
+          <div class="mini pane glass"><HousePlan {plan} floors={built.floors} turn={facing} current={Number(room) || null} onenter={(id) => enterRoom(id)} onorbit={(x, y) => { begun = true; orbit(x, y); }} /></div>
+        {/if}
       </div>
     </div>
     <!-- Un repère est posé sur l'image : la molette le traverse. -->
@@ -1558,6 +1576,7 @@
         <button class="way" bind:this={stairTags[i]} title={stairName(c)} aria-label={stairName(c)} onclick={() => take(c)}><svg class="stair" viewBox="0 0 24 24" aria-hidden="true"><path d={c.link.dir === 'up' ? 'M4 20h4v-5h5v-5h5V5h3' : 'M4 5h4v5h5v5h5v5h3'} /></svg><span>{stairName(c)}</span></button>
       {/each}
     </div>
+    {#if tip}<div class="tip" aria-hidden="true" style="transform: translate(-50%, -100%) translate({tip.x}px, {tip.y - 12}px)">{#if tip.label}<b>{tip.label}</b>{/if}{tip.name}</div>{/if}
     {#if menuItem}
       <div class="menu pane glass" role="group" aria-label={[t(menuItem.name), menuItem.label].filter(Boolean).join(' ')} bind:this={menuEl}>
         <div class="head"><b>{t(menuItem.name)}{menuItem.label ? ' ' + menuItem.label : ''}</b><button class="close" aria-label={t('light.close')} title={t('light.close')} onclick={closeMenu}>{@render icon('M6 6l12 12M18 6L6 18')}</button></div>
@@ -1573,6 +1592,7 @@
 <style>
   .house { container-type: size; position: relative; min-width: 0; min-height: 0; overflow: hidden; background: var(--paper); }
   canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+  canvas.pointed { cursor: pointer; }
   canvas:active { cursor: grabbing; }
   .veil { position: absolute; inset: 0; background: #d9d8d3; opacity: 0; pointer-events: none; transition: opacity .16s linear; }
   .veil.on { opacity: 1; }
@@ -1626,10 +1646,14 @@
   .moves button:hover { background: var(--hover); }
   .moves { display: grid; grid-template-columns: repeat(4, minmax(40px, auto)); gap: 2px; padding: 4px; }
   .moves button { display: grid; place-items: center; min-width: 40px; padding: 0 8px; white-space: nowrap; }
+  .hud .notice.pill { margin: 0 auto; border-radius: 999px; padding: 7px 16px; }
+  .pane.glass.mini:not(.notice, .moves) { display: grid; grid-template: 'name' 'map' 168px 'turns' / 200px; gap: 4px; margin-left: auto; padding: 8px; }
+  .tip { position: absolute; top: 0; left: 0; z-index: 3; display: flex; gap: 6px; padding: 4px 12px; border-radius: 999px; background: var(--panel); box-shadow: 0 0 0 1px var(--line-strong), 0 1px 5px rgba(12, 13, 16, .35); font-size: 14px; white-space: nowrap; pointer-events: none; }
   .moves .wide { grid-column: span 2; }
   /* Texte agrandi, petite fenêtre ou fiche ouverte : les commandes d'abord, le conseil ensuite. */
   @container (width < 300px) or (height < 400px) {
     p.notice, .notice small { display: none; }
+    .pane.glass.mini:not(.notice, .moves) { grid-template: 'name name' 'map turns' 112px / 112px 80px; }
     .hud { padding: 6px; }
   }
   .icon { flex: none; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
