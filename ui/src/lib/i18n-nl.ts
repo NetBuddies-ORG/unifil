@@ -1249,6 +1249,7 @@ export const nl: Record<string, string> = {
   'plan.family.lighting': 'Verlichting',
   'plan.family.sockets': 'Stopcontacten',
   'plan.family.appliances': 'Toestellen',
+  'plan.label.many': '{n} symbolen {label} naast elkaar. Klik om in te zoomen',
   'plan.label.drag': 'Sleep de aanduiding om ze te verplaatsen',
   'plan.label.crowded': 'Geen vrije plaats bij het symbool: sleep deze aanduiding naar een plek waar ze niets raakt.',
   'plan.label.reset': 'De aanduiding automatisch plaatsen',

@@ -1249,6 +1249,7 @@ const fr: Record<string, string> = {
   'plan.family.lighting': 'Éclairage',
   'plan.family.sockets': 'Prises',
   'plan.family.appliances': 'Appareils',
+  'plan.label.many': '{n} symboles {label} côte à côte. Cliquer pour approcher',
   'plan.label.drag': 'Glisser le repère pour le déplacer',
   'plan.label.crowded': 'Pas de place libre près du symbole : glissez ce repère où il ne touche rien.',
   'plan.label.reset': 'Ranger le repère automatiquement',

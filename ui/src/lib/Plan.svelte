@@ -58,6 +58,7 @@
   import LampChoice from './LampChoice.svelte';
   import { isLamp } from './lighting';
   import { uiZoom } from './camera';
+  import { APART, marks, scales, textWidth, type Box as MarkBox, type Mark } from './plan-marks';
   import DragCard, { type Box } from './DragCard.svelte';
   import { LABEL_REACH_CM, MAX_NOTE_CHARS } from './types';
   import type { HouseLook } from './House3d.svelte';
@@ -918,7 +919,7 @@
     const r = stageRect ?? stage?.getBoundingClientRect(), c = camGoal ?? liveCam ?? cam;
     if (!r || !c) return null;
     const k = c.k * uiZoom(), side = size * k;
-    return { x: r.left + (item.x + item.at[0] - c.x) * k - side / 2, y: r.top + (item.y + item.at[1] - c.y) * k - side / 2, w: side, h: side };
+    return { x: r.left + (marksOf(item, item).sx - c.x) * k - side / 2, y: r.top + (marksOf(item, item).sy - c.y) * k - side / 2, w: side, h: side };
   }
 
   const selItem = $derived(sel?.t === 'item' ? plan?.items.find((i) => i.id === sel!.id) : undefined);
@@ -1116,25 +1117,74 @@
    *  symbole et ses textes ont, en cm du plan, la taille que le cœur leur donne sur la feuille (`PlanScene.sizes`),
    *  quel que soit le zoom. Seule la zone où cliquer garde une taille minimale à l'écran. */
   const fs = $derived(plan?.sizes ?? { symbol: 60, label: 18, room: 22, room_dy: 8 });
-  const size = $derived(fs.symbol);
+  /** « Tout voir », en pixels par centimètre : le repère du zoom affiché et des tailles à l'écran. */
+  const wholeK = $derived(plan && w && h ? Math.min(w / plan.bounds.w, h / plan.bounds.h, 1.2) : 1);
+  /** À l'écran, en approchant, symboles et textes grandissent moins vite que le plan : la place se dégage (ADR 0040). */
+  const seen = $derived(scales((cam?.k ?? wholeK) / wholeK));
+  const size = $derived(fs.symbol * seen.symbol);
+  const labelSize = $derived(fs.label * seen.label), roomSize = $derived(fs.room * seen.room);
   /** Où se dessine un symbole collé à un mur, depuis sa place, s'il prenait l'angle `angle` : comme `ItemView.at`
-   *  dans le cœur. Ne sert que pendant un geste qui le change de mur, avant la réponse du cœur. */
-  function drawnAt(mount: Mount | null | undefined, angle: number): [number, number] {
+   *  dans le cœur, à la taille dessinée à l'écran : sa tige touche toujours le mur. */
+  function drawnAt(mount: Mount | null | undefined, angle: number, scale = seen.symbol): [number, number] {
     if (!mount || !plan) return [0, 0];
     const a = ((((angle - (mount.turn % 360)) % 360) + 360) % 360) * Math.PI / 180;
-    const pull = mount.offset_cm * (fs.symbol / plan.symbol_cm - 1);
+    const pull = mount.offset_cm * (size / plan.symbol_cm - 1);
     return [-Math.sin(a) * pull, Math.cos(a) * pull];
   }
   /** Les places du symbole dessiné et de son repère, venues du cœur ; pendant un geste, suivies là où le symbole ou
    *  son repère est tenu. */
-  function marksOf(item: ItemView, p: Spot) {
-    const turned = p.angle !== item.angle ? drawnAt(item.mount, p.angle) : item.at;
-    const [dx, dy] = [turned[0] - item.at[0], turned[1] - item.at[1]];
-    const held = drag?.t === 'label' && drag.id === item.id && drag.moved ? drag : null;
-    const follow = item.label_moved || held ? 0 : 1;
-    const lx = held ? p.x + held.x : p.x + item.label_at[0] + dx * follow;
-    const ly = held ? p.y + held.y + fs.label * 0.35 : p.y + item.label_at[1] + dy * follow;
-    return { sx: p.x + turned[0], sy: p.y + turned[1], lx, ly, anchor: held ? 'middle' : item.label_anchor };
+  function marksOf(item: ItemView, p: Spot, scale = seen.symbol) {
+    // Un symbole qui touche son mur le touche encore, dessiné plus petit.
+    const [dx, dy] = p.angle !== item.angle || item.face ? drawnAt(item.mount, p.angle, scale) : item.at;
+    // Le centre du repère : là où la main l'a posé, sinon la place du cœur, rapprochée d'un symbole plus petit.
+    const wide = textWidth(item.label, fs.label) / 2;
+    const x = item.label_at[0] + (item.label_anchor === 'start' ? wide : item.label_anchor === 'end' ? -wide : 0), y = item.label_at[1] - fs.label * 0.35;
+    const [lx, ly] = item.label_moved ? [x, y] : [dx + (x - item.at[0]) * scale, dy + (y - item.at[1]) * scale];
+    return { sx: p.x + dx, sy: p.y + dy, lx: p.x + lx, ly: p.y + ly };
+  }
+  /** Le symbole ou le repère qu'on glisse sort des groupes le temps du geste. */
+  const heldId = $derived(drag && (drag.t === 'item' || drag.t === 'label') && drag.moved ? drag.id : null);
+  /** Le zoom où la vue s'arrête : les repères se rangent une fois par déplacement, pas à chaque image. */
+  let restK = $state(0);
+  $effect(() => { const k = cam?.k; if (k) restK = camGoal?.k ?? k; });
+  const labels = $derived.by<Mark[]>(() => {
+    if (!plan || !restK) return [];
+    const zoom = restK / wholeK, s = scales(zoom), room = fs.room * s.room;
+    const items = plan.items.filter((i) => i.id !== heldId && !filteredOut(i.what)).map((i) => {
+      const m = marksOf(i, i, s.symbol);
+      return { id: i.id, drawing: i.drawing, label: i.label, x: m.sx, y: m.sy, wide: i.wide, angle: i.angle, at: [m.lx - m.sx, m.ly - m.sy] as [number, number], moved: i.label_moved };
+    });
+    const names = plan.rooms.map((r): MarkBox => {
+      const x = r.x + r.at[0], y = r.y + r.at[1] + fs.room_dy * s.room, half = textWidth(r.name, room) * 0.46;
+      return [x - half, y - room * 0.8, x + half, y + room * 0.2];
+    });
+    return marks(items, plan.walls, names, { zoom, k: restK, symbol: fs.symbol * s.symbol, label: fs.label * s.label });
+  });
+  /** Les repères à dessiner : ceux qu'on a rangés, et celui qu'on tient, sous la main. */
+  const heldMark = $derived.by<Mark | null>(() => {
+    const item = heldId === null ? undefined : plan?.items.find((i) => i.id === heldId);
+    if (!item?.label || !drag) return null;
+    const m = marksOf(item, held('item', item.id, item.x, item.y, item.angle));
+    const [x, y] = drag.t === 'label' ? [item.x + drag.x, item.y + drag.y] : [m.lx, m.ly];
+    return { id: item.id, ids: [item.id], text: item.label, x, y, lead: null };
+  });
+  /** Approche un groupe jusqu'à ce que chaque symbole ait son repère. */
+  function openGroup(mark: Mark) {
+    const all = plan?.items.filter((i) => mark.ids.includes(i.id)) ?? [];
+    if (!all.length || !cam) return;
+    const k = Math.max(cam.k, wholeK * APART * 1.05), x = all.reduce((n, i) => n + i.x, 0) / all.length, y = all.reduce((n, i) => n + i.y, 0) / all.length;
+    moveTo({ k, x: x - roomW() / (2 * k), y: y - h / (2 * k) });
+  }
+  /** Où un clic sur un nom de pièce a mené : un second clic, sans avoir bougé, montre de nouveau tout le niveau. */
+  let nearRoom: { id: number; cam: PlanCamera } | null = null;
+  function approachRoom(id: number) {
+    const r = plan?.rooms.find((x) => x.id === id);
+    if (!r || !cam) return;
+    const c = cam;
+    if (nearRoom?.id === id && !camAnim && Math.abs(nearRoom.cam.k - c.k) < 1e-6 && Math.abs(nearRoom.cam.x - c.x) < 1 && Math.abs(nearRoom.cam.y - c.y) < 1) { nearRoom = null; fit(true); return; }
+    const W = roomW(), k = Math.max(c.k, wholeK * APART * 1.05, Math.min(W / 570, h / 380, 3.2)), x = r.x + r.at[0], y = r.y + r.at[1];
+    moveTo({ k, x: x - W / (2 * k), y: y - h / (2 * k) });
+    nearRoom = { id, cam: camGoal ?? cam };
   }
   const SYMBOL_SIZES: SymbolSize[] = ['small', 'normal', 'large'];
   const symbolSize = $derived<SymbolSize>(view.document.meta.symbol_size ?? 'normal');
@@ -1180,7 +1230,7 @@
   /** Le zoom affiché : 100 % quand tout le niveau tient dans la zone (« Tout voir », fiche fermée). */
   const zoomPercent = $derived.by(() => {
     const c = miniCam ?? cam, b = plan?.bounds;
-    return c && b && w && h ? Math.round((c.k / Math.min(w / b.w, h / b.h, 1.2)) * 100) : 100;
+    return c && b && w && h ? Math.round((c.k / wholeK) * 100) : 100;
   });
   function fit(animate = false, b = plan?.bounds) {
     if (!b || !w || !h) return;
@@ -1744,7 +1794,8 @@
     try {
       if (d.t === 'item' && d.moved) await exec({ type: 'move_placement', placement: d.id, x: d.x, y: d.y, angle: d.angle });
       else if (d.t === 'label' && d.moved) await exec({ type: 'move_label', placement: d.id, at: [d.x, d.y] });
-      else if (d.t === 'room' && d.moved) await exec({ type: 'move_room', room: d.id, x: d.x, y: d.y });
+      else if (d.t === 'room' && !d.moved) approachRoom(d.id);
+      else if (d.t === 'room') await exec({ type: 'move_room', room: d.id, x: d.x, y: d.y });
       else if (d.t === 'stair' && d.moved) await exec({ type: 'move_stair', stair: d.id, x: d.x, y: d.y });
       else if (d.t === 'furniture' && d.moved) await exec({ type: 'move_furniture', furniture: d.id, x: d.x, y: d.y, angle: d.angle });
       else if (d.t === 'image' && d.moved) await exec({ type: 'move_image', image: d.id, x: d.x, y: d.y, angle: d.angle });
@@ -2987,8 +3038,13 @@
           {#each plan.rooms as room (room.id)}
             <!-- Le cœur écarte le nom des symboles (`RoomView.at`) ; le glisser part de l'endroit où il est écrit. -->
             {@const p = held('room', room.id, room.x + room.at[0], room.y + room.at[1])}
-            <text class="room" class:on={sel?.t === 'room' && sel.id === room.id} x={p.x} y={p.y + fs.room_dy} font-size={fs.room} text-anchor="middle"
+            <text class="room" class:on={sel?.t === 'room' && sel.id === room.id} x={p.x} y={p.y + fs.room_dy * seen.room} font-size={roomSize} text-anchor="middle"
               onpointerdown={(e) => pick(e, 'room', room.id, room.x + room.at[0], room.y + room.at[1])} oncontextmenu={(e) => openCtx(e, 'room', room.id)}>{room.name}</text>
+          {/each}
+
+          <!-- Un repère un peu plus loin garde un trait vers son symbole, sous les symboles. -->
+          {#each labels as mark (mark.id)}
+            {#if mark.lead}<path class="lead" d="M{mark.lead[0]} {mark.lead[1]}L{mark.lead[2]} {mark.lead[3]}" />{/if}
           {/each}
 
           {#each plan.items as item (item.id)}
@@ -3009,16 +3065,26 @@
               <!-- Le halo est aussi la zone où cliquer : jamais plus petite que 28 px à l'écran, même de loin. -->
               <rect class="halo" x={m.sx - hw / 2 - hpad} y={m.sy - hs / 2 - hpad} width={hw + hpad * 2} transform={item.wide > 1 ? `rotate(${p.angle} ${m.sx} ${m.sy})` : undefined} height={hs + hpad * 2} rx={hrx} />
               <g class="sy" transform="translate({m.sx - size / 2} {m.sy - size / 2}) scale({size / 40}) rotate({p.angle} 20 20)"><use href="#{planDefId(item.drawing)}" /></g>
-              <!-- Le repère se glisse à la main (`move_label`) ; sa place vient du cœur, qui le range (ADR 0042). Sans place
-                   libre (`label_crowded`), il est marqué ici seulement, jamais sur la feuille. -->
-              {#if item.label}<text class="label" class:moved={item.label_moved} class:crowded={item.label_crowded} x={m.lx} y={m.ly} font-size={fs.label} text-anchor={m.anchor}
-                onpointerdown={(e) => pickLabel(e, item)}><title>{t(item.label_crowded ? 'plan.label.crowded' : 'plan.label.drag')}</title>{item.label}</text>{/if}
               {#if item.hidden && !item.hidden.accepted}
                 {@const r = Math.max(6, size * 0.2)}
                 <g class="hiddenmark" transform="translate({m.sx + size * 0.45} {m.sy - size * 0.45})"><title>{t(hiddenText(item.hidden.by))}</title><circle {r} /><path d="M0 {-r * 0.55}V{r * 0.12}M0 {r * 0.5}V{r * 0.52}" stroke-width={r * 0.3} /></g>
               {/if}
               <!-- Rien d'autre que le symbole et son repère : la note et la mention (« spot ») restent sur le schéma (ADR 0040). -->
             </g>
+          {/each}
+
+          <!-- Les repères, rangés pour l'écran (`plan-marks.ts`). Un repère seul se glisse à la main (`move_label`) ; celui d'un
+               groupe approche le groupe. Sans place libre sur la feuille (`label_crowded`), il est marqué ici, jamais sur la feuille. -->
+          {#each heldMark ? [...labels, heldMark] : labels as mark (mark.id)}
+            {@const item = plan.items.find((i) => i.id === mark.id)}
+            {@const many = mark.ids.length > 1}
+            {#if item}
+              {@const crowded = !many && item.label_crowded}
+              <text class="label" class:many class:crowded class:on={sel?.t === 'item' && mark.ids.includes(sel.id)}
+                class:dim={!!highlightedItemIds && !mark.ids.some((id) => highlightedItemIds!.has(id))} x={mark.x} y={mark.y + labelSize * 0.35} font-size={labelSize} text-anchor="middle"
+                onpointerdown={(e) => { if (!many) pickLabel(e, item); else if (tool === 'select' && !armed && !space && e.button === 0) { e.stopPropagation(); openGroup(mark); } }}
+                oncontextmenu={(e) => { if (!many) openCtx(e, 'item', item.id); }}><title>{many ? t('plan.label.many', { n: mark.ids.length, label: item.label }) : t(crowded ? 'plan.label.crowded' : 'plan.label.drag')}</title>{mark.text}</text>
+            {/if}
           {/each}
 
           <!-- Arcs visuels interrupteur ↔ lampe(s) à la sélection ou au survol (jamais imprimés). -->
@@ -3964,6 +4030,7 @@
   .opening .thin.dash { stroke: #7b8594; stroke-width: 1.15px; stroke-dasharray: 4 3; opacity: .78; }
   .opening.on .thin { stroke: var(--accent); stroke-width: 2.2px; }
   .opening.on .thin.dash { stroke: var(--accent); stroke-width: 1.4px; opacity: .88; }
+  .stair .thin { stroke: var(--faint); stroke-width: 1px; }
   .stair.on .thin { stroke: var(--accent); }
   .stair.on polygon { fill: rgba(76, 157, 255, .28); }
   .opening.away { opacity: .3; }
@@ -4038,8 +4105,12 @@
   .carc { fill: none; stroke: #2563eb; stroke-width: 1.8px; stroke-dasharray: 5 4; stroke-linecap: round; opacity: .8; vector-effect: non-scaling-stroke; }
   .cdot { fill: #2563eb; opacity: .85; }
   /* Un repère se saisit pour être déplacé (format 24) ; il reste au-dessus du halo de son symbole. */
-  .label { fill: #1b2330; font-family: var(--font); font-weight: 650; font-variant-numeric: tabular-nums; cursor: move; }
-  .label.crowded { fill: var(--warn); paint-order: stroke; stroke: #fff8e6; stroke-width: 4px; vector-effect: non-scaling-stroke; }
+  .label { fill: #1b2330; font-family: var(--font); font-weight: 650; font-variant-numeric: tabular-nums; cursor: move; paint-order: stroke; stroke: rgba(255, 255, 255, .85); stroke-width: 3px; vector-effect: non-scaling-stroke; }
+  .label.crowded { fill: var(--warn); stroke: #fff8e6; stroke-width: 4px; }
+  .label.many { cursor: zoom-in; }
+  .label.on { fill: var(--accent); }
+  .label.dim { opacity: .22; }
+  .lead { fill: none; stroke: var(--faint); stroke-width: 1px; vector-effect: non-scaling-stroke; pointer-events: none; }
   .ghost { opacity: .55; pointer-events: none; }
   .rotstem { stroke: var(--accent); stroke-width: 1.3px; vector-effect: non-scaling-stroke; pointer-events: none; opacity: .75; }
   .handle { fill: #fff; stroke: var(--accent); cursor: move; }

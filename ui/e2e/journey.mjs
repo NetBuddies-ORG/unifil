@@ -952,9 +952,31 @@ try {
   await sleep(700);
   await trialJourney({ page, waitFor, click });
 
-  // The same house in volume, then from inside.
+  // The crowded places of its plan: neighbours that are the same share a label, which opens them.
   await click('(() => { document.querySelectorAll("nav.steps button")[2].click(); return true; })()', 'its plan');
   await waitFor('!!document.querySelector(".modeseg") && !!document.querySelector(".wrap .stage svg")', 'its plan drawn');
+  const touch = (selector) => page.evaluate(`(() => { const e = document.querySelector(${JSON.stringify(selector)}), r = e?.getBoundingClientRect(); return r && { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`)
+    .then(async (p) => { if (!p) throw new Error(`Nothing to press: ${selector}`); for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, ...p, button: 'left', clickCount: 1 }); });
+  const planLabels = 'document.querySelectorAll(".stage text.label").length';
+  await click(`(() => { document.querySelector('.wrap .zoom button:last-child').click(); return true; })()`, 'the whole plan');
+  await waitFor('[...document.querySelectorAll(".stage text.label.many")].some((e) => / ×[3-9]/.test(e.lastChild.textContent))', 'one label for a row of lamps');
+  await sleep(300);
+  const fewer = await page.evaluate(planLabels);
+  await touch('.stage text.label.many');
+  await waitFor(`!document.querySelector('.stage text.label.many') && ${planLabels} > ${fewer}`, 'each lamp with its label close up');
+  await waitFor('parseInt(document.querySelector(".wrap .zoom output").textContent, 10) >= 190', 'the group opened');
+
+  // A room name goes there and opens its card; the same click again shows the whole level.
+  await click(`(() => { document.querySelector('.wrap .zoom button:last-child').click(); return true; })()`, 'the whole plan again');
+  await sleep(300);
+  await touch('.stage text.room');
+  await waitFor('!!document.querySelector(".wrap aside.card input") && parseInt(document.querySelector(".wrap .zoom output").textContent, 10) >= 190', 'close to the room, with its card');
+  await sleep(300);
+  await touch('.stage text.room.on');
+  await waitFor('parseInt(document.querySelector(".wrap .zoom output").textContent, 10) <= 100', 'the whole level after a second click');
+  await click('(() => { document.querySelector(".wrap aside.card .close").click(); return true; })()', 'the card closed');
+
+  // The same house in volume, then from inside.
   await houseJourney({ page, waitFor, click });
 
   // With enlarged text, the mouse still aims at what is under it (diagram, board, plan), and what opens over the page
