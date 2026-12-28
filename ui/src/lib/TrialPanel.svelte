@@ -386,7 +386,7 @@
     flex-direction: column;
     border-radius: var(--radius-lg);
     overflow: hidden;
-    background: rgba(255, 255, 255, .97);
+    background: #fff;
     box-shadow: var(--glass-shadow);
     animation: slidein .2s var(--ease);
   }

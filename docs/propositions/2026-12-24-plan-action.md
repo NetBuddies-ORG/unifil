@@ -159,7 +159,7 @@ Tout passe par des commandes du cœur, annulables et testées. C1 à C3 ajoutent
 
 ### D2. Mode essai
 
-- **État vérifié** : lot 1 codé et testé ([ADR 0052](../adr/0052-essai-de-l-installation.md)). Le bouton est caché par `TRIAL_SHOWN` (`ui/src/App.svelte:897`).
+- **État vérifié** : lot 1 codé et testé ([ADR 0052](../adr/0052-essai-de-l-installation.md)). Fait le 28 décembre 2026 : charges, mesures, défauts et situations ajoutés, bouton montré.
 - **Avant de le montrer** : essayer sur desktop, à 200 %, en contraste élevé et avec des sous-tableaux ; mesurer le temps d'un clic sur le projet de référence.
 - **Ensuite** : remettre le bouton. Le plan et les exercices guidés (lot 2), puis les pannes simulées (lot 3), se décident à part.
 - **Terminé quand** : le bouton est visible et l'ADR à jour.

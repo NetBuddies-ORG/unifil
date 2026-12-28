@@ -15,7 +15,7 @@ La visite de l'intérieur en 3D se sert du même état pour allumer les lampes (
 
 ## Modification du 28 décembre 2026
 
-Premier temps de l'essai de la maquette du lot 3 (`docs/propositions/2026-12-24-lot3-tableau.html`), toujours caché : à la demande de l'utilisateur, le bouton, qui s'appelle maintenant « Mettre sous tension », ne reviendra que quand tout sera fini (charges, phases, mesures, défauts et situations). Une construction faite avec `VITE_TRIAL=1` le montre, pour le contrôle ; `ui/e2e/trial.mjs` y joue le parcours, et rejoindra `journey.mjs` quand le bouton sera visible.
+Premier temps de l'essai de la maquette du lot 3 (`docs/propositions/2026-12-24-lot3-tableau.html`), alors encore caché : à la demande de l'utilisateur, le bouton, qui s'appelle maintenant « Mettre sous tension », ne reviendra que quand tout sera fini (charges, phases, mesures, défauts et situations). Une construction faite avec `VITE_TRIAL=1` le montre, pour le contrôle ; `ui/e2e/trial.mjs` y joue le parcours, et rejoindra `journey.mjs` quand le bouton sera visible.
 
 - **Sur le tableau**, un clic sur le levier l'actionne, un clic ailleurs sur l'appareil le montre dans le panneau. Au clavier, Espace actionne et Entrée montre. Un appareil de dérivation (télérupteur, minuterie, horloge…) n'a qu'une manœuvre : tout son devant l'actionne. Corrigé : avant, ces appareils ne répondaient pas depuis le tableau. Sur le schéma, rien ne change.
 - **`Power.cut`** : chaque différentiel et chaque circuit sans tension derrière lui, avec la première protection qui le coupe en partant du compteur. Le panneau en tire « coupé plus haut, par… » et la liste « Ce qui est coupé ».
@@ -50,7 +50,9 @@ Quatrième temps, le même jour : quatre situations toutes prêtes (`crates/core
 - **Panne à trouver** : une fuite cachée derrière le différentiel qui a le plus de circuits (trois au moins). Le cœur ne nomme pas le circuit (`Power.hunt`, `faults` se tait) ; c'est trouvé quand tous les autres circuits de ce différentiel sont de nouveau sous tension. L'interface tire le circuit au sort, le cœur n'ayant pas de hasard. La mesure d'isolement peut aussi le révéler, comme en vrai.
 - **Panneau** : les listes vides (« ce qui surcharge », « ce qui est coupé ») ne s'affichent plus. Pendant l'essai, le choix de la largeur des rangées disparaît de la barre. Sous 360 px de haut (texte agrandi), le panneau se tasse.
 
-Vérifié sur le web (Chrome) : projet d'exemple en 1440 × 900, 1024 × 768 en contraste élevé et texte à 200 % en néerlandais ; projet de référence à plusieurs tableaux en contraste élevé, où un clic sur un levier prend 33 ms jusqu'à l'image, sur la machine de développement. Le calcul du cœur a son budget (50 ms, `perf/tests/budgets.rs`). À vérifier avant de montrer le bouton : desktop. Non vérifiés : Firefox, Safari, écran tactile, relecture du néerlandais.
+Vérifié sur le web (Chrome) : projet d'exemple en 1440 × 900, 1024 × 768 en contraste élevé et texte à 200 % en néerlandais ; projet de référence à plusieurs tableaux en contraste élevé, où un clic sur un levier prend 33 ms jusqu'à l'image, sur la machine de développement. Le calcul du cœur a son budget (50 ms, `perf/tests/budgets.rs`).
+
+**Le bouton est montré à tous** le 28 décembre 2026, sur demande de l'utilisateur, après le lancement de l'application desktop (Windows) avec le bouton. `TRIAL_SHOWN` et `VITE_TRIAL` sont retirés, et `ui/e2e/journey.mjs` joue l'essai. Non vérifiés : Firefox, Safari, écran tactile, relecture du néerlandais.
 
 ## Contexte
 

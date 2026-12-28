@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { launch, newPage } from '../../perf/web/cdp.mjs';
 import { projectJourney, projectsJourney, templatesJourney, trashJourney } from './home.mjs';
+import { trialJourney } from './trial.mjs';
 import { overlaysAtTextSize, planPointerAtTextSize, pointerAtTextSize } from './large-text.mjs';
 
 if (typeof globalThis.WebSocket === 'undefined') {
@@ -919,6 +920,16 @@ try {
   await projectsJourney({ page, waitFor, click, url: `http://127.0.0.1:${port}/` });
   await trashJourney({ page, waitFor, click, url: `http://127.0.0.1:${port}/` });
   await templatesJourney({ page, waitFor, click, url: `http://127.0.0.1:${port}/` });
+
+  // Trying out the installation, on the board of the example project.
+  await page.send('Page.navigate', { url: `http://127.0.0.1:${port}/accueil/modeles` });
+  await waitFor('!!document.querySelector("[data-use]")', 'the templates');
+  await click('(() => { document.querySelector("[data-use]").click(); return true; })()', 'the example project');
+  await waitFor('document.querySelectorAll("svg.screen rect.hit").length > 2', 'its diagram');
+  await click('(() => { document.querySelectorAll(".viewbar .seg button")[2].click(); return true; })()', 'its board');
+  await waitFor('!!document.querySelector("[data-board]")', 'its board drawn');
+  await sleep(700);
+  await trialJourney({ page, waitFor, click });
 
   // With enlarged text, the mouse still aims at what is under it (diagram, board, plan), and what opens over the page
   // (project menu, guided tour) stays in its place.

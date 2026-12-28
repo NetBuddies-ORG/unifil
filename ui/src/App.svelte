@@ -960,9 +960,6 @@
   // --- Essai de l'installation (docs/adr/0052-essai-de-l-installation.md). L'état vit dans le cœur, hors du document :
   // ici, seulement les clics, le délai de la minuterie et ce qu'on empêche pendant l'essai (aucune modification).
   const trial = $derived(step === 'installation' ? view?.trial ?? null : null);
-  /** Bouton « Mettre sous tension » caché tant que l'essai n'est pas fini (demande de l'utilisateur, 23 et 27 décembre 2026).
-   * Une construction de contrôle le montre : `VITE_TRIAL=1`. */
-  const TRIAL_SHOWN: boolean = import.meta.env.VITE_TRIAL === '1';
   /** Secondes avant que la minuterie s'éteigne seule : le cœur n'a pas d'horloge. */
   const TIMER_S = 5;
   const timerOff = new Map<number, ReturnType<typeof setTimeout>>();
@@ -2889,7 +2886,7 @@
             <button data-cover onclick={() => (boardOpen = !boardOpen)}>{t(boardOpen ? 'boardview.close' : 'boardview.open')}</button>
           </div>
         {/if}
-        {#if TRIAL_SHOWN && instView !== 'list' && view.document.circuits.length}
+        {#if instView !== 'list' && view.document.circuits.length}
           <button class="trialbtn" class:primary={!trial} data-trial onclick={() => (trial ? stopTrial() : startTrial())}>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.6.5 1.1 1.3 1.1 2.2h5c0-.9.5-1.7 1.1-2.2A6 6 0 0 0 12 3z" /></svg>
             {trial ? t('trial.stop') : t('trial.start')}

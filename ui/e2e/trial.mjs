@@ -1,6 +1,5 @@
 // Trying out the installation from the board (docs/adr/0052-essai-de-l-installation.md), on the example project, the
-// Board view already open. The button that starts it is still hidden: until it is shown, this runs only against a build
-// made with `VITE_TRIAL=1`, not from `journey.mjs`. Texts are not read, so it runs in any language.
+// Board view already open. Called from `journey.mjs`. Texts are not read, so it runs in any language.
 import { setTimeout as sleep } from 'node:timers/promises';
 
 /** `shot(name)`: called at a few moments, to look at the screen. Throws when something does not answer as it should. */
