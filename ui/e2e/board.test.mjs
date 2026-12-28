@@ -1,7 +1,7 @@
 // Les cotes et le chemin du courant de la vue « Tableau » (`src/lib/boardDraw.ts`). Lancé par `node --test ui/e2e/board.test.mjs`.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chain, combs, conductors, M, PX, route, slotX, terminals } from '../src/lib/boardDraw.ts';
+import { chain, combs, conductors, freePlace, holderFor, M, PX, route, slotX, terminals } from '../src/lib/boardDraw.ts';
 
 const slot = (kind, id, row, start, holder, modules = 2, poles = 2) => ({ kind, target: { t: kind === 'differential' ? 'differential' : kind === 'device' ? 'branch' : 'circuit', id }, row, start, holder, modules, poles });
 const face = {
@@ -48,4 +48,22 @@ test('a circuit leaves by the right duct, a differential does not', () => {
 test('devices of a loop in a damaged document do not hang the drawing', () => {
   const loop = { slots: [slot('differential', 2, 0, 0, 3), slot('differential', 3, 0, 2, 2)] };
   assert.equal(chain(loop, { t: 'differential', id: 2 }, null).length, 2);
+});
+
+test('the free place follows the last device, then the next empty row, then the first gap wide enough', () => {
+  assert.deepEqual(freePlace({ ...face, spare: [{ row: 0, start: 9, modules: 4 }, { row: 1, start: 6, modules: 7 }] }), { row: 1, start: 6, modules: 7 });
+  assert.deepEqual(freePlace({ ...face, spare: [{ row: 1, start: 12, modules: 1 }, { row: 2, start: 0, modules: 13 }] }), { row: 2, start: 0, modules: 13 });
+  assert.deepEqual(freePlace({ ...face, spare: [{ row: 0, start: 9, modules: 4 }, { row: 1, start: 12, modules: 1 }] }), { row: 0, start: 9, modules: 4 });
+  assert.deepEqual(freePlace({ slots: [], spare: [{ row: 0, start: 0, modules: 13 }] }), { row: 0, start: 0, modules: 13 });
+  assert.equal(freePlace({ ...face, spare: [{ row: 1, start: 12, modules: 1 }] }), null);
+});
+
+test('a new circuit goes under the chosen differential, else the last one of the board', () => {
+  assert.equal(holderFor(face, null, null), 3);
+  assert.equal(holderFor(face, { t: 'differential', id: 2 }, null), 2);
+  assert.equal(holderFor(face, { t: 'point', id: 500 }, 10), 2);
+  // Chosen on another board: this one keeps its own last differential.
+  assert.equal(holderFor(face, { t: 'differential', id: 77 }, null), 3);
+  assert.equal(holderFor(face, { t: 'circuit', id: 78 }, 78), 3);
+  assert.equal(holderFor({ board: 5, slots: [slot('breaker', 20, 0, 0, 5)] }, null, null), 5);
 });

@@ -300,6 +300,19 @@ try {
   await waitFor('!!document.querySelector(".listwrap .none")', 'the empty circuit list again');
   await click(`(() => { const b = document.querySelectorAll('.viewbar .seg button')[2]; if (!b) return false; b.click(); return true; })()`, 'Board tab');
   await waitFor('!!document.querySelector(".boards")', 'the board view');
+  // La place libre : deux circuits à la suite, au clavier, sans fiche ni perte du focus ; deux annulations les retirent.
+  const adds = (n) => `document.querySelectorAll('.boards .slot.breaker').length === ${n} && document.activeElement?.matches('.boards [data-add]') && !document.querySelector('aside.panel')`;
+  await waitFor('document.querySelectorAll(".boards [data-add]").length === 1', 'the free place');
+  await focusByKeyboard('.boards [data-add]');
+  const enter = async () => { for (const type of ['keyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 }); };
+  await enter();
+  await waitFor(adds(1), 'the first breaker, added from the free place');
+  await enter();
+  await waitFor(`${adds(2)} && /Circuit \\w ajouté/.test(document.querySelector('.boards [role="status"]').textContent)`, 'the second breaker, announced');
+  for (const left of [1, 0]) {
+    await click(`(() => { const b = document.querySelector('button[aria-label="Annuler"]'); if (!b || b.disabled) return false; b.click(); return true; })()`, 'undoing a breaker');
+    await waitFor(`document.querySelectorAll('.boards .slot.breaker').length === ${left}`, 'the breaker gone');
+  }
   await click(`(() => { const b = document.querySelectorAll('.viewbar .seg button')[0]; if (!b) return false; b.click(); return true; })()`, 'back to Schema tab');
   await waitFor('!!document.querySelector("aside.lib") && !!document.querySelector(".canvas")', 'returning to schema');
   const layout = await page.evaluate(`(() => {

@@ -10,7 +10,7 @@
   import { tick, untrack } from 'svelte';
   import { t } from './i18n';
   import { clampCamera, zoomCameraAt, zoomSpeed, ZOOM_MAX, type Camera } from './camera';
-  import { boxHeight, boxWidth, chain, combs, conductors, H, M, MX, NH, NOSE, PITCH, PX, route, rowY, slotX, terminals, TOP } from './boardDraw';
+  import { boxHeight, boxWidth, chain, combs, conductors, freePlace, H, holderFor, M, MX, NEW, NH, NOSE, PITCH, PX, route, rowY, slotX, terminals, TOP } from './boardDraw';
   import type { BoardFace, BoardSlot, Power, Target, View } from './types';
 
   interface Props {
@@ -18,6 +18,8 @@
     selected: Target | null;
     boardName: (board: number) => string;
     onselect: (target: Target | null) => void;
+    /** La place libre : ajoute un circuit sous ce différentiel (ou sur l'arrivée d'un sous-tableau) et rend son identifiant. */
+    onadd: (holder: number) => Promise<number | null>;
     /** L'essai en cours (docs/adr/0052-essai-de-l-installation.md) : leviers en haut (I) ou en bas (0), appareils
      * hors tension voilés, bouton « T » qui fait déclencher. */
     trial?: Power | null;
@@ -33,7 +35,7 @@
     /** Le tableau dont la barre parle : celui de l'appareil choisi, sinon le dernier choisi, sinon le principal. */
     picked?: number | null;
   }
-  let { view, selected, boardName, onselect, trial = null, ontest = () => {}, covered = 0, memory, zoom = $bindable(1), open = false, picked = $bindable(null) }: Props = $props();
+  let { view, selected, boardName, onselect, onadd, trial = null, ontest = () => {}, covered = 0, memory, zoom = $bindable(1), open = false, picked = $bindable(null) }: Props = $props();
 
   /** Le levier d'un appareil pendant l'essai : en bas quand il est coupé. Hors essai, toujours en haut. */
   const isOpen = (s: BoardSlot) => !!trial && (s.target.t === 'differential' || s.target.t === 'circuit') && trial.open.includes(s.target.id);
@@ -130,6 +132,24 @@
     if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onselect(s.target); }
   }
 
+  /** Le circuit qui vient d'être ajouté : son disjoncteur s'enclenche sur le rail, et un lecteur d'écran l'entend. */
+  let added = $state<number | null>(null), adding = false;
+  const addedLetter = $derived(added === null ? '' : view.boards.flatMap((f) => f.slots).find((s) => isBreaker(s) && s.target.id === added)?.letter ?? '');
+  async function add(holder: number, el: Element) {
+    if (adding) return;
+    adding = true;
+    try {
+      const id = await onadd(holder);
+      if (id === null) return;
+      added = id;
+      // Au clavier, le focus reste sur la place libre : c'est elle qu'on garde à l'écran, pour enchaîner.
+      await tick();
+      await tick();
+      if (el.matches(':focus-visible')) reveal(el);
+    } finally { adding = false; }
+  }
+  const numberOf = (f: BoardFace, holder: number) => f.slots.find((s) => s.kind === 'differential' && s.target.id === holder)?.number ?? 0;
+
   let root = $state<HTMLElement | null>(null), sheet = $state<HTMLElement | null>(null);
   let cam = $state<Camera | null>(untrack(() => memory.cam));
   /** Ce que la vue garde cadré tant qu'on n'y touche pas : tout, un tableau, ou rien. */
@@ -178,12 +198,12 @@
     framed = null;
     moveTo(bounded(zoomCameraAt(cam, factor, r.width / 2, r.height / 2, least(), ZOOM_MAX)));
   }
-  /** Amène un appareil dans la partie visible, sans changer le zoom. */
+  /** Amène un appareil et son étiquette, qui le dépasse un peu, dans la partie visible, sans changer le zoom. */
   function reveal(el: Element | null | undefined) {
     if (!el || !root || !cam) return;
     const a = el.getBoundingClientRect(), o = root.getBoundingClientRect(), r = room(), m = 16, z = px();
     const near = (from: number, to: number, size: number) => (from < m || to - from > size - 2 * m ? m - from : to > size - m ? size - m - to : 0);
-    const dx = near((a.left - o.left) / z, (a.right - o.left) / z, r.width), dy = near((a.top - o.top) / z, (a.bottom - o.top) / z, r.height);
+    const dx = near((a.left - o.left) / z, (a.right - o.left) / z, r.width), dy = near((a.top - o.top) / z, (a.bottom - o.top) / z + 16 * cam.k, r.height);
     if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
     framed = null;
     moveTo({ ...cam, x: cam.x + dx, y: cam.y + dy });
@@ -255,7 +275,7 @@
 <div class="boards" class:panning class:far class:open class:trial={!!trial} bind:this={root} onpointerdown={down} onpointermove={drag} onpointerup={up} onpointercancel={up}
   onclickcapture={(e) => { if (swallow) { swallow = false; e.stopPropagation(); e.preventDefault(); } }}
   onfocusin={(e) => { const el = e.target as Element; if (el.matches(':focus-visible')) reveal(el); }}
-  onclick={(e) => { if (!(e.target as Element).closest('[data-slot]')) onselect(null); }}>
+  onclick={(e) => { if (!(e.target as Element).closest('[data-slot], [data-add]')) onselect(null); }}>
   <!-- Les dégradés et la vis, partagés par tous les tableaux. -->
   <svg class="defs" width="0" height="0" aria-hidden="true">
     <defs>
@@ -276,6 +296,7 @@
     {@const vw = left + w + 16}
     {@const vh = (main ? Math.max(h, 320) : h) + 24}
     {@const through = chain(f, selected, current)}
+    {@const place = trial ? null : freePlace(f)}
     <section class="board" data-board={f.board} aria-label={boardName(f.board)}>
       {#if view.boards.length > 1}
         <header style="padding-left: {left}px">
@@ -342,7 +363,7 @@
             {@const sw = s.modules * M}
             {@const on = chosen(s)}
             <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-            <g class="slot {s.kind}" class:on class:off={isOpen(s)} class:dead={isDead(s)} data-slot data-on={on} role="button" tabindex="0" aria-pressed={on} aria-label={trial ? `${label(s)}, ${stateText(s)}` : label(s)}
+            <g class="slot {s.kind}" class:on class:off={isOpen(s)} class:dead={isDead(s)} class:snap={added !== null && isBreaker(s) && s.target.id === added} data-slot data-on={on} role="button" tabindex="0" aria-pressed={on} aria-label={trial ? `${label(s)}, ${stateText(s)}` : label(s)}
               transform="translate({slotX(s)} {rowY(s.row)})" onclick={() => onselect(s.target)} onkeydown={(e) => press(e, s)}>
               <title>{trial ? `${label(s)}, ${stateText(s)}` : label(s)}</title>
               <rect x=".7" width={sw - 1.4} height={H} rx="3" fill="url(#bv-body)" class="shell" />
@@ -392,11 +413,31 @@
               {/if}
             {/each}
           </g>
+          {#if place}
+            {@const under = holderFor(f, selected, current)}
+            {@const n = numberOf(f, under)}
+            {@const name = n ? t('boardview.addUnder', { n }) : t('boardview.addFeed')}
+            <g class="free" data-add role="button" tabindex="0" aria-label={name} transform="translate({slotX(place)} {rowY(place.row)})"
+              onclick={(e) => add(under, e.currentTarget)} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (!e.repeat) add(under, e.currentTarget); } }}>
+              <title>{name}</title>
+              <rect x="3" y={NOSE} width={NEW * M - 6} height={NH} rx="4" class="hole" />
+              <path d="M{(NEW * M) / 2} {NOSE + NH / 2 - 12}v24M{(NEW * M) / 2 - 12} {NOSE + NH / 2}h24" class="plus" />
+              <g transform="translate(0 {NOSE + NH + 6})">
+                <g class="slide">
+                  <rect class="card" x="2" width={NEW * M - 4} height="48" rx="3" />
+                  <text class="mid word" x={(NEW * M) / 2} y="17">{t('boardview.add')}</text>
+                  {#if n}<text class="mid name" x={(NEW * M) / 2} y="33">{t('boardview.addUnderShort', { n })}</text>{/if}
+                </g>
+              </g>
+              <rect class="ring" x="1.5" y={NOSE - 2} width={NEW * M - 3} height={NH + 4} rx="4" />
+            </g>
+          {/if}
         </g>
       </svg>
     </section>
   {/each}
   </div>
+  <p class="said" role="status">{addedLetter && t('boardview.added', { letter: addedLetter })}</p>
 </div>
 
 {#snippet duct(x: number, y: number, w: number, h: number, up: boolean)}
@@ -508,11 +549,24 @@
   text.testmark { font-size: 11px; font-weight: 700; fill: #3c2f00; }
   .incoming { fill: none; stroke: #1f2226; stroke-width: 13; }
 
-  .slot, .tag, .meter, .earthbar { cursor: pointer; outline: none; }
+  .said { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
+  .slot, .tag, .meter, .earthbar, .free { cursor: pointer; outline: none; }
   .ring { fill: none; stroke: none; stroke-width: 4; pointer-events: none; }
-  .slot:hover > .ring, .meter:hover > .ring, .earthbar:hover > .ring { stroke: rgba(76, 157, 255, .55); }
+  .slot:hover > .ring, .meter:hover > .ring, .free:hover > .ring, .earthbar:hover > .ring { stroke: rgba(76, 157, 255, .55); }
   :is(.slot, .meter, .earthbar).on > .ring { stroke: var(--volt); }
-  :is(.slot, .meter, .earthbar):focus-visible > .ring { stroke: var(--accent); }
+  :is(.slot, .meter, .earthbar, .free):focus-visible > .ring { stroke: var(--accent); }
+
+  /* La place libre : un trou en pointillé dans la rangée, avec un « + ». */
+  .hole { fill: #fff; stroke: #6f7274; stroke-width: 1.6; stroke-dasharray: 5 4; }
+  .plus { fill: none; stroke: var(--text); stroke-width: 2.6; stroke-linecap: round; }
+  .free .card { stroke-dasharray: 5 4; }
+  .free:hover .card { stroke: var(--volt); }
+  text.word { font-size: 11px; font-weight: 650; fill: var(--text); }
+  .far .plus { stroke-width: 4; }
+  .far text.word { transform: translateY(11px); }
+  .open.far text.word { transform: none; }
+  .snap { animation: snap .28s var(--ease); }
+  @keyframes snap { from { opacity: 0; translate: 0 -26px; } }
 
   .card { fill: #fff; stroke: #cfd0cb; transition: fill .2s; }
   .tag:hover .card { stroke: var(--volt); }
@@ -561,10 +615,10 @@
   .slot.dead { opacity: .55; }
   .tag.dead .card { fill: #e2e3e0; }
   .trial .testbtn:hover .test { fill: #f7c331; }
-  @media (prefers-reduced-motion: reduce) { .cover, .slide, .arm, .card { transition: none; } .way { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { .cover, .slide, .arm, .card { transition: none; } .way, .snap { animation: none; } }
 
   /* Contraste élevé (docs/adr/0051-contraste-eleve-et-texte-a-200.md) : le contour du coffret, des appareils, des étiquettes et des
      places libres passe au gris foncé ; les couleurs des fils restent. */
-  :global([data-contrast="more"]) :is(.edge, .shell, .nose, .card, .blank, .blankline, .dial, .test) { stroke: var(--faint); }
+  :global([data-contrast="more"]) :is(.edge, .shell, .nose, .card, .blank, .blankline, .hole, .dial, .test) { stroke: var(--faint); }
   :global([data-contrast="more"]) :is(text.tiny, text.mnet, text.supply, text.earthtext) { fill: var(--text); }
 </style>

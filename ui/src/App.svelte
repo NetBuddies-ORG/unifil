@@ -1363,6 +1363,17 @@
       }
     }
   }
+  /** La place libre de la vue « Tableau ». Le circuit est choisi sans ouvrir sa fiche, pour en ajouter d'autres à la suite. */
+  async function addOnBoard(holder: number): Promise<number | null> {
+    if (!doc || trial) return null;
+    const before = new Set(doc.circuits.map((c) => c.id));
+    if (!(await run({ type: 'add_circuit', differential: holder }))) return null;
+    const added = view!.document.circuits.find((c) => !before.has(c.id));
+    if (!added) return null;
+    selected = { t: 'circuit', id: added.id };
+    quiet = selected;
+    return added.id;
+  }
   /** Fait d'un circuit vide le départ d'un nouveau sous-tableau, nommé « Sous-tableau n » (à renommer). */
   async function addBoard(circuit: number) {
     if (!doc) return;
@@ -2869,7 +2880,7 @@
         {#if instView === 'board'}
           <div class="listwrap boardwrap">
             {#if BoardViewComp}
-              <BoardViewComp bind:this={boardRef} bind:zoom={boardZoom} memory={boardMemory} covered={panelOpen ? PANEL_W : 0} bind:picked={boardPicked} open={boardOpen} {view} {selected} {boardName} {trial} ontest={(id) => { selected = { t: doc?.differentials.some((d) => d.id === id) ? 'differential' : 'circuit', id }; flip({ t: 'test', id }); }}
+              <BoardViewComp bind:this={boardRef} bind:zoom={boardZoom} memory={boardMemory} covered={panelOpen ? PANEL_W : 0} bind:picked={boardPicked} open={boardOpen} onadd={addOnBoard} {view} {selected} {boardName} {trial} ontest={(id) => { selected = { t: doc?.differentials.some((d) => d.id === id) ? 'differential' : 'circuit', id }; flip({ t: 'test', id }); }}
                 onselect={(target) => { if (trial) { trialClick(target); return; } selected = target; popover = null; findingsOpen = false; helpOpen = false; }} />
             {/if}
           </div>

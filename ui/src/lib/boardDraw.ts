@@ -71,3 +71,22 @@ export function route(f: BoardFace, through: BoardSlot[]): string {
   });
   return d;
 }
+
+/** Largeur d'un disjoncteur neuf, celle que le cœur donne à un circuit monophasé (`breaker_modules`). */
+export const NEW = 2;
+/** La place libre « Ajouter un circuit » : après le dernier appareil, sinon au début de la rangée libre suivante, sinon
+ * le premier trou assez large. */
+export function freePlace(f: Pick<BoardFace, 'slots' | 'spare'>): { row: number; start: number } | null {
+  const last = Math.max(0, ...f.slots.map((s) => s.row));
+  const wide = f.spare.filter((s) => s.modules >= NEW);
+  return wide.find((s) => s.row >= last) ?? wide[0] ?? null;
+}
+
+/** Ce qui protégera le circuit ajouté : le différentiel choisi ou celui du circuit choisi, sinon le dernier du tableau ;
+ * un sous-tableau sans différentiel le prend sur son arrivée. */
+export function holderFor(f: Pick<BoardFace, 'board' | 'slots'>, target: Target | null, circuit: number | null): number {
+  const differentials = f.slots.filter((s) => s.kind === 'differential');
+  if (target?.t === 'differential' && differentials.some((s) => s.target.id === target.id)) return target.id;
+  const own = circuit === null ? undefined : f.slots.find((s) => protects(s) && s.target.id === circuit);
+  return own?.holder ?? differentials.at(-1)?.target.id ?? f.board;
+}
