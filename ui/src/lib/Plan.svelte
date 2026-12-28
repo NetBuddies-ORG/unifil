@@ -60,6 +60,7 @@
   import { uiZoom } from './camera';
   import DragCard, { type Box } from './DragCard.svelte';
   import { LABEL_REACH_CM, MAX_NOTE_CHARS } from './types';
+  import type { HouseLook } from './House3d.svelte';
   import type { Branch, Circuit, Command, FurnitureChoice, ItemView, Kind, Mount, OpeningKind, Part, Placed, PlanOpening, Point, Row, SocketOption, StairShape, Stroke, SymbolSize, Target, ToPlace, View, WallKind } from './types';
 
   // `floorId` : le niveau affiché, lié à `App.svelte`, qui l'annonce au cœur avec l'écran (docs/adr/0015-vue-par-ecran.md).
@@ -1044,9 +1045,23 @@
     warmed = true;
     try { const m = await import('./House3d.svelte'); HouseComp ??= m.default; await m.warm(); } catch { warmed = false; }
   }
-  async function toggleHouse() {
+  /** La pièce où commencer, quand la visite se demande depuis sa fiche ; `any` : la première. Oubliée une fois entré. */
+  let houseRoom = $state<number | 'any' | null>(null);
+  /** Les trois façons de voir le niveau : à plat, en volume vu d'en haut, ou depuis une pièce. */
+  type Mode = 'flat' | 'volume' | 'visit';
+  const mode = $derived<Mode>(!inHouse ? 'flat' : visiting || houseRoom !== null ? 'visit' : 'volume');
+  function setMode(to: Mode) {
+    if (to === 'visit' && !plan?.rooms.length) { if (inHouse) imageNotice = t('house.insideNone'); else say(t('house.insideNone'), false); return; }
+    if (to === mode) return;
+    if (to === 'flat') inHouse = false;
+    else if (!inHouse) { houseRoom = to === 'visit' ? 'any' : null; void openHouse(); }
+    else if (to === 'visit') { imageNotice = houseView && !houseView.enterHere() ? t('house.insideNone') : ''; }
+    else { houseRoom = null; while (houseView?.leave() && visiting) {} }
+  }
+  /** Ce que montre la vue 3D ; gardé tant qu'on reste sur l'étape. `yard` : ce niveau a un jardin à montrer. */
+  let look = $state<HouseLook>({ labels: true, marks: false, grounds: true, through: false, night: false, listed: false }), yard = $state(false);
+  async function openHouse() {
     barMenu = null; helpOpen = false; ctx = null;
-    if (inHouse) { inHouse = false; return; }
     choose('select');
     houseFailed = houseStarted = houseReady = false;
     inHouse = true;
@@ -1064,12 +1079,12 @@
     history.replaceState(null, '', formatRoute({ screen: 'project', step: 'plan', floor: id }));
     show(id);
   }
-  let houseView = $state<{ image: () => Promise<Blob | null>; leave: () => boolean }>();
-  /** La pièce où commencer, quand la visite se demande depuis sa fiche. */
-  let houseRoom = $state<number | null>(null);
+  let houseView = $state<{ image: () => Promise<Blob | null>; leave: () => boolean; enterHere: () => boolean; enterRoom: (id?: number) => boolean }>();
   function visitRoom(id: number) {
-    houseRoom = id; sel = null;
-    if (!inHouse) void toggleHouse();
+    sel = null;
+    if (inHouse) { houseView?.enterRoom(id); return; }
+    houseRoom = id;
+    void openHouse();
   }
   /** Ce qui change la vue sans que son bouton le nomme : dit dans l'infobulle de « Affichage », avec un point. */
   const viewNotes = $derived(inHouse ? [] : [
@@ -2308,6 +2323,10 @@
   const familyTitle = (f: Family) => (f === 'place' ? t('plan.toPlace') : f === 'add' ? t('plan.group.add') : f === 'build' ? t('plan.rail.build') : t('plan.rail.furnish'));
 </script>
 
+{#snippet choice(key: keyof HouseLook, name: string, tip: string)}
+  <button data-look={key} aria-pressed={look[key]} title={t(tip)} onclick={() => (look[key] = !look[key])}>{t(name)}{@render tick(look[key])}</button>
+{/snippet}
+
 {#snippet eyeIcon()}
   <svg class="eye" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.8-6.5 10-6.5S22 12 22 12s-3.8 6.5-10 6.5S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></svg>
 {/snippet}
@@ -2661,7 +2680,7 @@
         {#if message || localError}<span class="state err" role="alert"><i></i>{localError || message}</span>{/if}
         {#if reading}<span class="state reading" role="status">{t('plan.bg.reading')}</span>{/if}
         <span class="spacer"></span>
-        {#if floor && (inHouse ? plan?.items.length : hasAnyContent || bg || floors.length > 1)}
+        {#if floor && (inHouse || hasAnyContent || bg || floors.length > 1)}
           <div class="menuwrap">
             <button class="act viewbtn" class:on={barMenu === 'view' || family !== null || tool === 'calibrate' || tool === 'adjust'} aria-expanded={barMenu === 'view'}
               title={viewNotes.join(' · ') || undefined} onclick={() => toggleMenu('view')}>
@@ -2672,6 +2691,18 @@
             </button>
             {#if barMenu === 'view'}
               <div class="barmenu glass" style="max-height: {menuMax}px" role="group" aria-label={t('plan.view.button')} use:menuKeys in:pop={{ y: -4, duration: 140 }} out:pop={{ y: -2, scale: 0.98, duration: 90, exit: true }}>
+                {#if inHouse}
+                  <h3>{t('plan.view.show')}</h3>
+                  {#if mode === 'visit'}
+                    {@render choice('marks', 'house.marks', 'house.marksTip')}
+                    {@render choice('night', 'light.night', 'light.nightTip')}
+                    {@render choice('listed', 'light.list', 'light.titleTip')}
+                  {:else}
+                    {@render choice('labels', 'house.marks', 'house.marksTip')}
+                    {#if yard}{@render choice('grounds', 'house.grounds', 'house.groundsTip')}{/if}
+                    {@render choice('through', 'house.through', 'house.throughTip')}
+                  {/if}
+                {/if}
                 {#if plan?.items.length}
                   <h3>{t('plan.family.label')}</h3>
                   {#each [null, ...SHOW_FAMILIES] as f (f)}
@@ -2709,8 +2740,9 @@
         {/if}
         {#if inHouse || plan?.walls.length}
           <div class="seg modeseg" role="group" aria-label={t('plan.mode.label')} use:slidingPill>
-            <button class:on={!inHouse} aria-pressed={!inHouse} title={t('house.back')} onclick={() => { if (inHouse) void toggleHouse(); }}>{t('plan.mode.flat')}</button>
-            <button class:on={inHouse} aria-pressed={inHouse} title={t('house.tip')} onpointerenter={prepareHouse} onfocus={prepareHouse} onclick={() => { if (!inHouse) void toggleHouse(); }}>{t('plan.mode.volume')}</button>
+            <button class:on={mode === 'flat'} aria-pressed={mode === 'flat'} title={t('house.back')} onclick={() => setMode('flat')}>{t('plan.mode.flat')}</button>
+            <button class:on={mode === 'volume'} aria-pressed={mode === 'volume'} title={t('house.tip')} onpointerenter={prepareHouse} onfocus={prepareHouse} onclick={() => setMode('volume')}>{t('plan.mode.volume')}</button>
+            <button class:on={mode === 'visit'} aria-pressed={mode === 'visit'} aria-disabled={!plan?.rooms.length} title={t(plan?.rooms.length ? 'house.insideTip' : 'house.insideNone')} onpointerenter={prepareHouse} onfocus={prepareHouse} onclick={() => setMode('visit')}>{t('plan.mode.visit')}</button>
           </div>
         {/if}
       </div>
@@ -2749,7 +2781,7 @@
           {#if houseFailed}
             <p role="status">{t('house.failed')}</p>
           {:else if HouseComp && houseStarted}
-            <HouseComp onready={() => (houseReady = true)} bind:this={houseView} onvisit={(v: boolean) => (visiting = v)} plan={housePlan} items={family ? housePlan.items.filter((i) => !filteredOut(i.what)) : housePlan.items} highlight={highlightedItemIds} links={controlArcs} selected={sel?.t === 'item' ? sel.id : null} enter={houseRoom} doc={view.document} trial={view.trial} {onlight} {onact} onrun={exec} onfloor={climbTo} onclose={() => (inHouse = false)}
+            <HouseComp {look} ongrounds={(has: boolean) => (yard = has)} onready={() => { houseReady = true; houseRoom = null; }} bind:this={houseView} onvisit={(v: boolean) => (visiting = v)} plan={housePlan} items={family ? housePlan.items.filter((i) => !filteredOut(i.what)) : housePlan.items} highlight={highlightedItemIds} links={controlArcs} selected={sel?.t === 'item' ? sel.id : null} enter={houseRoom} doc={view.document} trial={view.trial} {onlight} {onact} onrun={exec} onfloor={climbTo} onclose={() => (inHouse = false)}
               onselect={(id) => { sel = id === null ? null : { t: 'item', id }; share(id); }} />
           {/if}
           {#if !houseReady && !houseFailed}
@@ -3845,6 +3877,7 @@
   .spacer { flex: 1; }
   .seg { flex: 0 1 auto; min-width: 0; display: flex; gap: 2px; padding: 2px; overflow-x: auto; border-radius: var(--radius); background: var(--fill); }
   .seg button { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 0 12px; white-space: nowrap; border: 0; border-radius: 8px; background: transparent; font-size: 14px; color: var(--muted); font-weight: 540; }
+  .seg button[aria-disabled=true] { opacity: .6; }
   .seg button:hover { background: transparent; color: var(--text); }
   .seg button.on { background: #fff; color: var(--text); font-weight: 620; box-shadow: 0 0 0 1px var(--line), 0 2px 6px -2px rgba(12, 13, 16, .25); }
   .act { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 10px; white-space: nowrap; border: 0; background: transparent; font-size: 14px; color: var(--accent); }

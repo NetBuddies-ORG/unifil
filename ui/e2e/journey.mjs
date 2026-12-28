@@ -7,6 +7,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { launch, newPage } from '../../perf/web/cdp.mjs';
 import { projectJourney, projectsJourney, templatesJourney, trashJourney } from './home.mjs';
 import { trialJourney } from './trial.mjs';
+import { houseJourney } from './house.mjs';
 import { overlaysAtTextSize, planPointerAtTextSize, pointerAtTextSize } from './large-text.mjs';
 
 if (typeof globalThis.WebSocket === 'undefined') {
@@ -950,6 +951,11 @@ try {
   await waitFor('!!document.querySelector("[data-board]")', 'its board drawn');
   await sleep(700);
   await trialJourney({ page, waitFor, click });
+
+  // The same house in volume, then from inside.
+  await click('(() => { document.querySelectorAll("nav.steps button")[2].click(); return true; })()', 'its plan');
+  await waitFor('!!document.querySelector(".modeseg") && !!document.querySelector(".wrap .stage svg")', 'its plan drawn');
+  await houseJourney({ page, waitFor, click });
 
   // With enlarged text, the mouse still aims at what is under it (diagram, board, plan), and what opens over the page
   // (project menu, guided tour) stays in its place.

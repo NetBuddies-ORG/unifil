@@ -1,5 +1,9 @@
 <script module lang="ts">
   export { warm } from './garden';
+  /** Ce qu'on montre, choisi dans le menu « Affichage » du plan : jamais gardé dans le projet. `labels` : les repères vus
+   *  d'en haut ; `marks` : les mêmes pendant la visite ; `listed` : les commandes d'éclairage de la pièce. */
+  export type HouseLook = { labels: boolean; marks: boolean; grounds: boolean; through: boolean; night: boolean; listed: boolean };
+  export const LOOK: HouseLook = { labels: true, marks: false, grounds: true, through: false, night: false, listed: false };
 </script>
 
 <script lang="ts">
@@ -30,8 +34,8 @@
 
   // `highlight` : les symboles du circuit suivi ; `links` : ce que commande l'élément choisi, ou ce qui le commande. Les
   // deux sont calculés par le plan, qui montre la même chose à plat.
-  // `enter` : la pièce où commencer la visite, quand on l'a demandée depuis sa fiche sur le plan.
-  let { plan, items, highlight, links, selected, enter = null, doc, trial, onlight, onact, onrun, onselect, onvisit, onfloor = () => {}, onready = () => {}, onclose }: { /** La première image est à l'écran, ou la vue ne s'affichera pas. */ onready?: () => void; /** On passe à un autre niveau par l'escalier. */ onfloor?: (floor: number) => void; onvisit?: (within: boolean) => void; plan: PlanScene; items: PlanScene['items']; highlight: Set<number> | null; links: { from: number; to: number }[]; selected: number | null; enter?: number | null; doc: View['document']; /** Ce qui est allumé (`View.trial`), demandé au cœur tant que dure la visite. */ trial: Power | null; onlight: (on: boolean) => void; onact: (part: Act) => Promise<void>; /** Un réglage gardé dans le projet : teinte et force d'une lampe. */ onrun: (command: Command) => unknown; onselect: (item: number | null) => void; onclose: () => void } = $props();
+  // `enter` : la pièce où commencer la visite, quand on l'a demandée depuis sa fiche sur le plan ; `any` : la première.
+  let { plan, items, highlight, links, selected, enter = null, look: wish = LOOK, ongrounds = () => {}, doc, trial, onlight, onact, onrun, onselect, onvisit, onfloor = () => {}, onready = () => {}, onclose }: { /** La première image est à l'écran, ou la vue ne s'affichera pas. */ onready?: () => void; /** On passe à un autre niveau par l'escalier. */ onfloor?: (floor: number) => void; onvisit?: (within: boolean) => void; plan: PlanScene; items: PlanScene['items']; highlight: Set<number> | null; links: { from: number; to: number }[]; selected: number | null; enter?: number | 'any' | null; look?: HouseLook; /** Ce niveau a, ou non, un jardin à montrer. */ ongrounds?: (has: boolean) => void; doc: View['document']; /** Ce qui est allumé (`View.trial`), demandé au cœur tant que dure la visite. */ trial: Power | null; onlight: (on: boolean) => void; onact: (part: Act) => Promise<void>; /** Un réglage gardé dans le projet : teinte et force d'une lampe. */ onrun: (command: Command) => unknown; onselect: (item: number | null) => void; onclose: () => void } = $props();
 
   const MODELS = unpack(models);
   /** Un objet de 8 cm se perd dans une maison de 10 m : ceux du mur sont dessinés un peu plus grands que nature. */
@@ -59,13 +63,11 @@
   const built = $derived(house({ ...plan, items }, within, fromBelow(doc.floors, plan.floor), new Set(leads.filter((l) => l.dir === 'up' && l.mate !== null).map((l) => l.stair))));
   // Les abords : un décor du rez-de-chaussée, déduit des murs et des portes (`outdoors.ts`). Le choix de les masquer n'est
   // pas gardé dans le projet.
-  let grounds = $state(true);
   const around = $derived(onGround(doc.floors.find((f) => f.id === plan.floor)?.name ?? '', doc.floors.length) ? outdoors(plan, built) : null);
-  const yard = $derived(grounds ? around : null);
+  const yard = $derived(wish.grounds ? around : null);
+  $effect(() => ongrounds(!!around));
   // La visite de l'intérieur : calculée quand on y entre. `near` : l'endroit fixe le plus proche, qui dit la pièce et les sorties.
   let near = $state(0);
-  /** Les repères des symboles : montrés vu d'en haut, à demander pendant la visite. Deux choix séparés. */
-  let marks = $state(false), labels = $state(true);
   const tour = $derived(within ? visit(built, plan) : null);
   const ways = $derived(tour?.ways[near] ?? []);
   const roomName = (id: number) => plan.rooms.find((r) => r.id === id)?.name ?? t('house.passage');
@@ -242,7 +244,6 @@
   const floorings: Partial<Record<Flooring, MeshLambertMaterial>> = {};
   /** Un mur effacé garde une trace : on sait qu'il est là, on voit ce qu'il cachait. */
   const ghosts = new Map(Object.values(matter).map((m) => [m, paint('#' + m.color.getHexString(), { transparent: true, opacity: m === matter.top ? 0.35 : 0.1, depthWrite: false, side: DoubleSide })]));
-  let through = $state(false);
   const plaster = paint('#fbfaf6', { side: DoubleSide }), lawn = paint('#dfe3da'), sky = new Color('#e3edf4');
   const outdoor = looks((color, extra) => paint(color, extra, true));
   const picked = paint('#3b82f6', { emissive: '#12306a' });
@@ -416,7 +417,7 @@
   function cutWalls() {
     const target = controls!.target, eye = camera.position;
     const flat = Math.hypot(eye.x - target.x, eye.z - target.z) < (eye.y - target.y) * 0.25;
-    const cut = new Set(!within && through && !flat ? plan.walls.filter((x) => between(x, [eye.x / M, eye.z / M], [target.x / M, target.z / M])).map((x) => x.id) : []);
+    const cut = new Set(!within && wish.through && !flat ? plan.walls.filter((x) => between(x, [eye.x / M, eye.z / M], [target.x / M, target.z / M])).map((x) => x.id) : []);
     for (const m of shell.children as Mesh[]) {
       const own = m.userData.solid as MeshLambertMaterial | undefined;
       if (own) m.material = cut.has(m.userData.wall) ? ghosts.get(own)! : own;
@@ -456,7 +457,7 @@
     return { top, bottom };
   }
   $effect(() => {
-    void within; void highlight; void listed;
+    void within; void highlight; void wish.listed;
     const el = hud;
     if (!el) return;
     const all = [...el.querySelectorAll('.pane')];
@@ -527,7 +528,7 @@
       places.set(l.id, l);
       const level = rank(l.id), faded = !!highlight && !highlight.has(l.id) && !level;
       // Dedans, on regarde une pièce, pas un schéma : les repères se demandent, et rien ne se montre à travers un mur.
-      const wanted = (inside ? marks : labels) || l.id === selected;
+      const wanted = (inside ? wish.marks : wish.labels) || l.id === selected;
       const free = wanted && !l.out && !covered(l, l.half) && !faded && (l.id === selected || !taken.some((o) => Math.abs(o.x - l.x) < o.half + l.half && Math.abs(o.y - l.y) < 21));
       const seen = free && (level > 0 ? !inside || !hidden(l.at, l.far, true) : !hidden(l.at, l.far));
       if (inside && !seen) places.delete(l.id);
@@ -742,19 +743,23 @@
     if (!still) walk = requestAnimationFrame(tick);
   }
 
+  /** Entre dans la pièce cadrée, sinon dans la première. Faux si aucune pièce ne s'y prête. */
+  export const enterHere = () => within || enterRoom(Number(room) || undefined);
   /** Entre dans une pièce, ou passe à une autre par la liste : aussitôt, tourné vers le plus dégagé. */
-  export function enterRoom(id?: number) {
-    if (!controls || !plan.rooms.length) return;
+  export function enterRoom(id?: number): boolean {
+    if (!controls || !plan.rooms.length) return false;
     above ??= { eye: camera.position.clone(), target: controls.target.clone(), room };
     controls.enabled = false;
     within = true;
     halt();
     on = null;
     const spots = tour!.spots;
+    if (!spots.length) { above = null; within = false; controls.enabled = true; return false; }
     near = Math.max(0, spots.findIndex((s) => s.room === id));
     yaw = spots[near].look; pitch = LEVEL;
     camera.position.set(spots[near].x * M, EYE * M, spots[near].y * M);
     draw();
+    return true;
   }
   /** Va jusqu'à un passage, par la porte s'il y en a une ; d'un coup si le système demande moins de mouvement. */
   function go(way: Way) {
@@ -911,7 +916,7 @@
       await pause();
       return !gone();
     };
-    posed = 'day'; night = false; within = false; flushSync();
+    posed = 'day'; within = false; flushSync();
     fit(); fill(wide / high);
     if (!await shot(null, false)) return false;
     if (!plan.rooms.length) return true;
@@ -934,7 +939,7 @@
       const blind = lamped && !around.some((i) => sunny.has(i));
       litRooms = around;
       for (const dark of lamped && !blind ? [false, true] : [false]) {
-        night = dark; posed = dark ? 'night' : blind ? 'lit' : 'day'; near = nearSpot(tour!, at.x, at.y); flushSync();
+        posed = dark ? 'night' : blind ? 'lit' : 'day'; near = nearSpot(tour!, at.x, at.y); flushSync();
         camera.fov = at.fov; yaw = at.look; pitch = 0;
         camera.position.set(at.x * M, at.eye * M, at.y * M);
         camera.lookAt(camera.position.x + Math.cos(yaw), camera.position.y, camera.position.z + Math.sin(yaw));
@@ -1164,18 +1169,22 @@
       floor = plan.floor;
       menu = null;
       if (land()) return;
+      // Un autre niveau, choisi dans la liste pendant la visite : elle continue là-bas.
+      const inside = within;
       leave();
       fit();
-      if (enter !== null && plan.rooms.some((r) => r.id === enter)) enterRoom(enter);
+      if (enter === 'any' || inside) enterRoom();
+      else if (enter !== null && plan.rooms.some((r) => r.id === enter)) enterRoom(enter);
     });
   });
 
   // --- L'éclairage pendant la visite : jour ou nuit, lampes allumées, menu des interrupteurs. Un aperçu, pas une étude.
-  let night = $state(false), listed = $state(false), busy = $state(false);
+  let busy = $state(false);
   const darkness = new Color('#0b111c');
   /** Pendant l'album du dossier : toutes les lampes, aucune, ou celles de `litRooms` (`lit`, de jour), à pleine puissance,
    *  quel que soit l'essai en cours. */
   let posed = $state<'day' | 'lit' | 'night' | null>(null), litRooms = $state.raw<number[]>([]);
+  const night = $derived(posed ? posed === 'night' : wish.night);
   /** Un lux, dans l'unité de la scène : l'œil s'habitue, une lampe se voit bien moins en plein jour. */
   const lux = $derived(night || posed === 'lit' ? 1 / 22 : 1 / 200);
   // Un filtre ou la sélection ne changent pas ce qui éclaire : toutes les lampes du niveau, pas seulement celles montrées.
@@ -1394,7 +1403,7 @@
     try { while (wanted) { const next: Act = wanted; wanted = null; await onact(next); } } finally { sending = false; }
   }
 
-  $effect(() => { void through; void marks; void labels; void ways; draw(); });
+  $effect(() => { void wish.through; void wish.marks; void wish.labels; void ways; draw(); });
 
   // Dedans : un plafond, un dehors, le jour ou la nuit et un angle de vue proche de celui des yeux.
   $effect(() => {
@@ -1460,7 +1469,6 @@
 <svelte:window onkeydown={keydown} onkeyup={keyup} onblur={() => { pressed.clear(); release(); }} onpointermove={drag} onpointerup={release} onpointercancel={release} />
 
 {#snippet icon(d: string)}<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path {d} /></svg>{/snippet}
-{#snippet box(on: boolean)}<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect class:full={on} x="4" y="4" width="16" height="16" rx="4" />{#if on}<path class="tick" d="M8 12.5l3 3 5.5-6.5" />{/if}</svg>{/snippet}
 
 {#snippet command(r: Row & { tag?: string }, tagged: boolean)}
   {@const name = t(r.name) + (r.output ? ' · ' + t('trial.way.out' + r.output) : '') + (tagged && r.tag ? ' ' + r.tag : '')}
@@ -1484,12 +1492,11 @@
     <canvas bind:this={canvas} aria-label={t('house.label')} onpointerdown={(e) => { downAt = { x: e.clientX, y: e.clientY }; if (within && (e.button === 0 || e.button === 2)) held = downAt; }}
       onwheel={(e) => { if (within) { e.preventDefault(); lens(e.deltaY > 0 ? 1.08 : 0.93); } }} onclick={click}></canvas>
     <div class="veil" class:on={veiled} class:dark={night}></div>
-    <!-- Une place par usage : où l'on est en haut à gauche, ce qu'on affiche en bas à gauche, bouger la vue en bas à droite.
+    <!-- Une place par usage : où l'on est en haut à gauche, bouger la vue en bas à droite ; ce qu'on affiche est dans « Affichage ».
          Les mêmes places dedans et dehors. Avant les repères : au clavier, on y arrive sans les parcourir tous. -->
     <div class="hud" bind:this={hud}>
       <div class="row">
         <div class="place">
-          {#if within}<button class="primary pane" onclick={() => { menu = null; leave(); }}>{@render icon('M19 12H5M11 6l-6 6 6 6')}{t('house.leave')}</button>{/if}
           <div class="pane glass" role="group" aria-label={t('house.rooms')}>
             {#if within}
               <select aria-label={t('house.rooms')} title={t('house.rooms')} value={String(standing?.room ?? '')} onchange={(e) => { const to = e.currentTarget.value; e.currentTarget.blur(); if (to) enterRoom(Number(to)); else { menu = null; leave(); } }}>
@@ -1503,10 +1510,9 @@
                 <option value="">{t('house.allRooms')}</option>
                 {#each plan.rooms as r (r.id)}<option value={String(r.id)}>{r.name}</option>{/each}
               </select>
-              <button class="visit" disabled={!plan.rooms.length} title={t(plan.rooms.length ? 'house.insideTip' : 'house.insideNone')} onclick={() => enterRoom(Number(room) || undefined)}>{t('house.inside')}</button>
             {/if}
           </div>
-          {#if within && listed}
+          {#if within && wish.listed}
             <div class="pane glass lamps" role="group" aria-label={t('light.title')}>
               <b>{t('light.room', { name: roomName(standing?.room ?? 0) })}</b>
               {#each roomRows as r (r.key)}{@render command(r, true)}{:else}<p>{t(roomLamps.length ? 'light.always' : 'light.none')}</p>{/each}
@@ -1518,20 +1524,6 @@
         {:else if !highlight}<p class="notice pane glass">{t('house.notice')}</p>{/if}
       </div>
       <div class="row end">
-        <div class="pane glass">
-          {#if within}
-            <div class="time" role="group" aria-label={t('light.time')}>
-              <button aria-pressed={!night} class:on={!night} onclick={() => (night = false)}>{t('light.day')}</button>
-              <button aria-pressed={night} class:on={night} title={t('light.nightTip')} onclick={() => (night = true)}>{t('light.night')}</button>
-            </div>
-            <button class="toggle" aria-pressed={listed} title={t('light.titleTip')} onclick={() => (listed = !listed)}>{@render box(listed)}{t('light.title')}</button>
-            <button class="toggle" aria-pressed={marks} title={t('house.marksTip')} onclick={() => (marks = !marks)}>{@render box(marks)}{t('house.marks')}</button>
-          {:else}
-            <button class="toggle" aria-pressed={through} title={t('house.throughTip')} onclick={() => (through = !through)}>{@render box(through)}{t('house.through')}</button>
-            {#if around}<button class="toggle" aria-pressed={grounds} title={t('house.groundsTip')} onclick={() => (grounds = !grounds)}>{@render box(grounds)}{t('house.grounds')}</button>{/if}
-            <button class="toggle" aria-pressed={labels} title={t('house.marksTip')} onclick={() => (labels = !labels)}>{@render box(labels)}{t('house.marks')}</button>
-          {/if}
-        </div>
         <div class="moves pane glass" role="group" aria-label={t('house.label')}>
           {#if within}
             <button title={t('house.lookLeft')} aria-label={t('house.lookLeft')} onclick={() => look(-0.5)}>{@render icon(TURN_LEFT)}</button>
@@ -1619,9 +1611,6 @@
   .pane.glass.lamps:not(.notice, .moves) { display: block; width: 300px; max-height: min(420px, 55cqh); overflow-y: auto; padding: 10px 14px; }
   .lamps p { margin: 6px 0; font-size: 14px; }
   .lamps .both { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; }
-  .time { display: flex; gap: 2px; padding: 2px; border-radius: var(--radius); background: var(--fill); }
-  .time button { min-height: 36px; padding: 0 12px; border-color: transparent; background: transparent; color: var(--muted); }
-  .time button.on { background: #fff; color: var(--text); font-weight: 620; box-shadow: 0 0 0 1px var(--line), 0 2px 6px -2px rgba(12, 13, 16, .25); }
   .arcs { position: absolute; inset: 0; }
   .arcs path { fill: none; stroke: #b27d00; stroke-width: 2px; stroke-dasharray: 5 4; stroke-linecap: round; }
   .hud { position: absolute; inset: 0; z-index: 2; display: flex; flex-direction: column; justify-content: space-between; gap: 8px; padding: 12px; pointer-events: none; }
@@ -1633,10 +1622,8 @@
   .pane.glass:not(.notice, .moves) { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; }
   .pane select { width: 180px; max-width: 100%; }
   .notice { margin: 0; padding: 6px 12px; font-size: 14px; }
-  .primary.pane, .toggle { display: inline-flex; align-items: center; gap: 8px; }
-  .toggle, .moves button { border-color: transparent; background: transparent; }
-  .toggle { padding: 0 12px 0 8px; }
-  .toggle:hover, .moves button:hover { background: var(--hover); }
+  .moves button { border-color: transparent; background: transparent; }
+  .moves button:hover { background: var(--hover); }
   .moves { display: grid; grid-template-columns: repeat(4, minmax(40px, auto)); gap: 2px; padding: 4px; }
   .moves button { display: grid; place-items: center; min-width: 40px; padding: 0 8px; white-space: nowrap; }
   .moves .wide { grid-column: span 2; }
@@ -1644,11 +1631,7 @@
   @container (width < 300px) or (height < 400px) {
     p.notice, .notice small { display: none; }
     .hud { padding: 6px; }
-    .primary.pane, .toggle { padding: 0 6px; gap: 4px; }
-    .visit { padding: 0 6px; }
   }
   .icon { flex: none; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-  .icon .full { fill: currentColor; }
-  .icon .tick { stroke: #fff; }
   .failed { display: grid; place-content: center; justify-items: center; gap: 12px; height: 100%; padding: 24px; text-align: center; }
 </style>
