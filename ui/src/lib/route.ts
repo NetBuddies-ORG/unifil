@@ -2,7 +2,7 @@
 // sans jamais contenir d'identifiant ni de chemin de projet (cible web mono-projet, desktop sans chemin côté UI).
 import type { InstallationView } from './prefs';
 
-export type HomeSection = 'projects' | 'templates' | 'trash' | 'learn' | 'rgie' | 'settings';
+export type HomeSection = 'projects' | 'templates' | 'trash' | 'learn' | 'rgie' | 'settings' | 'about';
 
 export type AppRoute =
   | { screen: 'home'; section: HomeSection }
@@ -20,6 +20,7 @@ const SECTION_TO_SLUG: Record<HomeSection, string> = {
   learn: 'apprendre',
   rgie: 'rgie',
   settings: 'reglages',
+  about: 'a-propos',
 };
 
 const SLUG_TO_SECTION: Record<string, HomeSection> = {
@@ -30,6 +31,7 @@ const SLUG_TO_SECTION: Record<string, HomeSection> = {
   apprendre: 'learn',
   rgie: 'rgie',
   reglages: 'settings',
+  'a-propos': 'about',
 };
 
 const VIEW_TO_SLUG: Record<InstallationView, string> = {

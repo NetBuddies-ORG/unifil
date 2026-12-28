@@ -1,14 +1,16 @@
 <script lang="ts" generics="K extends string">
   // La page d'une section de l'accueil : son titre, sa bascule et ses actions en haut, puis un panneau blanc et, dessous,
-  // une ligne d'explication (« Apprendre », « RGIE »).
+  // une ligne d'explication (Apprendre, RGIE, Réglages, À propos). Tout est facultatif ; sans titre, pas d'en-tête.
   import type { Snippet } from 'svelte';
   import { slidingPill } from '../motion';
 
-  let { title, tabs, tab = $bindable(), actions, foot = '', children }: {
-    title: string;
+  let { title = '', tabs = [], tab = $bindable(), before, actions, foot = '', children }: {
+    title?: string;
     /** `dot` : ce que dit le point d'un onglet qui a du neuf. */
-    tabs: { key: K; label: string; dot?: string }[];
-    tab: K;
+    tabs?: { key: K; label: string; dot?: string }[];
+    tab?: K;
+    /** Devant le titre : un retour. */
+    before?: Snippet;
     actions?: Snippet;
     foot?: string;
     children: Snippet;
@@ -19,15 +21,20 @@
   $effect(() => { void tab; if (panel) panel.scrollTop = 0; });
 </script>
 
+{#if title}
 <header>
+  {@render before?.()}
   <h1>{title}</h1>
+  {#if tabs.length}
   <div class="seg" role="tablist" aria-label={title} use:slidingPill>
     {#each tabs as x (x.key)}
       <button role="tab" aria-selected={tab === x.key} class:on={tab === x.key} onclick={() => (tab = x.key)}>{x.label}{#if x.dot}<i title={x.dot} role="img" aria-label={x.dot}></i>{/if}</button>
     {/each}
   </div>
+  {/if}
   <div class="actions">{@render actions?.()}</div>
 </header>
+{/if}
 
 <div class="panel" bind:this={panel}>
   {@render children()}
@@ -47,6 +54,7 @@
   .actions :global(:is(button, a)) { flex: none; }
 
   .panel { flex: 1; min-height: 0; display: flex; flex-direction: column; margin: 0 var(--gap) var(--gap); overflow: hidden; border-radius: var(--radius-lg); background: var(--panel); box-shadow: 0 0 0 1px var(--line); }
+  .panel:first-child { margin-top: var(--gap); }
   .foot { flex: none; margin: 0; padding: 13px 20px; border-top: 1px solid var(--line); font-size: 14px; color: var(--muted); }
 
   /* Peu de place, ou texte agrandi : tout le panneau défile (voir aussi `TwoPane.svelte`). */

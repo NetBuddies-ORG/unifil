@@ -959,19 +959,36 @@ try {
   await click(`(() => { const b = document.querySelectorAll('.viewbar .seg button')[0]; if (!b) return false; b.click(); return true; })()`, 'back to the diagram');
   await waitFor('location.pathname === "/installation"', 'the diagram remembered');
 
-  // "À propos": liability, privacy of the web version, and every third-party licence, read without leaving the app.
   await page.send('Page.navigate', { url: `http://127.0.0.1:${port}/` });
   const settingsButton = '[...document.querySelectorAll("button")].find((x) => x.textContent.trim() === "Réglages")';
   await waitFor(`!!${settingsButton}`, 'the home sections');
   await click(`(() => { ${settingsButton}.click(); return true; })()`, 'Réglages');
-  await waitFor('document.querySelectorAll("[role=tab]").length === 3', 'the settings tabs');
-  await click('(() => { const b = [...document.querySelectorAll("[role=tab]")].find((x) => x.textContent.trim() === "À propos"); if (!b) return false; b.click(); return true; })()', 'À propos');
-  await waitFor('/Il ne remplace ni/.test(document.querySelector("dl.facts")?.textContent) && /Cloudflare/.test(document.querySelector("dl.facts").textContent)', 'the liability and privacy texts');
-  await focusByKeyboard('dl.facts .link.open');
+  // Mes informations s'enregistrent toutes seules : après une pause, et aussi en quittant la page au milieu de la frappe.
+  const saved = 'JSON.parse(localStorage.getItem("unifil-profile") ?? "{}")';
+  await waitFor('document.querySelectorAll(".row .value").length === 8', 'the settings on one page');
+  await page.evaluate('document.querySelector(".row .value").focus()');
+  await page.send('Input.insertText', { text: 'Atelier Essai' });
+  await waitFor(`${saved}.responsible === 'Atelier Essai' && /Enregistré/.test(document.querySelector('.home [role=status]').textContent)`, 'the name saved by itself');
+  await page.evaluate('document.querySelectorAll(".row .value")[5].focus()');
+  await page.send('Input.insertText', { text: '5000 Nam' });
+  await waitFor('/5000 Namur/.test(document.querySelector("[role=listbox]:not([hidden])")?.textContent)', 'the localities offered');
+  await click('(() => { history.back(); return true; })()', 'leaving in the middle of a word');
+  await waitFor(`${saved}.postcode === '5000' && ${saved}.city === 'Nam'`, 'what was being typed, kept');
+  await page.evaluate('localStorage.removeItem("unifil-profile")');
+  if (!(await page.evaluate('location.pathname === "/"'))) throw new Error('Back did not leave the settings');
+
+  // « À propos » : la responsabilité, la vie privée, et la licence de chaque logiciel tiers.
+  await click('(() => { const b = [...document.querySelectorAll(".home nav button")].find((x) => x.textContent.trim() === "À propos"); if (!b) return false; b.click(); return true; })()', 'À propos');
+  await waitFor('location.pathname === "/accueil/a-propos" && /Il ne remplace ni/.test(document.querySelector(".about dl")?.textContent) && /Cloudflare/.test(document.querySelector(".about dl").textContent)', 'the liability and privacy texts');
+  await focusByKeyboard('[data-licences]');
   await pressSpace();
-  await waitFor('["Unifil —", "three ", "serde ", "Mozilla Public License", "SIL OPEN FONT LICENSE", "The PDFium Authors"].every((x) => document.querySelector(".licences pre")?.textContent.includes(x)) && document.activeElement?.closest(".licences")', 'every licence, with the focus on the way back');
+  await waitFor('document.querySelectorAll("[data-title]").length > 300 && document.activeElement?.matches(".back")', 'every software, with the focus on the way back');
+  await click('(() => { const b = [...document.querySelectorAll("[data-title]")].find((x) => x.textContent === "@fontsource-variable/inter"); b?.click(); return !!b; })()', 'one software');
+  await waitFor('/SIL OPEN FONT LICENSE/.test(document.querySelector("pre")?.textContent) && document.activeElement?.matches(".back")', 'its licence');
   await pressSpace();
-  await waitFor('!document.querySelector(".licences") && document.activeElement?.matches("dl.facts .link.open")', 'back to À propos, focus on the button');
+  await waitFor('document.activeElement?.dataset.title?.startsWith("@fontsource-variable/inter")', 'back to the list, on the same software');
+  await click('(() => { document.querySelector(".back").click(); return true; })()', 'back to À propos');
+  await waitFor('document.activeElement?.matches("[data-licences]")', 'the focus back on the link');
 
   // A diagram that grows never shrinks below a readable size, and the circuit just added stays on screen.
   await page.send('Page.navigate', { url: `http://127.0.0.1:${port}/` });

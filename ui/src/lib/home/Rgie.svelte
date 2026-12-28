@@ -2,7 +2,7 @@
   // Page « RGIE » de l'accueil : les règles qu'Unifil applique (rules::REFERENCE), rangées par thème, chacune avec son
   // article et son statut ; ce qui a changé récemment (rules::CHANGES), le règlement avant Unifil ; et le texte officiel.
   // Rien n'est chargé en ligne : les liens ouvrent le texte officiel dans le navigateur, et seulement quand on clique.
-  import { reference, t } from '../i18n';
+  import { longDate, reference, t } from '../i18n';
   import SectionPage from './SectionPage.svelte';
   import TwoPane from './TwoPane.svelte';
   import type { View } from '../types';
@@ -26,8 +26,6 @@
     openSource(url).catch(() => (failed = url));
   }
 
-  // « 1er novembre » : le premier du mois s'écrit avec « er » en français.
-  const fmt = (iso: string) => new Date(iso + 'T00:00:00').toLocaleDateString(t('app.locale'), { day: 'numeric', month: 'long', year: 'numeric' }).replace(/^1 /, t('date.first') + ' ');
   // « Nouvelle » : une règle ajoutée ou changée après le premier jeu de règles, depuis moins de 30 jours.
   const firstSet = $derived(book.rules.reduce((min, r) => (r.since < min ? r.since : min), '9999-12-31'));
   const recent = (iso: string) => iso > firstSet && Date.now() - new Date(iso + 'T00:00:00').getTime() < 30 * 86_400_000;
@@ -52,7 +50,7 @@
 
   const news = $derived((['rgie', 'unifil'] as const).map((kind) => ({
     title: t('news.kind.' + kind),
-    items: book.changes.filter((c) => c.kind === kind).map((c) => ({ key: c.key, title: t('change.' + c.key), sub: fmt(c.date) })),
+    items: book.changes.filter((c) => c.kind === kind).map((c) => ({ key: c.key, title: t('change.' + c.key), sub: longDate(c.date) })),
   })));
   let picked = $state<string | null>(null);
   const change = $derived(book.changes.find((c) => c.key === (picked ?? news[0].items[0]?.key)) ?? book.changes[0]);
@@ -68,7 +66,7 @@
   {#snippet actions()}
     <!-- Chercher porte sur toutes les règles, quel que soit le thème ouvert. -->
     {#if tab === 'rules'}<input type="search" bind:value={query} oninput={() => (theme = ALL)} placeholder={t('rgie.search')} aria-label={t('rgie.search')} />{/if}
-    {@render out(book.url, t('rgie.official', { version: book.version }), 'btn', t('rgie.officialLabel', { version: book.version, date: fmt(book.date) }))}
+    {@render out(book.url, t('rgie.official', { version: book.version }), 'btn', t('rgie.officialLabel', { version: book.version, date: longDate(book.date) }))}
   {/snippet}
 
   {#if failed}<p class="failed" role="alert">{t('rgie.openFailed')} <span class="url">{failed}</span></p>{/if}
@@ -97,12 +95,12 @@
   {:else}
     <TwoPane label={t('learn.news')} groups={news} current={change.key} onpick={(key) => (picked = key)}>
       <article>
-        <p class="when"><time datetime={change.date}>{fmt(change.date)}</time></p>
+        <p class="when"><time datetime={change.date}>{longDate(change.date)}</time></p>
         <h2>{t('change.' + change.key)}</h2>
         <p class="body">{t('change.' + change.key + '.text')}</p>
         <dl>
           {#if change.reference}<dt>{t('rgie.reference')}</dt><dd>{reference(change.reference)}</dd>{/if}
-          {#if change.in_force}<dt>{t('rgie.inForce')}</dt><dd>{fmt(change.in_force)}</dd>{/if}
+          {#if change.in_force}<dt>{t('rgie.inForce')}</dt><dd>{longDate(change.in_force)}</dd>{/if}
           {#if change.rule}<dt>{t('rgie.rule')}</dt><dd>{title(change.rule)}</dd>{/if}
           {#if change.url}<dt>{t('rgie.source')}</dt><dd>{reference(change.source)}</dd>{/if}
           <dt>{t('rgie.status')}</dt><dd>{#if change.verified}<span class="ok">✓ {t('learn.verified')}</span>{:else}<i class="tag warn">{t('learn.toVerify')}</i>{/if}</dd>

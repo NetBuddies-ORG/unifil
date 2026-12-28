@@ -26,7 +26,7 @@
 
 <script lang="ts">
   // Écran d'accueil, au lancement et par « Mes projets ». Une colonne de verre à gauche : le travail (Projets,
-  // Modèles), puis la connaissance (Apprendre, RGIE), Réglages tout en bas ; et la page de la section choisie
+  // Modèles), puis la connaissance (Apprendre, RGIE), Réglages et À propos tout en bas ; et la page de la section choisie
   // (docs/adr/0005-accueil.md, docs/adr/0023-le-fil.md).
   import { t } from './i18n';
   import type { CoreBridge } from './bridge';
@@ -36,6 +36,7 @@
   import Learn from './home/Learn.svelte';
   import Rgie from './home/Rgie.svelte';
   import Settings from './home/Settings.svelte';
+  import About from './home/About.svelte';
   import Trash from './home/Trash.svelte';
   import { seenNews, setSeenNews } from './prefs';
   import type { HomeSection } from './route';
@@ -59,7 +60,6 @@
   // N'anime pas le premier affichage (docs/04-ux.md : aucune animation à l'ouverture d'un écran),
   // uniquement les changements de section déclenchés ensuite.
   let switched = $state(false);
-  let settingsTab = $state<'profile' | 'display' | 'about'>('profile');
   let learnTab = $state<'prepare' | 'symbols' | 'glossary'>('prepare');
   let rgieTab = $state<'news' | 'rules'>('rules');
 
@@ -82,9 +82,11 @@
     rgie: 'M6 3.5h9l3 3v14H6zM9 9h6M9 12.5h6M9 16h4',
     // Une roue dentée à huit dents et son moyeu (13 novembre 2026) : l'ancien soleil se lisait comme de l'éclairage.
     settings: 'M10.56 5.76L10.69 3.7L13.31 3.7L13.44 5.76A6.4 6.4 0 0 1 15.39 6.57L16.94 5.2L18.8 7.06L17.43 8.61A6.4 6.4 0 0 1 18.24 10.56L20.3 10.69L20.3 13.31L18.24 13.44A6.4 6.4 0 0 1 17.43 15.39L18.8 16.94L16.94 18.8L15.39 17.43A6.4 6.4 0 0 1 13.44 18.24L13.31 20.3L10.69 20.3L10.56 18.24A6.4 6.4 0 0 1 8.61 17.43L7.06 18.8L5.2 16.94L6.57 15.39A6.4 6.4 0 0 1 5.76 13.44L3.7 13.31L3.7 10.69L5.76 10.56A6.4 6.4 0 0 1 6.57 8.61L5.2 7.06L7.06 5.2L8.61 6.57A6.4 6.4 0 0 1 10.56 5.76ZM9.4 12a2.6 2.6 0 1 0 5.2 0a2.6 2.6 0 1 0 -5.2 0',
+    about: 'M12 3.75a8.25 8.25 0 1 0 0 16.5a8.25 8.25 0 1 0 0-16.5M12 11v5M12 7.75v.5',
   };
-  const TITLE: Record<Section, string> = { projects: 'home.projects', templates: 'templates.title', trash: 'trash.title', learn: 'learn.title', rgie: 'home.nav.rgie', settings: 'settings.title' };
-  // Deux groupes séparés par un filet : le travail, puis la connaissance. Réglages tout en bas.
+  /** Les sections qui n'ont pas encore leur propre en-tête (`home/SectionPage.svelte`). */
+  const TITLE: Partial<Record<Section, string>> = { projects: 'home.projects', templates: 'templates.title', trash: 'trash.title' };
+  // Deux groupes séparés par un filet : le travail, puis la connaissance. Réglages et À propos tout en bas.
   const GROUPS: Section[][] = [['projects', 'templates', 'trash'], ['learn', 'rgie']];
 
   function go(s: Section, tab?: 'news' | 'rules') {
@@ -125,6 +127,7 @@
       {/each}
       <span class="grow"></span>
       {@render item('settings')}
+      {@render item('about')}
     </nav>
     <!-- Version, phase et auteur, en petit (17 novembre 2026). -->
     <p class="ver"><span class="mono">{__APP_VERSION__}</span>{#if BETA}{' · '}{t('home.beta')}{/if}{' · '}{t('home.free')}<br />{t('home.author', { name: AUTHOR })}</p>
@@ -134,22 +137,24 @@
     {#key section}
       <div class="section-view" class:enter={switched}>
         {#if section === 'projects'}
-          <Projects {bridge} {recents} {message} {unclean} {recovery} {actions} ontemplates={() => go('templates')} onprofile={() => { settingsTab = 'profile'; go('settings'); }} />
+          <Projects {bridge} {recents} {message} {unclean} {recovery} {actions} ontemplates={() => go('templates')} onprofile={() => go('settings')} />
         {:else if section === 'learn'}
           <Learn {bridge} {view} bind:tab={learnTab} ontour={actions.tour} />
         {:else if section === 'rgie'}
           <Rgie {view} bind:tab={rgieTab} {unseen} openSource={(url) => bridge.openSource(url)} />
+        {:else if section === 'settings'}
+          <Settings {bridge} />
+        {:else if section === 'about'}
+          <About {bridge} {view} />
         {:else}
           <header class="topbar">
-            <h1>{t(TITLE[section])}</h1>
+            <h1>{t(TITLE[section]!)}</h1>
           </header>
           <div class="scroll">
             {#if section === 'templates'}
               <Templates {bridge} {message} {actions} />
-            {:else if section === 'trash'}
-              <Trash {bridge} {actions} onprojects={() => go('projects')} />
             {:else}
-              <Settings {bridge} {view} bind:tab={settingsTab} />
+              <Trash {bridge} {actions} onprojects={() => go('projects')} />
             {/if}
           </div>
         {/if}

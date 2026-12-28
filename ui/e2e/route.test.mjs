@@ -20,6 +20,7 @@ test('round-trips every canonical screen route without a fragment', () => {
     { screen: 'home', section: 'learn' },
     { screen: 'home', section: 'rgie' },
     { screen: 'home', section: 'settings' },
+    { screen: 'home', section: 'about' },
     { screen: 'project', step: 'project' },
     { screen: 'project', step: 'installation', view: 'schema' },
     { screen: 'project', step: 'installation', view: 'list' },
