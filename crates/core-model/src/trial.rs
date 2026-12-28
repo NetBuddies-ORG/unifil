@@ -14,6 +14,7 @@ use crate::command::CoreError;
 use crate::fault::{self, Fault, Leak, Reading};
 use crate::load::{self, Flow, Strain};
 use crate::model::{Branch, Circuit, Document, Id, Point, Role};
+use crate::situation::{self, Situation};
 
 /// Where a trial stands. A new one has every differential and breaker armed, every switch open and every board
 /// device at rest. Ids no longer in the document are ignored.
@@ -33,6 +34,8 @@ pub struct State {
     plugged: BTreeSet<Id>,
     /// Faults simulated, by circuit.
     faults: BTreeMap<Id, Fault>,
+    /// The circuit whose fault is to be found, and whether it was.
+    hunt: Option<(Id, bool)>,
 }
 
 /// What a click of the trial acts on.
@@ -58,6 +61,8 @@ pub enum Part {
     Overload { circuit: Id },
     /// Simulate a fault on a circuit, or take it away.
     Fault { circuit: Id, fault: Option<Fault> },
+    /// Start over with a ready-made situation; `pick` is any number, to choose the circuit of a hunt.
+    Situation { key: Situation, pick: u32 },
 }
 
 /// What tripped a protection.
@@ -214,6 +219,28 @@ pub struct Power {
     pub leaks: Vec<Leak>,
     /// What a measure shows on each circuit.
     pub readings: Vec<Reading>,
+    /// The situations this project allows.
+    pub situations: Vec<Offer>,
+    /// The fault to find, when one is hidden: it is then left out of `faults`.
+    pub hunt: Option<Hunt>,
+}
+
+/// A situation the project allows, and the circuit to look at once it is set up.
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct Offer {
+    pub key: Situation,
+    pub target: Option<Id>,
+}
+
+/// A search for the circuit that leaks.
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct Hunt {
+    /// The differential it opens.
+    pub differential: Id,
+    /// The circuit, once every other one behind that differential has power again.
+    pub found: Option<Id>,
 }
 
 /// A circuit with a simulated fault.
@@ -327,14 +354,28 @@ impl State {
             }
             Part::Fault { circuit, fault } => {
                 doc.circuit(circuit).ok_or(CoreError::UnknownCircuit)?;
+                if matches!(self.hunt, Some((_, false))) {
+                    return Err(CoreError::InvalidValue);
+                }
                 match fault {
                     Some(f) if f.known() => self.faults.insert(circuit, f),
                     Some(_) => return Err(CoreError::InvalidValue),
                     None => self.faults.remove(&circuit),
                 };
             }
+            Part::Situation { key, pick } => {
+                let set = situation::setup(doc, key, pick).ok_or(CoreError::InvalidValue)?;
+                *self = State {
+                    loads: set.loads.into_iter().map(|id| (id, true)).collect(),
+                    plugged: set.plugged.into_iter().collect(),
+                    faults: set.fault.into_iter().collect(),
+                    hunt: set.fault.filter(|_| set.hidden).map(|(c, _)| (c, false)),
+                    ..State::default()
+                };
+            }
         }
         self.settle(doc);
+        self.search(doc);
         Ok(())
     }
 
@@ -348,6 +389,23 @@ impl State {
             .filter(|c| self.circuit_cause(doc, c, 0).is_none())
             .filter_map(|c| Some((c.id, *self.faults.get(&c.id)?)))
             .collect()
+    }
+
+    /// A hunt is over when every circuit behind the differential has power, but the one that leaks.
+    fn search(&mut self, doc: &Document) {
+        let Some((leaking, false)) = self.hunt else {
+            return;
+        };
+        let Some(holder) = doc.circuit(leaking).map(|c| c.differential) else {
+            self.hunt = None;
+            return;
+        };
+        let found = doc
+            .circuits
+            .iter()
+            .filter(|c| c.differential == holder)
+            .all(|c| self.circuit_cause(doc, c, 0).is_none() != (c.id == leaking));
+        self.hunt = Some((leaking, found));
     }
 
     /// Opens what the faults open, one protection after the other, until nothing more moves. Arming again with the
@@ -535,7 +593,7 @@ fn place(doc: &Document, point: Id) -> Option<(&Circuit, &Branch, usize)> {
 }
 
 /// The sockets of a circuit with nothing plugged into them on the drawing, those behind a transformer left out.
-fn free_sockets(c: &Circuit) -> Vec<Id> {
+pub(crate) fn free_sockets(c: &Circuit) -> Vec<Id> {
     let mut out = Vec::new();
     for b in &c.branches {
         let roles = b.roles();
@@ -586,7 +644,8 @@ pub fn power(doc: &Document, state: &State) -> Power {
     for c in circuits {
         let cause = state.circuit_cause(doc, c, 0);
         let fault = state.faults.get(&c.id).copied();
-        if let Some(fault) = fault {
+        let hidden = state.hunt == Some((c.id, false));
+        if let Some(fault) = fault.filter(|_| !hidden) {
             out.faults.push(Faulty {
                 circuit: c.id,
                 fault,
@@ -671,6 +730,19 @@ pub fn power(doc: &Document, state: &State) -> Power {
     let (flows, supply) = load::flows(doc, &drawn);
     out.flows = flows;
     out.supply = Some(supply);
+    out.situations = situation::ALL
+        .into_iter()
+        .filter_map(|key| {
+            let target = situation::setup(doc, key, 0)?.target;
+            Some(Offer { key, target })
+        })
+        .collect();
+    out.hunt = state.hunt.and_then(|(c, found)| {
+        Some(Hunt {
+            differential: doc.circuit(c)?.differential,
+            found: found.then_some(c),
+        })
+    });
     out.leaks = fault::leaks(doc, &state.live_faults(doc));
     out
 }
@@ -1145,6 +1217,70 @@ mod tests {
         assert_eq!(p.open, vec![x], "35 mA is far from 300");
         assert_eq!(p.leaks.len(), 1);
         assert!(p.leaks.iter().all(|l| l.id == head && l.id != a));
+    }
+
+    #[test]
+    fn a_hunt_hides_its_circuit_until_every_other_one_has_power_again() {
+        let (mut doc, [_, a, b], [x, y, _]) = three_circuits();
+        let hunt = |pick| Part::Situation {
+            key: Situation::Hunt,
+            pick,
+        };
+        let mut s = State::default();
+        assert!(s.flip(&doc, hunt(0)).is_err(), "too few circuits to search");
+        doc.circuits[2].differential = a;
+        let z = doc.circuits[2].id;
+        s.flip(&doc, hunt(1)).unwrap();
+        let p = power(&doc, &s);
+        let looking = Some(Hunt {
+            differential: a,
+            found: None,
+        });
+        assert_eq!((p.open, p.hunt), (vec![a], looking));
+        assert!(p.faults.is_empty(), "nothing names it");
+        assert!(s.flip(&doc, set(x, Fault::Short)).is_err());
+        let lever = |s: &mut State, id| s.flip(&doc, Part::Protection { id }).unwrap();
+        // All cut but the wrong one: it holds, and proves nothing yet.
+        lever(&mut s, y);
+        lever(&mut s, z);
+        lever(&mut s, a);
+        let p = power(&doc, &s);
+        assert_eq!((p.open, p.hunt), (vec![y, z], looking));
+        lever(&mut s, z);
+        let p = power(&doc, &s);
+        assert_eq!(p.hunt.unwrap().found, Some(y));
+        assert_eq!(p.faults.len(), 1);
+        // Another draw, another circuit; `b` has none.
+        s.flip(&doc, hunt(2)).unwrap();
+        assert_eq!(s.hunt, Some((z, false)));
+        assert!(!power(&doc, &s).open.contains(&b));
+    }
+
+    #[test]
+    fn the_example_offers_the_four_situations_and_an_empty_project_none() {
+        assert!(power(&Document::new(), &State::default())
+            .situations
+            .is_empty());
+        let mut doc = Document::new();
+        crate::templates::build(&mut doc, "example", &Default::default()).unwrap();
+        let offers = power(&doc, &State::default()).situations;
+        assert_eq!(offers.len(), 4);
+        let run = |key| {
+            let mut s = State::default();
+            s.flip(&doc, Part::Situation { key, pick: 3 }).unwrap();
+            power(&doc, &s)
+        };
+        let winter = run(Situation::Winter);
+        assert_eq!(winter.supply.unwrap().strain, Strain::Over);
+        let target = offers[1].target.unwrap();
+        let sockets = run(Situation::Sockets);
+        let f = sockets.flows.iter().find(|f| f.id == target).unwrap();
+        assert!(f.lines[0].amps_x10 > 100);
+        for key in [Situation::Leak, Situation::Hunt] {
+            let p = run(key);
+            assert_eq!(p.tripped.len(), 1, "one differential opens");
+            assert_eq!(p.tripped[0].by, Trip::Leak { ma: 35 });
+        }
     }
 
     #[test]

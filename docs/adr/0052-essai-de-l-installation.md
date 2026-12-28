@@ -42,7 +42,15 @@ Troisième temps, le même jour : les mesures et les défauts (`crates/core-mode
 - **Aucun verdict** : 6.4.5.1 (p. 201) demande 500 kΩ au moins et confie la mesure à l'organisme agréé. L'essai ne compare rien à cette valeur, et l'écran dit de ne rien mesurer ni provoquer dans un vrai tableau.
 - **Contrat** : `Power.tripped` (la protection et ce qui l'a ouverte) remplace `tested` et `overloaded`.
 
-Vérifié sur le web (Chrome), projet d'exemple : 1440 × 900, 1024 × 768 en contraste élevé, texte à 200 % en néerlandais. À vérifier avant de montrer le bouton : desktop, Firefox, Safari, écran tactile, sous-tableaux à l'écran, temps d'un clic sur le projet de référence.
+Quatrième temps, le même jour : quatre situations toutes prêtes (`crates/core-model/src/situation.rs`), sur tout projet qui les permet ; les autres ne sont pas proposées (`Power.situations`).
+
+- **Soirée d'hiver** : chauffage, eau chaude et cuisson allumés ensemble (au moins deux appareils).
+- **Circuit de prises bien chargé** : le circuit à prise libre le plus chargé pour son calibre, tout allumé.
+- **Fuite sur un appareil** : 35 mA, sur un circuit d'appareil à eau s'il y en a un, derrière un différentiel assez sensible.
+- **Panne à trouver** : une fuite cachée derrière le différentiel qui a le plus de circuits (trois au moins). Le cœur ne nomme pas le circuit (`Power.hunt`, `faults` se tait) ; c'est trouvé quand tous les autres circuits de ce différentiel sont de nouveau sous tension. L'interface tire le circuit au sort, le cœur n'ayant pas de hasard. La mesure d'isolement peut aussi le révéler, comme en vrai.
+- **Panneau** : les listes vides (« ce qui surcharge », « ce qui est coupé ») ne s'affichent plus. Pendant l'essai, le choix de la largeur des rangées disparaît de la barre. Sous 360 px de haut (texte agrandi), le panneau se tasse.
+
+Vérifié sur le web (Chrome) : projet d'exemple en 1440 × 900, 1024 × 768 en contraste élevé et texte à 200 % en néerlandais ; projet de référence à plusieurs tableaux en contraste élevé, où un clic sur un levier prend 33 ms jusqu'à l'image, sur la machine de développement. Le calcul du cœur a son budget (50 ms, `perf/tests/budgets.rs`). À vérifier avant de montrer le bouton : desktop. Non vérifiés : Firefox, Safari, écran tactile, relecture du néerlandais.
 
 ## Contexte
 

@@ -154,6 +154,44 @@ export async function trialJourney({ page, waitFor, click, shot = async () => {}
   await press('document.querySelector("[data-trial]")', 'stopping the trial');
   await waitFor('!document.querySelector("aside.panel")', 'the trial over');
 
+  // Ready-made situations: each starts the trial over. The hunt names no circuit before every other one has power again.
+  await press('document.querySelector("[data-trial]")', 'a trial for the situations');
+  await waitFor('document.querySelectorAll("aside.panel [data-situation]").length === 4', 'the four situations');
+  await page.evaluate('document.querySelector("aside.panel .sits").scrollIntoView({ block: "end" })');
+  await shot('situations');
+  const situation = async (key) => {
+    if (await page.evaluate('!!document.querySelector("aside.panel [data-all]")')) await press('document.querySelector("aside.panel [data-all]")', 'the overview');
+    await press(`document.querySelector('aside.panel [data-situation="${key}"]')`, `the situation ${key}`);
+  };
+  await situation('winter');
+  await waitFor('!!document.querySelector("aside.panel .strain") && document.querySelectorAll("aside.panel [data-over]").length > 0', 'too much at once');
+  await sleep(300);
+  await shot('winter');
+  await situation('sockets');
+  await waitFor(`document.querySelectorAll('aside.panel .load input').length > 1 && [...document.querySelectorAll('aside.panel .load input')].every((e) => e.checked)`, 'a loaded circuit of sockets');
+  await situation('leak');
+  await waitFor(`${off} === 1 && document.querySelectorAll('aside.panel [data-faulty]').length === 1`, 'the appliance that leaks');
+  await situation('hunt');
+  await waitFor(`${off} === 1 && !!document.querySelector('aside.panel [data-hunt=looking]') && !document.querySelector('aside.panel [data-faulty]')`, 'a hidden leak');
+  if (await page.evaluate('document.querySelector("aside.panel .pbody").scrollTop > 0')) throw new Error('What to do is out of sight');
+  await sleep(300);
+  await shot('hunt');
+  const tripped = await page.evaluate('[...document.querySelectorAll(".boards .slot.differential")].findIndex((e) => e.matches(".off"))');
+  const suspects = await page.evaluate('[...document.querySelectorAll(".boards .slot.breaker")].flatMap((e, i) => (e.matches(".dead") ? [i] : []))');
+  const work = async (kind, n) => { await see(slot(kind, n)); await sleep(60); await press(flip, `the lever of ${kind} ${n}`); await sleep(60); };
+  for (const n of suspects) await work('breaker', n);
+  if (await page.evaluate('!!document.querySelector("aside.panel [data-fault]")')) throw new Error('The faults show during a hunt');
+  await work('differential', tripped);
+  for (const n of suspects) {
+    await work('breaker', n);
+    if (await page.evaluate(`${slot('differential', tripped)}.matches('.off')`)) { await work('breaker', n); await work('differential', tripped); }
+  }
+  await waitFor(`${off} === 1 && !!document.querySelector('aside.panel [data-hunt=found]')`, 'the leaking circuit found');
+  await sleep(300);
+  await shot('found');
+  await press('document.querySelector("[data-trial]")', 'stopping the trial');
+  await waitFor('!document.querySelector("aside.panel")', 'the trial over');
+
   // The hob on a breaker of 20 A instead of 32 A: it opens by itself, says why, and opens again while the hob stays on.
   const tab = (n) => press(`document.querySelectorAll('.viewbar .seg button')[${n}]`, 'a view');
   await tab(1);

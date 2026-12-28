@@ -7,7 +7,7 @@
   import { t } from './i18n';
   import { locale } from './locale.svelte';
   import { amps, kohms, most, openedBy, share, strained, watts } from './trialText';
-  import type { Cause, Fault, Flow, Load, Part, Power, Target, View } from './types';
+  import type { Cause, Fault, Flow, Hunt, Load, Offer, Part, Power, Target, View } from './types';
 
   interface Props {
     view: View;
@@ -108,11 +108,21 @@
     return r.earth_ohm === null ? { value: t('trial.read.beyond'), text: t('trial.read.noFault') } : { value: `≈ ${kohms(r.earth_ohm, locale.code)}`, text: t('trial.read.leak') };
   }
 
+  /** La panne à trouver : tant qu'elle l'est, aucun défaut ne se choisit, sinon les boutons donneraient la réponse. */
+  const hunting = $derived(!!trial.hunt && trial.hunt.found === null);
+  /** Repart d'un essai neuf avec cette situation ; le tirage de la panne se fait ici, le cœur n'a pas de hasard. */
+  function play(o: Offer) {
+    onflip({ t: 'situation', key: o.key, pick: Math.floor(Math.random() * 1000) });
+    go(o.target === null ? null : { t: 'circuit', id: o.target });
+  }
+
+  let body = $state<HTMLElement | null>(null);
   let title = $state<HTMLElement | null>(null);
   /** Passe à un autre élément depuis le panneau : le bouton cliqué disparaît, le focus va au titre. */
   async function go(target: Target | null) {
     onselect(target);
     await tick();
+    if (body) body.scrollTop = 0;
     title?.focus();
   }
 
@@ -229,11 +239,25 @@
     {#each TOOLS as k (k)}<button type="button" data-tool={k} aria-pressed={tool === k} onclick={() => (tool = k)}>{t('trial.tool.' + k)}</button>{/each}
   </div>
   <p class="help"><b>{t('trial.with.' + tool)}</b> {m.text}</p>
+  {#if !hunting}
   <h3>{t('trial.faultTitle')}</h3>
   <div class="picks" role="group" aria-label={t('trial.faultTitle')}>
     {#each FAULTS as f, i (i)}<button type="button" data-fault={i} aria-pressed={same(now, f.fault)} onclick={() => onflip({ t: 'fault', circuit: id, fault: f.fault })}>{t('trial.fault.' + f.key, { n: f.ma })}</button>{/each}
   </div>
+  {/if}
   <p class="danger"><i aria-hidden="true">!</i><span>{t('trial.danger')}</span></p>
+{/snippet}
+
+{#snippet hunt(h: Hunt)}
+  <div class="hunt" role="status" data-hunt={h.found === null ? 'looking' : 'found'}>
+    {#if h.found === null}
+      <b>{t('trial.huntTitle')}</b>
+      <p>{t('trial.huntHow', { name: diffName(h.differential) })}</p>
+    {:else}
+      <b>{t('trial.huntFound', { letter: letter(h.found) })}</b>
+      <p>{t('trial.huntWell')}</p>
+    {/if}
+  </div>
 {/snippet}
 
 <aside class="panel" aria-label={t('trial.title')}>
@@ -241,7 +265,8 @@
     <h2 tabindex="-1" bind:this={title}>{heading ?? t('trial.title')}</h2>
     {#if heading}<button type="button" class="quiet" data-all onclick={() => go(null)}>{t('trial.all')}</button>{/if}
   </header>
-  <div class="pbody">
+  <div class="pbody" bind:this={body}>
+    {#if trial.hunt}{@render hunt(trial.hunt)}{/if}
     {#if selected?.t === 'differential' && heading}
       {@const f = flowOf(selected.id)}
       {@render protection(selected.id, true)}
@@ -308,14 +333,14 @@
         {#if threePhase}<p class="help">{t('trial.phases')}</p>{/if}
         {#if sources}<p class="help">{t('trial.noSource')}</p>{/if}
       {/if}
-      <h3>{t('trial.over')}</h3>
       {#if over.some((f) => f.id)}
+        <h3>{t('trial.over')}</h3>
         <ul class="cuts">
           {#each over.filter((f) => f.id) as f (f.id)}
             <li><button type="button" data-over onclick={() => go(targetOf(f.id))}><i class="bang" aria-hidden="true">!</i><span><b>{flowName(f)}</b><small>{ampsText(f)}</small></span></button></li>
           {/each}
         </ul>
-      {:else}<p class="help">{t('trial.noOver')}</p>{/if}
+      {/if}
       {#if trial.faults.length}
         <h3>{t('trial.faults')}</h3>
         <ul class="cuts">
@@ -324,14 +349,22 @@
           {/each}
         </ul>
       {/if}
-      <h3>{t('trial.cuts')}</h3>
       {#if cuts.length}
+        <h3>{t('trial.cuts')}</h3>
         <ul class="cuts">
           {#each cuts as c (c.id)}
             <li><button type="button" onclick={() => go(targetOf(c.id))}><i aria-hidden="true">0</i><span><b>{c.name}</b><small>{c.why}</small></span></button></li>
           {/each}
         </ul>
-      {:else}<p class="help">{t('trial.noCut')}</p>{/if}
+      {/if}
+      {#if trial.situations.length}
+        <h3>{t('trial.situations')}</h3>
+        <ul class="sits">
+          {#each trial.situations as o (o.key)}
+            <li><button type="button" data-situation={o.key} onclick={() => play(o)}><span><b>{t(`trial.situation.${o.key}`)}</b><small>{o.target === null ? t(`trial.situation.${o.key}.sub`) : `${letter(o.target)} · ${circuitOf(o.target)?.name || t('target.circuit')}`}</small></span><i class="go" aria-hidden="true">›</i></button></li>
+          {/each}
+        </ul>
+      {/if}
       <h3>{t('trial.howTitle')}</h3>
       <p class="help">{t(board ? 'trial.howBoard' : 'trial.intro')} {t('trial.follows')}</p>
       <button type="button" class="again" onclick={onreset}>{t('trial.reset')}</button>
@@ -348,6 +381,7 @@
     bottom: var(--gap);
     z-index: 10;
     width: 352px;
+    container: trial / size;
     display: flex;
     flex-direction: column;
     border-radius: var(--radius-lg);
@@ -366,13 +400,13 @@
   h2:focus-visible { outline: none; box-shadow: none; }
   h2::first-letter { text-transform: uppercase; }
   h3 { margin: 20px 0 0; font-size: 15px; font-weight: 650; }
-  .cuts { list-style: none; margin: 8px -10px 0; padding: 0; }
-  .cuts button { width: 100%; min-height: 52px; display: flex; align-items: center; gap: 12px; padding: 6px 10px; border-color: transparent; background: transparent; text-align: left; white-space: normal; }
-  .cuts button:hover { background: var(--hover); }
-  .cuts span { display: grid; min-width: 0; }
-  .cuts b { font-weight: 600; overflow-wrap: anywhere; }
-  .cuts b::first-letter { text-transform: uppercase; }
-  .cuts small { font-size: 14px; font-weight: 400; color: var(--text-2); }
+  :is(.cuts, .sits) { list-style: none; margin: 8px -10px 0; padding: 0; }
+  :is(.cuts, .sits) button { width: 100%; min-height: 52px; display: flex; align-items: center; gap: 12px; padding: 6px 10px; border-color: transparent; background: transparent; text-align: left; white-space: normal; }
+  :is(.cuts, .sits) button:hover { background: var(--hover); }
+  :is(.cuts, .sits) span { display: grid; min-width: 0; }
+  :is(.cuts, .sits) b { font-weight: 600; overflow-wrap: anywhere; }
+  :is(.cuts, .sits) b::first-letter { text-transform: uppercase; }
+  :is(.cuts, .sits) small { font-size: 14px; font-weight: 400; color: var(--text-2); }
   .lines { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
   .lines li { display: flex; align-items: center; gap: 10px; font-size: 14px; font-variant-numeric: tabular-nums; }
   .lines b { flex: none; width: 22px; font-weight: 600; }
@@ -427,5 +461,15 @@
   .why { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
   .why .k { font-size: 14px; font-weight: 600; color: var(--muted); }
   .why p { margin: 4px 0 8px; font-size: 14px; line-height: 1.45; }
+  .sits i.go { margin-left: auto; font-style: normal; font-size: 20px; color: var(--text-2); }
+  .hunt { margin: 0 0 16px; padding: 12px 14px; border-radius: var(--radius); background: var(--accent-bg); font-size: 14px; line-height: 1.45; }
+  .hunt b { font-size: 15px; }
+  .hunt p { margin: 4px 0 0; }
   .pfoot { flex: none; margin: 0; padding: 12px 18px; border-top: 1px solid var(--line); font-size: 14px; line-height: 1.4; color: var(--text-2); }
+  /* Texte agrandi, ou fenêtre basse : la hauteur va au contenu. */
+  @container trial (max-height: 360px) {
+    header { min-height: 44px; padding-block: 2px; }
+    .pbody { padding-block: 10px 12px; }
+    .pfoot { padding-block: 6px; line-height: 1.25; }
+  }
 </style>

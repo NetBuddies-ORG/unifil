@@ -27,6 +27,7 @@ pub mod picture;
 pub mod plan;
 pub mod reach;
 pub mod rules;
+pub mod situation;
 pub mod symbols;
 pub mod templates;
 pub mod thumbnail;

@@ -82,6 +82,18 @@ fn reference_project_respects_core_budgets() {
         "command took {action_ms:.1} ms; budget is 50 ms"
     );
 
+    // A click of the trial recomputes the whole view, like a command.
+    assert_ok(&mut engine, r#"{"op":"trial_start"}"#);
+    let lever = json!({ "op": "trial_flip", "part": { "t": "protection", "id": circuit.id } });
+    let lever = lever.to_string();
+    let flip_ms = median_ms(|| assert_ok(&mut engine, &lever));
+    assert!(
+        flip_ms <= 50.0,
+        "a click of the trial took {flip_ms:.1} ms; budget is 50 ms"
+    );
+    println!("command {action_ms:.1} ms, trial {flip_ms:.1} ms");
+    assert_ok(&mut engine, r#"{"op":"trial_end"}"#);
+
     let pdf_ms = median_ms(|| assert_ok(&mut engine, r#"{"op":"pdf"}"#));
     assert!(
         pdf_ms <= 3_000.0,

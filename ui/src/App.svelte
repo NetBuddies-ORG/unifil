@@ -2881,11 +2881,11 @@
                 {#each view.boards as f (f.board)}<option value={f.board}>{boardName(f.board)}</option>{/each}
               </select>
             {/if}
-            <label title={t('boardview.widthTip')}><span>{t('boardview.width')}</span>
-              <select data-width aria-label={t('boardview.widthOf', { name: boardName(face.board) })} value={face.row_modules} disabled={!!trial} onchange={(e) => { boardRef?.show(face.board); run({ type: 'set_board_width', board: face.board, modules: Number(e.currentTarget.value) }); }}>
+            {#if !trial}<label title={t('boardview.widthTip')}><span>{t('boardview.width')}</span>
+              <select data-width aria-label={t('boardview.widthOf', { name: boardName(face.board) })} value={face.row_modules} onchange={(e) => { boardRef?.show(face.board); run({ type: 'set_board_width', board: face.board, modules: Number(e.currentTarget.value) }); }}>
                 {#each ROW_WIDTHS as n (n)}<option value={n}>{n}</option>{/each}
               </select>
-            </label>
+            </label>{/if}
             <button data-cover onclick={() => (boardOpen = !boardOpen)}>{t(boardOpen ? 'boardview.close' : 'boardview.open')}</button>
           </div>
         {/if}

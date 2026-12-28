@@ -569,6 +569,20 @@ export type Hit = { x: number, y: number, w: number, h: number, target: Target, 
 
 
 /**
+ * A search for the circuit that leaks.
+ */
+export type Hunt = { 
+/**
+ * The differential it opens.
+ */
+differential: number, 
+/**
+ * The circuit, once every other one behind that differential has power again.
+ */
+found: number | null, };
+
+
+/**
  * A picture laid on the level, as drawn: its key (the interface asks for its content once), its corners.
  */
 export type ImageView = { id: number, picture: string, x: number, y: number, width_cm: number, height_cm: number, angle: number, mirror: boolean, corners: Array<[number, number]>, };
@@ -940,6 +954,12 @@ export type Off = { point: number, cause: Cause, };
 
 
 /**
+ * A situation the project allows, and the circuit to look at once it is set up.
+ */
+export type Offer = { key: Situation, target: number | null, };
+
+
+/**
  * An opening along a wall (door, double door, sliding door, window, bay window or garage door): a stretch of
  * its wall, so it follows the wall wherever it goes.
  */
@@ -981,7 +1001,7 @@ export type PageRef = { to: boolean, page: number, detail: string, key?: 'ref.bo
 /**
  * What a click of the trial acts on.
  */
-export type Part = { "t": "protection", id: number, } | { "t": "test", id: number, } | { "t": "way", point: number, way: number, } | { "t": "device", branch: number, } | { "t": "level", point: number, percent: number, } | { "t": "load", point: number, } | { "t": "plug", circuit: number, } | { "t": "overload", circuit: number, } | { "t": "fault", circuit: number, fault: Fault | null, };
+export type Part = { "t": "protection", id: number, } | { "t": "test", id: number, } | { "t": "way", point: number, way: number, } | { "t": "device", branch: number, } | { "t": "level", point: number, percent: number, } | { "t": "load", point: number, } | { "t": "plug", circuit: number, } | { "t": "overload", circuit: number, } | { "t": "fault", circuit: number, fault: Fault | null, } | { "t": "situation", key: Situation, pick: number, };
 
 
 /**
@@ -1273,7 +1293,15 @@ leaks: Array<Leak>,
 /**
  * What a measure shows on each circuit.
  */
-readings: Array<Reading>, };
+readings: Array<Reading>, 
+/**
+ * The situations this project allows.
+ */
+situations: Array<Offer>, 
+/**
+ * The fault to find, when one is hidden: it is then left out of `faults`.
+ */
+hunt: Hunt | null, };
 
 
 /**
@@ -1613,6 +1641,9 @@ export type Sheet = { width: number, height: number,
  * Where the diagram of `View::pages[page]` goes on this sheet, if it carries one.
  */
 diagram?: DossierPlacement, items: Array<Item>, };
+
+
+export type Situation = "winter" | "sockets" | "leak" | "hunt";
 
 
 /**
