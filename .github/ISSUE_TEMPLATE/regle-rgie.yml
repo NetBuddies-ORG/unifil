@@ -1,0 +1,49 @@
+name: Règle RGIE
+description: Une règle du RGIE (Livre 1) qu'Unifil devrait vérifier, ou qu'il vérifie mal.
+labels: ["rgie"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Chaque règle d'Unifil cite son article et porte un statut `vérifié` ou `à vérifier` (`docs/01-domaine-rgie.md`).
+        Une règle proposée sans avoir été relue dans le texte officiel entre en `à vérifier`.
+  - type: input
+    id: article
+    attributes:
+      label: Article
+      placeholder: "RGIE, Livre 1, 5.3.5.2 b"
+    validations:
+      required: true
+  - type: textarea
+    id: text
+    attributes:
+      label: Ce que dit l'article
+      description: Résumé dans vos mots, ou court extrait, avec la page et l'édition du Livre 1.
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Cas
+      options:
+        - Règle absente
+        - Règle fausse (alerte à tort ou absente à tort)
+        - Référence ou libellé à corriger
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Ce qu'Unifil devrait signaler
+      description: Sur quel dessin, et avec quel message.
+    validations:
+      required: true
+  - type: dropdown
+    id: checked
+    attributes:
+      label: Relu dans le texte officiel ?
+      options:
+        - Oui, dans le Livre 1
+        - Non, source secondaire (guide, formation, organisme)
+    validations:
+      required: true

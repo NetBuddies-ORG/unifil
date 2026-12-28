@@ -1,0 +1,52 @@
+name: Problème
+description: Quelque chose ne marche pas comme prévu.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Merci ! Une faille de sécurité ne se signale pas ici : voir SECURITY.md.
+        **N'envoyez jamais le projet d'un vrai client** : partez du projet de démonstration (« Ouvrir l'exemple »).
+  - type: textarea
+    id: steps
+    attributes:
+      label: Ce que vous avez fait
+      description: Les étapes, dans l'ordre, pour voir le problème.
+      placeholder: "1. Ouvrir l'exemple\n2. Glisser une prise sur le circuit R\n3. …"
+    validations:
+      required: true
+  - type: textarea
+    id: got
+    attributes:
+      label: Ce qui s'est passé
+      description: Une capture d'écran aide beaucoup.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Ce que vous attendiez
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Où
+      options:
+        - Version web (navigateur)
+        - Windows
+        - macOS
+        - Linux
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: En bas de l’accueil, ou dans Réglages, « À propos ».
+      placeholder: "0.1.0"
+  - type: input
+    id: browser
+    attributes:
+      label: Navigateur (version web seulement)
+      placeholder: "Chrome 131, Firefox 133, Safari 18…"
