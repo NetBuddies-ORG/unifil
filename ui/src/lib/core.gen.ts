@@ -806,6 +806,27 @@ circuits: number,
 may_trip: boolean, };
 
 
+export type Lesson = { 
+/**
+ * The first sheet of the diagram, of the plan and of the board.
+ */
+sheets: Array<Sheet>, 
+/**
+ * The diagrams of these sheets (`Sheet::diagram`).
+ */
+pages: Array<Scene>, symbols: { [key in string]: string }, 
+/**
+ * One for each of `KEYS`; two for a step that compares two sheets.
+ */
+frames: Array<LessonFrame>, };
+
+
+/**
+ * A rectangle of `sheets[sheet]`, in its units. A frame as large as the sheet shows it whole.
+ */
+export type LessonFrame = { key: string, sheet: number, x: number, y: number, w: number, h: number, };
+
+
 /**
  * How bright a dimmer lets its lamps be, or how bright a lamp is, in percent.
  */
@@ -1455,7 +1476,7 @@ changes: Array<Change>, };
 export type Reply = { ok: boolean, error: CoreError | null, 
 /**
  * Omitted on requests that only answer a file, picture or template list (`Save`, `Thumbnail`, `Preview`,
- * `ViewTemplate`, `Picture`, `Pdf`, `AlbumPlans`, `ForAi`, `Trikker`, `Templates`, `SaveTemplate`, `RenameTemplate`).
+ * `Lesson`, `ViewTemplate`, `Picture`, `Pdf`, `AlbumPlans`, `ForAi`, `Trikker`, `Templates`, `SaveTemplate`, `RenameTemplate`).
  */
 view?: View, 
 /**
@@ -1479,6 +1500,10 @@ ai?: Array<AiProposal>,
  */
 preview?: Preview, 
 /**
+ * Only in the reply to `Lesson`.
+ */
+lesson?: Lesson, 
+/**
  * Only in the reply to `ViewTemplate`.
  */
 template?: TemplateContent, 
@@ -1492,7 +1517,7 @@ export type Request = { "op": "get" } | { "op": "apply", command: Command, } | {
 /**
  * Kept as written, of any readable format: brought to the current one like a file (`file::from_value`).
  */
-document: unknown, pictures: { [key in string]: string }, } | { "op": "background", floor: number, data: string, } | { "op": "image", floor: number, data: string, x: number, y: number, } | { "op": "logo", data?: string | null, } | { "op": "picture", key: string, } | { "op": "new", date: string, template?: string | null, template_file?: string | null, profile?: Profile | null, } | { "op": "duplicate", file: string, mode: 'version' | 'client', date: string, } | { "op": "thumbnail" } | { "op": "preview", template?: string | null, } | { "op": "view_template", template?: string | null, template_file?: string | null, } | { "op": "open", file: string, } | { "op": "import", file: string, } | { "op": "open_trikker", file: string, date: string, } | { "op": "save" } | { "op": "saved" } | { "op": "texts", texts: { [key in string]: string }, } | { "op": "show", screen: Screen, floor?: number, } | { "op": "pdf" } | { "op": "pdf_labels" } | { "op": "album_plans" } | { "op": "set_album", shots: Array<AlbumShot>, } | { "op": "for_ai", goal: string, question: string, } | { "op": "read_ai", text: string, } | { "op": "apply_ai", text: string, accepted: Array<number>, } | { "op": "trikker", date: string, lang: string, } | { "op": "templates", personal: Array<Stored>, } | { "op": "save_template", name: string, } | { "op": "rename_template", file: string, name: string, } | { "op": "trial_start" } | { "op": "trial_end" } | { "op": "trial_flip", part: Part, };
+document: unknown, pictures: { [key in string]: string }, } | { "op": "background", floor: number, data: string, } | { "op": "image", floor: number, data: string, x: number, y: number, } | { "op": "logo", data?: string | null, } | { "op": "picture", key: string, } | { "op": "new", date: string, template?: string | null, template_file?: string | null, profile?: Profile | null, } | { "op": "duplicate", file: string, mode: 'version' | 'client', date: string, } | { "op": "thumbnail" } | { "op": "preview", template?: string | null, } | { "op": "lesson" } | { "op": "view_template", template?: string | null, template_file?: string | null, } | { "op": "open", file: string, } | { "op": "import", file: string, } | { "op": "open_trikker", file: string, date: string, } | { "op": "save" } | { "op": "saved" } | { "op": "texts", texts: { [key in string]: string }, } | { "op": "show", screen: Screen, floor?: number, } | { "op": "pdf" } | { "op": "pdf_labels" } | { "op": "album_plans" } | { "op": "set_album", shots: Array<AlbumShot>, } | { "op": "for_ai", goal: string, question: string, } | { "op": "read_ai", text: string, } | { "op": "apply_ai", text: string, accepted: Array<number>, } | { "op": "trikker", date: string, lang: string, } | { "op": "templates", personal: Array<Stored>, } | { "op": "save_template", name: string, } | { "op": "rename_template", file: string, name: string, } | { "op": "trial_start" } | { "op": "trial_end" } | { "op": "trial_flip", part: Part, };
 
 
 /**

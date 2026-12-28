@@ -135,10 +135,11 @@
       <div class="section-view" class:enter={switched}>
         {#if section === 'projects'}
           <Projects {bridge} {recents} {message} {unclean} {recovery} {actions} ontemplates={() => go('templates')} onprofile={() => { settingsTab = 'profile'; go('settings'); }} />
+        {:else if section === 'learn'}
+          <Learn {bridge} {view} bind:tab={learnTab} ontour={actions.tour} />
         {:else}
           <header class="topbar">
             <h1>{t(TITLE[section])}</h1>
-            {#if section === 'learn'}<button class="quiet" onclick={actions.tour}>{t('home.tour')}</button>{/if}
             {#if section === 'rgie'}<span class="aside">{t('rgie.book', { book: reference(view.reference.book), version: view.reference.version, date: view.reference.date.split('-').reverse().join('/') })}</span>{/if}
           </header>
           <div class="scroll">
@@ -146,8 +147,6 @@
               <Templates {bridge} {message} {actions} />
             {:else if section === 'trash'}
               <Trash {bridge} {actions} onprojects={() => go('projects')} />
-            {:else if section === 'learn'}
-              <Learn {view} bind:tab={learnTab} />
             {:else if section === 'rgie'}
               <Rgie {view} bind:tab={rgieTab} openSource={(url) => bridge.openSource(url)} />
             {:else}

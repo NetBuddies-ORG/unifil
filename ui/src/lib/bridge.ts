@@ -4,7 +4,7 @@
 
 import { emptyProfile } from './types';
 import { AUTHOR_SITE } from './about';
-import type { Document, Preview, Profile, Reply, Request, StoredTemplate, TemplateContent, TemplateInfo, TrikkerNote, View } from './types';
+import type { Document, Lesson, Preview, Profile, Reply, Request, StoredTemplate, TemplateContent, TemplateInfo, TrikkerNote, View } from './types';
 
 /** Le projet ouvert : la réponse du cœur et le nom de son fichier (`null` sur le web). */
 export interface Project { reply: Reply; name: string | null }
@@ -93,6 +93,8 @@ export interface CoreBridge {
    * un second moteur aussitôt libéré. Desktop : le modèle `example`. Le document ouvert ne change pas. `null` si le
    * cœur ne répond pas. */
   examplePreview(): Promise<Preview | null>;
+  /** Les feuilles du projet d'exemple montrées dans « Apprendre », dans la langue de l'écran. Le projet ouvert ne change pas. */
+  lesson(): Promise<Lesson | null>;
   /** Projets récents, épinglés d'abord, puis du plus récent au plus ancien. Web : les projets gardés par le navigateur. */
   recent(): Promise<Recent[]>;
   openRecent?(path: string): Promise<Project>;
@@ -347,6 +349,7 @@ async function desktop(): Promise<CoreBridge> {
     exportTrikker: (stem, date, lang) => call<{ name: string | null; report: TrikkerNote[] } | null>('export_trikker', { stem, date, lang }),
     examplePreview: async () => (await send({ op: 'preview', template: 'example' })).preview ?? null,
     preview: async () => (await send({ op: 'preview' })).preview ?? null,
+    lesson: async () => (await send({ op: 'lesson' })).lesson ?? null,
     setZoom: (scale) => call<void>('set_zoom', { scale }),
     openSource: (url) => call<void>('open_source', { url }),
     openAuthorSite: () => call<void>('open_author_site'),
@@ -666,6 +669,7 @@ async function web(): Promise<CoreBridge> {
       const file = (await import('./demo/demo.unifil?raw')).default;
       return aside((d) => (d({ op: 'open', file }).ok ? d({ op: 'preview' }).preview ?? null : null));
     },
+    lesson: async () => call({ op: 'lesson' }).lesson ?? null,
     openDemo: async () => {
       // Ce qui attend d'être écrit l'est d'abord : le projet ouvert est à jour avant que le moteur change.
       await drainDocument();

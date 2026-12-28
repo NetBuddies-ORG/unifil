@@ -829,6 +829,24 @@ try {
 
   // Several elements chosen together (Ctrl + click, Cmd + click on macOS), on the example project (never kept): both are
   // marked and listed, dragging one takes both in one step, one undo puts them back, Delete removes both.
+  // « Apprendre » : chaque étape et chaque mot se montre sur une vraie feuille de l'exemple, sans toucher au projet.
+  await click(`(() => { const b = [...document.querySelectorAll('.home nav button')].find((x) => x.textContent.trim() === 'Apprendre'); if (!b) return false; b.click(); return true; })()`, 'Learning section');
+  await waitFor('!!document.querySelector(".looks svg[data-sheet=diagram] text")', 'the example diagram in the learning section');
+  const looks = `[...document.querySelectorAll('.looks > svg')].map((s) => s.dataset.sheet + (s.querySelector('.mark') ? '+' : '')).join(' ')`;
+  // Le cadre est dans la partie visible de sa feuille, une fois la vue arrivée.
+  const framed = `[...document.querySelectorAll('.looks > svg')].every((s) => { const m = s.querySelector('.mark'); if (!m) return true; const a = m.getBoundingClientRect(), b = s.getBoundingClientRect(); return a.width > 20 && a.left >= b.left - 1 && a.top >= b.top - 1 && a.right <= b.right + 1 && a.bottom <= b.bottom + 1; })`;
+  const learned = [await page.evaluate(looks)];
+  for (let i = 0; i < 7; i++) {
+    await click('(() => { const b = document.querySelectorAll(".moves button")[1]; if (!b || b.disabled) return false; b.click(); return true; })()', 'the next step');
+    await waitFor(framed, 'the frame of a step in view');
+    learned.push(await page.evaluate(looks));
+  }
+  if (learned.join(', ') !== 'diagram, diagram+, plan, diagram+ plan+, diagram+, diagram+, diagram+, boards') failures.push('Learning steps show the wrong sheets: ' + learned.join(', '));
+  if (await page.evaluate('document.querySelectorAll(".said .words li").length !== 6 || !document.querySelectorAll(".moves button")[1].disabled')) failures.push('The learning steps do not end on the check of the board');
+  await click('(() => { const b = document.querySelectorAll(".home [role=tab]")[1]; b.click(); return !!b; })()', 'the words');
+  await click('(() => { const b = document.querySelector("[data-key=unifilaire]"); b?.focus(); return !!b; })()', 'the first word');
+  for (let i = 0; i < 7; i++) await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowDown', code: 'ArrowDown' });
+  await waitFor(`document.activeElement?.dataset.key === 'differential' && document.querySelector('.words h2').textContent === 'Différentiel' && ${framed}`, 'the arrow keys through the words');
   await click(`(() => { const b = [...document.querySelectorAll('.home nav button, .home aside button')].find((x) => x.textContent.trim() === 'Modèles'); if (!b) return false; b.click(); return true; })()`, 'Templates section');
   await click(`(() => { const b = [...document.querySelectorAll('button, [role=button]')].find((x) => x.textContent.includes("Projet d'exemple")); if (!b) return false; b.click(); return true; })()`, 'the example project');
   await click(`(() => { const b = document.querySelector('[data-use]'); if (!b) return false; b.click(); return true; })()`, 'opening the example');

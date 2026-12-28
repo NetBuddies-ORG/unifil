@@ -1139,6 +1139,19 @@ fn title_block(p: &mut Page, doc: &Document, n: usize, total: usize) {
     );
 }
 
+/// The four boxes of the title block of a sheet, from left to right: installation, person in charge of the works,
+/// inspection body, document (x, y, w, h).
+pub fn title_cells(sheet: &Sheet) -> Vec<(f32, f32, f32, f32)> {
+    sheet
+        .items
+        .iter()
+        .filter_map(|i| match i {
+            Item::Rect { x, y, w, h, .. } if *y == CY => Some((*x, *y, *w, *h)),
+            _ => None,
+        })
+        .collect()
+}
+
 fn network_key(doc: &Document) -> &'static str {
     match doc.network {
         crate::model::Network::Mono230 => "mono230",
