@@ -371,10 +371,22 @@ try {
   })()`);
   await waitFor('[...document.querySelectorAll("svg.screen text")].some((el) => el.textContent === "R = 18,4 Ω")', 'updated earth resistance rendered on schema');
   await click(`(() => { const b = document.querySelectorAll('.viewbar .seg button')[2]; if (!b) return false; b.click(); return true; })()`, 'Board view for earth terminal bar');
+  await click(`(() => { const b = document.querySelector('[data-cover]'); if (!b || document.querySelector('.boards .earthbar')) return false; b.click(); return true; })()`, 'taking the cover off');
   await waitFor('document.querySelector(".boards .earthbar text")?.textContent.includes("R = 18,4 Ω")', 'Board view earth terminal shows resistance');
   await click(`(() => { const b = document.querySelector('aside.panel .close'); if (!b) return false; b.click(); return true; })()`, 'close Earth panel in Board view');
   await click(`(() => { const g = document.querySelector('.boards .earthbar'); if (!g) return false; g.dispatchEvent(new MouseEvent('click', { bubbles: true })); return true; })()`, 'click earth terminal bar in Board view');
   await waitFor('document.querySelector("aside.panel h2")?.textContent.trim() === "Prise de terre"', 'Earth panel opened from Board view');
+  // Capot retiré : le chemin d'un circuit part de l'arrivée ; remis, l'intérieur et le bornier s'effacent.
+  await click(`(() => { const g = document.querySelector('.boards .slot.breaker'); if (!g) return false; g.dispatchEvent(new MouseEvent('click', { bubbles: true })); return true; })()`, 'a breaker with the cover off');
+  await waitFor('document.querySelectorAll("[data-route] path").length === 2 && document.querySelectorAll(".boards .tag.on").length === 1', 'the way of the current of the circuit');
+  await click(`(() => { const b = document.querySelector('[data-cover]'); if (!b) return false; b.click(); return true; })()`, 'putting the cover back');
+  await waitFor('!document.querySelector("[data-route], .boards .earthbar")', 'the inside hidden behind the cover');
+  // La largeur des rangées change le coffret et la place libre annoncée en bas ; une annulation la rend.
+  const room = await page.evaluate('document.querySelector("[data-room]").textContent');
+  await page.evaluate(`(() => { const s = document.querySelector('[data-width]'); s.value = '24'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+  await waitFor(`document.querySelector('[data-room]').textContent !== ${JSON.stringify(room)}`, 'the room left after wider rows');
+  await click(`(() => { const b = document.querySelector('button[aria-label="Annuler"]'); if (!b || b.disabled) return false; b.click(); return true; })()`, 'undoing the width');
+  await waitFor(`document.querySelector('[data-width]').value === '13' && document.querySelector('[data-room]').textContent === ${JSON.stringify(room)}`, 'the width back');
 
   await click(`(() => { const b = document.querySelectorAll('.viewbar .seg button')[1]; if (!b) return false; b.click(); return true; })()`, 'Circuit list for quick fix');
   await waitFor('!!document.querySelector("table select[data-c=\\"1\\"]")', 'circuit breaker select in list');

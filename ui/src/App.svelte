@@ -425,7 +425,13 @@
   /** La vue du tableau, telle qu'on l'a laissée, et son zoom affiché en bas. */
   const boardMemory: { cam: Camera | null } = { cam: null };
   let boardZoom = $state(1);
-  let boardRef = $state<{ fit: () => void; zoomBy: (direction: 1 | -1 | null) => void } | null>(null);
+  /** Le capot retiré et le tableau dont la barre parle : réglages de la vue, gardés tant que le projet est ouvert. */
+  let boardOpen = $state(false);
+  let boardPicked = $state<number | null>(null);
+  const boardFace = $derived(view?.boards.find((f) => f.board === boardPicked) ?? view?.boards[0]);
+  /** Les largeurs de rangée que le cœur accepte (`ROW_WIDTHS`, `model.rs`). */
+  const ROW_WIDTHS = [13, 18, 24];
+  let boardRef = $state<{ fit: () => void; show: (board: number) => void; zoomBy: (direction: 1 | -1 | null) => void } | null>(null);
   let lastPlanFloor: number | null = null;
   function resetViewMemory() {
     commitLiveCam();
@@ -433,6 +439,8 @@
     autoFit = 'read';
     planCameras.clear();
     boardMemory.cam = null;
+    boardOpen = false;
+    boardPicked = null;
     scrollMemory.clear();
     lastPlanFloor = null;
   }
@@ -2836,6 +2844,22 @@
             {trial ? t('trial.stop') : t('trial.start')}
           </button>
         {/if}
+        {#if instView === 'board' && boardFace}
+          {@const face = boardFace}
+          <div class="boardtools">
+            {#if view.boards.length > 1}
+              <select class="which" aria-label={t('boardview.which')} value={face.board} onchange={(e) => { const id = Number(e.currentTarget.value); boardPicked = id; boardRef?.show(id); }}>
+                {#each view.boards as f (f.board)}<option value={f.board}>{boardName(f.board)}</option>{/each}
+              </select>
+            {/if}
+            <label title={t('boardview.widthTip')}><span>{t('boardview.width')}</span>
+              <select data-width aria-label={t('boardview.widthOf', { name: boardName(face.board) })} value={face.row_modules} disabled={!!trial} onchange={(e) => { boardRef?.show(face.board); run({ type: 'set_board_width', board: face.board, modules: Number(e.currentTarget.value) }); }}>
+                {#each ROW_WIDTHS as n (n)}<option value={n}>{n}</option>{/each}
+              </select>
+            </label>
+            <button data-cover onclick={() => (boardOpen = !boardOpen)}>{t(boardOpen ? 'boardview.close' : 'boardview.open')}</button>
+          </div>
+        {/if}
         {#if instView === 'list' && view.rows.length}
           <span class="count">{t(view.rows.length > 1 ? 'list.countN' : 'list.count', { n: view.rows.length })}</span>
           <span class="hint">{t('list.hint')}</span>
@@ -2845,7 +2869,7 @@
         {#if instView === 'board'}
           <div class="listwrap boardwrap">
             {#if BoardViewComp}
-              <BoardViewComp bind:this={boardRef} bind:zoom={boardZoom} memory={boardMemory} covered={panelOpen ? PANEL_W : 0} onwidth={(board, modules) => run({ type: 'set_board_width', board, modules })} {view} {selected} {boardName} {trial} ontest={(id) => { selected = { t: doc?.differentials.some((d) => d.id === id) ? 'differential' : 'circuit', id }; flip({ t: 'test', id }); }}
+              <BoardViewComp bind:this={boardRef} bind:zoom={boardZoom} memory={boardMemory} covered={panelOpen ? PANEL_W : 0} bind:picked={boardPicked} open={boardOpen} {view} {selected} {boardName} {trial} ontest={(id) => { selected = { t: doc?.differentials.some((d) => d.id === id) ? 'differential' : 'circuit', id }; flip({ t: 'test', id }); }}
                 onselect={(target) => { if (trial) { trialClick(target); return; } selected = target; popover = null; findingsOpen = false; helpOpen = false; }} />
             {/if}
           </div>
@@ -2959,6 +2983,12 @@
         {/if}
         </div>
         {#if instView === 'board'}
+        {#if boardFace}
+          <div class="room">
+            <span data-room>{t(boardFace.free > 1 ? 'boardview.roomN' : 'boardview.room', { n: boardFace.free, all: boardFace.rows * boardFace.row_modules })}</span>
+            <details class="about"><summary>{t('boardview.about')}</summary><p>{t('boardview.hint')}</p></details>
+          </div>
+        {/if}
         <div class="tools">
           <div class="zoom">
             <button title={t('zoom.out')} aria-label={t('zoom.out')} disabled={!boardRef} onclick={() => boardRef?.zoomBy(-1)}>−</button>
@@ -3116,6 +3146,16 @@
   .trialbtn { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 32px; margin-left: auto; padding: 0 12px; font-size: 14px; font-weight: 560; }
   .trialbtn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
   .trialbtn.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .boardtools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-left: auto; font-size: 14px; }
+  .boardtools label { display: flex; align-items: center; gap: 8px; color: var(--text-2); }
+  .boardtools select { min-height: 36px; font-size: 14px; }
+  .boardtools .which { max-width: 220px; text-overflow: ellipsis; }
+  .boardtools button { min-height: 36px; white-space: nowrap; font-size: 14px; }
+  .room { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; margin-right: auto; padding-left: 12px; border-left: 1px solid var(--line); font-size: 14px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+  .room + .tools { margin-left: auto; }
+  .about { position: relative; }
+  .about summary { cursor: pointer; min-height: 36px; display: flex; align-items: center; text-decoration: underline; text-underline-offset: 3px; }
+  .about p { position: absolute; z-index: 5; left: 0; bottom: 100%; width: min(420px, 60cqw); max-height: 220px; overflow-y: auto; margin: 0 0 6px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); line-height: 1.45; box-shadow: 0 12px 32px -16px rgba(20, 22, 40, .4); }
   .viewbar .count { flex: none; font-size: 14px; font-weight: 600; color: var(--text-2); }
   .viewbar .hint { min-width: 0; font-size: 14px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .listwrap { position: absolute; top: 0; left: 0; bottom: 0; overflow: auto; background: var(--panel); }

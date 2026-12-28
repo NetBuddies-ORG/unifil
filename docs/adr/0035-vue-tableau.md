@@ -5,6 +5,15 @@
 - Remplace : rien.
 - Complète : [ADR 0010](0010-tableaux.md) (tableaux), [ADR 0015](0015-vue-par-ecran.md) (vue par écran), [ADR 0002](0002-cible-web.md) (budgets).
 
+## Modification du 27 décembre 2026
+
+Le dessin est refait d'après la maquette du lot 3 (`docs/propositions/2026-12-24-lot3-tableau.html`), choisie par l'utilisateur le 24 décembre 2026. Le cœur et le fichier ne changent pas.
+
+- **Capot.** La vue s'ouvre sur un coffret fermé. « Retirer le capot » montre rails, goulottes, peignes, fils et bornier de terre. C'est un réglage de vue : ni commande, ni donnée du projet ; il est oublié à la fermeture.
+- **Chemin du courant.** Capot retiré, le circuit choisi est relié à l'arrivée par les goulottes, à travers ses différentiels (`chain` et `route`, `ui/src/lib/boardDraw.ts`).
+- **Phases.** La maquette colorait trois phases à tour de rôle. Le modèle ne connaît pas la phase d'un circuit : le fil d'un circuit monophasé reste brun. Brun, noir et gris ne servent qu'aux appareils qui portent toutes les phases.
+- **Barres.** La largeur des rangées passe dans la barre des vues, la place libre et la phrase « à titre indicatif » dans celle du bas. La section du câble n'est plus sur l'étiquette : elle est dans la fiche et l'infobulle.
+
 ## Contexte
 
 Demande de l'utilisateur du 13 décembre 2026, inspirée d'une fonction vue dans un autre logiciel : un troisième onglet de l'étape Installation, à côté de « Schéma » et « Liste des circuits ». Il montre le tableau qu'on construit (compteur, différentiels, disjoncteurs, câbles) et la place qu'il prend. Analyse et avis de l'agent `expert-rgie` : `docs/propositions/2026-12-13-vue-tableau.html`.
