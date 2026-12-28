@@ -998,12 +998,16 @@
     const r = await bridge.send({ op: on ? 'trial_start' : 'trial_end' });
     if (r.view && view) view = { ...view, trial: r.view.trial };
   }
+  /** La protection qu'on vient de réarmer et qui s'est rouverte aussitôt : son défaut est toujours là. */
+  let againId = $state<number | null>(null);
   /** `timeout` : la minuterie qui s'éteint seule, pas un appui. */
   async function flip(part: Part, timeout = false) {
     if (!bridge || !view?.trial) return;
+    const arming = part.t === 'protection' && view.trial.open.includes(part.id) ? part.id : null;
     const r = await bridge.send({ op: 'trial_flip', part });
     // Actionner ne change rien d'autre : le plan et le schéma gardent leurs objets, rien ne se redessine.
     if (r.view) view = { ...view, trial: r.view.trial };
+    if (part.t !== 'overload' && !timeout) againId = arming !== null && r.view?.trial?.open.includes(arming) ? arming : null;
     message = errorText(r);
     // La minuterie s'allume à l'appui puis s'éteint seule ; un nouvel appui relance le délai.
     if (part.t === 'device' && !timeout) {
@@ -1030,11 +1034,11 @@
   /** Sur le tableau, un clic sur un appareil le montre dans le panneau, et son levier l'actionne (`trialClick`). Le coffret
    * nomme un appareil de dérivation par sa dérivation, l'essai par l'appareil lui-même. */
   const onBoard = (target: Target | null): Target | null => (target?.t === 'branch' ? { t: 'device', id: target.id } : target);
-  /** La barre du bas : ce qui surcharge, puis ce qui est coupé. */
+  /** La barre du bas : ce qui surcharge, ce qui est coupé, puis les défauts simulés. */
   const trialState = $derived.by(() => {
     if (!trial) return '';
-    const over = strained(trial).length, open = trial.open.length;
-    return [over ? t(over > 1 ? 'trial.overN' : 'trial.over1', { n: over }) : '', open ? t(open > 1 ? 'trial.statusN' : 'trial.status', { n: open }) : ''].filter(Boolean).join(' · ') || t('trial.statusOk');
+    const over = strained(trial).length, open = trial.open.length, faults = trial.faults.length;
+    return [over ? t(over > 1 ? 'trial.overN' : 'trial.over1', { n: over }) : '', open ? t(open > 1 ? 'trial.statusN' : 'trial.status', { n: open }) : '', faults ? t(faults > 1 ? 'trial.faultN' : 'trial.fault1', { n: faults }) : ''].filter(Boolean).join(' · ') || t('trial.statusOk');
   });
   const trialDiffName = (id: number) => {
     const d = doc?.differentials.find((x) => x.id === id);
@@ -1049,7 +1053,7 @@
     const lit = new Set<number>(), live = new Set<number>();
     for (const id of trial.on) (lightKinds.has(kindOf.get(id) ?? '') ? lit : live).add(id);
     // Voilé : seulement ce qu'une protection coupe. Un télérupteur au repos laisse la lampe éteinte, pas hors tension.
-    const upstream = (t: string) => t === 'differential' || t === 'tested' || t === 'breaker' || t === 'overload';
+    const upstream = (t: string) => t === 'differential' || t === 'tested' || ['differential', 'tested', 'breaker', 'overload', 'leak', 'short'].includes(t);
     return {
       lit, live,
       deadPoints: new Set(trial.off.filter((o) => upstream(o.cause.t)).map((o) => o.point)),
@@ -2975,7 +2979,7 @@
           onselect={(target) => { picked = []; selected = target; quiet = selected; }} />
         {/if}
         {#if trial}
-          <TrialPanel {view} {trial} {selected} diffName={trialDiffName} board={instView === 'board'} timerSeconds={TIMER_S} onflip={flip} onreset={startTrial}
+          <TrialPanel {view} {trial} {selected} diffName={trialDiffName} board={instView === 'board'} timerSeconds={TIMER_S} again={againId} onflip={flip} onreset={startTrial}
             onselect={(target) => { selected = target; }} />
         {:else if findingsOpen && !aiOpen}
           <CheckPanel {view} bind:open={checkKey} {letterOf} {placeOf} {section} onshow={showFinding} ongo={goToFinding} onfix={applyQuickFix}

@@ -32,6 +32,16 @@ Deuxième temps, le même jour : les charges, les phases et la surcharge (`crate
 - **Différentiel et compteur** : seulement signalés au-dessus de leur calibre, jamais déclenchés. Un différentiel ne coupe pas une surcharge ; la courbe du disjoncteur du gestionnaire de réseau n'est pas connue. La maquette leur appliquait les seuils des disjoncteurs. Sans calibre de compteur dans le projet, l'écran montre le courant seul.
 - **Mots évités** : « tout tient », « conforme », « sûr », « chauffe », et tout conseil d'un calibre plus gros.
 
+Troisième temps, le même jour : les mesures et les défauts (`crates/core-model/src/fault.rs`), sur un second avis de l'agent `expert-rgie`.
+
+- **Défauts** : par circuit, une fuite de 15 ou de 35 mA vers la terre, ou un court-circuit entre deux fils. Un défaut n'agit que sur un circuit sous tension.
+- **Fuite** : la protection la plus proche dont la sensibilité est atteinte s'ouvre (`Part::Fault`, puis `State::settle`), le différentiel propre du circuit d'abord. Entre la moitié de la sensibilité et la sensibilité, un vrai différentiel peut déclencher ou non : ici il reste enclenché et l'écran le dit. Les fuites s'additionnent comme si elles étaient sur la même phase, cas le plus défavorable, dit à l'écran. Le modèle ne connaît pas le type S : l'écran dit que la protection plus haut peut s'ouvrir aussi. Seuils tirés de sources secondaires, la norme n'a pas été lue.
+- **Court-circuit** : le disjoncteur du circuit s'ouvre seul ; aucun différentiel ne le voit.
+- **Réarmer avec le défaut présent** redéclenche aussitôt, et le panneau dit de chercher la cause.
+- **Mesures**, jamais « multimètre » : un multimètre ne mesure pas un isolement. Tension (230 V, ou 400 V entre phases d'un circuit triphasé en 3 × 400 V + N), courant, isolement. L'isolement ne se lit que disjoncteur du circuit coupé, comme une valeur arrondie : la tension vers la terre divisée par la fuite, avec 230 V, ou 133 V sans neutre.
+- **Aucun verdict** : 6.4.5.1 (p. 201) demande 500 kΩ au moins et confie la mesure à l'organisme agréé. L'essai ne compare rien à cette valeur, et l'écran dit de ne rien mesurer ni provoquer dans un vrai tableau.
+- **Contrat** : `Power.tripped` (la protection et ce qui l'a ouverte) remplace `tested` et `overloaded`.
+
 Vérifié sur le web (Chrome), projet d'exemple : 1440 × 900, 1024 × 768 en contraste élevé, texte à 200 % en néerlandais. À vérifier avant de montrer le bouton : desktop, Firefox, Safari, écran tactile, sous-tableaux à l'écran, temps d'un clic sur le projet de référence.
 
 ## Contexte

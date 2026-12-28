@@ -192,7 +192,7 @@ page: number, };
 /**
  * Why an element gets no power: the first thing that cuts it, from the meter down.
  */
-export type Cause = { "t": "differential", id: number, } | { "t": "tested", id: number, } | { "t": "breaker", circuit: number, } | { "t": "overload", circuit: number, } | { "t": "device", branch: number, } | { "t": "control", point: number, };
+export type Cause = { "t": "differential", id: number, } | { "t": "tested", id: number, } | { "t": "breaker", circuit: number, } | { "t": "overload", circuit: number, } | { "t": "leak", id: number, } | { "t": "short", circuit: number, } | { "t": "device", branch: number, } | { "t": "control", point: number, };
 
 
 /**
@@ -448,6 +448,15 @@ export type DossierPlacement = { page: number, x: number, y: number, w: number, 
  * Where a symbol touches its wall, in centimetres, and which way that face of the wall looks.
  */
 export type Face = { x: number, y: number, nx: number, ny: number, };
+
+
+export type Fault = { "t": "leak", ma: number, } | { "t": "short" };
+
+
+/**
+ * A circuit with a simulated fault.
+ */
+export type Faulty = { circuit: number, fault: Fault, };
 
 
 /**
@@ -769,6 +778,21 @@ conduit: ConduitMark | null, };
 
 
 /**
+ * The current that leaks to earth behind a differential, or behind the breaker of a circuit with a residual current
+ * function (`id` is then the circuit). Leaks add up as if all were on the same phase: the worst case.
+ */
+export type Leak = { id: number, ma: number, sensitivity_ma: number, 
+/**
+ * How many circuits leak.
+ */
+circuits: number, 
+/**
+ * Above half its sensitivity, a real one may trip or not; here it holds.
+ */
+may_trip: boolean, };
+
+
+/**
  * How bright a dimmer lets its lamps be, or how bright a lamp is, in percent.
  */
 export type Level = { point: number, percent: number, };
@@ -957,7 +981,7 @@ export type PageRef = { to: boolean, page: number, detail: string, key?: 'ref.bo
 /**
  * What a click of the trial acts on.
  */
-export type Part = { "t": "protection", id: number, } | { "t": "test", id: number, } | { "t": "way", point: number, way: number, } | { "t": "device", branch: number, } | { "t": "level", point: number, percent: number, } | { "t": "load", point: number, } | { "t": "plug", circuit: number, } | { "t": "overload", circuit: number, };
+export type Part = { "t": "protection", id: number, } | { "t": "test", id: number, } | { "t": "way", point: number, way: number, } | { "t": "device", branch: number, } | { "t": "level", point: number, percent: number, } | { "t": "load", point: number, } | { "t": "plug", circuit: number, } | { "t": "overload", circuit: number, } | { "t": "fault", circuit: number, fault: Fault | null, };
 
 
 /**
@@ -1194,13 +1218,9 @@ export type Power = {
  */
 open: Array<number>, 
 /**
- * Those of `open` that tripped through their test button.
+ * Those of `open` that opened by themselves; the others were cut by hand.
  */
-tested: Array<number>, 
-/**
- * Those of `open` that opened on an overload.
- */
-overloaded: Array<number>, 
+tripped: Array<Tripped>, 
 /**
  * Every differential, then every circuit, with no power behind it.
  */
@@ -1241,7 +1261,19 @@ flows: Array<Flow>,
 /**
  * The current from the meter.
  */
-supply: Flow | null, };
+supply: Flow | null, 
+/**
+ * The circuits with a simulated fault, whether or not they have power.
+ */
+faults: Array<Faulty>, 
+/**
+ * What leaks through each protection that sees it.
+ */
+leaks: Array<Leak>, 
+/**
+ * What a measure shows on each circuit.
+ */
+readings: Array<Reading>, };
 
 
 /**
@@ -1345,6 +1377,28 @@ export type Rating = { circuit: number, breaker_a: number, section_x10: number, 
  * residual current device (4.4.4.2, 5.3.5.5 e).
  */
 export type Rcd = { sensitivity_ma: number, kind: DifferentialType, };
+
+
+/**
+ * What a measure on a circuit shows, below its breaker.
+ */
+export type Reading = { circuit: number, 
+/**
+ * Between a phase and the neutral, or between two phases; 0 without power.
+ */
+volts: number, 
+/**
+ * Between two phases rather than with the neutral.
+ */
+phases: boolean, 
+/**
+ * Between a live wire and the earth; `null` beyond the scale, without a simulated leak.
+ */
+earth_ohm: number | null, 
+/**
+ * The two live wires touch.
+ */
+short: boolean, };
 
 
 /**
@@ -1875,6 +1929,18 @@ mention?: string,
  * The free note of the point; absent when empty.
  */
 note?: string, remaining: number, total: number, mount: Mount | null, };
+
+
+/**
+ * What tripped a protection.
+ */
+export type Trip = { "t": "test" } | { "t": "overload" } | { "t": "leak", ma: number, } | { "t": "short" };
+
+
+/**
+ * A protection that tripped, and through what.
+ */
+export type Tripped = { id: number, by: Trip, };
 
 
 /**

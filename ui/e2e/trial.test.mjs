@@ -1,7 +1,7 @@
 // Les nombres de l'essai (`src/lib/trialText.ts`). Lancé par `node --test ui/e2e/trial.test.mjs`.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { amps, most, share, strained, watts } from '../src/lib/trialText.ts';
+import { amps, kohms, most, openedBy, share, strained, watts } from '../src/lib/trialText.ts';
 
 const flow = (id, strain, rating_a, ...x10) => ({ id, strain, rating_a, lines: x10.map((amps_x10, i) => ({ phase: i + 1, amps_x10 })) });
 const plain = (s) => s.replace(/[\u00a0\u202f]/g, ' ');
@@ -12,6 +12,14 @@ test('currents and powers are written as in the language of the screen', () => {
   assert.equal(plain(watts(2200, 'fr')), '2 200 W');
   assert.equal(watts(2200, 'nl'), '2.200 W');
   assert.equal(watts(12340, 'fr'), '12,3 kW');
+});
+
+test('an insulation is rounded, and an open protection says what opened it', () => {
+  assert.equal(plain(kohms(6571, 'fr')), '6,6 kΩ');
+  const t = { tripped: [{ id: 4, by: { t: 'leak', ma: 35 } }, { id: 5, by: { t: 'short' } }] };
+  assert.deepEqual(openedBy(t, 4), { key: 'trial.by.leak', n: 35 });
+  assert.deepEqual(openedBy(t, 5), { key: 'trial.by.short', n: 0 });
+  assert.deepEqual(openedBy(t, 6), { key: 'trial.by.hand', n: 0 });
 });
 
 test('a bar follows the most loaded phase, stays within its track, and is empty without a rating', () => {

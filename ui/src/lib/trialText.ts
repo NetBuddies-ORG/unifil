@@ -8,6 +8,14 @@ export const amps = (x10: number, lang: string) => number(x10 / 10, 1, lang);
 /** Une puissance : « 850 W », puis « 12,3 kW » dès 10 000 W, où l'écran du compteur n'a plus la place. */
 export const watts = (w: number, lang: string) => (w < 10000 ? `${number(w, 0, lang)} W` : `${number(w / 1000, 1, lang)} kW`);
 
+/** Une résistance d'isolement, arrondie : « 6,6 kΩ ». */
+export const kohms = (ohm: number, lang: string) => `${number(ohm / 1000, 1, lang)}\u00a0kΩ`;
+/** Ce qui a ouvert une protection, en clé de texte ; `n` : la fuite, en mA. */
+export function openedBy(t: Pick<Power, 'tripped'>, id: number): { key: string; n: number } {
+  const by = t.tripped.find((x) => x.id === id)?.by;
+  return { key: `trial.by.${by?.t ?? 'hand'}`, n: by?.t === 'leak' ? by.ma : 0 };
+}
+
 /** Le conducteur le plus chargé d'un appareil, en dixièmes d'ampère. */
 export const most = (f: Flow) => Math.max(0, ...f.lines.map((l) => l.amps_x10));
 /** La part du calibre utilisée, de 0 à 1 ; 0 quand le calibre n'est pas connu. */

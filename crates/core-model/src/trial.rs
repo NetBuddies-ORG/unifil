@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::catalog;
 use crate::command::CoreError;
+use crate::fault::{self, Fault, Leak, Reading};
 use crate::load::{self, Flow, Strain};
 use crate::model::{Branch, Circuit, Document, Id, Point, Role};
 
@@ -18,12 +19,8 @@ use crate::model::{Branch, Circuit, Document, Id, Point, Role};
 /// device at rest. Ids no longer in the document are ignored.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct State {
-    /// Differentials and circuits (their breaker) that are off.
-    open: BTreeSet<Id>,
-    /// Those of `open` that went off through their test button.
-    tested: BTreeSet<Id>,
-    /// Those of `open` that went off because their circuit drew too much.
-    overloaded: BTreeSet<Id>,
+    /// Differentials and circuits (their breaker) that are off, and what tripped them; `None` when cut by hand.
+    open: BTreeMap<Id, Option<Trip>>,
     /// Contacts of a control that were flipped, by point; a control left out has all its contacts at rest.
     ways: BTreeMap<Id, Vec<bool>>,
     /// Board devices moved away from their rest position, by branch.
@@ -34,6 +31,8 @@ pub struct State {
     loads: BTreeMap<Id, bool>,
     /// Circuits with the extra appliance of `load::PLUGGED_W` on one of their free sockets.
     plugged: BTreeSet<Id>,
+    /// Faults simulated, by circuit.
+    faults: BTreeMap<Id, Fault>,
 }
 
 /// What a click of the trial acts on.
@@ -57,6 +56,31 @@ pub enum Part {
     Plug { circuit: Id },
     /// The delay of an overload is over: the breaker of the circuit opens, if it still draws that much.
     Overload { circuit: Id },
+    /// Simulate a fault on a circuit, or take it away.
+    Fault { circuit: Id, fault: Option<Fault> },
+}
+
+/// What tripped a protection.
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "t", rename_all = "snake_case")]
+pub enum Trip {
+    /// Its test button.
+    Test,
+    /// The breaker of a circuit that drew too much.
+    Overload,
+    /// A leak to earth of `ma` behind it, all its circuits together.
+    Leak { ma: u32 },
+    /// A short circuit on its circuit.
+    Short,
+}
+
+/// A protection that tripped, and through what.
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct Tripped {
+    pub id: Id,
+    pub by: Trip,
 }
 
 /// Why an element gets no power: the first thing that cuts it, from the meter down.
@@ -73,6 +97,11 @@ pub enum Cause {
     Breaker { circuit: Id },
     /// The breaker of a circuit opened on an overload.
     Overload { circuit: Id },
+    /// A differential, or the breaker of a circuit with a residual current function (`id` is then the circuit),
+    /// tripped on a leak to earth.
+    Leak { id: Id },
+    /// The breaker of a circuit opened on a short circuit.
+    Short { circuit: Id },
     /// The board device of the branch is open.
     Device { branch: Id },
     /// A control of its group is open.
@@ -91,8 +120,10 @@ impl Cause {
     /// The protection it names, if it is one: a differential, or the circuit of a breaker.
     fn protection(self) -> Option<Id> {
         match self {
-            Cause::Differential { id } | Cause::Tested { id } => Some(id),
-            Cause::Breaker { circuit } | Cause::Overload { circuit } => Some(circuit),
+            Cause::Differential { id } | Cause::Tested { id } | Cause::Leak { id } => Some(id),
+            Cause::Breaker { circuit } | Cause::Overload { circuit } | Cause::Short { circuit } => {
+                Some(circuit)
+            }
             Cause::Device { .. } | Cause::Control { .. } => None,
         }
     }
@@ -152,10 +183,8 @@ pub struct Load {
 pub struct Power {
     /// Differentials and circuits (their breaker) that are off.
     pub open: Vec<Id>,
-    /// Those of `open` that tripped through their test button.
-    pub tested: Vec<Id>,
-    /// Those of `open` that opened on an overload.
-    pub overloaded: Vec<Id>,
+    /// Those of `open` that opened by themselves; the others were cut by hand.
+    pub tripped: Vec<Tripped>,
     /// Every differential, then every circuit, with no power behind it.
     pub cut: Vec<Cut>,
     /// Boards that get power.
@@ -179,6 +208,20 @@ pub struct Power {
     pub flows: Vec<Flow>,
     /// The current from the meter.
     pub supply: Option<Flow>,
+    /// The circuits with a simulated fault, whether or not they have power.
+    pub faults: Vec<Faulty>,
+    /// What leaks through each protection that sees it.
+    pub leaks: Vec<Leak>,
+    /// What a measure shows on each circuit.
+    pub readings: Vec<Reading>,
+}
+
+/// A circuit with a simulated fault.
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct Faulty {
+    pub circuit: Id,
+    pub fault: Fault,
 }
 
 /// How many contacts a control has: two ends and its intermediates for a two-way switch, one per output for a
@@ -213,19 +256,17 @@ impl State {
                 if doc.differential(id).is_none() && doc.circuit(id).is_none() {
                     return Err(CoreError::InvalidValue);
                 }
-                if !self.open.remove(&id) {
-                    self.open.insert(id);
+                if self.open.remove(&id).is_none() {
+                    self.open.insert(id, None);
                 }
-                self.tested.remove(&id);
-                self.overloaded.remove(&id);
             }
             Part::Test { id } => {
                 if !testable(doc, id) {
                     return Err(CoreError::InvalidValue);
                 }
                 // Pressing the test button of a device that is already off, or that gets no power, does nothing.
-                if self.above(doc, id).is_none() && self.open.insert(id) {
-                    self.tested.insert(id);
+                if self.above(doc, id).is_none() {
+                    self.open.entry(id).or_insert(Some(Trip::Test));
                 }
             }
             Part::Way { point, way } => {
@@ -280,12 +321,48 @@ impl State {
                     .flows
                     .iter()
                     .any(|f| f.id == circuit && f.strain == Strain::Trips);
-                if trips && self.open.insert(circuit) {
-                    self.overloaded.insert(circuit);
+                if trips {
+                    self.open.entry(circuit).or_insert(Some(Trip::Overload));
                 }
             }
+            Part::Fault { circuit, fault } => {
+                doc.circuit(circuit).ok_or(CoreError::UnknownCircuit)?;
+                match fault {
+                    Some(f) if f.known() => self.faults.insert(circuit, f),
+                    Some(_) => return Err(CoreError::InvalidValue),
+                    None => self.faults.remove(&circuit),
+                };
+            }
         }
+        self.settle(doc);
         Ok(())
+    }
+
+    /// The faults of the circuits that have power, in the order of the letters.
+    fn live_faults(&self, doc: &Document) -> Vec<(Id, Fault)> {
+        if self.faults.is_empty() {
+            return Vec::new();
+        }
+        doc.ordered_circuits()
+            .into_iter()
+            .filter(|c| self.circuit_cause(doc, c, 0).is_none())
+            .filter_map(|c| Some((c.id, *self.faults.get(&c.id)?)))
+            .collect()
+    }
+
+    /// Opens what the faults open, one protection after the other, until nothing more moves. Arming again with the
+    /// fault still there trips again.
+    fn settle(&mut self, doc: &Document) {
+        for _ in 0..=doc.circuits.len() + doc.differentials.len() {
+            let Some((id, fault)) = fault::next_trip(doc, &self.live_faults(doc)) else {
+                return;
+            };
+            let by = match fault {
+                Fault::Leak { ma } => Trip::Leak { ma },
+                Fault::Short => Trip::Short,
+            };
+            self.open.insert(id, Some(by));
+        }
     }
 
     /// Whether the appliance `p` of `b` is switched on: as set, else on when it runs all day (`load::always`) or when a
@@ -345,16 +422,13 @@ impl State {
 
     /// What cuts a protection itself, whatever is above it.
     fn own_cause(&self, doc: &Document, id: Id) -> Option<Cause> {
-        self.open.contains(&id).then(|| {
-            if self.tested.contains(&id) {
-                Cause::Tested { id }
-            } else if self.overloaded.contains(&id) {
-                Cause::Overload { circuit: id }
-            } else if doc.circuit(id).is_some() {
-                Cause::Breaker { circuit: id }
-            } else {
-                Cause::Differential { id }
-            }
+        self.open.get(&id).map(|by| match by {
+            Some(Trip::Test) => Cause::Tested { id },
+            Some(Trip::Overload) => Cause::Overload { circuit: id },
+            Some(Trip::Leak { .. }) => Cause::Leak { id },
+            Some(Trip::Short) => Cause::Short { circuit: id },
+            None if doc.circuit(id).is_some() => Cause::Breaker { circuit: id },
+            None => Cause::Differential { id },
         })
     }
 
@@ -486,21 +560,14 @@ pub fn power(doc: &Document, state: &State) -> Power {
         if let Some(cause) = state.holder_cause(doc, Some(d.board), d.id, 0) {
             out.cut.push(Cut { id: d.id, cause });
         }
-        if state.open.contains(&d.id) {
-            out.open.push(d.id);
-            if state.tested.contains(&d.id) {
-                out.tested.push(d.id);
-            }
-        }
     }
-    for c in doc.ordered_circuits() {
-        if state.open.contains(&c.id) {
-            out.open.push(c.id);
-            if state.tested.contains(&c.id) {
-                out.tested.push(c.id);
-            }
-            if state.overloaded.contains(&c.id) {
-                out.overloaded.push(c.id);
+    let circuits = doc.ordered_circuits();
+    let protections = doc.differentials.iter().map(|d| d.id);
+    for id in protections.chain(circuits.iter().map(|c| c.id)) {
+        if let Some(by) = state.open.get(&id) {
+            out.open.push(id);
+            if let Some(by) = *by {
+                out.tripped.push(Tripped { id, by });
             }
         }
     }
@@ -516,8 +583,17 @@ pub fn power(doc: &Document, state: &State) -> Power {
         }
     }
     let mut drawn = BTreeMap::new();
-    for c in doc.ordered_circuits() {
+    for c in circuits {
         let cause = state.circuit_cause(doc, c, 0);
+        let fault = state.faults.get(&c.id).copied();
+        if let Some(fault) = fault {
+            out.faults.push(Faulty {
+                circuit: c.id,
+                fault,
+            });
+        }
+        let powered = cause.is_none();
+        out.readings.push(fault::reading(doc, c.id, powered, fault));
         let first = out.loads.len();
         match cause {
             None => out.circuits.push(c.id),
@@ -595,6 +671,7 @@ pub fn power(doc: &Document, state: &State) -> Power {
     let (flows, supply) = load::flows(doc, &drawn);
     out.flows = flows;
     out.supply = Some(supply);
+    out.leaks = fault::leaks(doc, &state.live_faults(doc));
     out
 }
 
@@ -646,7 +723,7 @@ mod tests {
         );
         assert!(p.on.contains(&ids[2]), "the socket is live");
         assert!(p.on.contains(&ids[3]), "the fridge is plugged into it");
-        assert!(p.open.is_empty() && p.tested.is_empty());
+        assert!(p.open.is_empty() && p.tripped.is_empty());
         assert_eq!(p.circuits, vec![doc.circuits[0].id]);
         assert_eq!(p.boards, vec![doc.main_board()]);
         assert!(
@@ -765,7 +842,13 @@ mod tests {
         let mut s = State::default();
         s.flip(&doc, Part::Test { id: under }).unwrap();
         assert_eq!(cause(&doc, &s, ids[0]), Some(Cause::Tested { id: under }));
-        assert_eq!(power(&doc, &s).tested, vec![under]);
+        assert_eq!(
+            power(&doc, &s).tripped,
+            vec![Tripped {
+                id: under,
+                by: Trip::Test
+            }]
+        );
         s.flip(&doc, Part::Test { id: under }).unwrap();
         assert_eq!(
             power(&doc, &s).open,
@@ -774,7 +857,7 @@ mod tests {
         );
         s.flip(&doc, Part::Protection { id: under }).unwrap();
         assert!(lit(&doc, &s, ids[0]));
-        assert!(power(&doc, &s).tested.is_empty());
+        assert!(power(&doc, &s).tripped.is_empty());
         // A plain breaker has no test button; one with a residual current function has.
         let c = doc.circuits[0].id;
         assert_eq!(
@@ -857,7 +940,7 @@ mod tests {
         let cut = |id| Cut { id, cause };
         assert_eq!(power(&doc, &s).cut, vec![cut(inner_id), cut(feed)]);
         s.flip(&doc, Part::Test { id: inner_id }).unwrap();
-        assert!(power(&doc, &s).tested.is_empty(), "no power, no test");
+        assert!(power(&doc, &s).tripped.is_empty(), "no power, no test");
 
         s.flip(&doc, Part::Protection { id: feed }).unwrap();
         s.flip(&doc, Part::Protection { id: socket }).unwrap();
@@ -873,7 +956,13 @@ mod tests {
             "the first cut from the meter down, even for a breaker that is off itself"
         );
         s.flip(&doc, Part::Test { id: under }).unwrap();
-        assert_eq!(power(&doc, &s).tested, vec![head]);
+        assert_eq!(
+            power(&doc, &s).tripped,
+            vec![Tripped {
+                id: head,
+                by: Trip::Test
+            }]
+        );
     }
 
     #[test]
@@ -960,14 +1049,130 @@ mod tests {
         s.flip(&doc, Part::Load { point: second }).unwrap();
         s.flip(&doc, open).unwrap();
         let p = power(&doc, &s);
-        assert_eq!((p.open.clone(), p.overloaded.clone()), (vec![c], vec![c]));
+        let by = Trip::Overload;
+        assert_eq!((p.open, p.tripped), (vec![c], vec![Tripped { id: c, by }]));
         assert_eq!(
             cause(&doc, &s, ids[1]),
             Some(Cause::Overload { circuit: c })
         );
         assert_eq!(p.supply.unwrap().lines[0].amps_x10, 0);
         s.flip(&doc, Part::Protection { id: c }).unwrap();
-        assert!(power(&doc, &s).overloaded.is_empty());
+        assert!(power(&doc, &s).tripped.is_empty());
+    }
+
+    /// A head of 300 mA, two of 30 mA under it (`a`, `b`), two circuits under `a` and one under `b`.
+    fn three_circuits() -> (Document, [Id; 3], [Id; 3]) {
+        let mut doc = Document::new();
+        let (head, a, b) = (
+            doc.differentials[0].id,
+            doc.differentials[1].id,
+            doc.fresh_id(),
+        );
+        let mut second = doc.differentials[1].clone();
+        second.id = b;
+        doc.differentials.push(second);
+        let circuits = [a, a, b].map(|under| {
+            let id = doc.fresh_id();
+            doc.circuits.push(Circuit::new(id, under));
+            id
+        });
+        (doc, [head, a, b], circuits)
+    }
+
+    fn set(circuit: Id, fault: Fault) -> Part {
+        Part::Fault {
+            circuit,
+            fault: Some(fault),
+        }
+    }
+
+    #[test]
+    fn a_leak_opens_the_nearest_differential_it_is_enough_for() {
+        let (doc, [_, a, _], [x, y, _]) = three_circuits();
+        let small = Fault::Leak { ma: 15 };
+        let mut s = State::default();
+        s.flip(&doc, set(x, small)).unwrap();
+        let p = power(&doc, &s);
+        assert!(p.open.is_empty(), "half its sensitivity: it holds");
+        let l = p.leaks.iter().find(|l| l.id == a).unwrap();
+        assert_eq!((l.ma, l.circuits, l.may_trip), (15, 1, false));
+        // A second one behind the same differential: together they reach 30 mA. The head of 300 mA holds.
+        s.flip(&doc, set(y, small)).unwrap();
+        let p = power(&doc, &s);
+        let by = Trip::Leak { ma: 30 };
+        assert_eq!(p.tripped, vec![Tripped { id: a, by }]);
+        assert_eq!(p.open, vec![a]);
+        assert!(p.leaks.is_empty(), "no power, no leak");
+        assert!(p
+            .cut
+            .iter()
+            .any(|c| c.id == x && c.cause == Cause::Leak { id: a }));
+        // The search: cut the circuits, arm, close them one by one.
+        s.flip(&doc, Part::Protection { id: a }).unwrap();
+        assert_eq!(power(&doc, &s).open, vec![a], "trips again");
+        s.flip(&doc, Part::Protection { id: y }).unwrap();
+        s.flip(&doc, Part::Protection { id: a }).unwrap();
+        assert_eq!(power(&doc, &s).open, vec![y]);
+        s.flip(
+            &doc,
+            Part::Fault {
+                circuit: y,
+                fault: None,
+            },
+        )
+        .unwrap();
+        s.flip(&doc, Part::Protection { id: y }).unwrap();
+        assert!(power(&doc, &s).open.is_empty());
+        assert_eq!(
+            s.flip(&doc, set(x, Fault::Leak { ma: 7 })),
+            Err(CoreError::InvalidValue)
+        );
+    }
+
+    #[test]
+    fn a_breaker_with_its_own_differential_trips_alone_and_a_head_of_300_ma_ignores_a_small_leak() {
+        let (mut doc, [head, a, _], [x, y, _]) = three_circuits();
+        doc.circuits[0].rcd = Some(Rcd {
+            sensitivity_ma: 30,
+            kind: DifferentialType::A,
+        });
+        doc.circuits[1].differential = head;
+        let mut s = State::default();
+        s.flip(&doc, set(x, Fault::Leak { ma: 35 })).unwrap();
+        assert_eq!(power(&doc, &s).open, vec![x], "not the one above");
+        s.flip(&doc, set(y, Fault::Leak { ma: 35 })).unwrap();
+        let p = power(&doc, &s);
+        assert_eq!(p.open, vec![x], "35 mA is far from 300");
+        assert_eq!(p.leaks.len(), 1);
+        assert!(p.leaks.iter().all(|l| l.id == head && l.id != a));
+    }
+
+    #[test]
+    fn a_short_circuit_opens_the_breaker_of_its_circuit_and_no_differential() {
+        let (mut doc, [_, a, _], [x, y, _]) = three_circuits();
+        // `y` feeds a sub-board that holds `x`.
+        let board = doc.fresh_id();
+        doc.boards.push(Board {
+            id: board,
+            name: String::new(),
+            feed: Some(y),
+            row_modules: 13,
+        });
+        doc.circuits[0].differential = board;
+        let mut s = State::default();
+        // Under a cut breaker, a fault waits.
+        s.flip(&doc, Part::Protection { id: x }).unwrap();
+        s.flip(&doc, set(x, Fault::Short)).unwrap();
+        assert!(power(&doc, &s).tripped.is_empty());
+        s.flip(&doc, Part::Protection { id: x }).unwrap();
+        let p = power(&doc, &s);
+        let by = Trip::Short;
+        assert_eq!(p.tripped, vec![Tripped { id: x, by }]);
+        assert!(!p.open.contains(&y) && !p.open.contains(&a));
+        // A leak behind a sub-board climbs to the differential above its feed.
+        s.flip(&doc, set(x, Fault::Leak { ma: 35 })).unwrap();
+        s.flip(&doc, Part::Protection { id: x }).unwrap();
+        assert_eq!(power(&doc, &s).open, vec![a]);
     }
 
     #[test]

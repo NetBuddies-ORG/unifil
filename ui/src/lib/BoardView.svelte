@@ -12,7 +12,7 @@
   import { clampCamera, zoomCameraAt, zoomSpeed, ZOOM_MAX, type Camera } from './camera';
   import { boxHeight, boxWidth, chain, combs, conductors, freePlace, H, holderFor, M, MX, NEW, NH, NOSE, PITCH, PX, route, rowY, slotX, terminals, TOP } from './boardDraw';
   import { locale } from './locale.svelte';
-  import { share, watts } from './trialText';
+  import { openedBy, share, watts } from './trialText';
   import type { BoardFace, BoardSlot, Power, Target, View } from './types';
 
   interface Props {
@@ -52,7 +52,7 @@
   const isCut = (s: BoardSlot) => cut.has(s.target.t === 'branch' ? circuitOfBranch(s.target.id) ?? -1 : s.target.id);
   /** Coupé plus haut : son propre levier est en haut, mais rien n'arrive. */
   const isDead = (s: BoardSlot) => isCut(s) && !isOpen(s);
-  const isTripped = (s: BoardSlot) => !!trial && (trial.tested.includes(s.target.id) || trial.overloaded.includes(s.target.id));
+  const isTripped = (s: BoardSlot) => !!trial && trial.tripped.some((x) => x.id === s.target.id);
   /** Le courant à travers une protection, et si elle dépasse son calibre. */
   const flows = $derived(new Map(trial?.flows.map((f) => [f.id, f])));
   const strain = (s: BoardSlot) => (s.kind === 'device' ? 'fine' : flows.get(s.target.id)?.strain ?? 'fine');
@@ -61,7 +61,7 @@
     if (!trial) return '';
     const d = deviceOn(s);
     const own = d !== null ? t(d ? 'trial.deviceOn' : 'trial.deviceOff')
-      : s.target.t === 'differential' || s.target.t === 'circuit' ? t(trial.overloaded.includes(s.target.id) ? 'trial.byOverload' : isTripped(s) ? 'trial.tripped' : isOpen(s) ? 'trial.open' : 'trial.armed') : '';
+      : s.target.t === 'differential' || s.target.t === 'circuit' ? isTripped(s) ? t(openedBy(trial, s.target.id).key, { n: openedBy(trial, s.target.id).n }) : t(isOpen(s) ? 'trial.open' : 'trial.armed') : '';
     if (isDead(s)) return `${own}, ${t('trial.dead').toLocaleLowerCase()}`;
     return strain(s) === 'fine' ? own : `${own}, ${t('trial.overShort').toLocaleLowerCase()}`;
   };

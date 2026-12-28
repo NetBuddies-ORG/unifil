@@ -6,8 +6,8 @@
   import { tick } from 'svelte';
   import { t } from './i18n';
   import { locale } from './locale.svelte';
-  import { amps, most, share, strained, watts } from './trialText';
-  import type { Cause, Flow, Load, Part, Power, Target, View } from './types';
+  import { amps, kohms, most, openedBy, share, strained, watts } from './trialText';
+  import type { Cause, Fault, Flow, Load, Part, Power, Target, View } from './types';
 
   interface Props {
     view: View;
@@ -19,11 +19,13 @@
     board: boolean;
     /** Secondes avant que la minuterie s'éteigne seule. */
     timerSeconds: number;
+    /** La protection qui vient de se rouvrir aussitôt réarmée. */
+    again: number | null;
     onflip: (part: Part) => void;
     onreset: () => void;
     onselect: (target: Target | null) => void;
   }
-  let { view, trial, selected, diffName, board, timerSeconds, onflip, onreset, onselect }: Props = $props();
+  let { view, trial, selected, diffName, board, timerSeconds, again, onflip, onreset, onselect }: Props = $props();
 
   const doc = $derived(view.document);
   const letter = (circuit: number) => view.labels.circuits[circuit] ?? '';
@@ -55,16 +57,17 @@
 
   /** La protection nommée par une cause, pour « coupé plus haut, par… ». */
   const protectionName = (id: number) => { const own = circuitOf(id); return own ? t('trial.breakerName', { letter: letter(id) }) : diffName(id); };
-  const cutter = (c: Cause) => (c.t === 'breaker' || c.t === 'overload' ? c.circuit : c.t === 'differential' || c.t === 'tested' ? c.id : null);
+  const cutter = (c: Cause) => (c.t === 'breaker' || c.t === 'overload' || c.t === 'short' ? c.circuit : c.t === 'differential' || c.t === 'tested' || c.t === 'leak' ? c.id : null);
   /** Ce qui coupe une protection, si ce n'est pas elle-même. */
   const above = (id: number) => { const c = trial.cut.find((x) => x.id === id)?.cause; return c && cutter(c) !== id ? c : null; };
   const targetOf = (id: number): Target => ({ t: circuitOf(id) ? 'circuit' : 'differential', id });
-  const openedBy = (id: number) => (trial.tested.includes(id) ? 'trial.byTest' : trial.overloaded.includes(id) ? 'trial.byOverload' : 'trial.byHand');
+  const openedText = (id: number) => { const o = openedBy(trial, id); return t(o.key, { n: o.n }); };
+  const tripOf = (id: number) => trial.tripped.find((x) => x.id === id)?.by.t;
   /** Les leviers en bas, dans l'ordre du projet, et combien de circuits chacun coupe. */
   const cuts = $derived(trial.open.map((id) => {
     const c = circuitOf(id), others = trial.cut.filter((x) => cutter(x.cause) === id && x.id !== id && circuitOf(x.id)).length;
     return { id, name: c ? `${letter(id)} · ${c.name || t('target.circuit')}` : diffName(id),
-      why: t(openedBy(id)) + (others ? ` · ${t(others > 1 ? 'trial.othersN' : 'trial.others', { n: others })}` : '') };
+      why: openedText(id) + (others ? ` · ${t(others > 1 ? 'trial.othersN' : 'trial.others', { n: others })}` : '') };
   }));
 
   /** Ce qui dépasse son calibre, l'arrivée d'abord. */
@@ -83,6 +86,28 @@
   }
   const lit = (l: Load) => l.point !== null && isLight(pointOf(l.point)?.kind ?? '');
 
+  /** Les défauts qu'on peut simuler sur un circuit. */
+  const FAULTS: { key: string; ma: number; fault: Fault | null }[] = [
+    { key: 'none', ma: 0, fault: null }, { key: 'leak', ma: 15, fault: { t: 'leak', ma: 15 } },
+    { key: 'leak', ma: 35, fault: { t: 'leak', ma: 35 } }, { key: 'short', ma: 0, fault: { t: 'short' } },
+  ];
+  const faultOf = (circuit: number) => trial.faults.find((f) => f.circuit === circuit)?.fault ?? null;
+  const same = (a: Fault | null, b: Fault | null) => a?.t === b?.t && (a?.t !== 'leak' || b?.t !== 'leak' || a.ma === b.ma);
+  const faultText = (f: Fault) => t('trial.fault.' + f.t, { n: f.t === 'leak' ? f.ma : 0 });
+
+  const TOOLS = ['volts', 'amps', 'earth'] as const;
+  let tool = $state<(typeof TOOLS)[number]>('volts');
+  /** Ce que l'appareil de mesure affiche sur un circuit, et ce que cela veut dire. */
+  function measure(id: number): { value: string; text: string } {
+    const r = trial.readings.find((x) => x.circuit === id), f = flowOf(id);
+    if (!r || !f) return { value: '', text: '' };
+    if (tool === 'volts') return { value: `${r.volts}\u00a0V`, text: t(r.volts ? (r.phases ? 'trial.read.phases' : 'trial.read.neutral') : above(id) ? 'trial.read.noFeed' : 'trial.read.dead') };
+    if (tool === 'amps') return { value: f.lines.map((l) => t('trial.amps', { a: amps(l.amps_x10, locale.code) })).join(' · '), text: t(f.lines.length > 1 ? 'trial.read.clamps' : 'trial.read.clamp') };
+    if (!trial.open.includes(id)) return { value: '- - -', text: t('trial.read.cutFirst') };
+    if (r.short) return { value: '0\u00a0Ω', text: t('trial.read.short') };
+    return r.earth_ohm === null ? { value: t('trial.read.beyond'), text: t('trial.read.noFault') } : { value: `≈ ${kohms(r.earth_ohm, locale.code)}`, text: t('trial.read.leak') };
+  }
+
   let title = $state<HTMLElement | null>(null);
   /** Passe à un autre élément depuis le panneau : le bouton cliqué disparaît, le focus va au titre. */
   async function go(target: Target | null) {
@@ -94,6 +119,8 @@
   function causeText(c: Cause): string {
     switch (c.t) {
       case 'differential': return t('trial.cause.differential', { name: diffName(c.id) });
+      case 'leak': return t('trial.cause.leak', { name: protectionName(c.id) });
+      case 'short': return t('trial.cause.short', { letter: letter(c.circuit) });
       case 'tested': {
         const own = circuitOf(c.id);
         return t('trial.cause.tested', { name: own ? `${t('kind.rcbo').toLocaleLowerCase()} ${letter(own.id)}` : diffName(c.id) });
@@ -110,8 +137,10 @@
   function causeTarget(c: Cause): Target {
     switch (c.t) {
       case 'differential': return { t: 'differential', id: c.id };
+      case 'leak':
       case 'tested': return circuitOf(c.id) ? { t: 'circuit', id: c.id } : { t: 'differential', id: c.id };
       case 'breaker':
+      case 'short':
       case 'overload': return { t: 'circuit', id: c.circuit };
       case 'device': return { t: 'device', id: c.branch };
       case 'control': return { t: 'point', id: c.point };
@@ -173,13 +202,38 @@
 {#snippet protection(id: number, testable: boolean)}
   {@const open = trial.open.includes(id)}
   {@const up = above(id)}
-  <p class="state" class:open={open || !!up} role="status"><i aria-hidden="true">{open ? '0' : 'I'}</i>{t(open ? openedBy(id) : up ? 'trial.dead' : 'trial.live')}</p>
+  <p class="state" class:open={open || !!up} role="status"><i aria-hidden="true">{open ? '0' : 'I'}</i>{open ? openedText(id) : t(up ? 'trial.dead' : 'trial.live')}</p>
+  {#if again === id && open}<p class="strain" role="status" data-again><i aria-hidden="true">!</i><span>{t('trial.again')}</span></p>{/if}
   <div class="acts">
     <button type="button" class="primary" data-flip onclick={() => onflip({ t: 'protection', id })}>{open ? t('trial.arm') : t('trial.cut')}</button>
     {#if testable}<button type="button" data-test disabled={open || !!up} onclick={() => onflip({ t: 'test', id })}>{t('trial.test')}</button>{/if}
   </div>
   {#if up}{@render upstream(up)}{/if}
-  {#if testable}<p class="help">{t('trial.testHelp')}</p>{/if}
+  {#if open && tripOf(id) === 'short'}<p class="help">{t('trial.shortHelp')} {t('trial.cascade')}</p>
+  {:else if open && tripOf(id) === 'leak'}<p class="help">{FAULTS.some((x) => x.ma === openedBy(trial, id).n) ? '' : t('trial.leakSum') + ' '}{t('trial.cascade')}</p>
+  {:else if testable}<p class="help">{t('trial.testHelp')}</p>{/if}
+  {@const l = trial.leaks.find((x) => x.id === id)}
+  {#if l}
+    <h3>{t('trial.leak')}</h3>
+    <p class="leak" data-leak={l.ma}>{t('trial.leakOf', { n: l.ma, max: l.sensitivity_ma })}</p>
+    <p class="help">{t(l.may_trip ? 'trial.leakMay' : 'trial.leakSmall')}{l.circuits > 1 ? ' ' + t('trial.leakSum') : ''}</p>
+  {/if}
+{/snippet}
+
+{#snippet measures(id: number)}
+  {@const m = measure(id)}
+  {@const now = faultOf(id)}
+  <h3>{t('trial.measures')}</h3>
+  <p class="screen" role="status" data-reading={tool}>{m.value}</p>
+  <div class="picks three" role="group" aria-label={t('trial.measures')}>
+    {#each TOOLS as k (k)}<button type="button" data-tool={k} aria-pressed={tool === k} onclick={() => (tool = k)}>{t('trial.tool.' + k)}</button>{/each}
+  </div>
+  <p class="help"><b>{t('trial.with.' + tool)}</b> {m.text}</p>
+  <h3>{t('trial.faultTitle')}</h3>
+  <div class="picks" role="group" aria-label={t('trial.faultTitle')}>
+    {#each FAULTS as f, i (i)}<button type="button" data-fault={i} aria-pressed={same(now, f.fault)} onclick={() => onflip({ t: 'fault', circuit: id, fault: f.fault })}>{t('trial.fault.' + f.key, { n: f.ma })}</button>{/each}
+  </div>
+  <p class="danger"><i aria-hidden="true">!</i><span>{t('trial.danger')}</span></p>
 {/snippet}
 
 <aside class="panel" aria-label={t('trial.title')}>
@@ -213,6 +267,7 @@
         {#if lights.length}<p class="load"><span>{t('trial.lights')}</span><em>{watts(lights.reduce((a, l) => a + l.draws, 0), locale.code)}</em></p>{/if}
         <p class="help">{t(loads.length ? 'trial.usual' : 'trial.noLoad')}</p>
       {/if}
+      {@render measures(id)}
     {:else if found && found.p && isControl(found.p.kind)}
       {@const p = found.p}
       {@const contacts = trial.controls.find((x) => x.point === p.id)?.flipped ?? []}
@@ -261,6 +316,14 @@
           {/each}
         </ul>
       {:else}<p class="help">{t('trial.noOver')}</p>{/if}
+      {#if trial.faults.length}
+        <h3>{t('trial.faults')}</h3>
+        <ul class="cuts">
+          {#each trial.faults as f (f.circuit)}
+            <li><button type="button" data-faulty onclick={() => go({ t: 'circuit', id: f.circuit })}><i class="bang" aria-hidden="true">!</i><span><b>{letter(f.circuit)} · {circuitOf(f.circuit)?.name || t('target.circuit')}</b><small>{faultText(f.fault)}</small></span></button></li>
+          {/each}
+        </ul>
+      {/if}
       <h3>{t('trial.cuts')}</h3>
       {#if cuts.length}
         <ul class="cuts">
@@ -313,13 +376,19 @@
   .lines { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
   .lines li { display: flex; align-items: center; gap: 10px; font-size: 14px; font-variant-numeric: tabular-nums; }
   .lines b { flex: none; width: 22px; font-weight: 600; }
-  .lines i { flex: 1; height: 8px; border-radius: 4px; overflow: hidden; background: var(--line); box-shadow: inset 0 0 0 1px var(--faint); }
+  .lines i { flex: 1; height: 8px; border-radius: 4px; overflow: hidden; background: #e6e6e2; box-shadow: inset 0 0 0 1px var(--faint); }
   .lines s { display: block; height: 100%; background: var(--accent); transition: width .2s var(--ease); }
   .lines .slight s, .lines .over s { background: var(--warn-dot); }
   .lines .trips s { background: var(--err); }
   .lines span { flex: none; min-width: 112px; text-align: right; }
-  .strain { display: flex; gap: 10px; margin: 10px 0 0; font-size: 14px; line-height: 1.45; }
-  .strain i, .cuts i.bang {
+  .leak { margin: 8px 0 0; font-size: 15px; font-variant-numeric: tabular-nums; }
+  .screen { margin: 10px 0 8px; padding: 10px 14px; border-radius: var(--radius); background: #dfe6da; box-shadow: inset 0 0 0 1px var(--faint); color: #0c0d10; font-size: 22px; font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  .picks { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+  .picks.three { grid-template-columns: repeat(3, 1fr); }
+  .picks button { min-height: 44px; min-width: 0; padding: 4px 8px; white-space: normal; font-size: 14px; line-height: 1.25; }
+  .picks button[aria-pressed='true'] { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .strain, .danger { display: flex; gap: 10px; margin: 10px 0 0; font-size: 14px; line-height: 1.45; }
+  .strain i, .danger i, .cuts i.bang {
     flex: none; display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 6px;
     font-style: normal; font-size: 14px; font-weight: 700; color: var(--err); background: var(--err-bg); box-shadow: inset 0 0 0 1.5px var(--err);
   }

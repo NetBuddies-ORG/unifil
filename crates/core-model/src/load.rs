@@ -208,6 +208,25 @@ fn plain_strain(amps: f64, rating_a: u32) -> Strain {
     }
 }
 
+/// Every protection from the circuit `id` up to the meter, the nearest first: its breaker, its differentials, the feed
+/// of its board, and so on. The bounds stop the climb in a damaged document.
+pub fn chain(doc: &Document, id: Id) -> Vec<Id> {
+    let mut out = Vec::new();
+    let mut at = doc.circuit(id);
+    for _ in 0..=doc.boards.len() {
+        let Some(c) = at else { break };
+        out.push(c.id);
+        let mut d = doc.differential(c.differential);
+        for _ in 0..doc.differentials.len() {
+            let Some(x) = d else { break };
+            out.push(x.id);
+            d = x.parent.and_then(|p| doc.differential(p));
+        }
+        at = doc.board_of(c).and_then(|b| feed_of(doc, b));
+    }
+    out
+}
+
 /// The current everywhere, given what each circuit draws by itself, in watts: every differential, then every circuit in
 /// the order of the letters, and the supply apart.
 pub fn flows(doc: &Document, drawn: &BTreeMap<Id, f64>) -> (Vec<Flow>, Flow) {
@@ -222,19 +241,8 @@ pub fn flows(doc: &Document, drawn: &BTreeMap<Id, f64>) -> (Vec<Flow>, Flow) {
             Share::All => own = [w / 3.0; 3],
         }
         let add = |at: &mut Shares| at.iter_mut().zip(own).for_each(|(a, b)| *a += b);
-        // From the circuit up to the meter: its breaker, its differentials, the feed of its board, and so on. The
-        // bounds stop the climb in a damaged document.
-        let mut at = doc.circuit(*id);
-        for _ in 0..=doc.boards.len() {
-            let Some(c) = at else { break };
-            add(through.entry(c.id).or_default());
-            let mut d = doc.differential(c.differential);
-            for _ in 0..doc.differentials.len() {
-                let Some(x) = d else { break };
-                add(through.entry(x.id).or_default());
-                d = x.parent.and_then(|p| doc.differential(p));
-            }
-            at = doc.board_of(c).and_then(|b| feed_of(doc, b));
+        for id in chain(doc, *id) {
+            add(through.entry(id).or_default());
         }
         add(&mut total);
     }

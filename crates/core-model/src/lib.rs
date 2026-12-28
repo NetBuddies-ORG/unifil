@@ -13,6 +13,7 @@ pub mod catalog;
 pub mod command;
 pub mod dossier;
 pub mod engine;
+pub mod fault;
 pub mod file;
 pub mod labels;
 pub mod layout;

@@ -106,6 +106,54 @@ export async function trialJourney({ page, waitFor, click, shot = async () => {}
   await press('document.querySelector("[data-trial]")', 'stopping the trial');
   await waitFor('!document.querySelector("aside.panel") && !!document.querySelector(".boards [data-add]")', 'the board as before');
 
+  // Faults: a small leak holds, two of them open the differential, which opens again while they last; a short circuit opens
+  // the breaker alone. The insulation is only measured with the breaker of the circuit cut.
+  await press('document.querySelector("[data-trial]")', 'a trial for the faults');
+  await waitFor('!!document.querySelector("aside.panel .pfoot")', 'the trial panel');
+  const see = (expression) => page.evaluate(`(${expression}).dispatchEvent(new MouseEvent('click', { bubbles: true }))`);
+  const reading = 'document.querySelector("aside.panel [data-reading]").textContent';
+  const flip = 'document.querySelector("aside.panel [data-flip]")';
+  const breakerAt = async (n) => { await see(slot('breaker', n)); await waitFor('!!document.querySelector("aside.panel [data-fault]")', 'the faults of a circuit'); };
+  // Two circuits behind the differential of 30 mA that follows the head, found by cutting it.
+  await see(slot('differential', 1));
+  await press(flip, 'cutting the second differential');
+  await waitFor('document.querySelectorAll(".boards .slot.breaker.dead").length > 1', 'its circuits off');
+  const [x, y] = await page.evaluate('[...document.querySelectorAll(".boards .slot.breaker")].flatMap((e, i) => (e.matches(".dead") ? [i] : [])).slice(0, 2)');
+  await press(flip, 'arming it');
+  await breakerAt(x);
+  await waitFor(`${reading}.startsWith('230')`, 'the voltage of a live circuit');
+  await press('document.querySelector("aside.panel [data-fault=\'1\']")', 'a small leak');
+  await sleep(300);
+  if (await page.evaluate(`${off} !== 0`)) throw new Error('A leak of 15 mA opened something');
+  await press('document.querySelector("aside.panel [data-tool=earth]")', 'the insulation');
+  await waitFor(`${reading}.startsWith('-')`, 'no insulation under power');
+  await page.evaluate('document.querySelector("aside.panel .danger").scrollIntoView({ block: "end" })');
+  await shot('measure');
+  await breakerAt(y);
+  await press('document.querySelector("aside.panel [data-fault=\'1\']")', 'a second small leak');
+  await waitFor(`${off} === 1 && ${slot('differential', 1)}.matches('.off')`, 'the differential opened by both leaks');
+  await see(slot('differential', 1));
+  await sleep(300);
+  await shot('leak');
+  await press(flip, 'arming with the leaks still there');
+  await waitFor(`!!document.querySelector('aside.panel [data-again]') && ${off} === 1`, 'open again, and why');
+  await breakerAt(y);
+  await press(flip, 'cutting one of the two circuits');
+  await waitFor(`${reading}.includes('k')`, 'its insulation');
+  await press('document.querySelector("aside.panel [data-fault=\'0\']")', 'no fault any more');
+  await see(slot('differential', 1));
+  await press(flip, 'arming the differential');
+  await waitFor(`${off} === 1 && !!document.querySelector('aside.panel [data-leak="15"]')`, 'the differential holds, with one leak left');
+  await breakerAt(x);
+  await press('document.querySelector("aside.panel [data-fault=\'3\']")', 'a short circuit');
+  await waitFor(`${off} === 2 && ${slot('breaker', x)}.matches('.off') && ${reading}.startsWith('0')`, 'the breaker alone opened');
+  await sleep(300);
+  await shot('short');
+  await press('document.querySelector("aside.panel [data-all]")', 'the overview');
+  await waitFor('document.querySelectorAll("aside.panel [data-faulty]").length === 1', 'the fault in the overview');
+  await press('document.querySelector("[data-trial]")', 'stopping the trial');
+  await waitFor('!document.querySelector("aside.panel")', 'the trial over');
+
   // The hob on a breaker of 20 A instead of 32 A: it opens by itself, says why, and opens again while the hob stays on.
   const tab = (n) => press(`document.querySelectorAll('.viewbar .seg button')[${n}]`, 'a view');
   await tab(1);
