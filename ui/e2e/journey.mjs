@@ -990,8 +990,13 @@ try {
   await click('(() => { document.querySelector(".back").click(); return true; })()', 'back to À propos');
   await waitFor('document.activeElement?.matches("[data-licences]")', 'the focus back on the link');
 
-  // A diagram that grows never shrinks below a readable size, and the circuit just added stays on screen.
+  // The start-up animation fits in the 850 ms its screen already lasts; the text of a slow start alone comes later.
   await page.send('Page.navigate', { url: `http://127.0.0.1:${port}/` });
+  await waitFor('document.querySelectorAll(".splash .light").length === 5 && !document.querySelector(".splash.leaving")', 'the start-up screen');
+  const last = await page.evaluate('Math.max(...document.getAnimations().filter((a) => a.effect.target?.closest(".splash") && !a.effect.target.matches(".status")).map((a) => a.effect.getComputedTiming().endTime))');
+  if (!(last > 0 && last <= 850)) throw new Error('The start-up animation lasts ' + last + ' ms');
+
+  // A diagram that grows never shrinks below a readable size, and the circuit just added stays on screen.
   await waitFor(`!!${settingsButton} && !document.querySelector(".splash")`, 'the home page again');
   await click(`(() => { const b = [...document.querySelectorAll('button')].find((x) => x.textContent.replace(/\\s+/g, ' ').trim().includes('Nouveau projet')); if (!b || b.disabled) return false; b.click(); return true; })()`, 'another new project');
   await waitFor('!!document.querySelector(".end button.primary")', 'its project step');
