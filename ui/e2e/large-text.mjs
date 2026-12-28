@@ -248,20 +248,32 @@ export async function overlaysAtTextSize({ page, waitFor, click, url, size }) {
   await click(`(() => { document.querySelector('.scrim').click(); return true; })()`, 'closing the menu');
 
   await click(`(() => { const b = [...document.querySelectorAll('.home nav button, .home aside button')].find((x) => x.textContent.trim() === 'Apprendre'); if (!b) return false; b.click(); return true; })()`, 'the learning section');
-  await click(`(() => { const b = [...document.querySelectorAll('.home button')].find((x) => x.textContent.trim() === 'Visite guidée'); if (!b) return false; b.click(); return true; })()`, 'the guided tour');
-  const targets = ['.steps', 'aside.lib', '.canvas', '.status'];
-  for (const [i, target] of targets.entries()) {
-    await waitFor(`document.querySelector('.card .count')?.textContent.includes('${i + 1}')`, `step ${i + 1} of the tour`);
-    await sleep(700);
-    const spot = await box('.spot'), aim = await box(target), z = size / 100;
-    const off = Math.max(...['l', 't'].map((k) => Math.abs(spot[k] + 6 * z - aim[k])), ...['r', 'b'].map((k) => Math.abs(spot[k] - 6 * z - aim[k])));
-    if (off > 4) wrong.push(`${size} %: step ${i + 1} of the tour lights a place ${Math.round(off)} px off`);
-    const card = await box('.card[role=dialog]');
-    inside(`the card of step ${i + 1} of the tour`, card);
-    // The diagram alone is large enough to carry the card.
-    if (target !== '.canvas' && card.l < aim.r && card.r > aim.l && card.t < aim.b && card.b > aim.t) wrong.push(`${size} %: the card of step ${i + 1} of the tour covers what it shows`);
-    await click(`(() => { document.querySelector('.card .primary').click(); return true; })()`, 'the next step of the tour');
+  // Nothing of the tour is loaded before it is asked for, and it leaves the kept projects alone.
+  const pictures = `performance.getEntriesByType('resource').filter((r) => r.name.endsWith('.webp')).length`;
+  const kept = `new Promise((ok, no) => { const o = indexedDB.open('unifil-web'); o.onerror = no; o.onsuccess = () => { const q = o.result.transaction('projects').objectStore('projects').getAllKeys(); q.onerror = no; q.onsuccess = () => { o.result.close(); ok(JSON.stringify(q.result)); }; }; })`;
+  if (await page.evaluate(pictures)) wrong.push('pictures of the tour are loaded before it opens');
+  const projects = await page.evaluate(kept);
+  await click(`(() => { const b = [...document.querySelectorAll('.home button')].find((x) => x.textContent.trim() === 'Visite guidée'); if (!b) return false; b.focus(); b.click(); return true; })()`, 'the guided tour');
+  // Eight stops on pictures: no project opens, and the buttons stay under the pointer from one stop to the next.
+  const at = await page.evaluate('location.pathname'), next = [];
+  for (let i = 1; i <= 8; i++) {
+    await waitFor(`document.querySelector('dialog .count')?.textContent === 'Arrêt ${i} sur 8' && document.querySelector('dialog img')?.naturalWidth > 1000`, `stop ${i} of the tour`);
+    await sleep(400);
+    const shot = await box('dialog .shot'), spot = await box('dialog .spot');
+    for (const [name, b] of [['the picture', shot], ['the text', await box('dialog .said')], ['the way out', await box('dialog .acts .quiet')], ['the next button', await box('dialog [data-next]')]]) inside(`${name} of stop ${i}`, b);
+    if (shot.r - shot.l < 300) wrong.push(`${size} %: the picture of stop ${i} is ${Math.round(shot.r - shot.l)} px wide`);
+    if (spot.l < shot.l - 1 || spot.t < shot.t - 1 || spot.r > shot.r + 1 || spot.b > shot.b + 1) wrong.push(`${size} %: stop ${i} lights a place outside its picture`);
+    next.push(await box('dialog [data-next]'));
+    if (!await page.evaluate('document.activeElement.matches("dialog [data-next]")')) wrong.push(`${size} %: the focus left the next button at stop ${i}`);
+    await click(`(() => { document.querySelector('dialog [data-next]').click(); return true; })()`, 'the next stop');
   }
+  if (next.some((b) => Math.abs(b.l - next[0].l) > 1 || Math.abs(b.t - next[0].t) > 1)) wrong.push(`${size} %: the next button moves between stops`);
+  await waitFor('document.activeElement?.matches("dialog .end .primary")', 'the end of the tour');
+  inside('the end of the tour', await box('dialog .end .acts'));
+  if (await page.evaluate('location.pathname') !== at) wrong.push('the tour left the home page');
+  if (await page.evaluate(kept) !== projects) wrong.push('the tour changed the kept projects');
+  await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  await waitFor('!document.querySelector("dialog") && document.activeElement?.textContent.trim() === "Visite guidée"', 'the tour closed, the focus back on its button');
   await page.evaluate(`localStorage.removeItem('unifil-text-size')`);
   await page.send('Emulation.clearDeviceMetricsOverride');
   return wrong;

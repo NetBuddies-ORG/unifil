@@ -295,7 +295,9 @@
   let recovery = $state<string | null>(null);
   // Web : le navigateur refuse de garder le projet (stockage plein ou désactivé) ; dit tant que cela dure.
   let notKept = $state(false);
+  /** La visite guidée, par-dessus l'accueil. Un projet ouvert entre-temps (fichier glissé ou double-cliqué) la ferme. */
   let touring = $state(false);
+  $effect(() => { if (screen === 'project') touring = false; });
   $effect(() => {
     if (screen === 'project' && step === 'plan' && !PlanComp) {
       import('./lib/Plan.svelte').then((m) => (PlanComp = m.default));
@@ -462,7 +464,6 @@
       if (back) { show(back); afterOpen(); }
       else resetViewMemory();
       demo = false;
-      touring = false;
       popover = null;
       drag = null;
       move = null;
@@ -759,13 +760,7 @@
       await bridge?.home().catch(() => {});
       await loadRecents();
     },
-    // Desktop : la visite se fait sur un projet d'exemple. Web : sur la démonstration, qui n'est jamais gardée : aucun
-    // projet de la liste ne change.
-    tour: async () => {
-      if (bridge?.target === 'web') await openDemo();
-      else await newProject('example');
-      if (screen === 'project') { step = 'installation'; instView = 'schema'; libOpen = true; libPeek = true; touring = true; }
-    },
+    tour: () => (touring = true),
     refresh: loadRecents,
     dismissUnclean: () => (unclean = null),
     // Le fichier du projet, puis le travail repris en une étape (« Annuler » ramène la version du fichier), écrit
@@ -2658,7 +2653,7 @@
       else if (aiOpen && !helpOpen) closeAi();
       else if (helpOpen) helpOpen = false;
       else if (trial && !typing(e)) { if (selected) selected = null; else stopTrial(); }
-      else if (screen === 'project' && step === 'installation' && !touring && !typing(e)) { if (instView === 'list' && listMore) listMore = false; else selected = null; }
+      else if (screen === 'project' && step === 'installation' && !typing(e)) { if (instView === 'list' && listMore) listMore = false; else selected = null; }
       return;
     }
     // Pendant l'essai, le dessin ne change pas : ni annuler, ni supprimer, ni copier. La vue se déplace toujours.
@@ -2691,7 +2686,7 @@
       if (instView === 'board' && e.shiftKey && e.code === 'Digit1') boardRef?.fit();
       return;
     }
-    if (screen === 'project' && step === 'installation' && !touring) {
+    if (screen === 'project' && step === 'installation') {
       // Suppr : supprime l'élément choisi. Ctrl/Cmd + D : duplique le circuit choisi.
       if ((e.key === 'Delete' || e.key === 'Backspace') && selected && !popover) { e.preventDefault(); removeSelected(); return; }
       // Alt + ↑ / ↓ : monter ou descendre l'élément choisi, comme les boutons du volet ; Alt + ← / → : un élément
@@ -3129,7 +3124,7 @@
 {/if}
 </div>
 
-{#if touring && TourComp}<TourComp onclose={() => (touring = false)} />{/if}
+{#if touring && TourComp}<TourComp onclose={() => (touring = false)} oncreate={() => newProject(null)} onexample={() => (bridge?.target === 'web' ? openDemo() : newProject('example'))} />{/if}
 {#if dropping}<div class="dropzone" aria-hidden="true" in:pop={{ y: 0, scale: 0.99, duration: 140 }} out:pop={{ y: 0, scale: 0.99, duration: 100, exit: true }}><span>{t('home.drop')}</span></div>{/if}
 {#if splashVisible}
   <Splash label={t(bootStage === 'starting' ? 'loading.starting' : 'loading.local')} leaving={splashLeaving} />

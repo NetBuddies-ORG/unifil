@@ -84,4 +84,4 @@ Vérifié en local le 13 décembre 2026, sur macOS :
 ## Conséquences
 
 - Un changement de `FORMAT_VERSION` doit continuer d'ouvrir `demo.unifil` : le test ci-dessus le rappelle. Le refaire par un nouvel import du fichier Trikker demande de remettre le cadre fictif et les corrections ci-dessus.
-- Ouvert : traduire les noms de pièces pour le néerlandais, faire la visite guidée du web sur cette démonstration.
+- Ouvert : traduire les noms de pièces pour le néerlandais. La visite guidée n'ouvre plus la démonstration : ses images en sont tirées ([ADR 0058](0058-visite-guidee-en-images.md)).

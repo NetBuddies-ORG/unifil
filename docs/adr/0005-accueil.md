@@ -67,7 +67,7 @@ Le premier écran d'accueil (nouveau, ouvrir, liste des récents) faisait « gro
 - « Mots » : le glossaire (les règles appliquées sont sur la page « RGIE ») ;
 - « Symboles », rangés par famille, avec leur numéro officiel ;
 - depuis le 28 décembre 2026 (maquette retenue du lot 5), chaque étape et chaque mot se montre sur une vraie feuille du projet d'exemple, dans la langue de l'écran : la vue s'en approche et un cadre bleu entoure ce dont on parle. Le cœur compose les feuilles et calcule les cadres d'après la mise en page (`Request::Lesson`, `lesson.rs`) ; le projet ouvert n'est pas lu ;
-- la visite guidée de l'écran Installation, en 4 étapes.
+- la visite guidée de l'écran Installation, en 4 étapes (remplacée le 28 décembre 2026 par huit arrêts en images, [ADR 0058](0058-visite-guidee-en-images.md)).
 
 **Réglages et À propos.** Deux sections depuis le 28 décembre 2026 (maquette retenue du lot 5), au bas de la colonne ; avant, un seul écran à trois onglets.
 - **Réglages :** une seule page, deux rubriques séparées par un filet, chacune avec son titre à gauche et ses lignes à droite ; elles s'empilent quand la place manque, texte agrandi compris.
