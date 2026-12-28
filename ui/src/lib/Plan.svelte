@@ -3,7 +3,7 @@
   // les symboles, leurs repères et les mesures viennent du cœur (`View.plans`) ; ce composant ne garde que la
   // vue (déplacement, zoom) et le geste en cours, et n'envoie que des commandes.
   import { formatRoute } from './route';
-  import { untrack } from 'svelte';
+  import { untrack, tick as settled } from 'svelte';
   import { t } from './i18n';
   import { onControl, typing } from './keys';
   import { panelSlide, pop, slidingPill } from './motion';
@@ -164,16 +164,16 @@
     return t('floor.tabTitle', { name, n });
   };
   const PRESETS = ['cellar', 'ground', 'upstairs', 'attic', 'garage'];
-  /** Ajout, renommage ou suppression en cours, dans la barre des niveaux : jamais de fenêtre par-dessus. */
-  let panel = $state<{ t: 'add'; name: string; copy: boolean } | { t: 'rename'; name: string } | { t: 'remove' } | null>(null);
+  /** Ajout d'un niveau en cours, dans la barre : jamais de fenêtre par-dessus. */
+  let panel = $state<{ t: 'add'; name: string; copy: boolean } | null>(null);
   /** Menus déroulants (`floors` : niveaux, `view` : affichage, `sheet` : feuille, en bas) et bulle d'aide `?`. */
   type BarMenu = 'floors' | 'view' | 'sheet';
   let barMenu = $state<BarMenu | null>(null);
-  /** Les actions du niveau affiché, dépliées dans la liste des niveaux par son bouton ⋯. */
-  let floorActions = $state(false);
+  /** La ligne de la liste des niveaux qu'on renomme (ou déplace), ou dont on confirme la suppression. */
+  let floorRow = $state<{ id: number; t: 'edit' | 'ask'; name: string } | null>(null);
   function toggleMenu(m: BarMenu) {
     barMenu = barMenu === m ? null : m;
-    floorActions = false; helpOpen = false; ctx = null;
+    floorRow = null; helpOpen = false; ctx = null;
   }
   /** Clavier d'un menu déroulant : le choix en cours prend le focus, les flèches passent d'une ligne à l'autre, Échap
    *  rend le focus au bouton. Rien de tout cela n'arrive au plan, où les mêmes touches déplacent ou retirent. */
@@ -181,6 +181,8 @@
     const lines = () => [...node.querySelectorAll<HTMLElement>('button:not(:disabled), select')];
     (node.querySelector<HTMLElement>('button.on') ?? lines()[0])?.focus({ preventScroll: true });
     const onkey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && floorRow) { e.preventDefault(); e.stopPropagation(); closeRow(); return; }
+      if (e.target instanceof HTMLInputElement && e.key !== 'Escape') { e.stopPropagation(); return; }
       if (e.key === 'Escape') {
         e.preventDefault(); e.stopPropagation();
         barMenu = null;
@@ -212,7 +214,7 @@
   }
   function show(id: number) {
     if (id === floorId) return;
-    if (plan && (liveCam ?? cam)) cameras?.set(plan.floor, { ...(liveCam ?? cam!) });
+    if (plan && (liveCam ?? cam)) cameras?.set(plan.floor, { ...(liveCam ?? cam!), w });
     floorId = id;
     panel = null; barMenu = null; ctx = null; helpOpen = false;
     sel = null; wallFrom = null; wallTyped = ''; naming = null; hover = null; wallSnap = null; ghost = null; aim = null; hoveredItem = null;
@@ -235,27 +237,32 @@
     panel = null;
     if (added) show(added.id);
   }
+  /** Referme la ligne ouverte ; le clavier revient sur son niveau. */
+  function closeRow() {
+    const id = floorRow?.id;
+    floorRow = null;
+    void settled().then(() => document.querySelector<HTMLElement>(`.floormenu [data-floor="${id}"]`)?.focus());
+  }
   async function renameFloor(e: SubmitEvent) {
     e.preventDefault();
-    if (panel?.t !== 'rename' || !panel.name.trim() || !floor) return;
-    if (await exec({ type: 'rename_floor', floor: floor.id, name: panel.name })) panel = null;
+    if (floorRow?.t !== 'edit' || !floorRow.name.trim()) return;
+    const { id, name } = floorRow, f = floors.find((x) => x.id === id);
+    if (f && name.trim() === floorName(f)) return closeRow();
+    if (await exec({ type: 'rename_floor', floor: id, name })) closeRow();
   }
   /** Le menu reste ouvert : on y voit le niveau changer de place. */
   async function moveFloor(id: number, up: boolean) {
     await exec({ type: 'move_floor', floor: id, up });
   }
-  async function removeFloor(targetFloor = floor) {
-    if (!targetFloor || floors.length < 2) return;
-    barMenu = null;
-    // Un niveau vide part sans question ; sinon la barre dit d'abord ce qui part.
-    if (panel?.t !== 'remove' && (targetFloor.walls.length || targetFloor.placements.length)) { panel = { t: 'remove' }; return; }
-    const idx = floors.findIndex((f) => f.id === targetFloor.id);
-    const next = floors[idx + 1] ?? floors[idx - 1];
-    if (await exec({ type: 'remove_floor', floor: targetFloor.id })) {
-      floorId = null;
-      if (next) show(next.id);
-      panel = null;
-    }
+  /** Un niveau vide part sans question ; sinon sa ligne dit d'abord ce qui part. */
+  async function removeFloor(f: (typeof floors)[number]) {
+    if (floors.length < 2) return;
+    if (floorRow?.t !== 'ask' && (f.walls.length || f.placements.length)) { floorRow = { id: f.id, t: 'ask', name: '' }; return; }
+    const at = floors.findIndex((x) => x.id === f.id), next = floors[at + 1] ?? floors[at - 1], shown = f.id === floor?.id, name = floorName(f);
+    if (!(await exec({ type: 'remove_floor', floor: f.id }))) return;
+    floorRow = null; barMenu = null;
+    if (shown) { floorId = null; show(next.id); }
+    say(t('floor.removed', { name }));
   }
   const draw = (name: string) => drawings.map[name] ?? drawings.map.appliance ?? '';
   // Registre stable dessin → identifiant `<defs>` : une même forme garde toujours le même `#ps-k` d'une commande à
@@ -1155,6 +1162,11 @@
 
   const path = (lines: Stroke[]) => lines.map((l) => 'M' + l.map((p) => p.join(' ')).join('L')).join('');
 
+  /** Le zoom affiché : 100 % quand tout le niveau tient dans la zone (« Tout voir », fiche fermée). */
+  const zoomPercent = $derived.by(() => {
+    const c = miniCam ?? cam, b = plan?.bounds;
+    return c && b && w && h ? Math.round((c.k / Math.min(w / b.w, h / b.h, 1.2)) * 100) : 100;
+  });
   function fit(animate = false, b = plan?.bounds) {
     if (!b || !w || !h) return;
     const W = roomW(), k = Math.min(W / b.w, h / b.h, 1.2);
@@ -1170,7 +1182,7 @@
     activeFloorId = id;
     if (prev !== null) {
       untrack(() => {
-        if (liveCam ?? cam) cameras?.set(prev, { ...(liveCam ?? cam!) });
+        if (liveCam ?? cam) cameras?.set(prev, { ...(liveCam ?? cam!), w });
         panel = null; barMenu = null; ctx = null; helpOpen = false;
         sel = null; wallFrom = null; wallTyped = ''; naming = null; hover = null; wallSnap = null; ghost = null; aim = null; hoveredItem = null;
         cancelCamAnim();
@@ -1188,7 +1200,8 @@
     if (w && h && plan && !cam) {
       untrack(() => {
         const saved = cameras?.get(plan.floor);
-        if (saved) cam = boundedCam({ ...saved });
+        // La colonne se replie parfois juste après : la vue gardée revient au même centre, l'effet de largeur fait le reste.
+        if (saved) cam = boundedCam({ k: saved.k, x: saved.x + ((saved.w ?? w) - w) / (2 * saved.k), y: saved.y });
         else fit(false);
       });
     }
@@ -1196,7 +1209,7 @@
   // Mémorise la caméra du niveau courant tant que le projet reste ouvert.
   $effect(() => {
     const c = cam, f = plan?.floor;
-    if (c && f !== undefined) cameras?.set(f, { ...c });
+    if (c && f !== undefined) cameras?.set(f, { ...c, w: untrack(() => w) });
   });
 
   // Quand la largeur de la zone de travail change (colonne repliée/dépliée, fenêtre), on garde le centre visible.
@@ -2106,6 +2119,9 @@
   });
   const end = (x: number, y: number): P => (drag?.t === 'corner' && drag.moved && x === drag.fx && y === drag.fy ? { x: drag.x, y: drag.y } : { x, y });
   const focus = (node: HTMLInputElement) => { node.focus(); };
+  const focusAll = (node: HTMLElement) => { node.focus(); if (node instanceof HTMLInputElement) node.select(); };
+  /** Quadrillage du dessin de l'écran vide. */
+  const GRID = Array.from({ length: 17 }, (_, i) => `M${10 + i * 20} 0V210`).join('') + Array.from({ length: 11 }, (_, i) => `M0 ${5 + i * 20}H340`).join('');
 
   /** Étiquette de cote / angle en direct pendant un redimensionnement, une rotation ou le tracé d'une zone. */
   const liveTag = $derived.by<{ x: number; y: number; text: string } | null>(() => {
@@ -2271,18 +2287,18 @@
   let wrapW = $state(0);
   let listPeek = $state(false);
   const roomy = $derived(wrapW === 0 || wrapW >= LIST_ROOM);
-  /** Tout est placé : la colonne se replie d'elle-même en arrivant sur un niveau, jamais à la pose du dernier symbole (le
+  /** Tout est placé, ou rien n'est dessiné : la colonne se replie d'elle-même en arrivant sur un niveau, jamais à la pose du dernier symbole (le
    *  plan bougerait sous la main). La préférence ne change pas ; rouvrir la colonne vaut jusqu'à la sortie de l'étape. */
-  let allPlaced = $state(false);
+  let tidy = $state(false);
   let reopened = false;
   const planFloor = $derived(plan?.floor);
   $effect.pre(() => {
     if (planFloor === undefined) return;
-    untrack(() => { allPlaced = !reopened && plan!.remaining === 0 && (plan!.walls.length > 0 || plan!.items.length > 0); });
+    untrack(() => { tidy = !reopened && (plan!.remaining === 0 || !(plan!.walls.length || plan!.items.length)); });
   });
-  const listShown = $derived(listPeek || (listOpen && roomy && !allPlaced));
+  const listShown = $derived(listPeek || (listOpen && roomy && !tidy));
   const fold = (value: boolean) => {
-    if (value) { reopened = true; allPlaced = false; }
+    if (value) { reopened = true; tidy = false; }
     listPeek = value && !roomy;
     if (roomy) { listOpen = value; setPlanListOpen(value); }
   };
@@ -2606,25 +2622,33 @@
               <!-- Comme la maison : le niveau le plus haut en premier. Le document garde l'ordre du bas vers le haut. -->
               {#each [...floors].reverse() as f (f.id)}
                 {@const here = f.id === floor?.id}
-                <div class="floorrow">
-                  <button class="floorpick" class:on={here} aria-current={here ? 'true' : undefined} title={floorTabTitle(f)}
-                    onclick={() => { if (here) barMenu = null; else show(f.id); }}>
-                    <span class="floorname">{floorName(f)}</span>
-                    <span class="floorcount">{f.placements.length ? t(f.placements.length === 1 ? 'floor.countOne' : 'floor.count', { n: f.placements.length }) : t('floor.empty')}</span>
-                  </button>
-                  {#if here}
-                    <button class="morebtn" class:on={floorActions} aria-expanded={floorActions} title={t('floor.actions')} aria-label={t('floor.actions')} onclick={() => (floorActions = !floorActions)}>
-                      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" /></svg>
-                    </button>
-                  {/if}
-                </div>
-                {#if here && floorActions}
-                  <div class="flooracts" role="group" aria-label={t('floor.actions')}>
-                    <button onclick={() => { panel = { t: 'rename', name: floorName(f) }; barMenu = null; }}>{t('floor.rename')}</button>
+                {#if floorRow?.id === f.id && floorRow.t === 'edit'}
+                  <form class="floorrow edit" onsubmit={renameFloor}>
+                    <input bind:value={floorRow.name} maxlength="60" aria-label={t('floor.name')} use:focusAll />
                     {#if floors.length > 1}
-                      <button disabled={floorIndex === floors.length - 1} onclick={() => moveFloor(f.id, true)}>{t('floor.up')}</button>
-                      <button disabled={floorIndex === 0} onclick={() => moveFloor(f.id, false)}>{t('floor.down')}</button>
-                      <button class="danger" onclick={() => removeFloor(f)}>{t('floor.remove')}</button>
+                      <button class="iconbtn" type="button" disabled={floors.at(-1) === f} title={t('floor.up')} aria-label={t('floor.up')} onclick={() => moveFloor(f.id, true)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg></button>
+                      <button class="iconbtn" type="button" disabled={floors[0] === f} title={t('floor.down')} aria-label={t('floor.down')} onclick={() => moveFloor(f.id, false)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6" /></svg></button>
+                    {/if}
+                    <button class="do" type="submit" disabled={!floorRow.name.trim()}>{t('floor.ok')}</button>
+                  </form>
+                {:else if floorRow?.id === f.id}
+                  <div class="floorrow ask" role="alert">
+                    <p><b>{t('floor.removeAsk', { name: floorName(f) })}</b>{t('floor.removeWhat', { walls: f.walls.length, symbols: f.placements.length })}</p>
+                    <button class="do" onclick={() => removeFloor(f)}>{t('floor.removeOk')}</button>
+                    <button class="no" onclick={closeRow} use:focusAll>{t('floor.no')}</button>
+                  </div>
+                {:else}
+                  <div class="floorrow" class:on={here}>
+                    <button class="floorpick" class:on={here} data-floor={f.id} aria-current={here ? 'true' : undefined} title={floorTabTitle(f)}
+                      onclick={() => { if (here) barMenu = null; else show(f.id); }}>
+                      <span class="floorname">{floorName(f)}</span>
+                      <span class="floorcount">{f.placements.length ? t(f.placements.length === 1 ? 'floor.countOne' : 'floor.count', { n: f.placements.length }) : t('floor.empty')}</span>
+                    </button>
+                    <button class="iconbtn" data-edit title={t('floor.edit', { name: floorName(f) })} aria-label={t('floor.edit', { name: floorName(f) })}
+                      onclick={() => (floorRow = { id: f.id, t: 'edit', name: floorName(f) })}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-4L16 5l3 3L8 19zM14 7l3 3" /></svg></button>
+                    {#if floors.length > 1}
+                      <button class="iconbtn" data-remove title={t('floor.remove', { name: floorName(f) })} aria-label={t('floor.remove', { name: floorName(f) })}
+                        onclick={() => removeFloor(f)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13" /></svg></button>
                     {/if}
                   </div>
                 {/if}
@@ -2637,7 +2661,7 @@
         {#if message || localError}<span class="state err" role="alert"><i></i>{localError || message}</span>{/if}
         {#if reading}<span class="state reading" role="status">{t('plan.bg.reading')}</span>{/if}
         <span class="spacer"></span>
-        {#if floor && (!inHouse || plan?.items.length)}
+        {#if floor && (inHouse ? plan?.items.length : hasAnyContent || bg || floors.length > 1)}
           <div class="menuwrap">
             <button class="act viewbtn" class:on={barMenu === 'view' || family !== null || tool === 'calibrate' || tool === 'adjust'} aria-expanded={barMenu === 'view'}
               title={viewNotes.join(' · ') || undefined} onclick={() => toggleMenu('view')}>
@@ -2705,18 +2729,6 @@
           <button class="primary" type="submit" disabled={!panel.name.trim()}>{t('floor.create')}</button>
           <button type="button" onclick={() => (panel = null)}>{t('floor.cancel')}</button>
         </form>
-      {:else if panel?.t === 'rename'}
-        <form class="panel" onsubmit={renameFloor} in:pop={{ y: -4, scale: 0.99, duration: 150 }} out:pop={{ y: -3, scale: 0.99, duration: 100, exit: true }}>
-          <label>{t('floor.name')} <input bind:value={panel.name} maxlength="60" use:focus /></label>
-          <button class="primary" type="submit" disabled={!panel.name.trim()}>{t('floor.renameOk')}</button>
-          <button type="button" onclick={() => (panel = null)}>{t('floor.cancel')}</button>
-        </form>
-      {:else if panel?.t === 'remove' && floor && floors.length > 1}
-        <div class="panel" role="alert" in:pop={{ y: -4, scale: 0.99, duration: 150 }} out:pop={{ y: -3, scale: 0.99, duration: 100, exit: true }}>
-          <span>{t('floor.removeAsk', { name: floorName(floor), walls: floor.walls.length, symbols: floor.placements.length })}</span>
-          <button class="warn" onclick={() => removeFloor()}>{t('floor.removeOk')}</button>
-          <button onclick={() => (panel = null)}>{t('floor.cancel')}</button>
-        </div>
       {:else if pdfPending}
         <form class="panel" onsubmit={commitPdf} in:pop={{ y: -4, scale: 0.99, duration: 150 }} out:pop={{ y: -3, scale: 0.99, duration: 100, exit: true }}>
           <label>{t('plan.pdfPage', { total: pdfPages })}
@@ -3212,6 +3224,16 @@
         {#if !hasAnyContent && !wallFrom && !armed && tool === 'select'}
           <!-- Un écran vide offre les actions pour commencer (docs/04-ux.md, « Vide »). Dès qu'un outil est pris, il s'efface. -->
           <div class="empty" style="right: {cardOpen ? CARD_W : 0}px">
+            <!-- Un plan qui se trace, murs puis porte, lampes et prise ; immobile si le système demande moins de mouvement. -->
+            <svg class="house" viewBox="0 0 340 210" aria-hidden="true">
+              <path class="gd" d={GRID} />
+              <path class="wl" pathLength="1" d="M70 185V35H270V185H190" />
+              <path class="wl b" pathLength="1" d="M150 185H70M170 35V110H270" />
+              <path class="wl c" pathLength="1" d="M150 185A40 40 0 0 1 190 145V185" />
+              <g class="lp" style="--d: 2.6s"><circle cx="120" cy="105" r="26" class="gl" /><path d="M112 97L128 113M128 97L112 113" /></g>
+              <g class="lp" style="--d: 3s"><circle cx="220" cy="72" r="24" class="gl" /><path d="M212 64L228 80M228 64L212 80" /></g>
+              <path class="lp" style="--d: 3.3s" d="M252 140H270M252 140a9 9 0 1 0 0 .1M252 131V149" />
+            </svg>
             <b>{t('plan.empty')}</b><span>{t('plan.emptyText')}</span>
             <!-- L'appui ne doit pas atteindre le plan : il y commencerait un déplacement qui capture la souris, et le clic se perdrait. -->
             <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -3649,6 +3671,7 @@
         {/if}
         {#if !inHouse}<div class="zoom">
           <button title={t('zoom.out')} aria-label={t('zoom.out')} disabled={!cam} onclick={() => zoom(0.8)}>−</button>
+          <output aria-label={t('zoom.level')}>{zoomPercent} %</output>
           <button title={t('zoom.in')} aria-label={t('zoom.in')} disabled={!cam} onclick={() => zoom(1.25)}>+</button>
           <button title={t('plan.help.fit')} disabled={!cam} onclick={() => fit(true)}>{t('zoom.fit')}</button>
         </div>{/if}
@@ -3847,13 +3870,25 @@
   .barmenu h3 { margin: 0; padding: 8px 10px 4px; font-size: 14px; font-weight: 600; color: var(--muted); }
   .barmenu p { margin: 0; padding: 4px 10px 8px; font-size: 14px; color: var(--muted); }
   .barmenu select { width: calc(100% - 20px); margin: 0 10px 4px; min-height: 36px; font-size: 14px; }
-  .floormenu { left: 0; right: auto; width: 320px; max-width: calc(100cqw - 24px); transform-origin: top left; }
-  .floorrow { display: flex; align-items: center; gap: 2px; }
-  .floorrow .floorpick { flex: 1; min-width: 0; gap: 12px; }
-  .floorcount { flex: none; font-size: var(--label); font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
-  .floorrow .morebtn { flex: none; width: 36px; padding: 0; justify-content: center; }
-  .morebtn svg { width: 18px; height: 18px; fill: currentColor; }
-  .flooracts { margin: 0 0 4px 10px; padding-left: 6px; border-left: 1px solid var(--line); }
+  .floormenu { left: 0; right: auto; width: 340px; max-width: calc(100cqw - 24px); transform-origin: top left; }
+  .floorrow { display: flex; align-items: center; gap: 2px; min-height: 48px; border-radius: 8px; }
+  .floorrow.on { background: var(--accent-bg); }
+  .barmenu .floorpick { flex: 1; min-width: 0; min-height: 48px; flex-direction: column; align-items: flex-start; justify-content: center; line-height: 1.3; }
+  .barmenu .floorpick.on { background: transparent; }
+  .floorpick .floorname { max-width: 100%; }
+  .floorcount { font-size: 14px; font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .barmenu .iconbtn { flex: none; width: 40px; min-height: 40px; padding: 0; justify-content: center; color: var(--text-2); }
+  .iconbtn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .barmenu .iconbtn:disabled { opacity: .4; }
+  .floorrow.edit, .floorrow.ask { gap: 4px; padding: 4px; }
+  .floorrow.edit input { flex: 1; min-width: 0; min-height: 40px; font-size: 14px; }
+  .floorrow.ask { column-gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+  .floorrow.ask p { flex: 1 1 100%; padding: 4px 6px; line-height: 1.4; }
+  .floorrow.ask b { display: block; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
+  .floorrow .do, .floorrow .no { flex: none; width: auto; min-height: 40px; padding: 0 14px; justify-content: center; font-weight: 600; }
+  .barmenu .floorrow .do { background: var(--accent); color: #fff; }
+  .barmenu .floorrow .do:hover:not(:disabled) { background: var(--accent); opacity: .88; }
+  .barmenu .floorrow .do:disabled { background: var(--fill); color: var(--muted); }
   .tick { flex: none; width: 16px; height: 16px; fill: none; stroke: var(--accent); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
   .barmenu button:disabled { color: var(--muted); }
   .barmenu hr { margin: 4px 6px; border: 0; border-top: 1px solid var(--line); }
@@ -3863,7 +3898,6 @@
   .panel input:not([type]), .panel input[type="number"] { min-height: 32px; width: 180px; }
   .panel input[type="number"] { width: 84px; }
   .panel button { min-height: 32px; padding: 0 12px; font-size: 14px; }
-  .panel .warn { color: var(--err); }
   .chips { display: flex; flex-wrap: wrap; gap: 4px; }
   .check input { width: 16px; height: 16px; min-height: 0; accent-color: var(--accent); }
   .state { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 500; color: var(--text-2); }
@@ -4015,7 +4049,17 @@
 
   /* Écran vide. */
   .empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 24px; text-align: center; pointer-events: none; }
-  .empty b { font-size: 16px; font-weight: 650; }
+  .house { flex: 0 1 236px; min-height: 0; width: 380px; max-width: 100%; margin-bottom: 12px; overflow: visible; fill: none; stroke: var(--text); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+  .house .gd { stroke: var(--line); stroke-width: 1; }
+  .house .wl { stroke-width: 5; stroke-dasharray: 1; animation: trace 1.3s var(--ease) both; }
+  .house .b { animation-delay: 1.1s; }
+  .house .c { stroke-width: 2.4; animation-delay: 2s; }
+  .house .gl { fill: #ffe9a6; stroke: none; }
+  .house .lp { animation: light .5s var(--d) both; }
+  @keyframes trace { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+  @keyframes light { from { opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { .house .wl, .house .lp { animation: none; } }
+  .empty b { font-size: 18px; font-weight: 650; }
   .empty span { max-width: 440px; font-size: 14px; color: var(--muted); }
   .empty p { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 16px 0 0; pointer-events: auto; }
 
@@ -4098,6 +4142,7 @@
   .zoom { flex: none; display: flex; border: 1px solid var(--line-strong); border-radius: var(--radius); overflow: hidden; }
   .zoom button { min-height: 32px; padding: 0 10px; border: 0; border-radius: 0; background: transparent; font-size: 14px; }
   .zoom button + button { border-left: 1px solid var(--line); }
+  .zoom output { align-self: center; min-width: 52px; text-align: center; font-size: 14px; font-variant-numeric: tabular-nums; }
   .zoom button:hover { background: var(--hover); }
   .helppin { position: relative; }
   .help { width: 32px; min-height: 32px; padding: 0; border-radius: 50%; font-size: 14px; font-weight: 600; color: var(--text-2); }

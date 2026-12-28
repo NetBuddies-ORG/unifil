@@ -438,10 +438,12 @@ try {
       families: document.querySelectorAll('.wrap aside.list .rail .fam').length,
       hasFloorBtn: !!document.querySelector('.wrap .bar .floorbtn'),
       hasViewBtn: !!document.querySelector('.wrap .bar .viewbtn'),
+      folded: list && document.querySelector('.wrap aside.list').classList.contains('folded'),
       sideBySide: !!list && !!work && Math.abs(list.top - work.top) <= 1 && work.left >= list.right,
     };
   })()`);
-  if (planLayout.families !== 4 || !planLayout.hasFloorBtn || !planLayout.hasViewBtn || !planLayout.sideBySide) {
+  // An empty level: the column is folded, and « Affichage » has nothing to show yet.
+  if (planLayout.families !== 4 || !planLayout.hasFloorBtn || planLayout.hasViewBtn || !planLayout.folded || !planLayout.sideBySide) {
     throw new Error(`Unexpected Plan layout: ${JSON.stringify(planLayout)}`);
   }
 
@@ -491,7 +493,7 @@ try {
   await waitFor('!document.querySelector(".wrap .stage svg image.bg") && document.querySelectorAll(".wrap .empty button").length === 3', 'the background removed');
 
   // Group by circuit in "À placer"
-  await click(`(() => { const b = document.querySelector('.wrap aside.list .rail .fam:first-child'); if (!b) return false; b.click(); return true; })()`, 'À placer rail tab');
+  await click(`(() => { const b = document.querySelector('.wrap aside.list .rail .fam'); if (!b) return false; b.click(); return true; })()`, 'À placer rail tab');
   await waitFor('document.querySelectorAll(".wrap aside.list .rows .ghead").length > 0', 'circuit group header in À placer');
 
   // Start wall tool from empty state -> active mode pill appears
@@ -563,9 +565,12 @@ try {
   await click(`(() => { const b = document.querySelector('.wrap footer.status .help'); if (!b) return false; b.click(); return true; })()`, 'Plan help button');
   await waitFor('document.querySelectorAll(".wrap footer.status .bubble li").length >= 10', 'Plan help bubble with Lot 2 shortcuts');
   await click(`(() => { const b = document.querySelector('.wrap .bar .floorbtn'); if (!b) return false; b.click(); return true; })()`, 'level list');
-  await click(`(() => { const b = document.querySelector('.wrap .bar .barmenu .morebtn'); if (!b) return false; b.click(); return true; })()`, 'Level actions menu');
-  await waitFor('document.querySelectorAll(".wrap .bar .barmenu .flooracts button").length >= 1', 'Level actions dropdown');
-  // Escape closes the menu and gives the focus back to its button.
+  await click(`(() => { const b = document.querySelector('.wrap .bar .barmenu [data-edit]'); if (!b) return false; b.click(); return true; })()`, 'renaming the level');
+  await waitFor('document.activeElement?.matches(".floorrow.edit input") && !document.querySelector(".wrap .barmenu [data-remove]")', 'the name of the level in its line, the only level without removal');
+  // Escape closes the line, then the menu, and gives the focus back each time.
+  await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  await waitFor('!document.querySelector(".wrap .floorrow.edit") && document.activeElement?.matches(".floorpick")', 'the line closed by Escape');
   await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
   await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
   await waitFor('!document.querySelector(".wrap .barmenu") && document.activeElement?.classList.contains("floorbtn")', 'level list closed by Escape');
@@ -682,6 +687,20 @@ try {
   }
   await click(`(() => { const b = document.querySelector('.wrap .bar .floorbtn'); if (!b) return false; b.click(); return true; })()`, 'level list with two levels');
   await waitFor('[...document.querySelectorAll(".wrap .bar .floorpick .floorname")].map((x) => x.textContent).join() === "Étage,Rez-de-chaussée"', 'levels listed from top to bottom');
+  // Renaming and removing happen in the line of the level; a level that holds something asks first, and comes back.
+  const names = '[...document.querySelectorAll(".wrap .bar .floorpick .floorname")].map((x) => x.textContent).join()';
+  await click(`(() => { const b = document.querySelector('.wrap .barmenu [data-edit]'); if (!b) return false; b.click(); return true; })()`, 'renaming the upper level');
+  await waitFor('document.activeElement?.matches(".floorrow.edit input")', 'its name, ready to type');
+  await page.send('Input.insertText', { text: 'Combles' });
+  await click(`(() => { const b = document.querySelector('.wrap .floorrow.edit [type=submit]'); if (!b || b.disabled) return false; b.click(); return true; })()`, 'its new name');
+  await waitFor(`${names} === "Combles,Rez-de-chaussée"`, 'the level renamed, the list still open');
+  await click(`(() => { const b = document.querySelectorAll('.wrap .barmenu [data-remove]')[1]; if (!b) return false; b.click(); return true; })()`, 'removing the ground floor');
+  await waitFor(`!!document.querySelector('.wrap .floorrow.ask') && ${names} === "Combles"`, 'what goes away, said first');
+  await click(`(() => { const b = document.querySelector('.wrap .floorrow.ask .do'); if (!b) return false; b.click(); return true; })()`, 'yes, remove it');
+  await waitFor('!document.querySelector(".wrap .barmenu") && document.querySelector(".wrap .toast")?.textContent.includes("supprimé") && !!document.querySelector(".wrap .toast button")', 'the level removed, with « Annuler »');
+  await click(`(() => { const b = document.querySelector('.wrap .toast button'); if (!b) return false; b.click(); return true; })()`, 'bringing it back');
+  await click(`(() => { const b = document.querySelector('.wrap .bar .floorbtn'); if (!b) return false; b.click(); return true; })()`, 'the list after undoing');
+  await waitFor(`${names} === "Combles,Rez-de-chaussée"`, 'the level back in its place');
   await click(`(() => { const b = document.querySelector('.wrap .bar .viewbtn'); if (!b) return false; b.click(); return true; })()`, 'view menu for the other level');
   await click(`(() => { const s = document.querySelector('.wrap .bar .ghostpick'); if (!s || s.options.length !== 2) return false; s.value = s.options[1].value; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`, 'enable ghost floor layer');
   await waitFor('document.querySelectorAll(".wrap .stage svg g.ghostfloor line.gwall").length >= 1', 'ghost floor walls visible under upstairs level');
@@ -738,8 +757,9 @@ try {
   // Return to Plan: restores the last visited floor and its exact remembered camera!
   await click(`(() => { const b = [...document.querySelectorAll('nav.steps button')].find((x) => x.textContent.trim().startsWith('Plan')); if (!b) return false; b.click(); return true; })()`, 'Plan step to verify remembered camera');
   await waitFor(`location.pathname + location.search === ${JSON.stringify(planPath)} && !!document.querySelector(".wrap .stage svg")`, 'Plan restored on same floor');
+  await sleep(200);
   const planVbBack = await page.evaluate('document.querySelector(".wrap .stage svg").getAttribute("viewBox")');
-  if (planVbBack !== planVb) throw new Error(`Plan camera not preserved: ${planVb} → ${planVbBack}`);
+  if (planVbBack.split(' ').some((v, i) => Math.abs(v - planVb.split(' ')[i]) > 0.01)) throw new Error(`Plan camera not preserved: ${planVb} → ${planVbBack}`);
 
   // Browser Back walks through Board → List → Schema, and Schema restores its remembered camera!
   await page.evaluate('history.back()');

@@ -772,7 +772,8 @@ export function wallEndAtLength(from: Point2D, toward: Point2D, lengthCm: number
   return { x, y };
 }
 
-export type PlanCamera = { x: number; y: number; k: number };
+/** `w` : largeur de la zone quand une vue est gardée, pour la rendre au même centre dans une zone plus large ou plus étroite. */
+export type PlanCamera = { x: number; y: number; k: number; w?: number };
 export type PlanBox = { x: number; y: number; w: number; h: number };
 
 /** Zoom minimal autorisé sur le plan, pour toujours garder l'installation lisible. */
