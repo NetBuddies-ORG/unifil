@@ -847,6 +847,22 @@ try {
   await click('(() => { const b = document.querySelector("[data-key=unifilaire]"); b?.focus(); return !!b; })()', 'the first word');
   for (let i = 0; i < 7; i++) await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowDown', code: 'ArrowDown' });
   await waitFor(`document.activeElement?.dataset.key === 'differential' && document.querySelector('.words h2').textContent === 'Différentiel' && ${framed}`, 'the arrow keys through the words');
+  // « RGIE » : toutes les règles par thème, un thème, une recherche sans accent qui repart de toutes les règles ; puis les
+  // nouveautés, le règlement d'abord.
+  await click(`(() => { const b = [...document.querySelectorAll('.home nav button')].find((x) => x.textContent.trim().startsWith('RGIE')); if (!b) return false; b.click(); return true; })()`, 'RGIE section');
+  await waitFor('!!document.querySelector("[data-key], article")', 'the RGIE section open');
+  await click('(() => { const b = document.querySelectorAll(".home [role=tab]")[0]; b.click(); return !!b; })()', 'the rules');
+  const ruleRows = 'document.querySelectorAll(".rules li").length';
+  await waitFor(`${ruleRows} > 20 && document.querySelectorAll('.rules section').length === 7`, 'the rules by theme');
+  const ruleCount = await page.evaluate(`[${ruleRows}, ...[...document.querySelectorAll('[data-key] .count')].map((e) => Number(e.textContent))]`);
+  if (ruleCount[0] !== ruleCount[1] || ruleCount.slice(2).reduce((a, b) => a + b, 0) !== ruleCount[0]) failures.push('The themes do not hold every rule once: ' + ruleCount.join(', '));
+  await click('(() => { const b = document.querySelector("[data-key=bathroom]"); b?.click(); return !!b; })()', 'a theme');
+  await waitFor('document.querySelectorAll(".rules section").length === 1', 'one theme alone');
+  await page.evaluate('document.querySelector(".home input[type=search]").focus()');
+  await page.send('Input.insertText', { text: 'eclairage' });
+  await waitFor(`${ruleRows} > 0 && document.querySelector('[data-key=all]').getAttribute('aria-current') === 'true' && [...document.querySelectorAll('.rules li')].every((l) => l.textContent.toLowerCase().includes('éclairage'))`, 'the search through every rule');
+  await click('(() => { const b = document.querySelectorAll(".home [role=tab]")[1]; b.click(); return !!b; })()', 'the news');
+  await waitFor(`document.querySelector('article h2')?.textContent === 'Plus de scellé sur les différentiels' && document.querySelector('article a')?.href.startsWith('https://www.ejustice.just.fgov.be/')`, 'the latest change of the regulation');
   await click(`(() => { const b = [...document.querySelectorAll('.home nav button, .home aside button')].find((x) => x.textContent.trim() === 'Modèles'); if (!b) return false; b.click(); return true; })()`, 'Templates section');
   await click(`(() => { const b = [...document.querySelectorAll('button, [role=button]')].find((x) => x.textContent.includes("Projet d'exemple")); if (!b) return false; b.click(); return true; })()`, 'the example project');
   await click(`(() => { const b = document.querySelector('[data-use]'); if (!b) return false; b.click(); return true; })()`, 'opening the example');

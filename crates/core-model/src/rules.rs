@@ -42,6 +42,8 @@ pub struct Reference {
     pub url: &'static str,
     /// PDF page = printed page + this offset: a rule opens the text at its page (`url#page=…`).
     pub pdf_page_offset: u32,
+    /// The themes of the rules, in the order the interface shows them.
+    pub themes: &'static [&'static str],
     pub rules: &'static [Rule],
     /// What changed recently, most recent first: in the RGIE, or in the rules Unifil applies.
     pub changes: &'static [Change],
@@ -74,6 +76,8 @@ pub struct Change {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub struct Rule {
     pub code: &'static str,
+    /// One of `Reference::themes`, where the RGIE page of the home screen files it.
+    pub theme: &'static str,
     pub reference: &'static str,
     pub verified: bool,
     /// ISO date the rule entered Unifil, or last changed in it.
@@ -97,42 +101,51 @@ pub const REFERENCE: Reference = Reference {
     url: "https://economie.fgov.be/sites/default/files/Files/Publications/files/RGIE-Annexe-Livre-1-Installations-a-basse-tenstion-et-a-tres-basse-tension-2026.pdf",
     // Read on the French PDF of version 07 (`docs/01-domaine-rgie.md`, "Méthode").
     pdf_page_offset: 12,
+    themes: &[
+        "dossier",
+        "differentials",
+        "earth",
+        "cables",
+        "circuits",
+        "bathroom",
+        "charger",
+    ],
     rules: &[
-        Rule { code: "title_block", reference: "3.1.2.1 a", verified: true, since: "2026-11-10", page: 61 },
-        Rule { code: "points_to_place", reference: "3.1.2.3 a", verified: true, since: "2026-11-11", page: 65 },
-        Rule { code: "needs_30ma", reference: "4.2.4.3 b", verified: true, since: "2026-12-13", page: 101 },
-        Rule { code: "too_many_circuits", reference: "4.2.4.3 b", verified: true, since: "2026-11-11", page: 101 },
-        Rule { code: "too_many_circuits_downstream", reference: "4.2.4.3 b", verified: false, since: "2026-11-11", page: 101 },
-        Rule { code: "earth_above_100_ohm", reference: "4.2.3.2", verified: true, since: "2026-12-15", page: 84 },
-        Rule { code: "earth_above_30_ohm", reference: "4.2.4.3 b", verified: true, since: "2026-12-13", page: 101 },
-        Rule { code: "earth_needs_two_30ma", reference: "4.2.4.3 b", verified: true, since: "2026-12-15", page: 101 },
-        Rule { code: "earth_too_many_sockets", reference: "4.2.4.3 b", verified: true, since: "2026-12-15", page: 101 },
-        Rule { code: "earth_needs_100ma", reference: "4.2.4.3 b", verified: true, since: "2026-12-15", page: 101 },
-        Rule { code: "breaker_too_high", reference: "4.4.1.4, tableau 4.11", verified: true, since: "2026-11-11", page: 117 },
-        Rule { code: "socket_section_too_small", reference: "5.2.1.2", verified: true, since: "2026-11-11", page: 129 },
-        Rule { code: "dedicated_not_alone", reference: "5.2.1.2", verified: true, since: "2026-11-11", page: 129 },
-        Rule { code: "heating_not_dedicated", reference: "5.2.1.2", verified: true, since: "2026-11-11", page: 129 },
-        Rule { code: "may_need_dedicated", reference: "5.2.1.2", verified: true, since: "2026-11-11", page: 129 },
-        Rule { code: "fire_class_fca", reference: "5.2.7.2", verified: true, since: "2026-11-11", page: 141 },
-        Rule { code: "supply_fire_class_fca", reference: "5.2.7.2", verified: true, since: "2026-12-15", page: 141 },
-        Rule { code: "too_many_sockets", reference: "5.3.5.2 b", verified: true, since: "2026-11-11", page: 167 },
+        Rule { code: "title_block", theme: "dossier", reference: "3.1.2.1 a", verified: true, since: "2026-11-10", page: 61 },
+        Rule { code: "points_to_place", theme: "dossier", reference: "3.1.2.3 a", verified: true, since: "2026-11-11", page: 65 },
+        Rule { code: "needs_30ma", theme: "differentials", reference: "4.2.4.3 b", verified: true, since: "2026-12-13", page: 101 },
+        Rule { code: "too_many_circuits", theme: "differentials", reference: "4.2.4.3 b", verified: true, since: "2026-11-11", page: 101 },
+        Rule { code: "too_many_circuits_downstream", theme: "differentials", reference: "4.2.4.3 b", verified: false, since: "2026-11-11", page: 101 },
+        Rule { code: "earth_above_100_ohm", theme: "earth", reference: "4.2.3.2", verified: true, since: "2026-12-15", page: 84 },
+        Rule { code: "earth_above_30_ohm", theme: "earth", reference: "4.2.4.3 b", verified: true, since: "2026-12-13", page: 101 },
+        Rule { code: "earth_needs_two_30ma", theme: "earth", reference: "4.2.4.3 b", verified: true, since: "2026-12-15", page: 101 },
+        Rule { code: "earth_too_many_sockets", theme: "earth", reference: "4.2.4.3 b", verified: true, since: "2026-12-15", page: 101 },
+        Rule { code: "earth_needs_100ma", theme: "earth", reference: "4.2.4.3 b", verified: true, since: "2026-12-15", page: 101 },
+        Rule { code: "breaker_too_high", theme: "cables", reference: "4.4.1.4, tableau 4.11", verified: true, since: "2026-11-11", page: 117 },
+        Rule { code: "socket_section_too_small", theme: "cables", reference: "5.2.1.2", verified: true, since: "2026-11-11", page: 129 },
+        Rule { code: "dedicated_not_alone", theme: "circuits", reference: "5.2.1.2", verified: true, since: "2026-11-11", page: 129 },
+        Rule { code: "heating_not_dedicated", theme: "circuits", reference: "5.2.1.2", verified: true, since: "2026-11-11", page: 129 },
+        Rule { code: "may_need_dedicated", theme: "circuits", reference: "5.2.1.2", verified: true, since: "2026-11-11", page: 129 },
+        Rule { code: "fire_class_fca", theme: "cables", reference: "5.2.7.2", verified: true, since: "2026-11-11", page: 141 },
+        Rule { code: "supply_fire_class_fca", theme: "cables", reference: "5.2.7.2", verified: true, since: "2026-12-15", page: 141 },
+        Rule { code: "too_many_sockets", theme: "circuits", reference: "5.3.5.2 b", verified: true, since: "2026-11-11", page: 167 },
         // Counting a light point as a socket in a mixed circuit is a reading of the text, not confirmed (docs/01 §7).
-        Rule { code: "mixed_too_many_points", reference: "5.3.5.2 b", verified: false, since: "2026-11-11", page: 167 },
-        Rule { code: "one_lighting_circuit", reference: "5.3.5.2 b", verified: true, since: "2026-11-11", page: 167 },
-        Rule { code: "socket_without_earth", reference: "5.3.5.2 b", verified: true, since: "2026-11-11", page: 167 },
-        Rule { code: "head_rating_too_low", reference: "5.3.5.3 a", verified: true, since: "2026-11-10", page: 168 },
-        Rule { code: "missing_protective_conductor", reference: "5.4.3.6", verified: true, since: "2026-11-11", page: 181 },
-        Rule { code: "common_earth_switch_missing", reference: "5.4.2.1 c", verified: true, since: "2026-12-15", page: 177 },
-        Rule { code: "common_earth_above_30_ohm", reference: "5.4.2.1 c", verified: true, since: "2026-12-15", page: 177 },
-        Rule { code: "bathroom_needs_30ma", reference: "7.1.4.3", verified: true, since: "2026-12-15", page: 232 },
-        Rule { code: "bathroom_differential_inside", reference: "7.1.4.3", verified: true, since: "2026-12-15", page: 232 },
-        Rule { code: "bathroom_board_in_volume", reference: "7.1.5.2 a", verified: true, since: "2026-12-15", page: 233 },
-        Rule { code: "bathroom_box_volume0", reference: "7.1.5.2 a", verified: true, since: "2026-12-15", page: 233 },
-        Rule { code: "bathroom_socket_volume", reference: "7.1.5.2 c", verified: true, since: "2026-12-15", page: 234 },
-        Rule { code: "bathroom_control_volume", reference: "7.1.5.2 c", verified: true, since: "2026-12-15", page: 234 },
-        Rule { code: "bathroom_socket_10ma", reference: "7.1.5.2 d", verified: true, since: "2026-12-15", page: 234 },
-        Rule { code: "charger_own_differential", reference: "7.22.4.1 b", verified: true, since: "2026-11-11", page: 250 },
-        Rule { code: "charger_differential_type", reference: "7.22.4.1 b", verified: true, since: "2026-12-13", page: 250 },
+        Rule { code: "mixed_too_many_points", theme: "circuits", reference: "5.3.5.2 b", verified: false, since: "2026-11-11", page: 167 },
+        Rule { code: "one_lighting_circuit", theme: "circuits", reference: "5.3.5.2 b", verified: true, since: "2026-11-11", page: 167 },
+        Rule { code: "socket_without_earth", theme: "circuits", reference: "5.3.5.2 b", verified: true, since: "2026-11-11", page: 167 },
+        Rule { code: "head_rating_too_low", theme: "differentials", reference: "5.3.5.3 a", verified: true, since: "2026-11-10", page: 168 },
+        Rule { code: "missing_protective_conductor", theme: "cables", reference: "5.4.3.6", verified: true, since: "2026-11-11", page: 181 },
+        Rule { code: "common_earth_switch_missing", theme: "earth", reference: "5.4.2.1 c", verified: true, since: "2026-12-15", page: 177 },
+        Rule { code: "common_earth_above_30_ohm", theme: "earth", reference: "5.4.2.1 c", verified: true, since: "2026-12-15", page: 177 },
+        Rule { code: "bathroom_needs_30ma", theme: "bathroom", reference: "7.1.4.3", verified: true, since: "2026-12-15", page: 232 },
+        Rule { code: "bathroom_differential_inside", theme: "bathroom", reference: "7.1.4.3", verified: true, since: "2026-12-15", page: 232 },
+        Rule { code: "bathroom_board_in_volume", theme: "bathroom", reference: "7.1.5.2 a", verified: true, since: "2026-12-15", page: 233 },
+        Rule { code: "bathroom_box_volume0", theme: "bathroom", reference: "7.1.5.2 a", verified: true, since: "2026-12-15", page: 233 },
+        Rule { code: "bathroom_socket_volume", theme: "bathroom", reference: "7.1.5.2 c", verified: true, since: "2026-12-15", page: 234 },
+        Rule { code: "bathroom_control_volume", theme: "bathroom", reference: "7.1.5.2 c", verified: true, since: "2026-12-15", page: 234 },
+        Rule { code: "bathroom_socket_10ma", theme: "bathroom", reference: "7.1.5.2 d", verified: true, since: "2026-12-15", page: 234 },
+        Rule { code: "charger_own_differential", theme: "charger", reference: "7.22.4.1 b", verified: true, since: "2026-11-11", page: 250 },
+        Rule { code: "charger_differential_type", theme: "charger", reference: "7.22.4.1 b", verified: true, since: "2026-12-13", page: 250 },
     ],
     changes: CHANGES,
 };
@@ -1585,6 +1598,13 @@ mod tests {
             );
         }
         assert!(CHANGES.windows(2).all(|w| w[0].date >= w[1].date));
+        // Every rule is filed under a known theme, and no theme is empty.
+        let used = |theme: &str| REFERENCE.rules.iter().any(|r| r.theme == theme);
+        assert!(REFERENCE.themes.iter().all(|t| used(t)));
+        assert!(REFERENCE
+            .rules
+            .iter()
+            .all(|r| REFERENCE.themes.contains(&r.theme)));
         assert!(REFERENCE.rules.iter().all(|r| iso(r.since)));
     }
 

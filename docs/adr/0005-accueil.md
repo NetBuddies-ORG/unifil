@@ -41,7 +41,7 @@ Le premier écran d'accueil (nouveau, ouvrir, liste des récents) faisait « gro
 **Le RGIE se montre par ce qu'il apporte, pas comme un logo.**
 
 - Chaque projet récent porte son état à la dernière sauvegarde : « Prêt pour le contrôle » ou « N points à corriger ». Il vient des règles du cœur.
-- Une page « RGIE » : le Livre 1 et sa version (07 du 15 septembre 2026), les nouveautés et les règles appliquées et vérifiées (`rules::REFERENCE`) ; la page des règles rappelle que seul l'organisme agréé décide de la conformité.
+- Une page « RGIE », revue le 28 décembre 2026 (maquette retenue du lot 5) : elle s'ouvre sur les règles, rangées en sept thèmes (`Rule::theme`, chaque règle dans un seul, classement relu par l'agent `expert-rgie`), avec une recherche ; « Nouveautés » montre une entrée à la fois, le règlement avant Unifil ; le texte officiel s'ouvre depuis l'en-tête. Elle s'ouvre sur « Nouveautés » tant que la dernière n'est pas lue. Contenu : le Livre 1 et sa version (07 du 15 septembre 2026), les nouveautés et les règles appliquées et vérifiées (`rules::REFERENCE`) ; la page des règles rappelle que seul l'organisme agréé décide de la conformité.
 - La section Apprendre détaille chaque règle avec son article.
 
 **Projets** (desktop) :

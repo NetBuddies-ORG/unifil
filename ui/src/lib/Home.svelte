@@ -28,7 +28,7 @@
   // Écran d'accueil, au lancement et par « Mes projets ». Une colonne de verre à gauche : le travail (Projets,
   // Modèles), puis la connaissance (Apprendre, RGIE), Réglages tout en bas ; et la page de la section choisie
   // (docs/adr/0005-accueil.md, docs/adr/0023-le-fil.md).
-  import { reference, t } from './i18n';
+  import { t } from './i18n';
   import type { CoreBridge } from './bridge';
   import type { View } from './types';
   import Projects from './home/Projects.svelte';
@@ -61,7 +61,7 @@
   let switched = $state(false);
   let settingsTab = $state<'profile' | 'display' | 'about'>('profile');
   let learnTab = $state<'prepare' | 'symbols' | 'glossary'>('prepare');
-  let rgieTab = $state<'news' | 'rules'>('news');
+  let rgieTab = $state<'news' | 'rules'>('rules');
 
   // Une pastille discrète sur « RGIE » tant que la dernière nouveauté n'a pas été lue.
   const newest = $derived(view.reference.changes[0] ?? null);
@@ -137,18 +137,17 @@
           <Projects {bridge} {recents} {message} {unclean} {recovery} {actions} ontemplates={() => go('templates')} onprofile={() => { settingsTab = 'profile'; go('settings'); }} />
         {:else if section === 'learn'}
           <Learn {bridge} {view} bind:tab={learnTab} ontour={actions.tour} />
+        {:else if section === 'rgie'}
+          <Rgie {view} bind:tab={rgieTab} {unseen} openSource={(url) => bridge.openSource(url)} />
         {:else}
           <header class="topbar">
             <h1>{t(TITLE[section])}</h1>
-            {#if section === 'rgie'}<span class="aside">{t('rgie.book', { book: reference(view.reference.book), version: view.reference.version, date: view.reference.date.split('-').reverse().join('/') })}</span>{/if}
           </header>
           <div class="scroll">
             {#if section === 'templates'}
               <Templates {bridge} {message} {actions} />
             {:else if section === 'trash'}
               <Trash {bridge} {actions} onprojects={() => go('projects')} />
-            {:else if section === 'rgie'}
-              <Rgie {view} bind:tab={rgieTab} openSource={(url) => bridge.openSource(url)} />
             {:else}
               <Settings {bridge} {view} bind:tab={settingsTab} />
             {/if}

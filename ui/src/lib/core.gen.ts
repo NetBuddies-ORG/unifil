@@ -1466,7 +1466,11 @@ url: string,
 /**
  * PDF page = printed page + this offset: a rule opens the text at its page (`url#page=…`).
  */
-pdf_page_offset: number, rules: Array<Rule>, 
+pdf_page_offset: number, 
+/**
+ * The themes of the rules, in the order the interface shows them.
+ */
+themes: Array<string>, rules: Array<Rule>, 
 /**
  * What changed recently, most recent first: in the RGIE, or in the rules Unifil applies.
  */
@@ -1580,7 +1584,11 @@ export type RowNote = { label: string, note: string, };
  * One rule the core applies: its code (`finding.*` in the UI, `rule.*` for its short title), its article
  * and whether that article was checked against the official text (`docs/01-domaine-rgie.md`).
  */
-export type Rule = { code: string, reference: string, verified: boolean, 
+export type Rule = { code: string, 
+/**
+ * One of `Reference::themes`, where the RGIE page of the home screen files it.
+ */
+theme: string, reference: string, verified: boolean, 
 /**
  * ISO date the rule entered Unifil, or last changed in it.
  */
