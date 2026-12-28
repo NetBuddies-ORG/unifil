@@ -450,9 +450,11 @@
   /** Les commandes posées sur l'image : ni repère, ni flèche de passage ne va dessous. `bare` : l'image enregistrée n'en a pas. */
   let hud = $state<HTMLElement>();
   /** Le conseil du haut s'efface au premier geste. */
-  let begun = $state(false);
+  let begun = $state(false), strolled = $state(false);
   /** D'où l'on regarde, pour le petit plan. */
   let facing = $state(WHOLE.theta);
+  /** Où l'on est et où l'on regarde pendant la visite, pour le petit plan (cm, radians). */
+  let eye = $state.raw({ x: 0, y: 0, yaw: 0, spread: 1 });
   let panes: { x0: number; y0: number; x1: number; y1: number }[] = [], bare = false;
   const covered = (p: { x: number; y: number }, half: number) => !bare && panes.some((o) => p.x + half > o.x0 && p.x - half < o.x1 && p.y > o.y0 && p.y - 21 < o.y1);
   /** La hauteur libre entre les commandes du haut et celles du bas, pour ce qui va de `x0` à `x1`. */
@@ -462,7 +464,7 @@
     return { top, bottom };
   }
   $effect(() => {
-    void within; void begun; void wish.listed;
+    void within; void begun; void strolled; void said; void wish.listed;
     const el = hud;
     if (!el) return;
     const all = [...el.querySelectorAll('.pane')];
@@ -481,7 +483,11 @@
     if (!renderer || !w || !h || shooting) return;
     if (within) camera.lookAt(camera.position.x + Math.cos(yaw) * Math.cos(pitch), camera.position.y + Math.sin(pitch), camera.position.z + Math.sin(yaw) * Math.cos(pitch));
     camera.updateMatrixWorld();
-    if (within) { placeMenu(); shine(); }
+    if (within) {
+      placeMenu(); shine();
+      const x = camera.position.x / M, y = camera.position.z / M, spread = Math.atan(Math.tan((camera.fov * Math.PI) / 360) * camera.aspect);
+      if (Math.hypot(x - eye.x, y - eye.y) > 1 || Math.abs(yaw - eye.yaw) > 0.005 || Math.abs(spread - eye.spread) > 0.005) eye = { x, y, yaw, spread };
+    }
     else if (controls) {
       const from = controls.getAzimuthalAngle();
       if (Math.abs(from - facing) > 0.003) facing = from;
@@ -513,7 +519,7 @@
     // l'élément choisi passe toujours. En s'approchant, tous apparaissent.
     const taken: { x: number; y: number; half: number }[] = [];
     const inside = within;
-    if (inside) showWays(spot, taken);
+    if (inside) showWays(spot, fingers ? taken : []);
     // Les noms de pièces servent à s'orienter, et un clic dessus cadre la pièce : ils ne cèdent qu'à ce qu'on suit.
     const nameRooms = () => plan.rooms.forEach((r, i) => {
       if (inside) { show(names[i], null); return; }
@@ -546,7 +552,7 @@
       show(tags[l.i], seen ? l : null);
     }
     if (!named) nameRooms();
-    unnamed = inside ? [] : tagged.filter((l) => !l.out && !shown.some((s) => s.x === l.x && s.y === l.y));
+    unnamed = tagged.filter((l) => !l.out && !shown.some((s) => s.x === l.x && s.y === l.y));
     links.forEach((l, i) => { const a = places.get(l.from), b = places.get(l.to); arcs[i]?.setAttribute('d', a && b && !a.out && !b.out ? controlArcPath(a, b) : ''); });
   }
 
@@ -554,31 +560,64 @@
   let unnamed: { i: number; id: number; at: Vector3; x: number; y: number; far: number }[] = [];
   let tip = $state<{ id: number; x: number; y: number; label: string; name: string } | null>(null);
   let pointing = 0;
+  /** Pendant la visite, rien n'est posé dans la pièce : la porte ou l'escalier que montre la souris dit où il mène, le sol où
+   *  l'on ira. Sans souris (`fingers`), portes et escaliers en vue gardent leur nom. */
+  const fingers = matchMedia('(hover: none)').matches;
+  let aimed = $state.raw<Way | Stairs | null>(null);
+  let ring = $state.raw<{ x: number; y: number; w: number; h: number } | null>(null);
+  /** Les sorties en vue sur la dernière image. */
+  let exits: { what: Way | Stairs; at: Vector3; x: number; y: number; far: number }[] = [];
+  function unaim() { cancelAnimationFrame(pointing); if (tip) tip = null; if (aimed) aimed = null; if (ring) ring = null; }
+  /** Ce que l'image montre à cet endroit (pixels de la vue). */
+  function strike(x: number, y: number) {
+    ray.far = Infinity;
+    ray.setFromCamera(new Vector2((x / w) * 2 - 1, 1 - (y / h) * 2), camera);
+    return ray.intersectObjects([...shell.children, ...objects.children], true).find(opaque);
+  }
+  /** La sortie que désigne cet endroit : ses marches, son vantail, le sol à son pied, ou l'ouverture elle-même. */
+  function exitAt(hit: ReturnType<typeof strike>, x: number, y: number): Way | Stairs | null {
+    if (hit) {
+      const { point: p } = hit, what = hit.object.userData.solid;
+      const c = what === matter.tread || what === matter.stair ? climbs.find((c) => !c.link.hidden && heightOn(c.ramp, [p.x / M, p.z / M]) !== null) : undefined;
+      if (c) return c;
+      const reach = what === matter.leaf || what === matter.front ? 1.2 : p.y < 0.1 ? 0.6 : 0;
+      const near = ways.flatMap((way) => (way.door ? [{ way, d: Math.hypot(p.x - way.door[0] * M, p.z - way.door[1] * M) }] : [])).sort((a, b) => a.d - b.d)[0];
+      if (near && near.d < reach) return near.way;
+    }
+    return exits.map((o) => ({ o, d: Math.hypot(o.x - x, o.y - y) })).filter((o) => o.d < 70).sort((a, b) => a.d - b.d).find((o) => !hidden(o.o.at, o.o.far, true))?.o.what ?? null;
+  }
   function point(e: PointerEvent) {
-    if (within || e.buttons || e.pointerType === 'touch' || !canvas) { tip = null; return; }
+    if (e.buttons || e.pointerType === 'touch' || !canvas || route || pressed.size || crossing) { unaim(); return; }
     const r = canvas.getBoundingClientRect(), k = w / Math.max(1, r.width), x = (e.clientX - r.left) * k, y = (e.clientY - r.top) * k;
     cancelAnimationFrame(pointing);
     pointing = requestAnimationFrame(() => {
-      const near = unnamed.map((l) => ({ l, d: Math.hypot(l.x - x, l.y - y) })).filter((o) => o.d < 30).sort((a, b) => a.d - b.d).find((o) => !hidden(o.l.at, o.l.far))?.l;
+      const hit = within ? strike(x, y) : undefined, item = hit?.object.userData.item as number | undefined;
+      const near = unnamed.map((l) => ({ l, d: Math.hypot(l.x - x, l.y - y) })).filter((o) => o.d < 30).sort((a, b) => a.d - b.d).find((o) => !hidden(o.l.at, o.l.far))?.l ?? unnamed.find((l) => l.id === item);
       const what = near && built.things.find((o) => o.id === near.id);
       tip = near && what ? { id: near.id, x: Math.min(w - 90, Math.max(90, near.x)), y: Math.max(48, near.y), label: what.label, name: t(what.name) } : null;
+      aimed = within && !tip && item === undefined ? exitAt(hit, x, y) : null;
+      if (!hit || tip || aimed || item !== undefined || hit.point.y > 0.1 || selected !== null) { ring = null; return; }
+      // Un rond de 50 cm posé au sol, tel que l'œil le verrait.
+      const far = camera.position.distanceTo(hit.point), wide = Math.min(220, (h / (2 * Math.tan((camera.fov * Math.PI) / 360))) * (0.5 / far));
+      ring = { x, y, w: wide, h: Math.max(6, wide * Math.min(1, camera.position.y / far)) };
     });
   }
-  $effect(() => { void within; void built; tip = null; return () => cancelAnimationFrame(pointing); });
+  $effect(() => { void within; void built; untrack(unaim); return () => cancelAnimationFrame(pointing); });
 
-  /** Les passages : à la porte, à hauteur de poignée ; dans la même pièce, au sol. Ceux qu'on ne voit pas attendent au bord,
+  /** Les boutons des passages, montrés au clavier, sous la souris ou sans elle : à la porte, à hauteur de poignée ; dans la même pièce, au sol. Ceux qu'on ne voit pas attendent au bord,
    *  du côté où tourner, une fois par pièce : il y a toujours par où aller. */
   function showWays(spot: (at: Vector3) => { x: number; y: number; far: number }, taken: { x: number; y: number; half: number }[]) {
+    exits = [];
     const edge = { left: lane(0, 160).top, right: lane(w - 160, w).top }, named = new Set<number>();
     ways.map((way, i) => {
       const el = steps[i], to = tour!.spots[way.to], [x, y] = way.door ?? [to.x, to.y], at = new Vector3(x * M, way.door ? 1 : 0.02, y * M);
       const dx = at.x - camera.position.x, dz = at.z - camera.position.z, ahead = dx * Math.cos(yaw) + dz * Math.sin(yaw);
       const other = way.door || to.room !== standing!.room, half = other ? 28 + wayLabel(way).length * 4 : 28, p = spot(at);
-      return { el, room: other ? to.room : null, right: dz * Math.cos(yaw) - dx * Math.sin(yaw) > 0, half, seen: ahead > 0.2 && p.x > half + 8 && p.x < w - half - 8, ...p };
+      return { el, what: (other ? way : null) as Way | Stairs | null, at, room: other ? to.room : null, right: dz * Math.cos(yaw) - dx * Math.sin(yaw) > 0, half, seen: ahead > 0.2 && p.x > half + 8 && p.x < w - half - 8, ...p };
     }).concat(stairs.map((c, i) => {
       const at = new Vector3((c.start[0] + Math.cos(c.facing) * 45) * M, 1, (c.start[1] + Math.sin(c.facing) * 45) * M), dx = at.x - camera.position.x, dz = at.z - camera.position.z;
       const half = 28 + stairName(c).length * 4, p = spot(at);
-      return { el: stairTags[i], room: null, right: dz * Math.cos(yaw) - dx * Math.sin(yaw) > 0, half, seen: dx * Math.cos(yaw) + dz * Math.sin(yaw) > 0.2 && p.x > half + 8 && p.x < w - half - 8, ...p };
+      return { el: stairTags[i], what: c as Way | Stairs | null, at, room: null, right: dz * Math.cos(yaw) - dx * Math.sin(yaw) > 0, half, seen: dx * Math.cos(yaw) + dz * Math.sin(yaw) > 0.2 && p.x > half + 8 && p.x < w - half - 8, ...p };
     })).sort((a, b) => Number(b.seen) - Number(a.seen) || a.far - b.far).forEach((l) => {
       const el = l.el;
       if (!el) return;
@@ -586,6 +625,7 @@
       el.style.visibility = again ? 'hidden' : 'visible';
       if (again) return;
       if (l.room !== null) named.add(l.room);
+      if (seen && l.what) exits.push({ what: l.what, at: l.at, x: l.x, y: l.y, far: l.far });
       const { top, bottom } = lane(l.x - l.half, l.x + l.half);
       let y = Math.max(Math.min(l.y, bottom), top);
       if (seen) {
@@ -689,6 +729,7 @@
   }
 
   function move() {
+    strolled = true;
     if (!within || walk || crossing) return;
     last = performance.now();
     walk = requestAnimationFrame(tick);
@@ -717,6 +758,7 @@
     const gone = Math.max(1, now - last), dt = Math.min(0.1, gone / 1000), smooth = calm() ? 1 : 1 - Math.exp(-dt / 0.11);
     last = now;
     follow(gone);
+    unaim();
     const axis = (a: string, b: string) => Number(pressed.has(a)) - Number(pressed.has(b));
     let vx = 0, vy = 0, x = camera.position.x / M, y = camera.position.z / M;
     const ahead = axis('ahead', 'back'), side = axis('across', 'aside');
@@ -826,6 +868,23 @@
     draw();
     return true;
   }
+  function walkTo(to: [number, number]) {
+    if (!calm()) { route = { path: [to], solid: true, face: null, stuck: 0 }; move(); return; }
+    // Moins de mouvement : on y est d'un coup, arrêté devant ce qui gêne.
+    let at: [number, number] = [camera.position.x / M, camera.position.z / M];
+    for (let i = 0; i < 400; i++) {
+      const dx = to[0] - at[0], dy = to[1] - at[1], d = Math.hypot(dx, dy), step = Math.min(5, d);
+      if (d < 2) break;
+      const next = stride(tour!.blocks, at, (dx / d) * step, (dy / d) * step);
+      if (Math.hypot(next[0] - at[0], next[1] - at[1]) < step * 0.2) break;
+      at = next;
+    }
+    halt();
+    on = null; strolled = true;
+    camera.position.set(at[0] * M, EYE * M, at[1] * M);
+    near = nearSpot(tour!, ...at);
+    draw();
+  }
   function look(turn: number, tilt = 0) {
     owed.turn += turn; owed.tilt += tilt;
     if (route) route.face = null;
@@ -852,6 +911,7 @@
     clampPitch();
     if (route) route.face = null;
     held = { x: e.clientX, y: e.clientY };
+    unaim();
     draw();
   }
   function release() { held = null; if (button) { pressed.delete(button); button = ''; } }
@@ -1012,7 +1072,7 @@
   }
 
   /** Les boutons de la barre d'état, à la même place que sur le plan. */
-  export const zoom = (k: number) => orbit(0, 0, k);
+  export const zoom = (k: number) => (within ? lens(k) : orbit(0, 0, k));
   export const whole = () => fit();
   /** Tout le niveau dans la vue, d'en haut et de biais. */
   function fit() {
@@ -1048,31 +1108,30 @@
   }
 
   const TURN_LEFT = 'M4 5v5h5M4.6 10A8 8 0 1 1 5 15.5', TURN_RIGHT = 'M20 5v5h-5M19.4 10A8 8 0 1 0 19 15.5', UP = 'M12 19V5M6 11l6-6 6 6', DOWN = 'M12 5v14M6 13l6 6 6-6';
+  /** Les flèches du petit plan : tourner et incliner la vue d'en haut ; pendant la visite, tourner et marcher. */
+  const moves = $derived(within ? [
+    { icon: TURN_LEFT, name: 'house.lookLeft' as const, onclick: () => look(-0.5) },
+    { icon: UP, name: 'house.ahead' as const, onclick: (e: MouseEvent) => step(e, 1), onpress: () => press((button = 'ahead')) },
+    { icon: DOWN, name: 'house.back1' as const, onclick: (e: MouseEvent) => step(e, -1), onpress: () => press((button = 'back')) },
+    { icon: TURN_RIGHT, name: 'house.lookRight' as const, onclick: () => look(0.5) },
+  ] : [
+    { icon: TURN_LEFT, name: 'house.left' as const, onclick: () => orbit(-0.4, 0) },
+    { icon: UP, name: 'house.up' as const, onclick: () => orbit(0, -0.2) },
+    { icon: DOWN, name: 'house.down' as const, onclick: () => orbit(0, 0.2) },
+    { icon: TURN_RIGHT, name: 'house.right' as const, onclick: () => orbit(0.4, 0) },
+  ]);
   let downAt = { x: 0, y: 0 };
   function click(e: MouseEvent) {
     if (!canvas || Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 4) return;
     // Le survol nomme un petit appareil : le clic choisit celui-là, même un peu à côté.
     if (tip) { const { id } = tip; tip = null; touch(id); return; }
-    const r = canvas.getBoundingClientRect();
-    ray.far = Infinity;
-    ray.setFromCamera(new Vector2(((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2), camera);
-    const hit = ray.intersectObjects([...shell.children, ...objects.children], true).find(opaque);
-    const item = hit?.object.userData.item as number | undefined;
-    if (within && item === undefined && hit) {
-      const c = climbs.find((c) => !c.link.hidden && heightOn(c.ramp, [hit.point.x / M, hit.point.z / M]) !== null), what = hit.object.userData.solid;
-      if (c && (what === matter.tread || what === matter.stair)) { take(c); return; }
-    }
-    // Un clic au sol ou sur une porte y mène, comme sur son repère.
-    if (within && item === undefined && hit) {
-      const near = ways.map((way) => { const [x, y] = way.door ?? [tour!.spots[way.to].x, tour!.spots[way.to].y]; return { way, d: Math.hypot(hit.point.x - x * M, hit.point.z - y * M) }; }).sort((a, b) => a.d - b.d)[0];
-      if (near && near.d < 1.2 && (hit.point.y < 0.1 || hit.object.userData.solid === matter.leaf || hit.object.userData.solid === matter.front)) { go(near.way); return; }
-    }
-    // Ailleurs au sol : on y marche, et on s'arrête devant ce qui gêne.
-    if (within && hit && item === undefined && hit.point.y < 0.1 && selected === null) {
-      if (calm()) return;
-      route = { path: [[hit.point.x / M, hit.point.z / M]], solid: true, face: null, stuck: 0 };
-      move();
-      return;
+    const r = canvas.getBoundingClientRect(), k = w / Math.max(1, r.width), x = (e.clientX - r.left) * k, y = (e.clientY - r.top) * k;
+    const hit = strike(x, y), item = hit?.object.userData.item as number | undefined;
+    if (within && item === undefined) {
+      const way = exitAt(hit, x, y);
+      if (way) { unaim(); if ('link' in way) take(way); else go(way); return; }
+      // Ailleurs au sol : on y marche, et on s'arrête devant ce qui gêne.
+      if (hit && hit.point.y < 0.1 && selected === null) { unaim(); walkTo([hit.point.x / M, hit.point.z / M]); return; }
     }
     touch(item ?? null);
   }
@@ -1521,45 +1580,28 @@
     <div class="failed" role="alert"><p>{t('house.failed')}</p><button class="primary" onclick={onclose}>{t('house.back')}</button></div>
   {:else}
     <!-- svelte-ignore a11y_click_events_have_key_events -->
-    <canvas bind:this={canvas} aria-label={t('house.label')} class:pointed={!!tip} onpointermove={point} onpointerleave={() => (tip = null)} onpointerdown={(e) => { begun = true; downAt = { x: e.clientX, y: e.clientY }; if (within && (e.button === 0 || e.button === 2)) held = downAt; }}
-      onwheel={(e) => { begun = true; tip = null; if (within) { e.preventDefault(); lens(e.deltaY > 0 ? 1.08 : 0.93); } }} onclick={click}></canvas>
+    <canvas bind:this={canvas} aria-label={t('house.label')} class:pointed={!!tip || !!aimed || !!ring} onpointermove={point} onpointerleave={unaim} onpointerdown={(e) => { if (within) strolled = true; else begun = true; downAt = { x: e.clientX, y: e.clientY }; if (within && (e.button === 0 || e.button === 2)) held = downAt; }}
+      onwheel={(e) => { unaim(); if (within) strolled = true; else begun = true; if (within) { e.preventDefault(); lens(e.deltaY > 0 ? 1.08 : 0.93); } }} onclick={click}></canvas>
     <div class="veil" class:on={veiled} class:dark={night}></div>
-    <!-- Une place par usage : où l'on est en haut à gauche, bouger la vue en bas à droite ; ce qu'on affiche est dans « Affichage ».
-         Les mêmes places dedans et dehors. Avant les repères : au clavier, on y arrive sans les parcourir tous. -->
+    <!-- Un seul objet sur l'image, dedans comme dehors : le petit plan. Avant les repères : au clavier, on y arrive sans les
+         parcourir tous. -->
     <div class="hud" bind:this={hud}>
       <div class="row">
-        {#if within}<div class="place">
-          <div class="pane glass" role="group" aria-label={t('house.rooms')}>
-              <select aria-label={t('house.rooms')} title={t('house.rooms')} value={String(standing?.room ?? '')} onchange={(e) => { const to = e.currentTarget.value; e.currentTarget.blur(); if (to) enterRoom(Number(to)); else { menu = null; leave(); } }}>
-                {#if standing && standing.room < 0}<option value={String(standing.room)} hidden>{t('house.passage')}</option>{/if}
-                <option value="">{t('house.allRooms')}</option>
-                {#each plan.rooms as r (r.id)}<option value={String(r.id)}>{r.name}</option>{/each}
-              </select>
-          </div>
-          {#if wish.listed}
-            <div class="pane glass lamps" role="group" aria-label={t('light.title')}>
-              <b>{t('light.room', { name: roomName(standing?.room ?? 0) })}</b>
-              {#each roomRows as r (r.key)}{@render command(r, true)}{:else}<p>{t(roomLamps.length ? 'light.always' : 'light.none')}</p>{/each}
-              {#if roomRows.length > 1}<div class="both"><button disabled={busy} onclick={() => all(true)}>{t('light.allOn')}</button><button disabled={busy} onclick={() => all(false)}>{t('light.allOff')}</button></div>{/if}
-            </div>
-          {/if}
-        </div>{/if}
-        {#if standing}<div class="notice pane glass"><span role="status">{t('house.here', { name: roomName(standing.room) })}</span><small role="status">{said || t(night || lit.length ? 'light.notice' : 'house.walk')}</small></div>
-        {:else if !within && !begun}<p class="notice pane glass pill">{t('house.begin')}</p>{/if}
+        {#if within && wish.listed}
+        <div class="pane glass lamps" role="group" aria-label={t('light.title')}>
+          <b>{t('light.room', { name: roomName(standing?.room ?? 0) })}</b>
+          {#each roomRows as r (r.key)}{@render command(r, true)}{:else}<p>{t(roomLamps.length ? 'light.always' : 'light.none')}</p>{/each}
+          {#if roomRows.length > 1}<div class="both"><button disabled={busy} onclick={() => all(true)}>{t('light.allOn')}</button><button disabled={busy} onclick={() => all(false)}>{t('light.allOff')}</button></div>{/if}
+          <p>{t('light.notice')}</p>
+        </div>
+        {/if}
+        <p class="here" role="status">{standing ? t('house.here', { name: roomName(standing.room) }) : ''}</p>
+        {#if within && said}<p class="notice pane glass pill told" role="status">{said}</p>
+        {:else if !(within ? strolled : begun)}<p class="notice pane glass pill">{t(within ? 'house.beginInside' : 'house.begin')}</p>{/if}
       </div>
       <div class="row end">
-        {#if within}
-        <div class="moves pane glass" role="group" aria-label={t('house.label')}>
-            <button title={t('house.lookLeft')} aria-label={t('house.lookLeft')} onclick={() => look(-0.5)}>{@render icon(TURN_LEFT)}</button>
-            <button title={t('house.lookRight')} aria-label={t('house.lookRight')} onclick={() => look(0.5)}>{@render icon(TURN_RIGHT)}</button>
-            <button title={t('house.ahead')} aria-label={t('house.ahead')} onpointerdown={() => press((button = 'ahead'))} onclick={(e) => step(e, 1)}>{@render icon(UP)}</button>
-            <button title={t('house.back1')} aria-label={t('house.back1')} onpointerdown={() => press((button = 'back'))} onclick={(e) => step(e, -1)}>{@render icon(DOWN)}</button>
-            <button class="wide" title={t('zoom.out')} aria-label={t('zoom.out')} onclick={() => lens(1.15)}>{@render icon('M6 12h12')}</button>
-            <button class="wide" title={t('zoom.in')} aria-label={t('zoom.in')} onclick={() => lens(0.87)}>{@render icon('M6 12h12M12 6v12')}</button>
-        </div>
-        {:else}
-          <div class="mini pane glass"><HousePlan {plan} floors={built.floors} turn={facing} current={Number(room) || null} onenter={(id) => enterRoom(id)} onorbit={(x, y) => { begun = true; orbit(x, y); }} /></div>
-        {/if}
+        <div class="mini pane glass"><HousePlan {plan} floors={built.floors} turn={within ? 0 : facing} eye={within ? eye : null} {moves}
+          current={within ? standing?.room ?? null : Number(room) || null} here={standing ? roomName(standing.room) : ''} onenter={(id) => { menu = null; unaim(); enterRoom(id); }} /></div>
       </div>
     </div>
     <!-- Un repère est posé sur l'image : la molette le traverse. -->
@@ -1570,17 +1612,18 @@
         <button class="tag" class:on={x.id === selected} class:linked={linked.has(x.id)} class:hl={!!highlight?.has(x.id)} class:warn={x.alert} bind:this={tags[i]} title={x.alert ? t(x.name) + ' : ' + t('hidden.mark') : t(x.name)} aria-label={[t(x.name), x.label, x.alert ? '(' + t('hidden.mark') + ')' : ''].filter(Boolean).join(' ')} onclick={() => touch(x.id)}>{#if x.alert}<b class="bang" aria-hidden="true">!</b>{/if}{x.label || '•'}</button>
       {/each}
       {#each ways as way, i (way.to + ':' + (way.door ?? ''))}
-        <button class="way" class:further={!way.door && tour?.spots[way.to].room === standing?.room} bind:this={steps[i]} title={wayName(way)} aria-label={wayName(way)} onclick={() => go(way)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V6M6 11l6-6 6 6" /></svg>{#if way.door || tour?.spots[way.to].room !== standing?.room}<span>{tour ? roomName(tour.spots[way.to].room) : ''}</span>{/if}</button>
+        <button class="way" class:aimed={aimed === way} class:further={!way.door && tour?.spots[way.to].room === standing?.room} bind:this={steps[i]} title={wayName(way)} aria-label={wayName(way)} onclick={() => go(way)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V6M6 11l6-6 6 6" /></svg>{#if way.door || tour?.spots[way.to].room !== standing?.room}<span>{tour ? roomName(tour.spots[way.to].room) : ''}</span>{/if}</button>
       {/each}
       {#each stairs as c, i (c.link.stair + c.link.dir)}
-        <button class="way" bind:this={stairTags[i]} title={stairName(c)} aria-label={stairName(c)} onclick={() => take(c)}><svg class="stair" viewBox="0 0 24 24" aria-hidden="true"><path d={c.link.dir === 'up' ? 'M4 20h4v-5h5v-5h5V5h3' : 'M4 5h4v5h5v5h5v5h3'} /></svg><span>{stairName(c)}</span></button>
+        <button class="way" class:aimed={aimed === c || c.link.hidden} bind:this={stairTags[i]} title={stairName(c)} aria-label={stairName(c)} onclick={() => take(c)}><svg class="stair" viewBox="0 0 24 24" aria-hidden="true"><path d={c.link.dir === 'up' ? 'M4 20h4v-5h5v-5h5V5h3' : 'M4 5h4v5h5v5h5v5h3'} /></svg><span>{stairName(c)}</span></button>
       {/each}
     </div>
+    {#if ring}<div class="ring" aria-hidden="true" style="width: {ring.w}px; height: {ring.h}px; transform: translate(-50%, -50%) translate({ring.x}px, {ring.y}px)"></div>{/if}
     {#if tip}<div class="tip" aria-hidden="true" style="transform: translate(-50%, -100%) translate({tip.x}px, {tip.y - 12}px)">{#if tip.label}<b>{tip.label}</b>{/if}{tip.name}</div>{/if}
     {#if menuItem}
       <div class="menu pane glass" role="group" aria-label={[t(menuItem.name), menuItem.label].filter(Boolean).join(' ')} bind:this={menuEl}>
         <div class="head"><b>{t(menuItem.name)}{menuItem.label ? ' ' + menuItem.label : ''}</b><button class="close" aria-label={t('light.close')} title={t('light.close')} onclick={closeMenu}>{@render icon('M6 6l12 12M18 6L6 18')}</button></div>
-        {#if isLamp(menuItem.name)}<p role="status">{t(glowing.has(menuItem.id) ? 'trial.on' : 'trial.off')}{#if !menuRows.length} · {t('light.always')}{/if}</p>{/if}
+        {#if isLamp(menuItem.name)}<p role="status">{t(glowing.has(menuItem.id) ? 'trial.on' : 'trial.off')}{#if !menuRows.length} · {t('light.always')}{/if}<br />{t('light.notice')}</p>{/if}
         {#each menuRows as r (r.key)}{@render command(r, false)}{/each}
         {#if menuPoint}<LampChoice point={menuPoint} {onrun} />{/if}
         <button class="card" onclick={() => { const id = menuItem!.id; menu = null; onselect(id); }}>{t('light.card')}</button>
@@ -1609,8 +1652,12 @@
   .tag.hl:not(.on) { border-color: #3769be; color: #1f4f9e; }
   .room { min-height: 24px; padding: 2px 6px; border: 0; background: transparent; color: var(--text-2); font-size: 14px; font-weight: 600; pointer-events: auto; }
   .room:hover { background: #fff; text-decoration: underline; }
-  .notice small { display: block; color: var(--text-2); font-size: 14px; }
   .way { position: absolute; top: 0; left: 0; visibility: hidden; display: inline-flex; align-items: center; gap: 6px; min-width: 40px; min-height: 40px; padding: 4px 14px 4px 10px; border: 1px solid var(--line-strong); border-radius: 999px; background: rgba(255, 255, 255, .92); color: var(--text); font-size: 14px; font-weight: 620; white-space: nowrap; pointer-events: auto; box-shadow: 0 2px 8px rgba(20, 28, 40, .18); }
+  /* Rien dans la pièce tant qu'on ne montre pas une sortie ; le clavier les trouve toutes, un écran tactile garde celles en vue. */
+  .way:not(.aimed, :focus-visible) { opacity: 0; pointer-events: none; }
+  @media (hover: none) { .way:global([data-side='']):not(.further) { opacity: 1; pointer-events: auto; } }
+  .ring { position: absolute; top: 0; left: 0; border: 3px solid #fff; border-radius: 50%; background: rgba(255, 255, 255, .28); box-shadow: 0 0 0 1px rgba(12, 13, 16, .45); pointer-events: none; }
+  .here { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
   .way:hover { background: #fff; border-color: var(--text); }
   .way svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   .way:global([data-side='left']) svg { transform: rotate(-90deg); }
@@ -1627,35 +1674,31 @@
   .dim { display: flex; align-items: center; gap: 8px; width: 100%; }
   .dim input { flex: 1; min-width: 0; min-height: 32px; height: 32px; padding: 0; border: 0; background: none; accent-color: var(--accent); }
   .dim output { min-width: 44px; text-align: right; font-variant-numeric: tabular-nums; }
-  .pane.glass.menu:not(.notice, .moves) { display: block; padding: 8px 12px 12px; }
-  .pane.glass.lamps:not(.notice, .moves) { display: block; width: 300px; max-height: min(420px, 55cqh); overflow-y: auto; padding: 10px 14px; }
+  .pane.glass.menu:not(.notice) { display: block; padding: 8px 12px 12px; }
+  .pane.glass.lamps:not(.notice) { display: block; width: 300px; max-height: min(420px, calc(100cqh - 24px)); overflow-y: auto; padding: 10px 14px; }
   .lamps p { margin: 6px 0; font-size: 14px; }
   .lamps .both { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; }
   .arcs { position: absolute; inset: 0; }
   .arcs path { fill: none; stroke: #b27d00; stroke-width: 2px; stroke-dasharray: 5 4; stroke-linecap: round; }
   .hud { position: absolute; inset: 0; z-index: 2; display: flex; flex-direction: column; justify-content: space-between; gap: 8px; padding: 12px; pointer-events: none; }
   .row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 8px; }
-  .row.end { align-items: flex-end; }
-  .row.end .moves { margin-left: auto; }
-  .place { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0; max-width: 100%; }
+  /* À part : une longue liste de lampes ne pousse pas le petit plan hors de l'image. */
+  .row.end { position: absolute; right: 12px; bottom: 12px; align-items: flex-end; }
   .pane { max-width: 100%; pointer-events: auto; }
-  .pane.glass:not(.notice, .moves) { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; }
-  .pane select { width: 180px; max-width: 100%; }
+  .pane.glass:not(.notice) { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; }
   .notice { margin: 0; padding: 6px 12px; font-size: 14px; }
-  .moves button { border-color: transparent; background: transparent; }
-  .moves button:hover { background: var(--hover); }
-  .moves { display: grid; grid-template-columns: repeat(4, minmax(40px, auto)); gap: 2px; padding: 4px; }
-  .moves button { display: grid; place-items: center; min-width: 40px; padding: 0 8px; white-space: nowrap; }
-  .hud .notice.pill { margin: 0 auto; border-radius: 999px; padding: 7px 16px; }
-  .pane.glass.mini:not(.notice, .moves) { display: grid; grid-template: 'name' 'map' 168px 'turns' / 200px; gap: 4px; margin-left: auto; padding: 8px; }
+  .hud .notice.pill { margin: 0 auto; pointer-events: none; border-radius: 999px; padding: 7px 16px; }
+  .pane.glass.mini:not(.notice) { display: grid; grid-template: 'name' 'map' 168px 'turns' / 200px; gap: 4px; margin-left: auto; padding: 8px; }
   .tip { position: absolute; top: 0; left: 0; z-index: 3; display: flex; gap: 6px; padding: 4px 12px; border-radius: 999px; background: var(--panel); box-shadow: 0 0 0 1px var(--line-strong), 0 1px 5px rgba(12, 13, 16, .35); font-size: 14px; white-space: nowrap; pointer-events: none; }
-  .moves .wide { grid-column: span 2; }
   /* Texte agrandi, petite fenêtre ou fiche ouverte : les commandes d'abord, le conseil ensuite. */
   @container (width < 300px) or (height < 400px) {
-    p.notice, .notice small { display: none; }
-    .pane.glass.mini:not(.notice, .moves) { grid-template: 'name name' 'map turns' 112px / 112px 80px; }
+    p.notice:not(.told) { display: none; }
+    .pane.glass.mini:not(.notice) { grid-template: 'name name' 'map turns' 112px / 112px 80px; }
     .hud { padding: 6px; }
+    .row.end { right: 6px; bottom: 6px; }
   }
+  @container (width < 540px) { .pane.glass.lamps:not(.notice) { max-height: max(96px, calc(100cqh - 300px)); } }
+  @container (width < 540px) and (height < 400px) { .pane.glass.lamps:not(.notice) { max-height: max(96px, calc(100cqh - 190px)); } }
   .icon { flex: none; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   .failed { display: grid; place-content: center; justify-items: center; gap: 12px; height: 100%; padding: 24px; text-align: center; }
 </style>

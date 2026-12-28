@@ -1191,7 +1191,7 @@
   const px = (n: number) => n / (cam?.k ?? 1);
   /** Épaisseur de trait des symboles, posée une seule fois sur `<svg>` via `--sy-sw` (jamais sur chaque symbole). */
   const symbolStrokeWidth = $derived(Math.max(1.6, (1.4 * 40) / (size * (cam?.k ?? 1))));
-  const hint = $derived(inHouse ? imageNotice || (visiting ? t('house.hintInside') : '') : armedEntry ? t('plan.hint.place', { name: [armedEntry.label, t(armedEntry.name)].filter(Boolean).join(' ') }) + (armedEntry.mount ? ' ' + t('plan.hint.stick') : '')
+  const hint = $derived(inHouse ? imageNotice || (visiting && look.night ? t('light.notice') : '') : armedEntry ? t('plan.hint.place', { name: [armedEntry.label, t(armedEntry.name)].filter(Boolean).join(' ') }) + (armedEntry.mount ? ' ' + t('plan.hint.stick') : '')
     : isWall(tool) ? t(wallFrom ? 'plan.hint.wallNext' : 'plan.hint.wall') : tool === 'room' ? t('plan.hint.room')
     : isOpening(tool) ? t(
       canFlipHinge(tool) && canFlipSide(tool) ? 'plan.hint.openingFlip'
@@ -3773,10 +3773,10 @@
           <button title={t('zoom.in')} aria-label={t('zoom.in')} disabled={!cam} onclick={() => zoom(1.25)}>+</button>
           <button title={t('plan.help.fit')} disabled={!cam} onclick={() => fit(true)}>{t('zoom.fit')}</button>
         </div>
-        {:else if mode === 'volume'}<div class="zoom">
+        {:else if houseReady}<div class="zoom">
           <button title={t('zoom.out')} aria-label={t('zoom.out')} onclick={() => houseView?.zoom(1.25)}>−</button>
           <button title={t('zoom.in')} aria-label={t('zoom.in')} onclick={() => houseView?.zoom(0.8)}>+</button>
-          <button onclick={() => houseView?.whole()}>{t('zoom.fit')}</button>
+          {#if !visiting}<button onclick={() => houseView?.whole()}>{t('zoom.fit')}</button>{/if}
         </div>{/if}
         <div class="helppin">
           <button class="help" aria-expanded={helpOpen} title={t('plan.help.label')} aria-label={t('plan.help.label')}

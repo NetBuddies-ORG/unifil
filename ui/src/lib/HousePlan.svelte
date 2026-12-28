@@ -6,15 +6,20 @@
   import { t } from './i18n';
   import type { PlanScene } from './types';
 
-  let { plan, floors, turn, current = null, onenter, onorbit }: {
+  let { plan, floors, turn, eye = null, here = '', moves, current = null, onenter }: {
     plan: PlanScene;
     floors: Floor[];
     /** D'où l'on regarde (radians) : le petit plan tourne avec la maison. */
     turn: number;
-    /** La pièce cadrée. */
+    /** Pendant la visite : où l'on est, où l'on regarde et la moitié de ce qu'on embrasse (cm, radians). */
+    eye?: { x: number; y: number; yaw: number; spread: number } | null;
+    /** Le nom de l'endroit où l'on est. */
+    here?: string;
+    /** Les flèches ; `onpress` : elle se tient enfoncée. */
+    moves: { icon: string; name: Parameters<typeof t>[0]; onclick: (e: MouseEvent) => void; onpress?: () => void }[];
+    /** La pièce cadrée, ou celle où l'on est. */
     current?: number | null;
     onenter: (room: number) => void;
-    onorbit: (turn: number, tilt: number) => void;
   } = $props();
 
   let pointed = $state<number | null>(null);
@@ -23,8 +28,8 @@
     return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
   });
   const cx = $derived((box.x0 + box.x1) / 2), cy = $derived((box.y0 + box.y1) / 2);
-  /** Un carré où le niveau tient, de quelque côté qu'on le tourne. */
-  const half = $derived(Math.max(100, Math.hypot(box.x1 - box.x0, box.y1 - box.y0) / 2 + 15));
+  /** Un carré où le niveau tient, de quelque côté qu'on le tourne ; pendant la visite, il ne tourne pas. */
+  const half = $derived(Math.max(100, (eye ? Math.max(box.x1 - box.x0, box.y1 - box.y0) : Math.hypot(box.x1 - box.x0, box.y1 - box.y0)) / 2 + 15));
   /** Une pièce que des murs ne ferment pas n'a pas de sol : une pastille à son nom la remplace. */
   const shapes = $derived(plan.rooms.map((r) => {
     const floor = floors.find((f) => f.room === r.id);
@@ -34,15 +39,15 @@
   }));
   const walls = $derived(plan.walls.map((w) => `M${w.x1} ${w.y1}L${w.x2} ${w.y2}`).join(''));
   const named = $derived(plan.rooms.find((r) => r.id === pointed)?.name);
-
-  const LEFT = 'M4 5v5h5M4.6 10A8 8 0 1 1 5 15.5', RIGHT = 'M20 5v5h-5M19.4 10A8 8 0 1 0 19 15.5', UP = 'M12 19V5M6 11l6-6 6 6', DOWN = 'M12 5v14M6 13l6 6 6-6';
+  /** Ce qu'on a devant les yeux : un secteur depuis l'endroit où l'on est. */
+  const cone = $derived.by(() => {
+    if (!eye) return '';
+    const R = half * 0.42, at = (a: number) => `${(eye.x + Math.cos(a) * R).toFixed(1)} ${(eye.y + Math.sin(a) * R).toFixed(1)}`;
+    return `M${eye.x} ${eye.y}L${at(eye.yaw - eye.spread)}A${R} ${R} 0 0 1 ${at(eye.yaw + eye.spread)}Z`;
+  });
 </script>
 
-{#snippet move(d: string, name: string, x: number, y: number)}
-  <button title={t(name)} aria-label={t(name)} onclick={() => onorbit(x, y)}><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path {d} /></svg></button>
-{/snippet}
-
-<b class="name">{named || t(plan.rooms.length ? 'house.enter' : 'house.insideNone')}</b>
+<b class="name">{named || here || t(plan.rooms.length ? 'house.enter' : 'house.insideNone')}</b>
 <svg class="map" viewBox="{cx - half} {cy - half} {half * 2} {half * 2}" role="group" aria-label={t('house.map')}>
   <g transform="rotate({(turn * 180) / Math.PI} {cx} {cy})">
     {#each shapes as r (r.id)}
@@ -50,14 +55,13 @@
         onpointerenter={() => (pointed = r.id)} onpointerleave={() => { if (pointed === r.id) pointed = null; }} onfocus={() => (pointed = r.id)} onblur={() => (pointed = null)}
         onclick={() => onenter(r.id)} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); onenter(r.id); } }} />
     {/each}
+    {#if eye}<path class="cone" d={cone} />{/if}
     <path class="wall" d={walls} stroke-width={half / 45} />
+    {#if eye}<circle class="eye" cx={eye.x} cy={eye.y} r={half / 18} />{/if}
   </g>
 </svg>
 <div class="turns" role="group" aria-label={t('house.label')}>
-  {@render move(LEFT, 'house.left', -0.4, 0)}
-  {@render move(UP, 'house.up', 0, -0.2)}
-  {@render move(DOWN, 'house.down', 0, 0.2)}
-  {@render move(RIGHT, 'house.right', 0.4, 0)}
+  {#each moves as m, i (i)}<button title={t(m.name)} aria-label={t(m.name)} onpointerdown={m.onpress} onclick={m.onclick}><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d={m.icon} /></svg></button>{/each}
 </div>
 
 <style>
@@ -68,6 +72,8 @@
   .room:hover, .room:focus-visible { fill: #a9cffc; }
   .room:focus-visible { stroke: var(--accent); stroke-width: 3px; vector-effect: non-scaling-stroke; }
   .wall { fill: none; stroke: var(--text); stroke-linecap: square; pointer-events: none; }
+  .cone { fill: var(--volt); fill-opacity: .4; pointer-events: none; }
+  .eye { fill: var(--volt); stroke: #fff; stroke-width: 2px; vector-effect: non-scaling-stroke; pointer-events: none; }
   .turns { grid-area: turns; display: flex; justify-content: space-between; }
   .turns button { display: grid; place-items: center; width: 40px; min-height: 40px; padding: 0; border-color: transparent; background: transparent; }
   .turns button:hover { background: var(--hover); }
