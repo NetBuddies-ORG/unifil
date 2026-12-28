@@ -857,15 +857,17 @@
     else if (!due || !pdfBusy) untrack(() => { if (album === 'failed') album = null; });
   });
 
-  async function exportPdf() {
+  /** Le dossier, ou ses seules feuilles « Tableau et étiquettes » (`labels`). */
+  async function exportPdf(labels = false) {
     if (!bridge || pdfBusy) return;
     pdfBusy = true;
     pdfNotice = '';
     message = '';
     try {
       // Le PDF attend ses images ; si elles ne se dessinent pas, il sort sans elles et l'écran le dit.
-      if (view?.album_due) await makeAlbum();
-      const name = await bridge.exportPdf(fileName ?? (view?.address || defaultName()));
+      if (!labels && view?.album_due) await makeAlbum();
+      const stem = fileName ?? (view?.address || defaultName());
+      const name = await bridge.exportPdf(labels ? `${stem} - ${t('dossier.labelsFile')}` : stem, labels);
       if (name) pdfNotice = t('dossier.pdfSaved', { name });
     } catch (e) {
       message = fileError(e);
@@ -2831,12 +2833,12 @@
   {/if}
 {:else if step === 'dossier'}
   {#if DossierComp}
-    <DossierComp {view} busy={pdfBusy} notice={pdfNotice} {message} onpdf={exportPdf} ontrikker={demo ? undefined : exportTrikker} report={trikkerReport}
+    <DossierComp {view} busy={pdfBusy} notice={pdfNotice} {message} onpdf={() => exportPdf()} onlabelspdf={() => exportPdf(true)} ontrikker={demo ? undefined : exportTrikker} onfile={demo ? undefined : saveCopy} report={trikkerReport}
       onclosereport={() => (trikkerReport = null)}
       onpaper={(a3) => { pdfNotice = ''; run({ type: 'set_paper', a3 }); }}
       onunit={(on) => { pdfNotice = ''; run({ type: 'set_milliamps', on }); }}
-      onlabels={(on) => { pdfNotice = ''; run({ type: 'set_dossier_labels', on }); }}
-      onsplit={(on) => { pdfNotice = ''; run({ type: 'set_dossier_split_lights', on }); }}
+      onlabels={(on) => { pdfNotice = ''; return run({ type: 'set_dossier_labels', on }); }}
+      onsplit={(on) => { pdfNotice = ''; return run({ type: 'set_dossier_split_lights', on }); }}
       onpictures={(on) => { pdfNotice = ''; run({ type: 'set_dossier_pictures', on }); }} {album}
       picture={async (key) => (await bridge!.send({ op: 'picture', key })).file ?? ''}
       onfix={() => { openStep('installation'); openChecks(); }}

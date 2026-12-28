@@ -51,10 +51,23 @@ const SIGN_LINE: &str = "#9aa3af";
 const HEAD_FILL: &str = "#eef1f5";
 const ROW_LINE: &str = "#c9ced6";
 
+/// The part of the dossier a sheet belongs to, for its table of contents on the screen.
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SheetPart {
+    Diagram,
+    List,
+    Plan,
+    Boards,
+    Pictures,
+}
+
 /// One printed sheet.
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Sheet {
+    pub part: SheetPart,
     pub width: f32,
     pub height: f32,
     /// Where the diagram of `View::pages[page]` goes on this sheet, if it carries one.
@@ -268,16 +281,12 @@ pub fn sheets_with(
             parts.into_iter().map(move |part| (*f, s, part))
         })
         .collect();
-    let faces = if doc.meta.board_sheets() {
-        crate::board_view::faces(doc, &labels)
+    let boards = if doc.meta.board_sheets() {
+        boards(doc, &labels, texts)
     } else {
         Vec::new()
     };
-    let board_sheets: Vec<_> = faces
-        .iter()
-        .map(|f| (f, board_pages(f, texts, doc.meta.a3)))
-        .collect();
-    let board_count: usize = board_sheets.iter().map(|(_, pages)| pages.len()).sum();
+    let board_count: usize = boards.iter().map(|(_, pages)| pages.len()).sum();
     let views = album_views(doc, shots);
     let before = pages.len() + lists.len() + plan_sheets.len() + board_count;
     let total = before + views.len();
@@ -317,6 +326,7 @@ pub fn sheets_with(
         };
         title_block(&mut p, doc, i + 1, total);
         out.push(Sheet {
+            part: SheetPart::Diagram,
             width: W,
             height: H,
             diagram: Some(diagram),
@@ -369,6 +379,7 @@ pub fn sheets_with(
         );
         title_block(&mut p, doc, pages.len() + i + 1, total);
         out.push(Sheet {
+            part: SheetPart::List,
             width: W,
             height: H,
             diagram: None,
@@ -406,6 +417,7 @@ pub fn sheets_with(
         common_earth_note(&mut p, doc);
         title_block(&mut p, doc, pages.len() + lists.len() + i + 1, total);
         out.push(Sheet {
+            part: SheetPart::Plan,
             width: W,
             height: H,
             diagram: None,
@@ -413,7 +425,34 @@ pub fn sheets_with(
         });
     }
 
-    for (face, pages) in &board_sheets {
+    push_boards(&mut out, doc, texts, &boards, total);
+    for (i, view) in views.iter().enumerate() {
+        out.push(album_sheet(doc, view, texts, before + i + 1, total));
+    }
+    out
+}
+
+type BoardSheets = Vec<(crate::board_view::BoardFace, Vec<Vec<LabelStrip>>)>;
+
+/// Every board, with the strips of each of its sheets.
+fn boards(doc: &Document, labels: &crate::labels::Labels, texts: &Texts) -> BoardSheets {
+    crate::board_view::faces(doc, labels)
+        .into_iter()
+        .map(|f| {
+            let pages = board_pages(&f, texts, doc.meta.a3);
+            (f, pages)
+        })
+        .collect()
+}
+
+fn push_boards(
+    out: &mut Vec<Sheet>,
+    doc: &Document,
+    texts: &Texts,
+    boards: &BoardSheets,
+    total: usize,
+) {
+    for (face, pages) in boards {
         for (k, strips) in pages.iter().enumerate() {
             let mut p = Page {
                 items: Vec::new(),
@@ -422,6 +461,7 @@ pub fn sheets_with(
             board_sheet(&mut p, face, strips, doc.meta.a3, (k + 1, pages.len()));
             title_block(&mut p, doc, out.len() + 1, total);
             out.push(Sheet {
+                part: SheetPart::Boards,
                 width: W,
                 height: H,
                 diagram: None,
@@ -429,10 +469,14 @@ pub fn sheets_with(
             });
         }
     }
+}
 
-    for (i, view) in views.iter().enumerate() {
-        out.push(album_sheet(doc, view, texts, before + i + 1, total));
-    }
+/// The labels of the boards alone, numbered on their own: what one prints again after moving a breaker.
+pub fn label_sheets(doc: &Document, texts: &Texts) -> Vec<Sheet> {
+    let boards = boards(doc, &crate::labels::compute(doc), texts);
+    let total = boards.iter().map(|(_, pages)| pages.len()).sum();
+    let mut out = Vec::with_capacity(total);
+    push_boards(&mut out, doc, texts, &boards, total);
     out
 }
 
@@ -553,6 +597,7 @@ fn album_sheet(doc: &Document, view: &AlbumView, texts: &Texts, n: usize, total:
         rotate: 0.0,
     });
     Sheet {
+        part: SheetPart::Pictures,
         width: w,
         height: h,
         diagram: None,
@@ -2268,14 +2313,22 @@ mod tests {
         let texts: Texts = [
             ("dossier.board", "Tableau et étiquettes"),
             ("diagram.old_part", "Partie ancienne"),
+            ("block.page", "Page {n} / {total}"),
             ("board.main", "Tableau principal"),
         ]
         .into_iter()
         .map(|(k, v)| (k.to_string(), v.to_string()))
         .collect();
         let all = sheets(&doc, &pages, &rows, &texts);
-        // 1 diagram + 1 list + 1 board sheet
-        assert_eq!(all.len(), 3);
+        assert_eq!(
+            all.iter().map(|s| s.part).collect::<Vec<_>>(),
+            [SheetPart::Diagram, SheetPart::List, SheetPart::Boards]
+        );
+        // The labels alone are the same sheet, numbered on their own.
+        let alone = label_sheets(&doc, &texts);
+        assert_eq!(alone.len(), 1);
+        let differ = alone[0].items.iter().zip(&all[2].items);
+        assert_eq!(differ.filter(|(a, b)| a != b).count(), 1);
         let pdf_out = crate::pdf::document(
             &all,
             &pages,

@@ -710,14 +710,33 @@ try {
   await waitFor('document.querySelectorAll(".wrap .pages svg.page").length > 0', 'the dossier pages');
   await waitFor('location.pathname === "/dossier"', 'dossier path route');
 
+  // Le contenu du dossier (docs/04-ux.md, « Écran Dossier ») : une partie facultative s'ajoute et se montre, une ligne mène à sa
+  // feuille, le compte suit le défilement, les étiquettes sortent seules.
+  const read = `Number(document.querySelector('.wrap .foot .count').textContent.match(/\\d+/)[0])`;
+  const firstSheets = await page.evaluate('document.querySelectorAll(".pages svg.page").length');
+  await click(`(() => { document.querySelector('[data-switch=labels]').click(); return true; })()`, 'the board and its labels');
+  await waitFor(`document.querySelectorAll('.pages svg.page').length > ${firstSheets} && ${read} > ${firstSheets} && !!document.querySelector('.toc .here [data-part=boards]')`, 'the board sheet, shown at once');
+  await page.evaluate(`window.__pdf = []; window.__blob = URL.createObjectURL; URL.createObjectURL = (b) => { b.text().then((t) => window.__pdf.push(t)); return window.__blob.call(URL, b); }`);
+  await click(`(() => { const b = document.querySelector('.toc .only'); if (!b || b.disabled) return false; b.click(); return true; })()`, 'the labels alone');
+  await waitFor('window.__pdf.length === 1', 'the PDF of the labels');
+  const alone = await page.evaluate(`[window.__pdf[0].startsWith('%PDF-1.4'), window.__pdf[0].match(/\\/Count (\\d+)/)[1]].join()`);
+  if (alone !== 'true,1') throw new Error(`the labels alone: ${alone}`);
+  await page.evaluate('URL.createObjectURL = window.__blob');
+  await click(`(() => { document.querySelector('.toc [data-part=list]').click(); return true; })()`, 'the list of circuits');
+  await waitFor(`!!document.querySelector('.toc .here [data-part=list]') && ${read} > 1`, 'the list of circuits, and its page number');
+  await click(`(() => { document.querySelector('.toc [data-part=diagram]').click(); return true; })()`, 'back to the diagram');
+  await waitFor(`${read} === 1`, 'the first page');
+  await click(`(() => { document.querySelector('[data-switch=labels]').click(); return true; })()`, 'the board left out');
+  await waitFor(`document.querySelectorAll('.pages svg.page').length === ${firstSheets}`, 'the dossier without the board');
+
   // Images 3D à la fin du dossier (docs/adr/0054-images-3d-dans-le-dossier.md) : décochées au départ, dessinées à la demande.
-  const picturesBox = `[...document.querySelectorAll('.opts label')].find((l) => l.textContent.trim() === 'Images 3D')?.querySelector('input')`;
-  await waitFor(`!!${picturesBox}`, 'the 3D pictures checkbox');
+  const picturesBox = `document.querySelector('[data-switch=pictures]')`;
+  await waitFor(`!!${picturesBox}`, 'the 3D pictures switch');
   if (await page.evaluate(`${picturesBox}.disabled`)) {
     console.log('3D pictures not checked: this browser has no WebGL 2.');
   } else {
     const sheets = await page.evaluate('document.querySelectorAll(".pages svg.page").length');
-    if (await page.evaluate(`${picturesBox}.checked`)) throw new Error('the 3D pictures are asked for from the start');
+    if (await page.evaluate(`${picturesBox}.getAttribute('aria-checked') === 'true'`)) throw new Error('the 3D pictures are asked for from the start');
     await click(`(() => { ${picturesBox}.click(); return true; })()`, 'ask for the 3D pictures');
     // Le toast annonce le travail et reste là quand on change d'étape.
     await waitFor(`!!document.querySelector('.album progress')`, 'the progress of the 3D pictures');

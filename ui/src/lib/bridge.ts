@@ -148,9 +148,9 @@ export interface CoreBridge {
   save(): Promise<Project>;
   /** Desktop : enregistre une copie ailleurs, qui devient le projet ouvert. Web : télécharge le fichier. `null` si annulé. */
   saveAs(stem: string): Promise<Project | null>;
-  /** Produit le PDF du dossier. Desktop : l'enregistre où l'utilisateur choisit et renvoie le nom du fichier
+  /** Produit le PDF du dossier, ou des seules étiquettes des tableaux (`labels`). Desktop : l'enregistre où l'utilisateur choisit et renvoie le nom du fichier
    * (`null` s'il annule). Web : le télécharge et renvoie `null`. */
-  exportPdf(stem: string): Promise<string | null>;
+  exportPdf(stem: string, labels?: boolean): Promise<string | null>;
   /** Enregistre une image PNG de la vue 3D ; répond le nom du fichier (desktop), ou `null`. */
   saveImage(stem: string, image: Blob): Promise<string | null>;
   /** Produit le fichier Trikker (`.trik`) du projet. Desktop : l'enregistre où l'utilisateur choisit ; `null` s'il annule.
@@ -342,7 +342,7 @@ async function desktop(): Promise<CoreBridge> {
       const o = await call<Opened | null>('save_project_as', { stem });
       return o && project(o);
     },
-    exportPdf: (stem) => call<string | null>('export_pdf', { stem }),
+    exportPdf: (stem, labels = false) => call<string | null>('export_pdf', { stem, labels }),
     saveImage: async (stem, image) => call<string | null>('save_image', { stem, png: await base64(image) }),
     exportTrikker: (stem, date, lang) => call<{ name: string | null; report: TrikkerNote[] } | null>('export_trikker', { stem, date, lang }),
     examplePreview: async () => (await send({ op: 'preview', template: 'example' })).preview ?? null,
@@ -834,8 +834,8 @@ async function web(): Promise<CoreBridge> {
       if (!demo) await markDownloaded(current).catch(() => undefined);
       return { reply, name: null };
     },
-    exportPdf: async (stem) => {
-      const pdf = call({ op: 'pdf' }).file;
+    exportPdf: async (stem, labels = false) => {
+      const pdf = call({ op: labels ? 'pdf_labels' : 'pdf' }).file;
       if (pdf === undefined) throw new FileError('pdf_write_failed');
       download(pdf, stem + '.pdf', 'application/pdf');
       return null;

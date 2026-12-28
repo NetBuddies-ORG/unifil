@@ -1492,7 +1492,7 @@ export type Request = { "op": "get" } | { "op": "apply", command: Command, } | {
 /**
  * Kept as written, of any readable format: brought to the current one like a file (`file::from_value`).
  */
-document: unknown, pictures: { [key in string]: string }, } | { "op": "background", floor: number, data: string, } | { "op": "image", floor: number, data: string, x: number, y: number, } | { "op": "logo", data?: string | null, } | { "op": "picture", key: string, } | { "op": "new", date: string, template?: string | null, template_file?: string | null, profile?: Profile | null, } | { "op": "duplicate", file: string, mode: 'version' | 'client', date: string, } | { "op": "thumbnail" } | { "op": "preview", template?: string | null, } | { "op": "view_template", template?: string | null, template_file?: string | null, } | { "op": "open", file: string, } | { "op": "import", file: string, } | { "op": "open_trikker", file: string, date: string, } | { "op": "save" } | { "op": "saved" } | { "op": "texts", texts: { [key in string]: string }, } | { "op": "show", screen: Screen, floor?: number, } | { "op": "pdf" } | { "op": "album_plans" } | { "op": "set_album", shots: Array<AlbumShot>, } | { "op": "for_ai", goal: string, question: string, } | { "op": "read_ai", text: string, } | { "op": "apply_ai", text: string, accepted: Array<number>, } | { "op": "trikker", date: string, lang: string, } | { "op": "templates", personal: Array<Stored>, } | { "op": "save_template", name: string, } | { "op": "rename_template", file: string, name: string, } | { "op": "trial_start" } | { "op": "trial_end" } | { "op": "trial_flip", part: Part, };
+document: unknown, pictures: { [key in string]: string }, } | { "op": "background", floor: number, data: string, } | { "op": "image", floor: number, data: string, x: number, y: number, } | { "op": "logo", data?: string | null, } | { "op": "picture", key: string, } | { "op": "new", date: string, template?: string | null, template_file?: string | null, profile?: Profile | null, } | { "op": "duplicate", file: string, mode: 'version' | 'client', date: string, } | { "op": "thumbnail" } | { "op": "preview", template?: string | null, } | { "op": "view_template", template?: string | null, template_file?: string | null, } | { "op": "open", file: string, } | { "op": "import", file: string, } | { "op": "open_trikker", file: string, date: string, } | { "op": "save" } | { "op": "saved" } | { "op": "texts", texts: { [key in string]: string }, } | { "op": "show", screen: Screen, floor?: number, } | { "op": "pdf" } | { "op": "pdf_labels" } | { "op": "album_plans" } | { "op": "set_album", shots: Array<AlbumShot>, } | { "op": "for_ai", goal: string, question: string, } | { "op": "read_ai", text: string, } | { "op": "apply_ai", text: string, accepted: Array<number>, } | { "op": "trikker", date: string, lang: string, } | { "op": "templates", personal: Array<Stored>, } | { "op": "save_template", name: string, } | { "op": "rename_template", file: string, name: string, } | { "op": "trial_start" } | { "op": "trial_end" } | { "op": "trial_flip", part: Part, };
 
 
 /**
@@ -1637,11 +1637,17 @@ export type Severity = "error" | "warning";
 /**
  * One printed sheet.
  */
-export type Sheet = { width: number, height: number, 
+export type Sheet = { part: SheetPart, width: number, height: number, 
 /**
  * Where the diagram of `View::pages[page]` goes on this sheet, if it carries one.
  */
 diagram?: DossierPlacement, items: Array<Item>, };
+
+
+/**
+ * The part of the dossier a sheet belongs to, for its table of contents on the screen.
+ */
+export type SheetPart = "diagram" | "list" | "plan" | "boards" | "pictures";
 
 
 export type Situation = "winter" | "sockets" | "leak" | "hunt";

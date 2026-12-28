@@ -187,6 +187,8 @@ pub enum Request {
     },
     /// Answer the dossier as a PDF file (ASCII text) in `Reply::file`. Changes nothing.
     Pdf,
+    /// The labels of the boards alone, as `Pdf`, whether the dossier has them or not.
+    PdfLabels,
     /// Answer in `Reply::plans` every level to picture for the end of the dossier (`album`): the interface draws them
     /// and hands the pictures back with `SetAlbum`. Not part of the document.
     AlbumPlans,
@@ -354,6 +356,7 @@ fn needs_view(request: &Request) -> bool {
             | Request::ViewTemplate { .. }
             | Request::Picture { .. }
             | Request::Pdf
+            | Request::PdfLabels
             | Request::AlbumPlans
             | Request::ForAi { .. }
             | Request::ReadAi { .. }
@@ -779,6 +782,16 @@ impl Engine {
                     self.doc.meta.a3,
                     &self.doc.meta.address_line(),
                     &pictures,
+                )));
+            }
+            Request::PdfLabels => {
+                return Ok(Some(pdf::document(
+                    &dossier::label_sheets(&self.doc, &self.texts),
+                    &[],
+                    &self.texts,
+                    self.doc.meta.a3,
+                    &self.doc.meta.address_line(),
+                    &self.pictures,
                 )));
             }
             Request::AlbumPlans => {
