@@ -23,6 +23,15 @@ Premier temps de l'essai de la maquette du lot 3 (`docs/propositions/2026-12-24-
 - **Le panneau** : une vue d'ensemble (ce qui est coupé, comment faire, « Recommencer l'essai ») ou l'élément choisi. « Essai simplifié, sans valeur de contrôle » reste toujours visible. Arrêter se fait par le bouton de la barre des vues, ou Échap.
 - **Le dessin** : levier en bas et « 0 », étiquette « Coupé » ou « Déclenché » (rouge), appareils coupés plus haut voilés ; capot retiré, le chemin du courant devient gris et fixe quand il est coupé.
 
+Deuxième temps, le même jour : les charges, les phases et la surcharge (`crates/core-model/src/load.rs`), après avis de l'agent `expert-rgie`. Rien de ceci n'est une règle du RGIE : rien n'est enregistré, imprimé, ni lu par `rules.rs`.
+
+- **Puissances** : des valeurs d'exercice fixes par type (`load::watts`, ordres de grandeur donnés de mémoire, sans source), dites comme telles à l'écran. Un appareil s'allume dans le panneau ; les lampes suivent leur commande, le frigo et le congélateur tournent, ainsi qu'un appareil piloté quand sa commande est fermée. Un circuit avec une prise libre reçoit un « appareil branché » de 2 000 W. Un transformateur compte pour ce qui est derrière lui. La production (panneaux, onduleur, batterie) n'est pas simulée, et le panneau le dit.
+- **Phases** : le projet ne dit pas sur quelle phase est un circuit. Les circuits monophasés les prennent à tour de rôle, dans l'ordre des lettres ; derrière un départ monophasé, tout reste sur la sienne. L'écran écrit « répartition supposée ».
+- **Courants** : charges résistives, tensions égales. En 3 × 230 V, un circuit monophasé est entre deux phases et les courants d'une phase se composent à 60° (10 A et 10 A font 17,3 A). La maquette divisait toujours par 230 V et additionnait.
+- **Disjoncteur** : à partir de 1,45 fois son calibre, il s'ouvre après `OVERLOAD_S` = 5 s (tenues par l'interface, « le temps est accéléré ») ; le cœur vérifie que la surcharge dure encore. Entre 1,13 et 1,45, « il peut déclencher ou non ». Ces deux seuils viennent d'une fiche de fabricant (Schneider, FA369327), pas de la norme EN 60898-1, payante et non lue.
+- **Différentiel et compteur** : seulement signalés au-dessus de leur calibre, jamais déclenchés. Un différentiel ne coupe pas une surcharge ; la courbe du disjoncteur du gestionnaire de réseau n'est pas connue. La maquette leur appliquait les seuils des disjoncteurs. Sans calibre de compteur dans le projet, l'écran montre le courant seul.
+- **Mots évités** : « tout tient », « conforme », « sûr », « chauffe », et tout conseil d'un calibre plus gros.
+
 Vérifié sur le web (Chrome), projet d'exemple : 1440 × 900, 1024 × 768 en contraste élevé, texte à 200 % en néerlandais. À vérifier avant de montrer le bouton : desktop, Firefox, Safari, écran tactile, sous-tableaux à l'écran, temps d'un clic sur le projet de référence.
 
 ## Contexte

@@ -192,7 +192,7 @@ page: number, };
 /**
  * Why an element gets no power: the first thing that cuts it, from the meter down.
  */
-export type Cause = { "t": "differential", id: number, } | { "t": "tested", id: number, } | { "t": "breaker", circuit: number, } | { "t": "device", branch: number, } | { "t": "control", point: number, };
+export type Cause = { "t": "differential", id: number, } | { "t": "tested", id: number, } | { "t": "breaker", circuit: number, } | { "t": "overload", circuit: number, } | { "t": "device", branch: number, } | { "t": "control", point: number, };
 
 
 /**
@@ -475,6 +475,16 @@ images?: Array<PlanImage>,
  * Coloured zones (format 20); not written while there is none.
  */
 zones?: Array<Zone>, };
+
+
+/**
+ * The current through a breaker (`id` is its circuit), a differential, or the supply (`id` is then 0).
+ */
+export type Flow = { id: number, lines: Array<PhaseCurrent>, 
+/**
+ * 0 when it is not known (the supply).
+ */
+rating_a: number, strain: Strain, };
 
 
 /**
@@ -772,6 +782,28 @@ class: 'wire' | 'bus' | 'ghost' | 'frame', };
 
 
 /**
+ * Something that draws power on a circuit, or could.
+ */
+export type Load = { circuit: number, 
+/**
+ * The element, or `null` for the extra appliance one can plug in.
+ */
+point: number | null, 
+/**
+ * Its usual power, all its identical items together (`load::watts`).
+ */
+watts: number, 
+/**
+ * Its own switch, whether or not power reaches it.
+ */
+on: boolean, 
+/**
+ * What it draws now, in watts.
+ */
+draws: number, };
+
+
+/**
  * Company logo printed in the title block (format 22): JPEG kept beside the document (`Engine.pictures`).
  */
 export type Logo = { picture: string, width_px: number, height_px: number, };
@@ -925,7 +957,7 @@ export type PageRef = { to: boolean, page: number, detail: string, key?: 'ref.bo
 /**
  * What a click of the trial acts on.
  */
-export type Part = { "t": "protection", id: number, } | { "t": "test", id: number, } | { "t": "way", point: number, way: number, } | { "t": "device", branch: number, } | { "t": "level", point: number, percent: number, };
+export type Part = { "t": "protection", id: number, } | { "t": "test", id: number, } | { "t": "way", point: number, way: number, } | { "t": "device", branch: number, } | { "t": "level", point: number, percent: number, } | { "t": "load", point: number, } | { "t": "plug", circuit: number, } | { "t": "overload", circuit: number, };
 
 
 /**
@@ -941,6 +973,20 @@ errors: number, warnings: number,
  * The content could not be read (`None`: it can). Such a template can only be deleted.
  */
 error: CoreError | null, };
+
+
+/**
+ * The current in one live conductor.
+ */
+export type PhaseCurrent = { 
+/**
+ * 1 to 3 for L1 to L3, supposed; 0 on a network that is not three-phase.
+ */
+phase: number, 
+/**
+ * In tenths of an ampere, rounded.
+ */
+amps_x10: number, };
 
 
 /**
@@ -1152,6 +1198,10 @@ open: Array<number>,
  */
 tested: Array<number>, 
 /**
+ * Those of `open` that opened on an overload.
+ */
+overloaded: Array<number>, 
+/**
  * Every differential, then every circuit, with no power behind it.
  */
 cut: Array<Cut>, 
@@ -1179,7 +1229,19 @@ dimmers: Array<Level>,
 /**
  * Elements of `on` that a dimmer holds below 100 %.
  */
-dimmed: Array<Level>, };
+dimmed: Array<Level>, 
+/**
+ * Everything that draws power, or could, circuit after circuit.
+ */
+loads: Array<Load>, 
+/**
+ * The current through every differential, then every breaker.
+ */
+flows: Array<Flow>, 
+/**
+ * The current from the meter.
+ */
+supply: Flow | null, };
 
 
 /**
@@ -1630,6 +1692,14 @@ kind: string, symbols: Array<Symbol>, };
  * A personal template as the shell keeps it: its id (file name, storage key) and its content.
  */
 export type Stored = { id: string, file: string, };
+
+
+/**
+ * How hard a device is loaded. A breaker must hold 1.13 times its rating and must open at 1.45 times, both within an
+ * hour; in between, it may do either (EN 60898-1, known from a manufacturer's page, not from the standard). A
+ * differential and the supply are only `Fine` or `Over`, above their rating: neither is shown opening for it.
+ */
+export type Strain = "fine" | "slight" | "over" | "trips";
 
 
 /**

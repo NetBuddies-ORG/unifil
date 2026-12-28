@@ -14,6 +14,7 @@
   import Project from './lib/Project.svelte';
   import Unifilaire, { type TrialMarks } from './lib/Unifilaire.svelte';
   import TrialPanel from './lib/TrialPanel.svelte';
+  import { strained } from './lib/trialText';
   import AddSlots, { type Mark } from './lib/AddSlots.svelte';
   import DragCard, { type Box } from './lib/DragCard.svelte';
   import WebReminder from './lib/WebReminder.svelte';
@@ -965,7 +966,16 @@
   /** Secondes avant que la minuterie s'éteigne seule : le cœur n'a pas d'horloge. */
   const TIMER_S = 5;
   const timerOff = new Map<number, ReturnType<typeof setTimeout>>();
-  function clearTimers() { for (const h of timerOff.values()) clearTimeout(h); timerOff.clear(); }
+  /** Secondes avant qu'un disjoncteur en forte surcharge s'ouvre. En vrai, cela peut prendre jusqu'à une heure : le panneau
+   * dit que le temps est accéléré. */
+  const OVERLOAD_S = 5;
+  const overloads = new Map<number, ReturnType<typeof setTimeout>>();
+  $effect(() => {
+    const hot = new Set(trial?.flows.filter((f) => f.strain === 'trips').map((f) => f.id));
+    for (const [id, h] of overloads) if (!hot.has(id)) { clearTimeout(h); overloads.delete(id); }
+    for (const id of hot) if (!overloads.has(id)) overloads.set(id, setTimeout(() => { overloads.delete(id); flip({ t: 'overload', circuit: id }); }, OVERLOAD_S * 1000));
+  });
+  function clearTimers() { for (const m of [timerOff, overloads]) { for (const h of m.values()) clearTimeout(h); m.clear(); } }
   async function startTrial() {
     popover = null; drag = null; move = null; picked = []; ctx = null; pastePick = false; findingsOpen = false; helpOpen = false; aiOpen = false;
     selected = null;
@@ -1020,6 +1030,12 @@
   /** Sur le tableau, un clic sur un appareil le montre dans le panneau, et son levier l'actionne (`trialClick`). Le coffret
    * nomme un appareil de dérivation par sa dérivation, l'essai par l'appareil lui-même. */
   const onBoard = (target: Target | null): Target | null => (target?.t === 'branch' ? { t: 'device', id: target.id } : target);
+  /** La barre du bas : ce qui surcharge, puis ce qui est coupé. */
+  const trialState = $derived.by(() => {
+    if (!trial) return '';
+    const over = strained(trial).length, open = trial.open.length;
+    return [over ? t(over > 1 ? 'trial.overN' : 'trial.over1', { n: over }) : '', open ? t(open > 1 ? 'trial.statusN' : 'trial.status', { n: open }) : ''].filter(Boolean).join(' · ') || t('trial.statusOk');
+  });
   const trialDiffName = (id: number) => {
     const d = doc?.differentials.find((x) => x.id === id);
     return d ? t('trial.differentialName', { n: boardDiffs(d.board).findIndex((x) => x.id === d.id) + 1, ma: d.sensitivity_ma }) + (doc!.boards.length > 1 ? `, ${boardName(d.board)}` : '') : '';
@@ -1033,7 +1049,7 @@
     const lit = new Set<number>(), live = new Set<number>();
     for (const id of trial.on) (lightKinds.has(kindOf.get(id) ?? '') ? lit : live).add(id);
     // Voilé : seulement ce qu'une protection coupe. Un télérupteur au repos laisse la lampe éteinte, pas hors tension.
-    const upstream = (t: string) => t === 'differential' || t === 'tested' || t === 'breaker';
+    const upstream = (t: string) => t === 'differential' || t === 'tested' || t === 'breaker' || t === 'overload';
     return {
       lit, live,
       deadPoints: new Set(trial.off.filter((o) => upstream(o.cause.t)).map((o) => o.point)),
@@ -2988,7 +3004,7 @@
         <div class="left">
         <!-- Rien sur un projet neuf ; sans constat, un simple texte : il n'y a rien à ouvrir. -->
         {#if trial}
-          <span class="checks calm" class:warn={trial.open.length > 0} data-trial-state><i></i>{t(trial.open.length > 1 ? 'trial.statusN' : trial.open.length ? 'trial.status' : 'trial.statusOk', { n: trial.open.length })}</span>
+          <span class="checks calm" role="status" class:warn={trialState !== t('trial.statusOk')} data-trial-state><i></i>{trialState}</span>
         {:else if started && view.findings.length}
           <button class="checks {worst}" data-checks aria-expanded={findingsOpen} title={t('status.findings')} onclick={() => (findingsOpen ? closeChecks() : openChecks())}><i></i>{findingsText}</button>
         {:else if started}

@@ -17,6 +17,7 @@ pub mod file;
 pub mod labels;
 pub mod layout;
 pub mod listing;
+pub mod load;
 mod metrics;
 mod migrate;
 pub mod model;

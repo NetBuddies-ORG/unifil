@@ -11,6 +11,8 @@
   import { t } from './i18n';
   import { clampCamera, zoomCameraAt, zoomSpeed, ZOOM_MAX, type Camera } from './camera';
   import { boxHeight, boxWidth, chain, combs, conductors, freePlace, H, holderFor, M, MX, NEW, NH, NOSE, PITCH, PX, route, rowY, slotX, terminals, TOP } from './boardDraw';
+  import { locale } from './locale.svelte';
+  import { share, watts } from './trialText';
   import type { BoardFace, BoardSlot, Power, Target, View } from './types';
 
   interface Props {
@@ -50,13 +52,18 @@
   const isCut = (s: BoardSlot) => cut.has(s.target.t === 'branch' ? circuitOfBranch(s.target.id) ?? -1 : s.target.id);
   /** Coupé plus haut : son propre levier est en haut, mais rien n'arrive. */
   const isDead = (s: BoardSlot) => isCut(s) && !isOpen(s);
-  const isTripped = (s: BoardSlot) => !!trial?.tested.includes(s.target.id);
+  const isTripped = (s: BoardSlot) => !!trial && (trial.tested.includes(s.target.id) || trial.overloaded.includes(s.target.id));
+  /** Le courant à travers une protection, et si elle dépasse son calibre. */
+  const flows = $derived(new Map(trial?.flows.map((f) => [f.id, f])));
+  const strain = (s: BoardSlot) => (s.kind === 'device' ? 'fine' : flows.get(s.target.id)?.strain ?? 'fine');
+  const drawing = $derived(trial?.loads.reduce((a, l) => a + l.draws, 0) ?? 0);
   const stateText = (s: BoardSlot) => {
     if (!trial) return '';
     const d = deviceOn(s);
     const own = d !== null ? t(d ? 'trial.deviceOn' : 'trial.deviceOff')
-      : s.target.t === 'differential' || s.target.t === 'circuit' ? t(isTripped(s) ? 'trial.tripped' : isOpen(s) ? 'trial.open' : 'trial.armed') : '';
-    return isDead(s) ? `${own}, ${t('trial.dead').toLocaleLowerCase()}` : own;
+      : s.target.t === 'differential' || s.target.t === 'circuit' ? t(trial.overloaded.includes(s.target.id) ? 'trial.byOverload' : isTripped(s) ? 'trial.tripped' : isOpen(s) ? 'trial.open' : 'trial.armed') : '';
+    if (isDead(s)) return `${own}, ${t('trial.dead').toLocaleLowerCase()}`;
+    return strain(s) === 'fine' ? own : `${own}, ${t('trial.overShort').toLocaleLowerCase()}`;
   };
 
   const doc = $derived(view.document);
@@ -331,7 +338,7 @@
             <rect width="132" height="190" rx="10" fill="url(#bv-frame)" class="edge" />
             <rect x="8" y="8" width="116" height="118" rx="6" fill="#fbfbf9" stroke="#cfd0cb" />
             <rect x="18" y="22" width="96" height="42" rx="4" fill="#c9d3c4" stroke="#8f9a8a" />
-            <text x="106" y="50" class="lcd">kWh</text>
+            <text x="106" y="50" class="lcd" data-watts={trial ? drawing : undefined}>{trial ? watts(drawing, locale.code) : 'kWh'}</text>
             <text x="66" y="86" class="mid mname">{t('target.meter')}</text>
             <text x="66" y="104" class="mid mnet">{t('network.short.' + doc.network)}{doc.supply.meter_a ? ` · ${doc.supply.meter_a} A` : ''}</text>
             <rect x="20" y="136" width="92" height="42" rx="4" fill="#e9e9e4" stroke="#c0c1bc" />
@@ -420,12 +427,16 @@
               {#if s.kind === 'differential' || isBreaker(s)}
                 {@const sw = s.modules * M}
                 {@const head = s.kind === 'differential'}
-                <g class="tag" class:head class:narrow={head && s.modules < 4} class:on={chosen(s)} class:dead={isCut(s)} class:trip={isTripped(s)} data-slot transform="translate({slotX(s)} {rowY(s.row) + NOSE + NH + 6})" onclick={() => onselect(s.target)}>
+                <g class="tag" class:head class:narrow={head && s.modules < 4} class:on={chosen(s)} class:dead={isCut(s)} class:trip={isTripped(s)} class:hot={strain(s) !== 'fine'} data-slot transform="translate({slotX(s)} {rowY(s.row) + NOSE + NH + 6})" onclick={() => onselect(s.target)}>
                   <title>{label(s)}</title>
                   <g class="slide">
                     <rect class="card" x="2" width={sw - 4} height="48" rx="3" />
-                    <text class="mid letter" x={sw / 2} y="19">{head ? t('boardview.differentialShort', { n: s.number }) : s.letter}</text>
-                    {#each wrap(isTripped(s) ? t('trial.trippedShort') : isOpen(s) ? t('trial.cutShort') : title(s), sw - 12, 2) as line, k (k)}<text class="mid name" x={sw / 2} y={31 + k * 11}>{line}</text>{/each}
+                    <text class="mid letter" x={sw / 2} y="19">{head ? t('boardview.differentialShort', { n: s.number }) : s.letter}{strain(s) === 'fine' ? '' : ' !'}</text>
+                    {#each wrap(isTripped(s) ? t('trial.trippedShort') : isOpen(s) ? t('trial.cutShort') : strain(s) !== 'fine' ? t('trial.overShort') : title(s), sw - 12, 2) as line, k (k)}<text class="mid name" x={sw / 2} y={31 + k * 11}>{line}</text>{/each}
+                    {#if trial && !isCut(s)}
+                      {@const f = flows.get(s.target.id)}
+                      <g class="gauge {strain(s)}"><rect x="4" y="51" width={sw - 8} height="7" rx="3.5" class="track" />{#if f}<rect x="4" y="51" width={(sw - 8) * share(f)} height="7" rx="3.5" class="fill" />{/if}</g>
+                    {/if}
                   </g>
                 </g>
               {/if}
@@ -636,10 +647,17 @@
   .tag.dead .card { fill: #e2e3e0; }
   .tag.trip .card { fill: var(--err-bg); stroke: var(--err); stroke-width: 2; }
   .tag.trip text { fill: var(--err); }
+  .tag.hot .card { stroke: var(--warn); stroke-width: 2; }
+  .track { fill: #d9dad5; stroke: #8b8d88; stroke-width: .6; }
+  .fill { fill: var(--text); transition: width .2s var(--ease); }
+  .gauge.slight .fill, .gauge.over .fill { fill: var(--warn-dot); }
+  .gauge.trips .fill { fill: var(--err); }
+  /* Capot retiré, l'étiquette est plus courte : la jauge remonte sous elle. */
+  .open .gauge { transform: translateY(-23px); }
   .trial .lever:hover .well { stroke: var(--volt); stroke-width: 3; }
   .route.no .way { stroke: var(--muted); animation: none; }
   .trial .testbtn:hover .test { fill: #f7c331; }
-  @media (prefers-reduced-motion: reduce) { .cover, .slide, .arm, .card { transition: none; } .way, .snap { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { .cover, .slide, .arm, .card, .fill { transition: none; } .way, .snap { animation: none; } }
 
   /* Contraste élevé (docs/adr/0051-contraste-eleve-et-texte-a-200.md) : le contour du coffret, des appareils, des étiquettes et des
      places libres passe au gris foncé ; les couleurs des fils restent. */

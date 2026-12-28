@@ -9,7 +9,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
+use crate::catalog;
 use crate::command::CoreError;
+use crate::load::{self, Flow, Strain};
 use crate::model::{Branch, Circuit, Document, Id, Point, Role};
 
 /// Where a trial stands. A new one has every differential and breaker armed, every switch open and every board
@@ -20,12 +22,18 @@ pub struct State {
     open: BTreeSet<Id>,
     /// Those of `open` that went off through their test button.
     tested: BTreeSet<Id>,
+    /// Those of `open` that went off because their circuit drew too much.
+    overloaded: BTreeSet<Id>,
     /// Contacts of a control that were flipped, by point; a control left out has all its contacts at rest.
     ways: BTreeMap<Id, Vec<bool>>,
     /// Board devices moved away from their rest position, by branch.
     devices: BTreeMap<Id, bool>,
     /// Where a dimmer is set, in percent; one left out is at 100.
     levels: BTreeMap<Id, u8>,
+    /// Appliances switched on or off, by point; one left out follows `runs`.
+    loads: BTreeMap<Id, bool>,
+    /// Circuits with the extra appliance of `load::PLUGGED_W` on one of their free sockets.
+    plugged: BTreeSet<Id>,
 }
 
 /// What a click of the trial acts on.
@@ -43,6 +51,12 @@ pub enum Part {
     Device { branch: Id },
     /// Set a dimmer to `percent` (1 to 100): it also closes, as turning its knob does.
     Level { point: Id, percent: u8 },
+    /// Switch an appliance on or off. A light has no such switch: its controls do it.
+    Load { point: Id },
+    /// Plug the extra appliance into a free socket of the circuit, or unplug it.
+    Plug { circuit: Id },
+    /// The delay of an overload is over: the breaker of the circuit opens, if it still draws that much.
+    Overload { circuit: Id },
 }
 
 /// Why an element gets no power: the first thing that cuts it, from the meter down.
@@ -57,6 +71,8 @@ pub enum Cause {
     Tested { id: Id },
     /// The breaker of a circuit is cut: the circuit itself, or the feed of the sub-board it sits in.
     Breaker { circuit: Id },
+    /// The breaker of a circuit opened on an overload.
+    Overload { circuit: Id },
     /// The board device of the branch is open.
     Device { branch: Id },
     /// A control of its group is open.
@@ -76,7 +92,7 @@ impl Cause {
     fn protection(self) -> Option<Id> {
         match self {
             Cause::Differential { id } | Cause::Tested { id } => Some(id),
-            Cause::Breaker { circuit } => Some(circuit),
+            Cause::Breaker { circuit } | Cause::Overload { circuit } => Some(circuit),
             Cause::Device { .. } | Cause::Control { .. } => None,
         }
     }
@@ -115,6 +131,21 @@ pub struct Level {
     pub percent: u8,
 }
 
+/// Something that draws power on a circuit, or could.
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct Load {
+    pub circuit: Id,
+    /// The element, or `null` for the extra appliance one can plug in.
+    pub point: Option<Id>,
+    /// Its usual power, all its identical items together (`load::watts`).
+    pub watts: u32,
+    /// Its own switch, whether or not power reaches it.
+    pub on: bool,
+    /// What it draws now, in watts.
+    pub draws: u32,
+}
+
 /// What a trial shows (`View.trial`), every list in the order of the document.
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
@@ -123,6 +154,8 @@ pub struct Power {
     pub open: Vec<Id>,
     /// Those of `open` that tripped through their test button.
     pub tested: Vec<Id>,
+    /// Those of `open` that opened on an overload.
+    pub overloaded: Vec<Id>,
     /// Every differential, then every circuit, with no power behind it.
     pub cut: Vec<Cut>,
     /// Boards that get power.
@@ -140,6 +173,12 @@ pub struct Power {
     pub dimmers: Vec<Level>,
     /// Elements of `on` that a dimmer holds below 100 %.
     pub dimmed: Vec<Level>,
+    /// Everything that draws power, or could, circuit after circuit.
+    pub loads: Vec<Load>,
+    /// The current through every differential, then every breaker.
+    pub flows: Vec<Flow>,
+    /// The current from the meter.
+    pub supply: Option<Flow>,
 }
 
 /// How many contacts a control has: two ends and its intermediates for a two-way switch, one per output for a
@@ -178,6 +217,7 @@ impl State {
                     self.open.insert(id);
                 }
                 self.tested.remove(&id);
+                self.overloaded.remove(&id);
             }
             Part::Test { id } => {
                 if !testable(doc, id) {
@@ -214,8 +254,48 @@ impl State {
                 self.levels.insert(point, percent);
                 self.ways.insert(point, vec![true]);
             }
+            Part::Load { point } => {
+                let (c, b, i) = place(doc, point).ok_or(CoreError::UnknownPoint)?;
+                let p = &b.items[i];
+                let light = catalog::kind(&p.kind).is_some_and(|k| k.light);
+                if light || load::watts(&p.kind, c.three_phase) == 0 {
+                    return Err(CoreError::InvalidValue);
+                }
+                let on = self.runs(b, p);
+                self.loads.insert(point, !on);
+            }
+            Part::Plug { circuit } => {
+                let c = doc.circuit(circuit).ok_or(CoreError::UnknownCircuit)?;
+                if free_sockets(c).is_empty() {
+                    return Err(CoreError::InvalidValue);
+                }
+                if !self.plugged.remove(&circuit) {
+                    self.plugged.insert(circuit);
+                }
+            }
+            Part::Overload { circuit } => {
+                doc.circuit(circuit).ok_or(CoreError::UnknownCircuit)?;
+                // Unplugged in the meantime, or already off: nothing to open.
+                let trips = power(doc, self)
+                    .flows
+                    .iter()
+                    .any(|f| f.id == circuit && f.strain == Strain::Trips);
+                if trips && self.open.insert(circuit) {
+                    self.overloaded.insert(circuit);
+                }
+            }
         }
         Ok(())
+    }
+
+    /// Whether the appliance `p` of `b` is switched on: as set, else on when it runs all day (`load::always`) or when a
+    /// control or a board device works it.
+    fn runs(&self, b: &Branch, p: &Point) -> bool {
+        self.loads.get(&p.id).copied().unwrap_or_else(|| {
+            load::always(&p.kind)
+                || b.device.is_some() && b.driven().contains(&p.id)
+                || b.groups().iter().any(|g| g.served().any(|x| *x == p.id))
+        })
     }
 
     fn device_on(&self, branch: Id, device: &str) -> bool {
@@ -268,6 +348,8 @@ impl State {
         self.open.contains(&id).then(|| {
             if self.tested.contains(&id) {
                 Cause::Tested { id }
+            } else if self.overloaded.contains(&id) {
+                Cause::Overload { circuit: id }
             } else if doc.circuit(id).is_some() {
                 Cause::Breaker { circuit: id }
             } else {
@@ -368,6 +450,35 @@ impl State {
     }
 }
 
+/// Where a point stands: its circuit, its branch and its place on it.
+fn place(doc: &Document, point: Id) -> Option<(&Circuit, &Branch, usize)> {
+    doc.circuits.iter().find_map(|c| {
+        c.branches.iter().find_map(|b| {
+            let i = b.items.iter().position(|p| p.id == point)?;
+            Some((c, b, i))
+        })
+    })
+}
+
+/// The sockets of a circuit with nothing plugged into them on the drawing, those behind a transformer left out.
+fn free_sockets(c: &Circuit) -> Vec<Id> {
+    let mut out = Vec::new();
+    for b in &c.branches {
+        let roles = b.roles();
+        let taken = |id: Id| {
+            roles
+                .iter()
+                .any(|r| matches!(r, Role::Plugged { socket } if *socket == id))
+        };
+        for (p, role) in b.items.iter().zip(&roles) {
+            if p.kind == "socket" && *role == Role::Load && !taken(p.id) {
+                out.push(p.id);
+            }
+        }
+    }
+    out
+}
+
 /// What gets power in the document under the trial `state`.
 pub fn power(doc: &Document, state: &State) -> Power {
     let mut out = Power::default();
@@ -388,6 +499,9 @@ pub fn power(doc: &Document, state: &State) -> Power {
             if state.tested.contains(&c.id) {
                 out.tested.push(c.id);
             }
+            if state.overloaded.contains(&c.id) {
+                out.overloaded.push(c.id);
+            }
         }
     }
     for b in &doc.boards {
@@ -401,8 +515,10 @@ pub fn power(doc: &Document, state: &State) -> Power {
             out.boards.push(b.id);
         }
     }
+    let mut drawn = BTreeMap::new();
     for c in doc.ordered_circuits() {
         let cause = state.circuit_cause(doc, c, 0);
+        let first = out.loads.len();
         match cause {
             None => out.circuits.push(c.id),
             Some(cause) => out.cut.push(Cut { id: c.id, cause }),
@@ -438,8 +554,47 @@ pub fn power(doc: &Document, state: &State) -> Power {
                     on: state.device_on(b.id, d),
                 });
             }
+            for p in &b.items {
+                let watts = load::watts(&p.kind, c.three_phase) * p.quantity;
+                if watts == 0 {
+                    continue;
+                }
+                let on = state.runs(b, p);
+                let share = u32::from(state.brightness(b, p.id));
+                out.loads.push(Load {
+                    circuit: c.id,
+                    point: Some(p.id),
+                    watts,
+                    on,
+                    draws: if on && out.on.contains(&p.id) {
+                        watts * share / 100
+                    } else {
+                        0
+                    },
+                });
+            }
         }
+        let free = free_sockets(c);
+        if !free.is_empty() {
+            let on = state.plugged.contains(&c.id);
+            out.loads.push(Load {
+                circuit: c.id,
+                point: None,
+                watts: load::PLUGGED_W,
+                on,
+                draws: if on && free.iter().any(|id| out.on.contains(id)) {
+                    load::PLUGGED_W
+                } else {
+                    0
+                },
+            });
+        }
+        let draws: u32 = out.loads[first..].iter().map(|l| l.draws).sum();
+        drawn.insert(c.id, f64::from(draws));
     }
+    let (flows, supply) = load::flows(doc, &drawn);
+    out.flows = flows;
+    out.supply = Some(supply);
     out
 }
 
@@ -719,6 +874,100 @@ mod tests {
         );
         s.flip(&doc, Part::Test { id: under }).unwrap();
         assert_eq!(power(&doc, &s).tested, vec![head]);
+    }
+
+    #[test]
+    fn an_appliance_draws_when_it_runs_and_power_reaches_it() {
+        let (mut doc, ids) = one_branch(&["socket", "oven"]);
+        let b2 = doc.fresh_id();
+        let (fridge, sw, lamp) = (doc.fresh_id(), doc.fresh_id(), doc.fresh_id());
+        doc.circuits[0]
+            .branches
+            .push(Branch::new(b2, vec![Point::new(fridge, "fridge")]));
+        let b3 = doc.fresh_id();
+        let mut lamps = Point::new(lamp, "light");
+        lamps.quantity = 3;
+        doc.circuits[0].branches.push(Branch::new(
+            b3,
+            vec![Point::new(sw, "control_dimmer"), lamps],
+        ));
+        let draws = |s: &State, id: Id| {
+            let p = power(&doc, s);
+            let l = *p.loads.iter().find(|l| l.point == Some(id)).unwrap();
+            (l.on, l.draws)
+        };
+        let mut s = State::default();
+        assert_eq!(draws(&s, ids[1]), (false, 0), "an oven waits");
+        assert_eq!(draws(&s, fridge), (true, 100), "a fridge does not");
+        assert_eq!(draws(&s, lamp), (true, 0), "a lamp waits for its control");
+        s.flip(
+            &doc,
+            Part::Level {
+                point: sw,
+                percent: 50,
+            },
+        )
+        .unwrap();
+        assert_eq!(draws(&s, lamp), (true, 15), "three lamps, half as bright");
+        s.flip(&doc, Part::Load { point: ids[1] }).unwrap();
+        assert_eq!(draws(&s, ids[1]), (true, 3000));
+        let c = doc.circuits[0].id;
+        s.flip(&doc, Part::Protection { id: c }).unwrap();
+        assert_eq!(draws(&s, ids[1]), (true, 0), "still on, but no power");
+        // Neither a light, a socket nor a stranger has such a switch, and no free socket is left here.
+        for bad in [lamp, ids[0]] {
+            assert_eq!(
+                s.flip(&doc, Part::Load { point: bad }),
+                Err(CoreError::InvalidValue)
+            );
+        }
+        assert_eq!(
+            s.flip(&doc, Part::Plug { circuit: c }),
+            Err(CoreError::InvalidValue)
+        );
+    }
+
+    #[test]
+    fn a_breaker_opens_on_an_overload_only_while_it_lasts() {
+        let (mut doc, ids) = one_branch(&["socket", "oven"]);
+        let b = doc.fresh_id();
+        let socket = doc.fresh_id();
+        doc.circuits[0]
+            .branches
+            .push(Branch::new(b, vec![Point::new(socket, "socket")]));
+        doc.circuits[0].breaker_a = 16;
+        let c = doc.circuits[0].id;
+        let strain = |s: &State| {
+            let p = power(&doc, s);
+            p.flows.iter().find(|f| f.id == c).unwrap().strain
+        };
+        let mut s = State::default();
+        s.flip(&doc, Part::Plug { circuit: c }).unwrap();
+        assert_eq!(strain(&s), Strain::Fine);
+        let open = Part::Overload { circuit: c };
+        s.flip(&doc, open).unwrap();
+        assert!(power(&doc, &s).open.is_empty(), "nothing to open");
+        s.flip(&doc, Part::Load { point: ids[1] }).unwrap();
+        assert_eq!(strain(&s), Strain::Over, "5 000 W: 21.7 A for 16 A");
+        s.flip(&doc, open).unwrap();
+        assert!(power(&doc, &s).open.is_empty(), "it may hold");
+
+        let second = doc.fresh_id();
+        let b = doc.fresh_id();
+        doc.circuits[0]
+            .branches
+            .push(Branch::new(b, vec![Point::new(second, "oven")]));
+        s.flip(&doc, Part::Load { point: second }).unwrap();
+        s.flip(&doc, open).unwrap();
+        let p = power(&doc, &s);
+        assert_eq!((p.open.clone(), p.overloaded.clone()), (vec![c], vec![c]));
+        assert_eq!(
+            cause(&doc, &s, ids[1]),
+            Some(Cause::Overload { circuit: c })
+        );
+        assert_eq!(p.supply.unwrap().lines[0].amps_x10, 0);
+        s.flip(&doc, Part::Protection { id: c }).unwrap();
+        assert!(power(&doc, &s).overloaded.is_empty());
     }
 
     #[test]

@@ -71,9 +71,67 @@ export async function trialJourney({ page, waitFor, click, shot = async () => {}
   await waitFor(`${state} !== ${JSON.stringify(before)} && ${slot('device', 0)}.matches('.on') && document.querySelectorAll('.boards .slot.on').length === 1`, 'the board device worked and chosen');
   await shot('device');
 
-  await press('[...document.querySelectorAll("aside.panel [data-all]")][0]', 'the overview');
+  // Loads: the current follows what is switched on; too much on one breaker opens it after a few seconds.
+  const lcd = 'Number(document.querySelector(".boards [data-watts]").dataset.watts)';
+  const choose = async (name) => page.evaluate(`document.querySelector('.boards .slot.breaker[data-n="${name}"], .boards .slot.breaker[aria-label*="${name}"]').dispatchEvent(new MouseEvent('click', { bubbles: true }))`);
+  const quiet = await page.evaluate(lcd);
+  await choose('Prises RDC');
+  await waitFor('document.querySelectorAll("aside.panel .load input").length > 2', 'the appliances of the circuit');
+  const count = await page.evaluate('document.querySelectorAll("aside.panel .load input").length');
+  for (let i = 0; i < count; i++) await press(`document.querySelectorAll('aside.panel .load input')[${i}]`, 'an appliance');
+  await waitFor(`${lcd} === ${quiet} + 3350 && ${warned} === false`, 'the power of the circuit on the meter');
+  await sleep(500);
+  await shot('loads');
+  // Everything on at once: each breaker of the example holds, its head differential and the supply do not.
+  const all = await page.evaluate('[...document.querySelectorAll(".boards .slot.breaker")].length');
+  for (let i = 0; i < all; i++) {
+    await page.evaluate(`document.querySelectorAll('.boards .slot.breaker')[${i}].dispatchEvent(new MouseEvent('click', { bubbles: true }))`);
+    await sleep(30);
+    for (let k = 0; ; k++) {
+      const left = await page.evaluate(`(() => { const e = [...document.querySelectorAll('aside.panel .load input')].find((x) => !x.checked); e?.click(); return !!e; })()`);
+      if (!left || k > 8) break;
+      await sleep(40);
+    }
+  }
+  await press('document.querySelector("aside.panel [data-all]")', 'the overview, everything on');
+  await waitFor(`${warned} && document.querySelectorAll('aside.panel [data-over]').length > 0 && !!document.querySelector('.boards .tag.hot .gauge .fill')`, 'the overloads listed and drawn');
+  await shot('over');
+  await press('document.querySelector("aside.panel [data-over]")', 'what is overloaded');
+  await waitFor('!!document.querySelector("aside.panel .strain")', 'what an overload means');
+  await sleep(300);
+  await shot('strain');
+  await press('document.querySelector("aside.panel [data-all]")', 'the overview');
   await press('document.querySelector("aside.panel .again")', 'starting over');
   await waitFor(`${state} === ${JSON.stringify(before)}`, 'everything back at rest');
   await press('document.querySelector("[data-trial]")', 'stopping the trial');
   await waitFor('!document.querySelector("aside.panel") && !!document.querySelector(".boards [data-add]")', 'the board as before');
+
+  // The hob on a breaker of 20 A instead of 32 A: it opens by itself, says why, and opens again while the hob stays on.
+  const tab = (n) => press(`document.querySelectorAll('.viewbar .seg button')[${n}]`, 'a view');
+  await tab(1);
+  const cell = `[...document.querySelectorAll('table tbody tr select')].find((s) => s.value === '32' && [...s.options].some((o) => o.value === '20'))`;
+  await waitFor(`!!${cell}`, 'the breaker of the hob in the list');
+  await press(`(() => { const s = ${cell}; return { click() { s.value = '20'; s.dispatchEvent(new Event('change', { bubbles: true })); } }; })()`, 'a smaller breaker');
+  await sleep(400);
+  await tab(2);
+  await waitFor('!!document.querySelector(".boards .slot.breaker")', 'the board again');
+  await press('document.querySelector("[data-trial]")', 'the trial again');
+  await waitFor('!!document.querySelector("aside.panel .pfoot")', 'the trial panel');
+  await page.evaluate(`${slot('breaker', 0)}.dispatchEvent(new MouseEvent('click', { bubbles: true }))`);
+  await press('document.querySelector("aside.panel .load input")', 'the hob');
+  await waitFor(`!!document.querySelector('aside.panel .lines .trips') && ${off} === 0`, 'the overload before the breaker opens');
+  await shot('trips');
+  await waitFor(`${off} === 1 && document.querySelectorAll('.boards .tag.trip').length === 1`, 'the breaker opened by the overload');
+  await sleep(300);
+  await shot('overload');
+  await press('document.querySelector("aside.panel [data-flip]")', 'arming it with the hob still on');
+  await waitFor(`${off} === 0`, 'armed for a moment');
+  await waitFor(`${off} === 1`, 'open again');
+  await press('document.querySelector("aside.panel .load input")', 'the hob off');
+  await press('document.querySelector("aside.panel [data-flip]")', 'arming it for good');
+  await sleep(6000);
+  if (await page.evaluate(`${off} !== 0`)) throw new Error('The breaker opened without an overload');
+  await press('document.querySelector("[data-trial]")', 'stopping the trial');
+  await waitFor('!document.querySelector("aside.panel")', 'the trial over');
+  await press('document.querySelector(\'button[aria-label="Annuler"], button[aria-label="Ongedaan maken"]\')', 'the breaker as before');
 }
