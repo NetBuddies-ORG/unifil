@@ -2835,7 +2835,6 @@
       onclosereport={() => (trikkerReport = null)}
       onpaper={(a3) => { pdfNotice = ''; run({ type: 'set_paper', a3 }); }}
       onunit={(on) => { pdfNotice = ''; run({ type: 'set_milliamps', on }); }}
-      onboards={(on) => { pdfNotice = ''; run({ type: 'set_dossier_boards', on }); }}
       onlabels={(on) => { pdfNotice = ''; run({ type: 'set_dossier_labels', on }); }}
       onsplit={(on) => { pdfNotice = ''; run({ type: 'set_dossier_split_lights', on }); }}
       onpictures={(on) => { pdfNotice = ''; run({ type: 'set_dossier_pictures', on }); }} {album}

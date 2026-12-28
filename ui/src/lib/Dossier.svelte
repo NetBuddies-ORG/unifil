@@ -7,7 +7,7 @@
   import { canDraw } from './album';
   import type { TrikkerNote, View } from './types';
 
-  let { view, busy, notice, message, onpaper, onunit, onboards, onlabels, onsplit, onpictures, album, picture, onfix, onpdf, ontrikker, report, onclosereport, scrollY = 0, onscroll }: {
+  let { view, busy, notice, message, onpaper, onunit, onlabels, onsplit, onpictures, album, picture, onfix, onpdf, ontrikker, report, onclosereport, scrollY = 0, onscroll }: {
     view: View;
     /** Le PDF est en préparation. */
     busy: boolean;
@@ -17,7 +17,6 @@
     onpaper: (a3: boolean) => void;
     /** Sensibilités des différentiels écrites en mA (`true`) ou en A, sur le schéma et les feuilles (format 21). */
     onunit: (milliamps: boolean) => void;
-    onboards: (on: boolean) => void;
     onlabels: (on: boolean) => void;
     onsplit: (on: boolean) => void;
     onpictures: (on: boolean) => void;
@@ -108,8 +107,7 @@
         <option value="A">{t('dossier.sensitivityA')}</option><option value="mA">{t('dossier.sensitivityMa')}</option>
       </select>
     </label>
-    <label class="chk"><input type="checkbox" checked={view.document.meta.dossier_boards} onchange={(e) => onboards(e.currentTarget.checked)} /> {t('dossier.includeBoards')}</label>
-    <label class="chk"><input type="checkbox" checked={view.document.meta.dossier_labels} onchange={(e) => onlabels(e.currentTarget.checked)} /> {t('dossier.includeLabels')}</label>
+    <label class="chk"><input type="checkbox" checked={view.document.meta.dossier_boards || view.document.meta.dossier_labels} onchange={(e) => onlabels(e.currentTarget.checked)} /> {t('dossier.board')}</label>
     <label class="chk" title={t('dossier.splitLightsTip')}><input type="checkbox" checked={view.document.meta.dossier_split_lights} onchange={(e) => onsplit(e.currentTarget.checked)} /> {t('dossier.splitLights')}</label>
     <!-- Sans WebGL 2, la case ne se coche pas ; cochée sur un autre ordinateur, elle se décoche toujours. -->
     <label class="chk" title={t('dossier.picturesTip')}><input type="checkbox" checked={pictures} disabled={!drawable && !pictures} aria-describedby={albumNote ? 'album-note' : undefined} onchange={(e) => onpictures(e.currentTarget.checked)} /> {t('dossier.pictures')}</label>

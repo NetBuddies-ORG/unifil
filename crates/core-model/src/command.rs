@@ -453,11 +453,7 @@ pub enum Command {
         #[cfg_attr(test, ts(optional = nullable))]
         logo: Option<Logo>,
     },
-    /// Include DIN board front sheets in the printed dossier (format 22).
-    SetDossierBoards {
-        on: bool,
-    },
-    /// Include 1:1 DIN rail label strips in the printed dossier (format 22).
+    /// Print the front of each board as labels at their true size (format 22, one choice since 28 December 2026).
     SetDossierLabels {
         on: bool,
     },
@@ -1647,8 +1643,10 @@ pub fn apply(doc: &mut Document, cmd: &Command) -> Result<(), CoreError> {
             }
             doc.meta.logo = logo.clone();
         }
-        Command::SetDossierBoards { on } => doc.meta.dossier_boards = *on,
-        Command::SetDossierLabels { on } => doc.meta.dossier_labels = *on,
+        Command::SetDossierLabels { on } => {
+            doc.meta.dossier_labels = *on;
+            doc.meta.dossier_boards = false;
+        }
         Command::SetDossierSplitLights { on } => doc.meta.dossier_split_lights = *on,
         Command::SetDossierPictures { on } => doc.meta.dossier_pictures = *on,
         Command::SetSymbolSize { size } => {
